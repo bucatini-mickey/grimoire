@@ -2311,7 +2311,7 @@ function dayPanel(): Row[] {
 	const day = state.day!;
 	const f = flow();
 	const alive = G.living(state).length;
-	const needed = Math.ceil(alive / 2);
+	const needed = G.votesNeeded(state);
 	const rows: Row[] = [];
 	if (ui.decision) return decisionRows();
 
@@ -2644,7 +2644,7 @@ function voteRows(nominee: SeatId, needed: number): Row[] {
 	if (v.index < v.order.length) {
 		const id = v.order[v.index];
 		const s = state.seats[id];
-		const note = s.alive ? '' : ' (spends their ghost vote)';
+		const note = s.alive || G.voudonVoting(state) ? '' : ' (spends their ghost vote)';
 		const master = G.butlerMaster(state, id);
 		const butler = G.hasWorkingAbility(state, id, 'butler') && master !== null
 			? ` Butler: only if ${name(master)} votes.` : '';
@@ -2702,7 +2702,7 @@ function recordVote() {
 function voteStage(): Row[] {
 	const v = flow().vote!;
 	const nom = openNomination()!;
-	const needed = Math.ceil(G.living(state).length / 2);
+	const needed = G.votesNeeded(state);
 	const highest = state.day!.highest;
 	// Set out as a player's card is: everything in the middle, names lettered large so the table can
 	// read them from across the room, and the two answers big, one above the other.
@@ -2727,7 +2727,7 @@ function voteStage(): Row[] {
 		rows.push(blank(), flourish, mid('Now', 'rubric'), large(s.name));
 		const hand = phoneHand(id);
 		if (hand !== null) rows.push(mid(hand ? 'Hand UP on their phone' : 'Hand down on their phone', 'dim'));
-		if (!s.alive) rows.push(mid('(spends their ghost vote)', 'dim'));
+		if (!s.alive && !G.voudonVoting(state)) rows.push(mid('(spends their ghost vote)', 'dim'));
 		const master = G.butlerMaster(state, id);
 		if (G.hasWorkingAbility(state, id, 'butler') && master !== null) rows.push(mid(`Butler: only if ${name(master)} votes`, 'dim'));
 		// (the two the same width, one above the other)
@@ -3124,13 +3124,13 @@ function nextActions(): StActions | null {
 	if (nom && f.vote) {
 		// Counting round the circle, from the bar, while the clock hand moves round the cross.
 		const v = f.vote;
-		const needed = Math.ceil(G.living(state).length / 2);
+		const needed = G.votesNeeded(state);
 		const tally = `${v.hands.length} for ${name(nom.nominee)}; ${needed} needed${day.highest ? `, more than ${day.highest}` : ''}.`;
 		if (v.index >= v.order.length) return { text: `The count: ${tally}`, buttons: [{ label: 'Record the vote', primary: true, act: recordVote }, { label: 'Full count', act: () => { ui.voteSmall = false; ui.voteBig = true; render(); } }] };
 		const id = v.order[v.index];
 		const hand = phoneHand(id);
 		const now = hand === null ? '' : hand ? ' (hand UP on their phone)' : ' (hand down on their phone)';
-		return { text: `${tally} Now: ${name(id)}${now}${state.seats[id].alive ? '' : ', a ghost vote'}.`, buttons: [
+		return { text: `${tally} Now: ${name(id)}${now}${state.seats[id].alive || G.voudonVoting(state) ? '' : ', a ghost vote'}.`, buttons: [
 			{ label: 'Hand up', primary: hand === true, act: () => answerVote(true) },
 			{ label: 'No hand', primary: hand === false, act: () => answerVote(false) },
 			...(link ? [{ label: autoCount ? 'Stop counting' : 'Count by phones', act: countByPhones }] : []),

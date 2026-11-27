@@ -21,7 +21,7 @@ import { allowedCompositions, charDef, getScript, teamAlignment, evilLearnEachOt
 import {
 	hasWorkingAbility, isDroisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
 	canRegisterAsTeam, mustRegisterAsTeam, safeFromDemon, innkeeperProtects, butlerMaster, abilityWorks, teaLadyProtects, inForce, reallyAlive,
-	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, hasNews, twinOptions, isMisled, beliefOptions
+	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, hasNews, twinOptions, isMisled, beliefOptions, voudonVoting, votesNeeded
 } from './rules.ts';
 import { FABLED } from './scripts/fabled.ts';
 import { REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, TOLD, wakesPlayer, nextStep, stepAction } from './night.ts';
@@ -1345,23 +1345,23 @@ function vote(tx: Tx, cmd: Extract<Command, { type: 'vote' }>) {
 	const nom = openNomination(s);
 	if (!nom) refuse('There is no nomination to vote on.');
 	const voters = [...cmd.voters];
+	// The Voudon: only the dead and the Voudon vote, freely (no vote token needed or spent), and the most votes wins.
+	const voudon = voudonVoting(s);
 	if (new Set(voters).size !== voters.length) refuse('Someone is counted twice.');
 	for (const v of voters) {
 		validTarget(s, v);
 		const p = seat(s, v);
-		if (!p.alive && !p.ghostVote) refuse(`${p.name} is dead and has used their vote.`);
+		if (!voudon && !p.alive && !p.ghostVote) refuse(`${p.name} is dead and has used their vote.`);
 	}
 	// The Butler may only raise their hand if their master does. If they vote anyway, the
 	// rules say to count it (not doing so would reveal the Butler) and have a word later.
 	const butlerSlips = voters.filter((v) => { const m = butlerMaster(s, v); return hasWorkingAbility(s, v, 'butler') && m !== null && !voters.includes(m); });
-	// The Voudon: only the dead and the Voudon vote, freely, and the most votes wins.
-	const voudon = s.seats.some((x) => abilityWorks(s, x.id, 'voudon'));
 	if (voudon) for (const v of voters) if (seat(s, v).alive && seat(s, v).character !== 'voudon') refuse('With the Voudon in play, only the dead and the Voudon vote.');
 	// The Bureaucrat's choice counts three times; the Thief's counts minus one.
 	const weight = (v: SeatId) => (s.effects.some((e) => e.kind === 'vote-x3' && e.target === v && inForce(s, e)) ? 3 : 1)
 		* (s.effects.some((e) => e.kind === 'vote-minus' && e.target === v && inForce(s, e)) ? -1 : 1);
 	const votes = voters.reduce((n, v) => n + weight(v), 0);
-	const needed = voudon ? 1 : Math.ceil(living(s).length / 2);
+	const needed = votesNeeded(s);
 	let outcome: 'on-the-block' | 'tied' | 'not-enough' = 'not-enough';
 	if (votes >= needed && votes > day.highest) outcome = 'on-the-block';
 	else if (votes >= needed && votes === day.highest) outcome = 'tied';

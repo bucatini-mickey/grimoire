@@ -129,7 +129,7 @@ function villageButtons(): Extra[] {
 	const mine = v.seats.find((s) => s.id === me);
 	const vote = P.vote;
 	if (vote?.voting) {
-		const canVote = !!mine && (mine.alive || mine.ghostVote);
+		const canVote = !!mine && (mine.alive || mine.ghostVote || !!v.freeDeadVotes);
 		const passed = vote.at === null || vote.order.indexOf(me) < vote.order.indexOf(vote.at);
 		if (canVote && !passed) {
 			out.unshift({

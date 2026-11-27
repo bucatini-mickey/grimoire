@@ -614,7 +614,19 @@ export function voteOrder(state: GameState, nominee: SeatId): SeatId[] {
 
 export function canVote(state: GameState, id: SeatId): boolean {
 	const s = seat(state, id);
+	// The Voudon: only the Voudon and the dead vote, and the dead need no vote token.
+	if (voudonVoting(state)) return !s.alive || s.character === 'voudon';
 	return s.alive || s.ghostVote;
+}
+
+/** A working Voudon changes who votes on an execution, what it costs, and how many votes are needed. */
+export function voudonVoting(state: GameState): boolean {
+	return state.seats.some((x) => abilityWorks(state, x.id, 'voudon'));
+}
+
+/** Votes an execution needs today: half the living, rounded up; with a working Voudon, any vote at all. */
+export function votesNeeded(state: GameState): number {
+	return voudonVoting(state) ? 1 : Math.ceil(living(state).length / 2);
 }
 
 /** Characters this seat can truthfully be shown as (Undertaker, Ravenkeeper). */

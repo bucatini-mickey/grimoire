@@ -82,6 +82,8 @@ export interface PublicView {
 	nominations: { nominator: SeatId; nominee: SeatId; votes: number | null }[];
 	winner: 'good' | 'evil' | null;
 	reason: string;
+	/** A Voudon sits at the table (a Traveller, so the room knows): the dead may raise a hand without a vote token. */
+	freeDeadVotes?: boolean;
 }
 
 export interface CharacterCard {
@@ -183,7 +185,9 @@ export function publicView(state: GameState): PublicView {
 		executed: state.day?.executed ?? null,
 		nominations: (state.day?.nominations ?? []).map((n) => ({ nominator: n.nominator, nominee: n.nominee, votes: n.votes })),
 		winner: p.kind === 'over' ? p.winner : null,
-		reason: p.kind === 'over' ? p.reason : ''
+		reason: p.kind === 'over' ? p.reason : '',
+		// (from what the room can see only: never whether the Voudon is drunk or poisoned)
+		...(state.seats.some((s) => s.traveller && s.character === 'voudon' && !deadAtDusk(state, s.id)) ? { freeDeadVotes: true } : {})
 	};
 }
 

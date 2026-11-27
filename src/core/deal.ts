@@ -7,7 +7,7 @@
  */
 import type { CharacterId, Script, SeatId, Team } from './types.ts';
 import type { Command } from './engine.ts';
-import { baseComposition, charactersOfTeam, evilLearnEachOther, teamAlignment, charDef } from './script.ts';
+import { allowedCompositions, baseComposition, charactersOfTeam, evilLearnEachOther, teamAlignment, charDef } from './script.ts';
 
 /** mulberry32: small, fast, good enough for shuffling tokens. */
 export function rng(seed: number): () => number {
@@ -72,7 +72,15 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		comp.outsider += mod?.outsider ?? 0;
 	}
 	if (comp.outsider < 0) { comp.townsfolk += comp.outsider; comp.outsider = 0; }
-	const outsiders = ids('outsider').slice(0, comp.outsider);
+	// Only a count the engine takes: two changes that cannot both come off the same Outsider (the
+	// Godfather's and the Vigormortis's) fall back to the first count it allows.
+	const allowed = allowedCompositions(script, players, [...demon, ...minions]);
+	if (allowed.length && !allowed.some((a) => a.townsfolk === comp.townsfolk && a.outsider === comp.outsider)) Object.assign(comp, allowed[0]);
+	// The Drunk needs a Townsfolk left out of play to believe they are: where a small script has
+	// none to spare, the Drunk goes last, as above.
+	const townsfolkSpare = charactersOfTeam(script, 'townsfolk').length > comp.townsfolk;
+	const outsiderPool = ids('outsider');
+	const outsiders = (townsfolkSpare ? outsiderPool : [...outsiderPool.filter((c) => c !== 'drunk'), ...outsiderPool.filter((c) => c === 'drunk')]).slice(0, comp.outsider);
 	const townsfolk = ids('townsfolk').slice(0, comp.townsfolk);
 	const characters = seatMarionette(shuffle([...demon, ...minions, ...outsiders, ...townsfolk], rand), Array.from({ length: players }, (_, i) => i), (c) => charDef(script, c).team === 'demon');
 
@@ -92,7 +100,9 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		script.characters.filter((c) => teamAlignment(c.team) === 'good' && !inPlay.has(c.id) && c.id !== drunkBelieves && c.id !== marionetteBelieves).map((c) => c.id),
 		rand
 	);
-	const bluffs = evilLearnEachOther(players) ? bluffPool.slice(0, 3) : [];
+	// A script with too few good characters left over also offers what the Drunk or Marionette believes.
+	const believed = [drunkBelieves, marionetteBelieves].filter((c): c is CharacterId => !!c);
+	const bluffs = evilLearnEachOther(players) ? [...bluffPool, ...believed].slice(0, 3) : [];
 
 	// The Evil Twin's good twin: a good player.
 	const evilTwin = characters.includes('evil-twin') ? shuffle(goodSeats, rand)[0] : undefined;

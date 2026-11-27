@@ -145,8 +145,16 @@ export function baseComposition(players: number): Composition {
 	return { ...c };
 }
 
-/** Team counts once the chosen characters' setup changes are applied. */
+/** Fewer than no Outsiders is none, and the Townsfolk stay as they were without that change. */
+const noFewerThanNone = (c: Composition): Composition => (c.outsider < 0 ? { ...c, townsfolk: c.townsfolk + c.outsider, outsider: 0 } : c);
+
+/** Team counts once the chosen characters' fixed setup changes are applied. */
 export function expectedComposition(script: Script, players: number, chosen: CharacterId[]): Composition {
+	// One fewer Outsider when there are none (the Vigormortis at 5 players): nothing changes.
+	return noFewerThanNone(fixedChanges(script, players, chosen));
+}
+
+function fixedChanges(script: Script, players: number, chosen: CharacterId[]): Composition {
 	const c = baseComposition(players);
 	for (const id of chosen) {
 		const mod = charDef(script, id).setup;
@@ -156,8 +164,6 @@ export function expectedComposition(script: Script, players: number, chosen: Cha
 		c.minion += mod.minion ?? 0;
 		c.demon += mod.demon ?? 0;
 	}
-	// One fewer Outsider when there are none (the Vigormortis at 5 players): nothing changes.
-	if (c.outsider < 0) { c.townsfolk += c.outsider; c.outsider = 0; }
 	return c;
 }
 
@@ -167,11 +173,25 @@ export function expectedComposition(script: Script, players: number, chosen: Cha
  * fewer Outsider), so there may be several right answers.
  */
 export function allowedCompositions(script: Script, players: number, chosen: CharacterId[], fabled: string[] = []): Composition[] {
-	let out = [expectedComposition(script, players, chosen)];
+	// The changes may be taken in turn (the fixed ones first, stopping at no Outsiders, then the
+	// Storyteller's) or all together (the Godfather's one more cancelling the Vigormortis's one
+	// fewer at a table with no Outsiders): both are answers.
+	const inTurn = withChoices(script, expectedComposition(script, players, chosen), chosen, fabled);
+	const together = withChoices(script, fixedChanges(script, players, chosen), chosen, fabled, true);
+	const seen = new Set<string>();
+	return [...inTurn, ...together].filter((c) => {
+		const key = `${c.townsfolk}/${c.outsider}/${c.minion}/${c.demon}`;
+		return !seen.has(key) && !!seen.add(key);
+	});
+}
+
+/** The Sentinel's and the Storyteller's choices on top of the fixed changes. `late`: no fewer than no Outsiders is asked only of the end result. */
+function withChoices(script: Script, start: Composition, chosen: CharacterId[], fabled: string[], late = false): Composition[] {
+	let out = [start];
 	// The Sentinel: one more or one fewer Outsider is allowed too.
 	if (fabled.includes('sentinel')) {
 		out = out.flatMap((c) => [c, { ...c, outsider: c.outsider + 1, townsfolk: c.townsfolk - 1 }, { ...c, outsider: c.outsider - 1, townsfolk: c.townsfolk + 1 }])
-			.filter((c) => c.townsfolk >= 0 && c.outsider >= 0);
+			.filter((c) => c.townsfolk >= 0 && (late || c.outsider >= 0));
 	}
 	for (const id of chosen) {
 		const opts = charDef(script, id).setupOptions;
@@ -181,9 +201,9 @@ export function allowedCompositions(script: Script, players: number, chosen: Cha
 			outsider: c.outsider + (o.outsider ?? 0),
 			minion: c.minion + (o.minion ?? 0),
 			demon: c.demon + (o.demon ?? 0)
-		}))).filter((c) => c.townsfolk >= 0 && c.outsider >= 0);
+		}))).filter((c) => c.townsfolk >= 0 && (late || c.outsider >= 0));
 	}
-	return out;
+	return out.filter((c) => c.outsider >= 0);
 }
 
 /** Minions and the Demon learn each other on the first night only with 7 or more players. */

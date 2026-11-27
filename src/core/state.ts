@@ -235,6 +235,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			if (e.alive !== undefined) seat.alive = e.alive;
 			if (e.ghostVote !== undefined) seat.ghostVote = e.ghostVote;
 			if (e.character !== undefined) {
+				// A dead Minion's kept ability (the Vigormortis) was that Minion's: it ends, as when an ability changes them.
+				if (e.character !== seat.character) s.effects = s.effects.filter((x) => !(x.kind === 'keeps-ability' && x.target === e.seat));
 				seat.character = e.character;
 				seat.alignment = teamAlignment(charDef(getScript(s.scriptId), e.character).team);
 			}

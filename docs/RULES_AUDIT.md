@@ -173,3 +173,15 @@ Soldier (Demon only); Mayor bounce and win; Virgin (spent when poisoned, Townsfo
 Devil's Advocate, Assassin, Mastermind, Zombuul (dead-execution, wake rule), Po (three after none), Shabaloth (regurgitate, self-kill), Moonchild, Godfather kill,
 Gossip, Tinker; Snake Charmer, Witch, Cerenovus, Evil Twin win rules, Klutz, Vortox win, Courtier and Minstrel durations (`dusk: n+3` / `n+2` read correctly in `state.ts:68`);
 Travellers (Gunslinger, Bureaucrat, Thief, Judge, Voudon, Deviant, Harlot, evil Traveller info) and Fabled (Sentinel, Toymaker, Storm Catcher, Ferryman) as the docs describe.
+
+## F. Found by looking into unfinished simulator games (27 November 2026, grim-049)
+
+Fixed. None of these games ended before the 1,500-command cap; the causes and fixes:
+
+- F1. TRAV-VOUDON. A dead player whose vote token was already spent was refused under a working Voudon. The official page (wiki.bloodontheclocktower.com/Voudon, read 27 November 2026) says the dead may vote even without a vote token, and voting uses none. The engine now allows it; the vote screens count only the Voudon and the dead, need 1 vote, and no longer say a ghost vote is spent; a dead player's phone offers a hand while a living Voudon sits at the table.
+- F2. SETUP. The random deal could give a count the engine then refused: the Godfather's and the Vigormortis's Outsider changes were taken in one order by the deal and another by the check. Both orders are now answers (13 players: 8/1 or 9/0), and the deal falls back to an allowed count.
+- F3. SETUP. The random deal could pick the Drunk on a script with no Townsfolk to spare, or offer too few bluffs on a very small one. The Drunk now goes last there, and what the Drunk or Marionette believes fills a short bluff list.
+- F4. VIG. A dead Minion changed by hand (Storyteller's adjust) into another character kept the Vigormortis's retention; it now ends, as when an ability changes them.
+- Simulator faults, not rules: it kept proposing a Moonchild who had already chosen, hands that had to be refused (spent ghost votes, living voters under the Voudon), and random custom scripts too small for the table (they never got past setup: most of the "unfinished" custom games).
+
+Left as it is: a custom script with too few Outsiders for a setup character (the Baron on a script with two) can still give a random deal the engine refuses; the Storyteller can change the deal.

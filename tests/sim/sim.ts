@@ -19,7 +19,7 @@
 import { readFileSync } from 'node:fs';
 import {
 	emptyState, perform, reduce, replay, nextStep, nightSteps, stepAction, getScript, customScriptId, CATALOG, isModelled, randomDeal, rng, pickSpec,
-	living, infoCandidates, teamAlignment, charDef, canRegisterAsTeam, NEW_DEMON
+	living, infoCandidates, teamAlignment, charDef, canRegisterAsTeam, baseComposition, NEW_DEMON
 } from '../../src/core/index.ts';
 import type { Command, GameEvent, GameState, Info, SeatId, Script } from '../../src/core/index.ts';
 import { publicView, cardFor, wakeFor } from '../../src/net/views.ts';
@@ -177,8 +177,12 @@ function proposeDay(s: GameState, r: Rand): Command {
 	const day = s.day!;
 	const nom = openNomination(s);
 	if (nom) {
-		// Hands: everyone who might, at random; now and then someone who may not.
-		const voters = seats(s).filter((id) => chance(s.seats[id].alive ? 0.5 : 0.35, r));
+		// Hands: everyone who might, at random; now and then someone who may not (which must be refused).
+		// With a working Voudon only the dead and the Voudon may, and the dead need no vote token.
+		const hands = seats(s).filter((id) => chance(s.seats[id].alive ? 0.5 : 0.35, r));
+		if (chance(0.1, r)) return { type: 'vote', voters: hands };
+		const voudon = s.seats.some((x) => working(s, x.id, 'voudon'));
+		const voters = hands.filter((id) => (voudon ? !s.seats[id].alive || s.seats[id].character === 'voudon' : s.seats[id].alive || s.seats[id].ghostVote));
 		return { type: 'vote', voters };
 	}
 	if (chance(0.03, r)) return { type: 'swap-seats', ...pairOf(seats(s), r) };
@@ -189,7 +193,9 @@ function proposeDay(s: GameState, r: Rand): Command {
 		if (free.length && others.length) return { type: 'adjust', seat: pick(free, r).id, character: pick(others, r).id };
 	}
 	// A dead Moonchild (or a bluffer) chooses; the Gossip speaks; the Storyteller kills the Tinker.
-	const mc = s.seats.find((x) => !x.alive && x.believes === 'moonchild' && !s.effects.some((e) => e.kind === 'moonchild' && e.by === x.id));
+	// (Now and then one who has chosen tries again, which must be refused.)
+	const again = chance(0.05, r);
+	const mc = s.seats.find((x) => !x.alive && x.believes === 'moonchild' && (again || !s.spent.includes(`${x.id}:moonchild`)) && !s.effects.some((e) => e.kind === 'moonchild' && e.by === x.id));
 	if (mc && chance(0.5, r)) return { type: 'moonchild', by: mc.id, target: chance(0.9, r) ? pick(alive(s), r) : pick(seats(s), r) };
 	const gossip = s.seats.find((x) => x.alive && x.believes === 'gossip');
 	if (gossip && chance(0.15, r) && !(s.day?.gossip.some((g) => g.by === gossip.id))) return { type: 'gossip', by: gossip.id, true: chance(0.5, r) };
@@ -231,6 +237,9 @@ function proposeDay(s: GameState, r: Rand): Command {
 	const virgin = s.seats.find((x) => x.alive && x.character === 'virgin' && !day.nominations.some((n) => n.nominee === x.id));
 	const odd = s.seats.filter((x) => x.alive && (x.character === 'spy' || x.character === 'recluse') && !day.nominations.some((n) => n.nominator === x.id));
 	if (virgin && odd.length && chance(0.5, r)) return { type: 'nominate', nominator: pick(odd, r).id, nominee: virgin.id };
+	// A drunk or poisoned Saint is put up often: the execution that must not end the game is rare otherwise.
+	const saint = s.seats.find((x) => x.alive && x.character === 'saint' && dp(s, x.id) && !day.nominations.some((n) => n.nominee === x.id));
+	if (saint && chance(0.4, r)) return { type: 'nominate', nominator: pick(alive(s), r), nominee: saint.id };
 	const nominator = chance(0.92, r) ? pick(alive(s), r) : pick(seats(s), r);
 	const nominee = chance(0.25, r) && interesting(s).length ? pick(interesting(s), r) : pick(seats(s), r);
 	return { type: 'nominate', nominator, nominee };
@@ -709,6 +718,14 @@ export class Checker {
 
 	private fail(rule: string, detail: string) {
 		this.violations.push({ rule, detail, at: this.accepted });
+	}
+
+	/** A refused vote: with a working Voudon, the dead (token or none) and the Voudon must never be turned down. */
+	refusedVote(s: GameState, cmd: Command) {
+		if (cmd.type !== 'vote' || s.phase.kind !== 'day' || !s.day || s.day.executed !== null) return;
+		const last = s.day.nominations[s.day.nominations.length - 1];
+		if (!last || last.votes !== null || !s.seats.some((x) => working(s, x.id, 'voudon'))) return;
+		if (new Set(cmd.voters).size === cmd.voters.length && cmd.voters.every((v) => s.seats[v] && (!s.seats[v].alive || s.seats[v].character === 'voudon'))) this.fail('voudon', 'a vote by the dead and the Voudon alone was refused');
 	}
 
 	/** A refused "tell": the engine must never turn down information that is true, nor anything well-formed for a drunk or poisoned player. */
@@ -1606,7 +1623,7 @@ export class Checker {
 		// What the phones see.
 		const view = JSON.stringify(publicView(s));
 		// Nothing secret: scramble every character, belief, alignment, effect, bluff and the red herring, and the room's view must not change.
-		const scrambled: GameState = { ...s, seats: s.seats.map((x) => ({ ...x, character: 'x', believes: 'x', alignment: x.alignment === 'good' ? 'evil' : 'good', undead: false })), effects: [], bluffs: [], redHerring: null, spent: [], fabled: undefined };
+		const scrambled: GameState = { ...s, seats: s.seats.map((x) => ({ ...x, character: x.traveller ? x.character : 'x', believes: 'x', alignment: x.alignment === 'good' ? 'evil' : 'good', undead: false })), effects: [], bluffs: [], redHerring: null, spent: [], fabled: undefined };
 		if (JSON.stringify(publicView(scrambled)) !== view) this.fail('public-view-hides-secrets', 'the public view changes with the characters, alignments, effects or bluffs');
 		for (const x of s.seats) {
 			if (x.character && view.includes(`"${x.character}"`)) this.fail('public-view-hides-characters', `the public view mentions ${x.character}`);
@@ -1637,9 +1654,11 @@ function deepFreeze<T>(o: T): T {
 
 /**
  * A custom script of modelled characters, picked from the seed: 8-12 Townsfolk, 2-4 Outsiders,
- * 2-5 Minions and 1-2 Demons, like the community's scripts but at random.
+ * 2-5 Minions and 1-2 Demons, like the community's scripts but at random. Never too small for the
+ * table: at least the setup's own counts, with three Townsfolk to spare (the setup abilities, the
+ * Drunk's belief) and four Outsiders to spare (the Baron, Godfather and Fang Gu add them).
  */
-export function mixScript(seed: number): string {
+export function mixScript(seed: number, players = 5): string {
 	const r = rng(seed * 104729 + 7);
 	const pool = (team: string) => CATALOG.filter((c) => c.team === team && isModelled(c.id)).map((c) => c.id);
 	const take = (team: string, lo: number, hi: number) => {
@@ -1648,13 +1667,17 @@ export function mixScript(seed: number): string {
 		for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
 		return ids.slice(0, n);
 	};
-	return customScriptId([...take('townsfolk', 8, 12), ...take('outsider', 2, 4), ...take('minion', 2, 5), ...take('demon', 1, 2)]);
+	const need = baseComposition(players);
+	const atLeast = (team: string, lo: number, hi: number, n: number) => take(team, Math.max(lo, n), Math.max(hi, n));
+	return customScriptId([...atLeast('townsfolk', 8, 12, need.townsfolk + 3), ...atLeast('outsider', 2, 4, need.outsider + 4), ...atLeast('minion', 2, 5, need.minion), ...take('demon', 1, 2)]);
 }
 
 /** Play one whole game from a seed (the script alternates with the seed unless given). */
 export function play(seed: number, scriptArg?: string, forcedPlayers?: number): Played {
-	const scriptId = scriptArg === 'mix' ? mixScript(seed) : scriptArg ?? SIM_SCRIPTS[seed % SIM_SCRIPTS.length];
 	const r = rng(seed * 7919 + 13);
+	const rolled = 5 + Math.floor(r() * 11);
+	const players = forcedPlayers ?? rolled;
+	const scriptId = scriptArg === 'mix' ? mixScript(seed, players) : scriptArg ?? SIM_SCRIPTS[seed % SIM_SCRIPTS.length];
 	const script: Script = getScript(scriptId);
 	const checker = new Checker();
 	const stats: Record<string, number> = {};
@@ -1697,14 +1720,13 @@ export function play(seed: number, scriptArg?: string, forcedPlayers?: number): 
 			}
 			refusals++;
 			checker.refusedTell(state, cmd);
+			checker.refusedVote(state, cmd);
 			if (!res.decision) return;
 			count(`asked: ${res.decision}`);
 			cmd = answer(cmd, res.decision, state, r);
 		}
 	};
 
-	const rolled = 5 + Math.floor(r() * 11);
-	const players = forcedPlayers ?? rolled;
 	apply({ type: 'create', names: NAMES.slice(0, players), scriptId });
 	// Now and then the Storyteller announces Fabled that change the rules.
 	const deal = randomDeal(script, players, seed);
@@ -1713,6 +1735,11 @@ export function play(seed: number, scriptArg?: string, forcedPlayers?: number): 
 	const bluffs = fabled.some((f) => f.id === 'toymaker') && !deal.bluffs.length
 		? script.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !deal.characters.includes(c.id) && c.id !== deal.drunkBelieves).slice(0, 3).map((c) => c.id) : deal.bluffs;
 	apply({ ...deal, bluffs, ...(fabled.length ? { fabled } : {}) });
+	// The app's own random deal must always be one the engine takes: a game that never starts tests nothing.
+	if (state.seats.some((x) => !x.character)) {
+		const res = perform(state, { ...deal, bluffs, ...(fabled.length ? { fabled } : {}) });
+		checker.violations.push({ rule: 'random-deal-accepted', detail: `${players} players on ${scriptId}: ${res.ok ? 'accepted only after answering' : (res as { error?: string }).error}`, at: checker.accepted });
+	}
 	for (const f of fabled) count(`fabled: ${f.id}`);
 	apply({ type: 'begin' });
 	for (let i = 0; i < MAX_COMMANDS && state.phase.kind !== 'over' && state.phase.kind !== 'setup'; i++) {
