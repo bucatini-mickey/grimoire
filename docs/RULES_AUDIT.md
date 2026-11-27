@@ -33,8 +33,8 @@ Ability wording is our own paraphrase and the Storyteller decides open choices, 
 | B7 | Medium | Red herring not asked when a Fortune Teller is made mid-game [read] **Fixed, daf1457** |
 | B8 | Low-Med | Exile threshold is not in the docs; engine uses half of the living [verify] **Open: the official wiki gives no number** |
 | B9 | Low-Med | Assassin skips the Mayor's bounce (and the Fool); PROGRESS says the bounce applies to any night kill [verify] **Engine is right, 27 Nov** |
-| C1-C9 | Low | Smaller engine gaps (Clockmaker, Sage, Dreamer, Chambermaid, Doomsayer, Mayor count, announcements, bluffs, Fang Gu) |
-| D1-D9 | Low | Doc-to-doc inconsistencies and stale notes |
+| C1-C9 | Low | Smaller engine gaps (Clockmaker, Sage, Dreamer, Chambermaid, Doomsayer, Mayor count, announcements, bluffs, Fang Gu) **C1, C3-C5, C7 fixed, C6 in part, 27 Nov; C2 open; C8 left** |
+| D1-D9 | Low | Doc-to-doc inconsistencies and stale notes **Done, 27 Nov (D1 was an engine fault)** |
 
 ## A. Engine contradicts INTERACTIONS.md
 
@@ -178,6 +178,8 @@ this (tests: bmr.test.ts). PROGRESS E1 now says so.
   **Fixed, 27 Nov:** each is announced (the curse only as "A death"). Tests: audit-announce.test.ts.
   `game-over` reasons name the hidden cause (Vortox, Evil Twin, Klutz); fine after the end, worth a decision.
 - **C8. Bluffs**: `assign` rejects characters in play but not the Drunk's believed character (`engine.ts:411-416`); `deal.ts` avoids it.
+  **Left as it is, 27 Nov:** that character is not in play, so the Storyteller may choose it; the random deal offers it only
+  when a very small script has nothing else.
 - **C9. Documented approximations, confirmed as described**: Philosopher (becomes the character), Barber (no Demon at all), Pit-Hag, Fang Gu
   (jump ignores protection), Mathematician (any count accepted, also under the Vortox), Sweetheart timing, Apprentice.
 
@@ -202,6 +204,8 @@ this (tests: bmr.test.ts). PROGRESS E1 now says so.
 - **D8.** The official night sheet has other-night entries for Scarlet Woman, Grandmother and Tinker; our definitions give them `otherNight: null`. The Scarlet Woman is
   covered by the new-Demon slot; Grandmother and Tinker are Storyteller-only. The official data flags `setup: true` on the Drunk and Marionette (handled in `assign`) and on 13 experimental characters (not modelled); our definitions carry no such flag. Not stated in the docs.
 - **D9.** `characters.json` agrees with our `team` and first/other-night wake flags for every character we define (checked by script), apart from the entries in D8.
+
+D2 to D8 were put right in INTERACTIONS.md, ENGINE-DESIGN.md and PROGRESS.md on 27 November; D9 needs nothing.
 
 ## E. Checked and consistent
 

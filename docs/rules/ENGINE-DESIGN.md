@@ -1,5 +1,9 @@
 # Engine design for every script
 
+> Design history (noted 27 November 2026). Written before the other scripts were built, and not built as written: there
+> are no `CharacterModule` hooks, `attemptKill` is `attemptDeath`, character logic lives in `engine.ts`, `rules.ts` and
+> `night.ts`, and `Effect` is as `types.ts` has it. The code and INTERACTIONS.md are what holds.
+
 Today the engine knows Trouble Brewing by name: `engine.ts`, `rules.ts`, `night.ts` and
 `state.ts` each mention characters directly. Bad Moon Rising, Sects & Violets and the
 experimental characters need far more than that can bear. This is the plan; it keeps

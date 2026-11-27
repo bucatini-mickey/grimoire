@@ -74,3 +74,9 @@ All items are done. Nothing is committed or pushed.
 - **Real engine bugs found and fixed tonight:** about 30, from the Professor crash and the Shabaloth killing after the game ended to two Demons made in one night overwriting each other and the Vigormortis's dead Minions never waking (see the log above).
 - **Storyteller UI:** script choice (and Custom), the new choices and rulings, Gossip, Moonchild, Tinker, Juggler, Klutz, madness, Travellers joining and exile, the Fabled. Checked by hand in the browser.
 - **Worth a look next:** approximations listed as approx. in INTERACTIONS.md (the Philosopher, Barber, Pit-Hag, Apprentice, Mathematician, Sweetheart timing); the experimental characters' abilities; about 4% of random games stall (the robots rarely execute), which is a robot matter, not a rules one.
+
+Corrections (27 November 2026): the work above has since been committed and pushed. Of the counts: `characters.json`
+has 66 experimental characters who are not Travellers (the "70" includes others on the same list); the app's catalogue
+holds 138 of the "151", plus 15 modelled and 3 experimental Travellers; the "15 Fabled" are 14 Fabled and the Storm
+Catcher, which the data files as Loric.
+

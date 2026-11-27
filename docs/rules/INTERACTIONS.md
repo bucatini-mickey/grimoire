@@ -86,9 +86,13 @@ test yet; **todo** = not yet modelled. Sources in `SOURCES.md` (mostly the offic
 
 ## Bad Moon Rising
 
-Status: every entry below is **tested** (tests/bmr.test.ts, one test per id) and checked
-independently in random games by the simulator (tests/sim), except BMR-TRAVELLERS (**todo**,
-see D3). Entries marked *(sim)* were found by the simulator.
+Status: every entry below is **tested** (tests/bmr.test.ts, grouped by character) and checked
+independently in random games by the simulator (tests/sim); BMR-TRAVELLERS is tested with the other Travellers
+(see Travellers). Entries marked *(sim)* were found by the simulator.
+The official night sheet also gives the Scarlet Woman, Grandmother and Tinker a place on other nights; our definitions
+give them none (the Scarlet Woman is told by the new-Demon step; the other two are the Storyteller's). The official data
+marks the Drunk and Marionette (handled at setup) and 13 experimental characters (not modelled) as setup characters; ours
+carry no such mark.
 
 - BMR-GRANDMOTHER-DEMON-ONLY: the Grandmother dies with her grandchild only if the Demon kills them (not execution, Gambler, Godfather...); a drunk or poisoned Grandmother survives.
 - BMR-GRANDMOTHER-CHILD: the grandchild is a good Townsfolk or Outsider, chosen by the Storyteller; the grandchild is not told.
@@ -129,7 +133,7 @@ see D3). Entries marked *(sim)* were found by the simulator.
 
 ## Sects & Violets
 
-Status: **tested** in tests/snv.test.ts (one test per id below) unless marked otherwise.
+Status: **tested** in tests/snv.test.ts (grouped by character) unless marked otherwise.
 Where the engine models a ruling more simply than the full rule, it says **approx.** and how.
 
 - SNV-CLOCKMAKER: steps from the Demon to its nearest Minion, either way round.
@@ -162,7 +166,7 @@ Where the engine models a ruling more simply than the full rule, it says **appro
 - SNV-MODEL-MATHEMATICIAN **approx.**: the number is the Storyteller's judgment; the engine accepts any count (also with the Vortox).
 - SNV-MODEL-SAVANT-ARTIST: by day, outside the engine (notes in the log).
 - SNV-MODEL-SWEETHEART **approx.**: the drunk player is chosen at the Sweetheart's place in the next night (or tonight), not at the moment of death; whether the ability works at all is judged at the moment of death.
-- SNV-TRAVELLERS: Barista (sober and healthy, or acts twice), Harlot, Butcher (a second execution), Bone Collector, Deviant.
+- SNV-TRAVELLERS: Barista (sober and healthy, or acts twice), Harlot, Butcher (a second execution), Bone Collector, Deviant (see Travellers).
 
 ## Jinxes
 
@@ -171,7 +175,8 @@ on the same base script, so none applies to Trouble Brewing, Bad Moon Rising or 
 as the engine plays them. Seven pair characters from two different base scripts and would
 matter only on a custom script mixing them: Mastermind + Vigormortis, Mathematician + Chambermaid,
 Mathematician + Drunk, Mathematician + Lunatic, Pit-Hag + Goon, Recluse + Sage,
-Scarlet Woman + Fang Gu. Status: **not modelled** until custom scripts are supported (D3).
+Scarlet Woman + Fang Gu. Status: **not modelled**. Custom scripts can mix these characters, and the engine applies no jinx for them (the Recluse
+and Sage one comes out of registration: a Recluse may register as the Demon to the Sage).
 
 ## Travellers
 
@@ -206,7 +211,7 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - FAB-STORM-CATCHER: names a good character; if in play (and good) it dies only by execution. Evil learning who it is: the Storyteller's.
 - FAB-NOTES: Angel, Buddhist, Hell's Librarian, Revolutionary, Fibbin, Duchess, Fiddler, Spirit of Ivory, Djinn, Deus ex Fiasco: **Storyteller by hand**.
 
-## Experimental characters (all **todo**: not on a script the engine plays; wording in src/core/scripts/experimental.ts)
+## Experimental characters (**todo** unless marked: not on a script the engine plays; wording in src/core/scripts/experimental.ts)
 
 - EXP-STEWARD / EXP-KNIGHT / EXP-NOBLE / EXP-SHUGENJA: learn once; if made mid-game, they learn that night. The Knight's two may be any type (even Minions). The Noble's three are always two good and one evil. The Shugenja learns only a direction, never the distance; a tie is answered either way, and they are not told it was a tie.
 - EXP-PIXIE: learns an in-play Townsfolk (not who); gains it on that player's death only if they pretended to be it; not told when it happens; if that player changed character first, the Pixie still gains the Townsfolk they learned.
@@ -229,7 +234,7 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-CANNIBAL: gains the ability of the last player executed who died (not told which); loses it at the next such death; an evil one leaves the Cannibal poisoned (thinking they have it) until a good one dies by execution; "even if dead" abilities stay after the Cannibal dies. Modelled (tests/cannibal.test.ts): a good eaten ability wakes at its own place in the night (a first-night one once, early, the night after) and counts for passive and day abilities (the Slayer, the Virgin); an evil one poisons the Cannibal, who does not wake, until a good player dies by execution. A poisoned Cannibal may be shown any good character's ability by the Storyteller (cannibal-tell; it wakes as that character, with false information) or nothing; a new execution clears it. Not yet: once-per-game abilities eaten twice start fresh; "even if dead" abilities after the Cannibal dies.
 - EXP-AMNESIAC: the ability is the Storyteller's invention; may wake or be passive; daily private guesses answered cold, warm or hot.
 - EXP-FARMER: dying at night (not by day) makes a living good player a Farmer, chain included; the new Farmer is told; a Farmer turned evil still passes it on; Townsfolk turned evil cannot receive it.
-- EXP-CHOIRBOY / EXP-KING: only the Demon's own kill of the King counts (not an execution, not a Minion); a failed attack does not; learns the player, not the character.
+- EXP-CHOIRBOY: only the Demon's own kill of the King counts (not an execution, not a Minion); a failed attack does not; learns the player, not the character.
 - EXP-BANSHEE: killed by the Demon (only), everyone learns it; dead, may nominate twice a day and vote twice on any nomination without a vote token.
 - EXP-MAGICIAN: the Demon is shown the Magician as one of its Minions, the Minions see two Demons, in any order; the Magician does not wake; also applies when the Poppy Grower's death reveals the team later.
 - EXP-POPPY-GROWER: the evil team does not learn each other until the Poppy Grower dies (sober and healthy at that moment), then as on a first night; an evil Traveller still learns the Demon on joining.
