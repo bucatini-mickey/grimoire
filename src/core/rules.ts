@@ -553,7 +553,8 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 				const must = state.seats.filter((m) => m.id !== d.id && mustRegisterAsTeam(state, m.id, 'minion')).map((m) => dist(d.id, m.id));
 				if (!may.length) continue;
 				const hi = must.length ? Math.min(...must) : Math.max(...may);
-				for (let v = Math.min(...may); v <= hi; v++) ok.add(v);
+				// Only a distance some such player really sits at: nothing in between.
+				for (const v of may) if (v <= hi) ok.add(v);
 			}
 			return verdict(ok.has(info.value), `The true count is ${[...ok].join(' or ')}.`);
 		}

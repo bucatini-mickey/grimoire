@@ -161,6 +161,7 @@ this (tests: bmr.test.ts). PROGRESS E1 now says so.
 
 - **C1. Clockmaker** (`rules.ts:427-440`): with a Spy/Recluse among the Minions it accepts every number between the
   smallest and the largest distance, but only the actual registration outcomes are true.
+  **Fixed, 27 Nov** (audit-clockmaker.test.ts).
 - **C2. Sage** (`rules.ts:485-490`): accepts any player who could register as a Demon, not the Demon that killed the Sage (matters with two Demons).
 - **C3. Dreamer** (`rules.ts:441-448`): SNV-DREAMER says not themself or a Traveller; only "not themself" is checked.
   **Fixed, 27 Nov** (audit-small.test.ts).
@@ -173,7 +174,9 @@ this (tests: bmr.test.ts). PROGRESS E1 now says so.
   **Fixed in part, 27 Nov:** a living Traveller now counts for the Mayor's three (wiki.bloodontheclocktower.com/Mayor:
   "Travellers count as players for the Mayor's victory, so must be exiled first"). The seemingly dead Zombuul is left as it was.
 - **C7. Announcements** (`announce.ts`): GEN-ANNOUNCE lists deaths at dawn, votes, executions, Virgin, Slayer, winner. Day deaths from
-  exile, Gunslinger, Doomsayer and the Witch's curse produce no announcement. `game-over` reasons name the hidden cause (Vortox, Evil Twin, Klutz); fine after the end, worth a decision.
+  exile, Gunslinger, Doomsayer and the Witch's curse produce no announcement.
+  **Fixed, 27 Nov:** each is announced (the curse only as "A death"). Tests: audit-announce.test.ts.
+  `game-over` reasons name the hidden cause (Vortox, Evil Twin, Klutz); fine after the end, worth a decision.
 - **C8. Bluffs**: `assign` rejects characters in play but not the Drunk's believed character (`engine.ts:411-416`); `deal.ts` avoids it.
 - **C9. Documented approximations, confirmed as described**: Philosopher (becomes the character), Barber (no Demon at all), Pit-Hag, Fang Gu
   (jump ignores protection), Mathematician (any count accepted, also under the Vortox), Sweetheart timing, Apprentice.

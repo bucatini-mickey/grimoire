@@ -537,7 +537,8 @@ function trueInfo(s: GameState, to: SeatId, role: string, info: Info): boolean |
 			if (!mayBeTeam(s, d.id, 'demon')) return false;
 			const may = s.seats.filter((m) => m.id !== d.id && mayBeTeam(s, m.id, 'minion')).map((m) => dist(d.id, m.id));
 			const must = s.seats.filter((m) => m.id !== d.id && mustBeTeam(s, m.id, 'minion')).map((m) => dist(d.id, m.id));
-			return may.length > 0 && info.value >= Math.min(...may) && info.value <= (must.length ? Math.min(...must) : Math.max(...may));
+			// The nearest of whoever counts as a Minion: a distance one of them sits at, no further than one who must count.
+			return may.includes(info.value) && (!must.length || info.value <= Math.min(...must));
 		});
 	}
 	if (role === 'dreamer' && info.kind === 'dream') {

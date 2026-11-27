@@ -25,7 +25,7 @@ const files = {
 	candidates: new URL('../../src/core/candidates.ts', import.meta.url)
 };
 /** Planted bugs only the random custom scripts can reach (the Imp and the Innkeeper, or a Spy and the Tea Lady, are on no one official script): played with `mix`. */
-const MIXED = new Set(['Innkeeper-protected Imp starpasses', 'Drunk Juggler not woken', 'Tea Lady never asks', 'Klutz judges the true alignment only', 'Gambler ruling ignored']);
+const MIXED = new Set(['Innkeeper-protected Imp starpasses', 'Drunk Juggler not woken', 'Tea Lady never asks', 'Klutz judges the true alignment only', 'Gambler ruling ignored', 'Clockmaker takes any number in between']);
 /** One planted bug: a name, a file, and one or more [from, to] replacements in it. */
 type Mutant = [name: string, file: keyof typeof files, from: string, to: string, ...more: string[]];
 const MUTANTS: Mutant[] = [
@@ -89,6 +89,7 @@ const MUTANTS: Mutant[] = [
 	// A new character changes no one's side (audit B4)
 	['A new Demon turns evil', 'state', "if (!e.keeps) seat.alignment = 'evil';", "seat.alignment = 'evil';"],
 	['The Snake Charmer’s swap leaves the charmer’s side', 'engine', "if (mine !== theirs) emit(tx, { type: 'alignment-changed', seat: charmer, alignment: theirs });", ''],
+	['Clockmaker takes any number in between', 'rules', 'for (const v of may) if (v <= hi) ok.add(v);', 'for (let v = Math.min(...may); v <= hi; v++) ok.add(v);'],
 	// Sects & Violets
 	['Witch curse ignored', 'engine', "if (s.effects.some((e) => e.kind === 'cursed' && e.target === nominator && inForce(s, e)) && living(s).length > 3) attemptDeath(tx, nominator, { cause: 'witch' });", ''],
 	['Vortox lets the truth through', 'engine', 'const fits = forced ? !v.truthful : v.truthful;', 'const fits = v.truthful;'],

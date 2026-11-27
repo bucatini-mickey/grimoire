@@ -1,8 +1,8 @@
 /**
  * announce.ts - what the whole room is told after a command.
  *
- * Deaths at dawn, each vote's result, executions, the Virgin and the Slayer,
- * and the end of the game. Only public facts: a Monk's save, a starpass, a
+ * Deaths at dawn and by day, each vote's result, executions, the Virgin and the
+ * Slayer, and the end of the game. Only public facts: a Monk's save, a starpass, a
  * Scarlet Woman taking over, who is drunk or poisoned and which ability
  * stopped a death are never announced. Pure, so the simulator can check it
  * (tests/sim) as well as the Storyteller's screen and the players' phones.
@@ -49,6 +49,15 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 				out.push(virgin
 					? { title: 'The Virgin!', lines: [`${nm(e.seat)} nominated the Virgin.`, `${nm(e.seat)} is executed.`, ...(fate ? [fate] : [])] }
 					: { title: 'Execution', lines: [`${nm(e.seat)} is executed.`, ...(fate ? [fate] : [])], big: dies ? [named(e.seat)] : [] });
+				break;
+			}
+			case 'died':
+			case 'seems-dead': {
+				// The other deaths the room sees happen by day. A Witch's curse is never named: the room sees only a death.
+				if (prev.phase.kind !== 'day') break;
+				const title = e.cause === 'exile' ? 'Exile' : e.cause === 'gunslinger' ? 'The Gunslinger' : e.cause === 'doomsayer' ? 'The Doomsayer' : e.cause === 'witch' ? 'A death' : null;
+				if (!title) break;
+				out.push({ title, lines: [...(e.cause === 'exile' ? [`${nm(e.seat)} is exiled.`] : []), `${nm(e.seat)} dies.`], big: [named(e.seat)] });
 				break;
 			}
 			case 'slayer-shot':
