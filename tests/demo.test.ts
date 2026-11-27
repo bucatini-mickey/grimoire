@@ -73,3 +73,17 @@ test('#demo=st-screen opens the Storyteller’s look at the Poisoner choosing, o
 	assert.deepEqual([now.page, now.picks.length, now.made, d.watch!.seat], ['pick', 1, false, G.nextStep(d.state)!.seat]);
 	assert.deepEqual(G.replay(d.events).seats, d.state.seats);
 });
+
+test('#demo=twin opens the Evil Twin’s "Your twin" page, and #demo=changed the page that tells a player their new character', () => {
+	assert.ok(isDemo('twin') && isDemo('changed'));
+	const t = demoGame('twin');
+	const step = G.nextStep(t.state)!;
+	assert.equal(step.id, t.step);
+	assert.deepEqual(wakeFor(t.state, step).twin!.flatMap((x) => x.lines), ['Cael', 'Savant']);
+	const c = demoGame('changed');
+	const told = G.nextStep(c.state)!;
+	assert.equal(told.id, c.step);
+	assert.equal(told.kind, G.TOLD);
+	assert.equal(wakeFor(c.state, told).sections[0].lines[0], 'now the Mutant');
+	assert.deepEqual(G.replay(c.events).seats, c.state.seats);
+});

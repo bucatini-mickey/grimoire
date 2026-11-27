@@ -3,7 +3,8 @@
  *
  * Open the app with #demo=bluffs (the Demon's "Your bluffs" page), #demo=scarlet-woman (the Scarlet Woman's
  * "You are" page, her name on two lines), #demo=recall (the Demon's "Remind me" index, after being shown their
- * pages) #demo=recall-page (the bluffs page opened from it) or #demo=recall-confirm (the "Hand to <name>?" question that comes first), and
+ * pages) #demo=recall-page (the bluffs page opened from it) or #demo=recall-confirm (the "Hand to <name>?" question that comes first),
+ * #demo=twin (the Evil Twin's "Your twin" page), #demo=changed (the page that tells a player the Pit-Hag made them the Mutant), and
  * #demo=st-screen (the Storyteller looking at the Poisoner's screen in the village, a player ticked and not yet confirmed). The game is built by the same commands play uses, from a fixed setup,
  * and is never saved, so it cannot touch a real game kept on the device. The review snapshots use these addresses.
  */
@@ -16,7 +17,7 @@ import { wakeFor } from '../net/views.ts';
 import { sent, turned } from '../net/stview.ts';
 import type { StView } from '../net/stview.ts';
 
-export type DemoName = 'bluffs' | 'scarlet-woman' | 'recall' | 'recall-page' | 'recall-confirm' | 'st-screen';
+export type DemoName = 'bluffs' | 'scarlet-woman' | 'recall' | 'recall-page' | 'recall-confirm' | 'st-screen' | 'twin' | 'changed';
 
 /** Seven players (the evil team learn each other and the Demon has three bluffs), each of the bluffs drawn. */
 const NAMES = ['Ada', 'Bram', 'Cael', 'Dorn', 'Esme', 'Fenn', 'Gwen'];
@@ -30,7 +31,15 @@ const TARGET: Record<DemoName, { kind: string; page: Page }> = {
 	'recall': { kind: G.DEMON_INFO, page: 'who' },
 	'recall-page': { kind: G.DEMON_INFO, page: 'bluffs' },
 	'recall-confirm': { kind: G.DEMON_INFO, page: 'who' },
-	'st-screen': { kind: 'poisoner', page: 'pick' }
+	'st-screen': { kind: 'poisoner', page: 'pick' },
+	'twin': { kind: 'evil-twin', page: 'twin' },
+	'changed': { kind: G.TOLD, page: 'who' }
+};
+
+/** The Sects & Violets games of the last two demos: nobody here learns anything on the first night but who they are. */
+const SNV_DEMO: Partial<Record<DemoName, { characters: string[]; bluffs: string[]; evilTwin?: number }>> = {
+	'twin': { characters: ['no-dashii', 'evil-twin', 'savant', 'artist', 'sage', 'klutz', 'barber'], bluffs: ['clockmaker', 'dreamer', 'oracle'], evilTwin: 2 },
+	'changed': { characters: ['no-dashii', 'pit-hag', 'savant', 'artist', 'sage', 'klutz', 'barber'], bluffs: ['clockmaker', 'dreamer', 'oracle'] }
 };
 
 export const isDemo = (name: string): name is DemoName => Object.hasOwn(TARGET, name);
@@ -46,6 +55,25 @@ export function demoGame(name: DemoName): { events: GameEvent[]; state: GameStat
 		state = r.state;
 		events.push(...r.events);
 	};
+	const snv = SNV_DEMO[name];
+	if (snv) {
+		run({ type: 'create', names: NAMES, scriptId: 'sects-and-violets' });
+		run({ type: 'assign', characters: snv.characters, bluffs: snv.bluffs, evilTwin: snv.evilTwin, redHerring: null, allowNonstandard: true });
+		run({ type: 'begin' });
+		if (name === 'changed') {
+			// Through the first night and day; on night 2 the Pit-Hag makes the Sage (Esme) the Mutant.
+			for (let step = G.nextStep(state); step; step = G.nextStep(state)) run({ type: 'acknowledge' });
+			run({ type: 'end-night' });
+			run({ type: 'end-day' });
+			run({ type: 'choose', targets: [4], character: 'mutant' });
+		}
+		for (let guard = 0; guard < 10; guard++) {
+			const step = G.nextStep(state);
+			if (step?.kind === want.kind) return { events, state, step: step.id, page: want.page };
+			run({ type: 'acknowledge' });
+		}
+		throw new Error(`demo ${name}: no ${want.kind} step`);
+	}
 	run({ type: 'create', names: NAMES });
 	// (the Storyteller's look needs someone who chooses on the first night: a Poisoner for the Scarlet Woman)
 	const characters = name === 'st-screen' ? CHARACTERS.map((c) => (c === 'scarlet-woman' ? 'poisoner' : c)) : CHARACTERS;

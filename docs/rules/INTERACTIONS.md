@@ -12,7 +12,7 @@ test yet; **todo** = not yet modelled. Sources in `SOURCES.md` (mostly the offic
 - GEN-DIE-ONCE: a dead player cannot die again; an attack on them is no death (and no news at dawn). **sim**
 - GEN-ONCE-WASTED: a once-per-game ability used while drunk or poisoned is gone. **sim** (Slayer, Virgin)
 - GEN-DROISON-RESUME: a lasting ability stops while drunk or poisoned and resumes when sober and healthy (Tea Lady, Witch's curse). **todo** (no such ability in TB)
-- GEN-DROISON-TRIGGER: an ability triggered while drunk or poisoned is wasted for good (poisoned Sweetheart, drunk Innkeeper). **todo**
+- GEN-DROISON-TRIGGER: an ability triggered while drunk or poisoned is wasted for good (poisoned Sweetheart, drunk Innkeeper). **tested** (audit-told.test B6; bmr.test) and **sim**
 - GEN-DROISON-SEPARATE: drunk and poisoned are separate states; they never cancel out. **todo** (TB has only one source of each)
 - GEN-STATE-FOLLOWS-PLAYER: the player is drunk or poisoned, not the character; it stays through a change of character. **todo**
 - GEN-ALIGN-INDEPENDENT: alignment and character are independent; a change of one keeps the other. **todo** (TB: only Minion-to-Imp, which stays evil)
@@ -30,7 +30,7 @@ test yet; **todo** = not yet modelled. Sources in `SOURCES.md` (mostly the offic
 - GEN-OFFERS: the Storyteller is offered only true answers for a sober player, only false ones under a working Vortox, and anything well-formed for a drunk or poisoned player. **tested** (snv.test) and **sim**
 - GEN-DEMON-DEAD: good wins when the Demon dies (unless something takes over). **sim**
 - GEN-INFO-RULES-TRUE: the rules are always told truly, even to the drunk or poisoned. (Storyteller practice)
-- GEN-LEARN-OWN-CHANGE: a player told of a change to their own character or alignment learns it truly, drunk or not (not information). **todo**
+- GEN-LEARN-OWN-CHANGE: a player told of a change to their own character or alignment learns it truly, drunk or not (not information). A new Drunk, Lunatic or Marionette is shown what the Storyteller says they believe. **tested** for a change of character, with the alignment it set (changes.test) and **sim**; a change of alignment alone (the Goon) has no wake of its own.
 - GEN-MADNESS: madness is the Storyteller's judgement of whether a player tries to convince the group of something. **todo** (S&V)
 
 ## Trouble Brewing
@@ -43,7 +43,7 @@ test yet; **todo** = not yet modelled. Sources in `SOURCES.md` (mostly the offic
 - TB-CHEF-SPY: the Spy may read evil to the Chef and good to the Empath on the same night. **tested**
 - TB-EMPATH-LIVING: the Empath reads the nearest living player each way, after the Demon has killed. **sim**
 - TB-EMPATH-THREE: with three alive (Empath, Imp, Minion) the Empath learns 2. **sim**
-- TB-FT-HERRING: the red herring is one good player for the whole game, possibly the Fortune Teller themself. **tested**
+- TB-FT-HERRING: the red herring is one good player for the whole game, possibly the Fortune Teller themself; a Fortune Teller made mid-game with none gets one before the first answer. **tested** (audit-told.test B7) and **sim**
 - TB-FT-ANY: the Fortune Teller may choose anyone, dead or alive, or themself; a dead Demon still reads yes. **sim**
 - TB-FT-SW: once the Scarlet Woman becomes the Demon, the Fortune Teller reads her as the Demon. **sim**
 - TB-UNDERTAKER-DRUNK: an executed Drunk shows as the Drunk to the Undertaker. **sim**
@@ -101,7 +101,7 @@ see D3). Entries marked *(sim)* were found by the simulator.
 - BMR-GAMBLER: guess a player's character; wrong means the Gambler dies (not told why); may choose anyone, even themself.
 - BMR-EXORCIST: a chosen Demon learns who the Exorcist is and does not wake to use their ability tonight; the Zombuul's survival still works; the Pukka's earlier victim dying and the Shabaloth's regurgitation do not need the Demon to choose, but the wording does not say whether they still happen, so the Storyteller rules (the app asks; the engine never guesses); not the same player two nights running. **tested** (audit-high.test A2: Pukka, Shabaloth, Zombuul, Imp; audit-exorcist-* games)
 - BMR-GOSSIP: a definite, true, public statement means the Storyteller kills a player that night; what counts is the Gossip's state at night (drunk by day, sober at night: still kills); a Gossip who dies first kills no one.
-- BMR-COURTIER: once per game, choose a character: if in play, that player is drunk for 3 nights and 3 days from now; only while the Courtier stays sober and healthy (suspended, then resumes); a drunk Courtier wastes it; one copy only if duplicated.
+- BMR-COURTIER: once per game, choose a character: if in play, that player is drunk for 3 nights and 3 days from now; only while the Courtier stays sober and healthy (suspended, then resumes); a drunk Courtier wastes it; one copy only if duplicated (the Storyteller chooses which).
 - BMR-PROFESSOR: once per game, a dead Townsfolk is resurrected (regains abilities, even once-per-game; first-night ones act at once); a non-Townsfolk choice wastes it; must choose a dead player.
 - BMR-MINSTREL: a Minion dying by execution makes every other player (not Travellers) drunk until dusk tomorrow; not if the Minion was already dead or survived, nor if the Minstrel is drunk or poisoned.
 - BMR-TEA-LADY: if both alive neighbours are good, they cannot die (any cause, execution included) except the Assassin; updated continuously (an alignment change or a death changes who is protected).
@@ -141,27 +141,27 @@ Where the engine models a ruling more simply than the full rule, it says **appro
 - SNV-ORACLE: how many dead players are evil (alignment, not type).
 - SNV-SAVANT / SNV-ARTIST: Storyteller statements by day (outside the engine; logged as notes).
 - SNV-SEAMSTRESS: once per game, two players (not themself): same alignment?
-- SNV-PHILOSOPHER: once per game, gain a good character's ability; if that character is in play, its player is drunk while the Philosopher keeps the ability.
+- SNV-PHILOSOPHER: once per game, gain a good character's ability; if that character is in play, its player is drunk while the Philosopher keeps the ability (with two holders, the Storyteller chooses which).
 - SNV-JUGGLER: first day, up to five public guesses; that night, how many were right (their state at night decides).
 - SNV-SAGE: killed by the Demon: learns two players, one the Demon that killed them.
-- SNV-SWEETHEART: when they die, one player is drunk for the rest of the game (works while dead).
+- SNV-SWEETHEART: when they die, one player is drunk for the rest of the game (works while dead); a Sweetheart drunk or poisoned at the moment of death makes no one drunk, now or later.
 - SNV-KLUTZ: on learning they died, publicly chooses an alive player: if evil, their team loses.
 - SNV-BARBER: if they died today or tonight, the Demon may swap two players' characters (not another Demon); alignments stay.
 - SNV-MUTANT / SNV-CERENOVUS: madness: the Storyteller may execute them (even at night, after the first night; counts as the execution of the day just ended, so a day that already had its execution cannot have a second one; the room is told at dawn).
 - SNV-WITCH: the cursed player dies if they nominate tomorrow (the nomination still stands); with three alive the Witch loses the ability.
 - SNV-PIT-HAG: change a player to a character not in play; making a Demon makes tonight's deaths arbitrary.
-- SNV-EVIL-TWIN: twins know each other; the good twin executed: evil wins; good cannot win while both live.
+- SNV-EVIL-TWIN: twins know each other; the good twin executed: evil wins; good cannot win while both live. Each twin is shown the other (name, and character unless the Storyteller chooses names only; the same for both); an Evil Twin made mid-game gets a twin the Storyteller names. **tested** (twins.test) and **sim**
 - SNV-NO-DASHII: its nearest Townsfolk each way are poisoned (dead or alive), recomputed when things change.
 - SNV-VIGORMORTIS: Minions it kills keep their ability and poison a neighbouring Townsfolk; [-1 Outsider].
 - SNV-VORTOX: Townsfolk information must be false (drunk or poisoned too); a day with no execution: evil wins.
 - SNV-FANG-GU: the first Outsider it kills becomes an evil Fang Gu and the old one dies instead; [+1 Outsider].
 - SNV-MODEL-PHILOSOPHER **approx.**: the Philosopher is modelled as becoming the chosen character (they act as it from now on, waking tonight if its place is still to come); the real holder is drunk while the Philosopher keeps it.
 - SNV-MODEL-BARBER **approx.**: the swap may not include any Demon (the card allows the Demon itself; not modelled yet); alignments stay.
-- SNV-MODEL-PIT-HAG **approx.**: a player turned into a Demon becomes evil and is told; the old Demon stays (two Demons until one dies); "arbitrary deaths" is the Storyteller's kill button that night. A changed player acts as the new character tonight only if its place is still to come.
+- SNV-MODEL-PIT-HAG **approx.**: a player turned into a Demon becomes evil and is told; the old Demon stays (two Demons until one dies); "arbitrary deaths" is the Storyteller's kill button that night. A changed player acts as the new character tonight only if its place is still to come, and is told what they now are (GEN-LEARN-OWN-CHANGE).
 - SNV-FANG-GU-PROTECTED: the jump is a kill that must work: an Outsider the Monk, the Innkeeper, the Tea Lady or the Sailor protects does not die, so they do not become the Fang Gu, the Fang Gu does not die, and the jump stays available (official wiki; no Storyteller choice). Droisoned protectors protect no one.
 - SNV-MODEL-MATHEMATICIAN **approx.**: the number is the Storyteller's judgment; the engine accepts any count (also with the Vortox).
 - SNV-MODEL-SAVANT-ARTIST: by day, outside the engine (notes in the log).
-- SNV-MODEL-SWEETHEART **approx.**: the drunk player is chosen at the Sweetheart's place in the next night (or tonight), not at the moment of death.
+- SNV-MODEL-SWEETHEART **approx.**: the drunk player is chosen at the Sweetheart's place in the next night (or tonight), not at the moment of death; whether the ability works at all is judged at the moment of death.
 - SNV-TRAVELLERS: Barista (sober and healthy, or acts twice), Harlot, Butcher (a second execution), Bone Collector, Deviant.
 
 ## Jinxes

@@ -25,12 +25,12 @@ Ability wording is our own paraphrase and the Storyteller decides open choices, 
 | A6 | Medium | Madness executions only by day; doc says "even at night" [run] **Fixed, 92af3f1, fa70f5c** |
 | A7 | Medium | Bone Collector does not restore used once-per-game abilities (doc says it does) [read] **Fixed, 92af3f1** |
 | B1 | Medium | Alignment checks ignore Spy/Recluse registration (Tea Lady, Pacifist, Moonchild, Klutz, Mastermind day, Gambler, Exorcist, Snake Charmer) [read, verify] |
-| B2 | Medium | Courtier and Philosopher take the first copy of a duplicated character instead of asking [read] |
-| B3 | Medium | A changed player is not told after night 1; no belief asked for a new Drunk/Lunatic/Marionette [read] |
+| B2 | Medium | Courtier and Philosopher take the first copy of a duplicated character instead of asking [read] **Fixed, daf1457** |
+| B3 | Medium | A changed player is not told after night 1; no belief asked for a new Drunk/Lunatic/Marionette [read] **Fixed, 402684d** |
 | B4 | Medium | Character changes keep alignment, `adjust` recomputes it; Pit-Hag never asks [read, verify] |
-| B5 | Medium | Evil Twin: no step lets the twins learn each other [read] |
-| B6 | Medium | Sweetheart's drunkenness ignores a poisoned/drunk Sweetheart [read] |
-| B7 | Medium | Red herring not asked when a Fortune Teller is made mid-game [read] |
+| B5 | Medium | Evil Twin: no step lets the twins learn each other [read] **Fixed, 6c5dddd** |
+| B6 | Medium | Sweetheart's drunkenness ignores a poisoned/drunk Sweetheart [read] **Fixed, daf1457** |
+| B7 | Medium | Red herring not asked when a Fortune Teller is made mid-game [read] **Fixed, daf1457** |
 | B8 | Low-Med | Exile threshold is not in the docs; engine uses half of the living [verify] |
 | B9 | Low-Med | Assassin skips the Mayor's bounce (and the Fool); PROGRESS says the bounce applies to any night kill [verify] |
 | C1-C9 | Low | Smaller engine gaps (Clockmaker, Sage, Dreamer, Chambermaid, Doomsayer, Mayor count, announcements, bluffs, Fang Gu) |
@@ -95,12 +95,14 @@ could register as evil/Demon, or a Spy who could register as good, never prompts
 
 **B2. Duplicates [read].** BMR-COURTIER says one copy only if a character is duplicated (the Storyteller's choice).
 `engine.ts:614` uses the first seat with that character; the Philosopher does the same (`engine.ts:660`).
+**Fixed (grim-050, commit daf1457):** with two or more holders (dead ones too) the command is refused with the decision `drunk` until the Storyteller says which; a drunk or poisoned chooser raises no question. Tests: audit-told.test.ts, tests/regressions/audit-duplicate-courtier-1.json.
 
 **B3. GEN-LEARN-OWN-CHANGE (todo in doc) [read].** `night.ts:150-155` shows a changed player their new character only on
 night 1. After that a Pit-Hag target, a Barber swap, a Philosopher, and the old Demon turned Snake Charmer (poisoned, good) get no
 wake. Only the new Demon is told. Also `changeCharacter` (`engine.ts:1036`) sets `believes = character`, so the Pit-Hag
 or Barber making or swapping with a Drunk, Lunatic or Marionette never asks what they should believe (`assign` and
 `adjust` do ask for the Drunk).
+**Fixed (grim-052, commit 402684d):** a change to what a player knows of themself leaves news for them (`GameState.news`), told on their own later wake that night or on a `told` wake made for it (changed by day: the coming night); on night 1, a player who has already woken is told too. A new Demon keeps its own step; one who chose their own change (the Philosopher, a Pit-Hag on themself) is not woken for it. A new Drunk, Lunatic or Marionette believes what the Storyteller says (decision `believes`, also by hand), and only that is shown. A team is stated only where the change set it, never to those three. Their card waits for the wake. Alignment rules are unchanged (B4). Tests: changes.test.ts, tests/regressions/audit-changed-*.json.
 
 **B4. GEN-ALIGN-INDEPENDENT (todo in doc) [read, verify].** `character-changed` (`state.ts:124`) keeps alignment; only
 `became-demon` forces evil; `adjusted` with a character recomputes alignment from the team (`state.ts:203-206`). So a Pit-Hag
@@ -110,12 +112,15 @@ Storyteller. The Barber's "alignments stay" is stated in the doc and correct.
 **B5. SNV-EVIL-TWIN [read].** Doc: the twins know each other. The Evil Twin's night step is a bare acknowledge
 (`engine.ts:444-451` has no branch), the good twin has no step, and nothing displays the other twin. The twin link is only an
 effect. The ability text in `sects-and-violets.ts` ("a good player of the opposite team") is also garbled.
+**Fixed (grim-051, commit 6c5dddd):** each twin's wake carries a page naming the other (with their character, or the name alone if the Storyteller says so, the same for both), on night 1 and when a pairing is made mid-game, where the Storyteller names the good twin; "Remind me" keeps it; a pairing ends when its Evil Twin is something else. The text is reworded. The docs do not say whether characters are shown: asked of the user. Tests: twins.test.ts, tests/regressions/audit-evil-twin-made-1.json.
 
 **B6. GEN-DROISON-TRIGGER (todo in doc) [read].** The Sweetheart case (`engine.ts:676-681`) only checks the character, not
 whether the Sweetheart was drunk or poisoned when they died. Same family: a droisoned Klutz is handled, a droisoned Sweetheart is not.
+**Fixed (grim-050, commit daf1457):** judged at the moment of death, however they die; the step never appears and nothing brings it back (the Bone Collector neither). Tests: audit-told.test.ts, tests/regressions/audit-sweetheart-poisoned-1.json.
 
 **B7. Red herring mid-game [read].** It is asked in `assign` only. A Fortune Teller made by the Pit-Hag, Philosopher or Barber
 has none, so `fortuneAnswers` can never answer "yes" through it, and nothing prompts for `set-red-herring`.
+**Fixed (grim-050, commit daf1457):** a real Fortune Teller with no red herring cannot be answered until the Storyteller chooses one (decision `redHerring`; asked before any answer is offered). A herring already set is kept. Tests: audit-told.test.ts, tests/regressions/audit-red-herring-made-1.json.
 
 **B8. Exile threshold [verify].** `engine.ts:1331`: `ceil(living/2)` supporters (the dead may support, so the count can exceed
 it). INTERACTIONS (TRAV-EXILE) gives no threshold. Please check the wiki: I believe the official count is over all players,
