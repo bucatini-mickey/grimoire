@@ -1515,7 +1515,8 @@ export class Checker {
 					let place = want.kind === NEW_DEMON && madeNow ? this.sheetAt : sheetPlace(want.kind, n.n === 1, madeNow);
 					// Back from the dead with a first-night ability: it acts just after the Professor.
 					const revivedAt = OTHER_SHEET.indexOf('professor') + 0.25;
-					if (want.seat !== null && n.revived.includes(want.seat) && place < revivedAt) place = revivedAt;
+					// (but being told they are the new Demon still comes straight after what made them: a Scarlet Woman the Shabaloth brings back as it dies)
+					if (want.seat !== null && want.kind !== NEW_DEMON && n.revived.includes(want.seat) && place < revivedAt) place = revivedAt;
 					// Back with a first-night ability (the Grandmother): it acts at once, just after the Professor.
 					const firstOnly = getScript(b.scriptId).characters.find((c) => c.id === want.kind)?.otherNight === null;
 					if (want.seat !== null && n.revived.includes(want.seat) && firstOnly) place = revivedAt;

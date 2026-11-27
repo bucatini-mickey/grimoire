@@ -1,0 +1,161 @@
+{
+ "rule": "official-night-order",
+ "detail": "assassin woke out of the sheet's order on night 3",
+ "seed": 22584,
+ "commands": [
+  {
+   "type": "create",
+   "names": [
+    "Ada",
+    "Bram",
+    "Cael",
+    "Dorn",
+    "Esme",
+    "Fenn",
+    "Gwen",
+    "Hal",
+    "Isolde",
+    "Jory",
+    "Kit",
+    "Lior"
+   ],
+   "scriptId": "custom:tea-lady,sage,sailor,dreamer,empath,clockmaker,chef,juggler,chambermaid,oracle,virgin,drunk,moonchild,sweetheart,klutz,goon,barber,evil-twin,scarlet-woman,assassin,baron,mastermind,shabaloth,vigormortis"
+  },
+  {
+   "type": "assign",
+   "characters": [
+    "tea-lady",
+    "virgin",
+    "oracle",
+    "scarlet-woman",
+    "chef",
+    "sweetheart",
+    "klutz",
+    "assassin",
+    "chambermaid",
+    "juggler",
+    "shabaloth",
+    "empath"
+   ],
+   "redHerring": null,
+   "bluffs": [
+    "barber",
+    "sage",
+    "dreamer"
+   ]
+  },
+  {
+   "type": "begin"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "number",
+    "value": 0
+   }
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "number",
+    "value": 1
+   }
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "woke",
+    "players": [
+     2,
+     5
+    ],
+    "value": 0
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  },
+  {
+   "type": "end-day"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    3,
+    2
+   ]
+  },
+  {
+   "type": "choose",
+   "none": true
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "number",
+    "value": 1
+   }
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "woke",
+    "players": [
+     4,
+     1
+    ],
+    "value": 0
+   }
+  },
+  {
+   "type": "end-night"
+  },
+  {
+   "type": "end-day"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    10,
+    4
+   ],
+   "regurgitate": 3
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    1
+   ]
+  }
+ ]
+}
