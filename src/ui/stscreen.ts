@@ -3,12 +3,14 @@
  * pages (wakepages.ts), the page, buttons and ticks as their phone has them, headed with whose they are.
  * It is for looking only: no button on their page does anything here.
  */
-import { blank, btn, navRow, row, txt, wrap } from './ascii.ts';
+import { btn, row, txt, wrap } from './ascii.ts';
 import type { Row } from './ascii.ts';
 import { shownNow } from '../net/stview.ts';
 import type { StView } from '../net/stview.ts';
 import type { SeatId } from '../core/index.ts';
-import { CARD_INNER, cardButtons, wakeRows } from './wakepages.ts';
+import { CARD_INNER, wakeRows } from './wakepages.ts';
+import { beside, voiceHead } from './cardvoice.ts';
+import type { CardVoice } from './cardvoice.ts';
 import type { Page } from './wakepages.ts';
 
 const PAGE_LABEL: Record<Page, string> = {
@@ -24,6 +26,8 @@ export interface StScreenDeps {
 	close(): void;
 	/** Their phone has dropped: what is shown is the last it said. */
 	away: boolean;
+	/** The village's voice, as it is towards this player (null: no village, as in the demo). */
+	voice: CardVoice | null;
 }
 
 const nothing = () => {};
@@ -37,14 +41,13 @@ export function stScreenRows(view: StView, d: StScreenDeps): Row[] {
 		trail: { back: page === 'who' ? null : nothing, made }
 	});
 	return [
+		// (the way back and Talk or Mute stay at the head of every leaf)
+		voiceHead(d.voice, beside(d.name(view.seat)), btn('‹ Back to the village', d.close, { style: 'quiet' })),
 		illum,
-		navRow('Back to the village', d.close),
 		// (the page is named here too, so a long page starts again at its head when theirs turns)
 		row(txt(`    ${d.name(view.seat)}’s screen: ${PAGE_LABEL[page]}`, 'rubric')),
 		...note('Look only: nothing here acts for them.'),
 		...(d.away ? note('Their phone is away: this is the last page it showed.', 'evil') : []),
-		...theirs,
-		blank(),
-		...cardButtons([btn('Back to the village', d.close, { style: 'quiet' })])
+		...theirs
 	];
 }

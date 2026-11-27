@@ -1159,6 +1159,8 @@ export function cornerButton(b: Button): Row {
 const pinned = (r: Row, y: number, bottom: number) => (r.cls === 'foot' ? Math.max(y, bottom - lineH(r)) : y);
 /** The height of a page's pinned foot row, if it has one. */
 const footH = (rows: Row[]) => (rows.length && rows[rows.length - 1].cls === 'foot' ? lineH(rows[rows.length - 1]) : 0);
+/** The height of a first row kept at the head of every leaf of a long page (cls 'keep': a night page's Talk or Mute). */
+const keepH = (rows: Row[]) => (rows.length && rows[0].cls === 'keep' ? lineH(rows[0]) : 0);
 
 /** Buttons in the middle of the line, so the way on is plain to see. */
 export function centredButtons(buttons: Button[], width = COLS, gap = 2): Row[] {
@@ -1379,14 +1381,14 @@ const inFrame = (r: Row | undefined) => !!r?.cls?.includes('frame-mid');
  * a long one runs on to the next page, closed by a rule at the foot of one
  * and reopened at the head of the next, so no page is left half empty.
  */
-function paginate(rows: Row[], avail: number, leaves = false): { from: number; to: number }[] {
+export function paginate(rows: Row[], avail: number, leaves = false): { from: number; to: number }[] {
 	const pages: { from: number; to: number }[] = [];
 	let from = 0, used = 0;
 	for (let i = 0; i < rows.length; i++) {
 		const r = rows[i], h = lineH(r);
 		// The right-hand leaf starts here (on the open book only).
 		if (r.cls === 'leaf-break') {
-			if (leaves && pages.length % 2 === 0) { pages.push({ from, to: i }); from = i + 1; used = 0; }
+			if (leaves && pages.length % 2 === 0) { pages.push({ from, to: i }); from = i + 1; used = keepH(rows); }
 			continue;
 		}
 		let need = h + (inFrame(r) ? 1 : 0);
@@ -1399,7 +1401,7 @@ function paginate(rows: Row[], avail: number, leaves = false): { from: number; t
 		if (used > 0 && used + need > avail) {
 			pages.push({ from, to: i });
 			from = i;
-			used = inFrame(r) ? 1 : 0;
+			used = keepH(rows) + (inFrame(r) ? 1 : 0);
 		}
 		used += h;
 	}
@@ -1426,9 +1428,11 @@ function drawLayer(g: Grid, key: unknown, ink: (t: Tone | undefined) => number, 
 	if (sheet) {
 		let h = 0;
 		for (let i = p.from; i < p.to; i++) h += lineH(L.rows[i]);
+		if (p.from > 0) h += keepH(L.rows);
 		g.fill({ x: Math.max(0, x0 - 1), y: 0, w: Math.min(g.cols, L.width + 2), h: Math.min(g.rows, h + 2) }, ' ', 4, 0);
 		if (pages.length > 1) g.fill({ x: 0, y: g.rows - barH, w: g.cols, h: barH }, ' ', 4, 0);
 	}
+	if (p.from > 0 && keepH(L.rows)) { drawRow(g, L.rows[0], x0, y, L.width, keepH(L.rows), ink); y += keepH(L.rows); }
 	// A panel carried over from the page before: its rule again, its title marked as continued.
 	if (inFrame(L.rows[p.from])) {
 		let k = p.from;
@@ -1482,6 +1486,7 @@ function drawSpread(g: Grid, key: unknown, L: Layer, pages: { from: number; to: 
 		if (!p) continue;
 		const x0 = leafText({ x: left ? 0 : half, w: left ? half : g.cols - half, mirror: left }, L.width);
 		let y = top;
+		if (p.from > 0 && keepH(L.rows)) { drawRow(g, L.rows[0], x0, y, L.width, keepH(L.rows), ink); y += keepH(L.rows); }
 		if (inFrame(L.rows[p.from])) {
 			let k = p.from;
 			while (k > 0 && L.rows[k].cls !== 'frame-top') k--;
@@ -2133,7 +2138,7 @@ function frame(g: Grid) {
 		if (total > g.rows - off) {
 			const pages = paginate(top.rows, g.rows - off - 3 - (isBook() ? 2 : 0));
 			const p = pages[Math.max(0, Math.min(top.page, pages.length - 1))];
-			used = off + (inFrame(top.rows[p.from]) ? 1 : 0);
+			used = off + (inFrame(top.rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(top.rows) : 0);
 			for (let i = p.from; i < p.to; i++) used += lineH(top.rows[i]);
 			reserve = 3 + (isBook() ? 2 : 0);
 		}
@@ -2143,7 +2148,7 @@ function frame(g: Grid) {
 			// the left, and the right faces it with its pictures alone.
 			const pages = total > g.rows - off ? paginate(top.rows, g.rows - off - 5) : null;
 			const pl = pages ? Math.max(0, Math.min(top.page, pages.length - 1)) & ~1 : 0;
-			const usedOf = (p?: { from: number; to: number }) => { if (!p) return 0; let u = off + (inFrame(top.rows[p.from]) ? 1 : 0); for (let i = p.from; i < p.to; i++) u += lineH(top.rows[i]); return u; };
+			const usedOf = (p?: { from: number; to: number }) => { if (!p) return 0; let u = off + (inFrame(top.rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(top.rows) : 0); for (let i = p.from; i < p.to; i++) u += lineH(top.rows[i]); return u; };
 			const r = pages ? 5 : 0;
 			ground(g, top.width, used, reserve, top.sig, [
 				{ x: 0, w: half, mirror: true, used: pages ? usedOf(pages[pl]) : used, reserve: pages ? r : reserve, seed: top.sig + '<' },

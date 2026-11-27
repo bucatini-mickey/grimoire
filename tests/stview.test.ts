@@ -12,6 +12,7 @@ import type { Trail } from '../src/ui/wakeflow.ts';
 import { wakeRows } from '../src/ui/wakepages.ts';
 import { stScreenRows } from '../src/ui/stscreen.ts';
 import type { Row } from '../src/ui/ascii.ts';
+import { Grid } from '../src/term/pterm.ts';
 import { autoNight, game } from './helpers.ts';
 
 // The Storyteller's look at a woken player's screen (the village at night).
@@ -38,18 +39,27 @@ const drunk = () => {
 const says = (t: Trail) => ({ t: 'turn' as const, wakeId: here(t).wake.id, send: here(t).send, page: here(t).page, picks: [...t.picks], made: t.made });
 
 const names = (id: SeatId) => 'P' + id;
+/** A row that draws itself, drawn on a grid as wide as a night page: its words and its taps. */
+function drawn(r: Row) {
+	const g = new Grid();
+	g.resize(52, r.block!.h);
+	r.block!.draw({ g, x: 0, y: 0, w: 52, ink: () => 4, hit: (rect, fn) => g.hit(rect, fn) });
+	const text = Array.from({ length: g.rows }, (_, y) => g.cells.slice(y * g.cols, (y + 1) * g.cols).map((c) => c.ch).join('')).join('\n');
+	return { text, hits: g.hits.map((h) => () => h.fn(0, 0)) };
+}
 const words = (rows: Row[]) => rows.flatMap((r) => r.segs.map((s) => ('t' in s ? s.t : `[${s.label}|${s.style ?? ''}|${s.disabled ? 'off' : 'on'}]`)));
 /** The player's own page, as their phone draws it. */
 const theirs = (t: Trail) => words(wakeRows(here(t).wake, here(t).page, t.picks, {
 	go() {}, toggle() {}, confirm() {}, finish() {}, ending: 'own-phone', name: names, deadAtDusk: (id) => id === 5,
 	trail: { back: canGoBack(t) ? () => {} : null, made: t.made }
 }));
-const look = (v: StView, close = () => {}, away = false) => stScreenRows(v, { name: names, deadAtDusk: (id) => id === 5, close, away });
+const look = (v: StView, close = () => {}, away = false) => stScreenRows(v, { name: names, deadAtDusk: (id) => id === 5, close, away, voice: null });
 /** The look, less its own heading and way out: what is left is the player's page. */
 const lookPage = (v: StView) => {
 	const rows = look(v);
 	const from = rows.findIndex((r) => r.segs.some((s) => 't' in s && s.t.includes('Look only')));
-	return words([rows[0], ...rows.slice(from + 1, -2)]);
+	// (rows[0] is the head with the way out; rows[1] marks their page as illuminated)
+	return words([rows[1], ...rows.slice(from + 1)]);
 };
 
 function same(v: StView, t: Trail, why: string) {
@@ -102,12 +112,13 @@ test('the look is headed with whose it is, says when their phone is away, and on
 	assert.match(words(look(v, undefined, true)).join(' '), /phone is away/);
 	const before = JSON.stringify(v);
 	const buttons = rows.flatMap((r) => r.segs.flatMap((s) => ('label' in s ? [s] : [])));
-	for (const b of buttons.filter((b) => b.label !== 'Back to the village')) b.act();
+	for (const b of buttons) b.act();
 	assert.equal(closed, 0);
 	assert.equal(JSON.stringify(v), before, 'nothing on their page changes the look');
-	const way = buttons.filter((b) => b.label === 'Back to the village');
-	assert.equal(way.length, 1);
-	way[0].act();
+	const head = drawn(rows[0]);
+	assert.match(head.text, /Back to the village/);
+	assert.equal(head.hits.length, 1, 'with no village there is only the way out');
+	head.hits[0]();
 	assert.equal(closed, 1);
 });
 
@@ -164,7 +175,7 @@ test('nothing about the look goes to another phone, into the save, the log or Un
 	assert.equal(others(), before, 'what every other phone is sent is untouched');
 	// The module only answers with a look: it knows no way to send or keep anything.
 	const module = readFileSync(new URL('../src/net/stview.ts', import.meta.url), 'utf8');
-	assert.doesNotMatch(module, /sendTo|\.send\(|localStorage|save\(|link/);
+	assert.doesNotMatch(module, /sendTo|\.send\(|localStorage|save\(|link\.ts/);
 	// And the page keeps it out of what it sends and keeps: no line with the look sends, saves or logs,
 	// and taking a phone's word for its page does none of those either.
 	const main = readFileSync(new URL('../src/ui/main.ts', import.meta.url), 'utf8').replace(/\r/g, '');

@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { parseBlueprint } from '../src/town/blueprint.ts';
 import { makeTown, loudness, perceives, sameRoom, visitedBy, walkable } from '../src/town/map.ts';
 import type { Phase, Town, Walker } from '../src/town/map.ts';
+import { holds, moveOn, sent } from '../src/net/stview.ts';
+import type { Wake } from '../src/net/views.ts';
 
 const town = makeTown(parseBlueprint(readFileSync(new URL('../town/village.tbp', import.meta.url), 'utf8')));
 
@@ -125,4 +127,43 @@ test('day, dusk and circle: everyone is seen, and housemates still hear each oth
 	}
 	assert.equal(loudness(town, players[0], players[1], 'day'), 1);
 	assert.equal(loudness(town, players[1], st, 'day'), 1);
+});
+
+// ---- staying beside a player who is still reading ---------------------------------------------
+
+const pages = (id: string, info?: boolean): Wake => ({ id, seat: 0, role: 'empath', sections: [], ...(info ? { info: [] } : {}) });
+const reading = sent(null, 0, pages('1:empath:0'), 'a');
+const nextWake = { wakeId: '1:chef:1', seat: 1 };
+
+test('the Storyteller stays beside a player still reading once the night moves on, and a housemate next to wake hears nothing until they go', () => {
+	const { players, st, all } = household(2);
+	// Seat 0 (p0) has confirmed; the step is now their housemate's.
+	assert.ok(holds(reading, nextWake, true));
+	// Held: the visit is still p0's, so the one next to wake hears and sees nothing of it.
+	assert.equal(loudness(town, players[0], st, 'night'), 1);
+	assert.equal(loudness(town, players[1], st, 'night'), 0);
+	assert.deepEqual(sees(town, players[1], all, 'night'), []);
+	// Moved on: the hold is over, and the visit (village.ts visit) swaps who hears.
+	assert.ok(!holds(moveOn(reading), nextWake, true));
+	st.visiting = 'p1';
+	assert.equal(loudness(town, players[1], st, 'night'), 1);
+	assert.equal(loudness(town, players[0], st, 'night'), 0);
+});
+
+test('nothing keeps the Storyteller: no pages, a dropped phone, their own step, or having moved on', () => {
+	assert.ok(!holds(null, nextWake, true), 'no pages open: closed, taken back, or a player without a phone');
+	assert.ok(!holds(reading, nextWake, false), 'their phone has dropped');
+	assert.ok(!holds(reading, { wakeId: '1:empath:0', seat: 0 }, true), 'the step is still theirs: already beside them');
+	assert.ok(!holds(reading, { wakeId: '1:ravenkeeper:0', seat: 0 }, true), 'the next to wake is them again');
+	const gone = moveOn(reading);
+	assert.ok(!holds(gone, nextWake, true) && !holds(gone, { wakeId: '1:monk:2', seat: 2 }, true), 'once moved on, not held again');
+	assert.equal(moveOn(gone), gone);
+});
+
+test('a group step and dawn are waited for too, and new pages to the same player begin a new stay', () => {
+	assert.ok(holds(reading, { wakeId: '1:minion-info', seat: null }, true));
+	assert.ok(holds(reading, { wakeId: null, seat: null }, true), 'only dawn is left: said, with Start the day still offered');
+	const gone = moveOn(reading);
+	assert.ok(holds(sent(gone, 0, pages('1:empath:0', true), 'b'), nextWake, true), 'their answer sent: with them again');
+	assert.ok(holds(sent(gone, 0, pages('1:empath:0'), 'b'), nextWake, true));
 });

@@ -19,14 +19,16 @@ export interface StView {
 	sends: { send: string; wake: Wake }[];
 	/** Where their phone is: the page, the sending it is drawn from, who is ticked, and whether that is confirmed. */
 	at: { send: string; page: Page; picks: SeatId[]; made: boolean };
+	/** The Storyteller has gone on from them while these pages were still open. */
+	movedOn: boolean;
 }
 
 /** Pages have gone to a player: the answer to their choice joins the look at that wake; anything else begins one. */
 export function sent(prev: StView | null, seat: SeatId, wake: Wake, send: string): StView {
 	if (prev && prev.seat === seat && prev.wakeId === wake.id && wake.info) {
-		return { ...prev, sends: [...prev.sends, { send, wake }], at: { ...prev.at, send, page: 'info' } };
+		return { ...prev, sends: [...prev.sends, { send, wake }], at: { ...prev.at, send, page: 'info' }, movedOn: false };
 	}
-	return { seat, wakeId: wake.id, sends: [{ send, wake }], at: { send, page: 'who', picks: [], made: false } };
+	return { seat, wakeId: wake.id, sends: [{ send, wake }], at: { send, page: 'who', picks: [], made: false }, movedOn: false };
 }
 
 /** The pages one sending of a wake can be on. */
@@ -63,6 +65,19 @@ export function shownNow(view: StView): { wake: Wake; page: Page; picks: SeatId[
 	const s = view.sends.find((x) => x.send === view.at.send) ?? view.sends[view.sends.length - 1];
 	return { wake: s.wake, page: view.at.page, picks: view.at.picks, made: view.at.made };
 }
+
+/**
+ * Should the Storyteller stay beside this reader rather than go on? `next` is the night's step now (a null wake
+ * id: only dawn is left). Yes while their pages are open and their phone is there (`linked`), once the night has
+ * moved to someone else, until the Storyteller moves on. While the step is still theirs there is nothing to hold
+ * back, and a dropped phone never keeps anyone waiting.
+ */
+export function holds(view: StView | null, next: { wakeId: string | null; seat: SeatId | null }, linked: boolean): view is StView {
+	return !!view && !view.movedOn && linked && next.wakeId !== view.wakeId && next.seat !== view.seat;
+}
+
+/** The Storyteller goes on: said once, it stays said (until pages are sent to this reader again). */
+export const moveOn = (view: StView): StView => (view.movedOn ? view : { ...view, movedOn: true });
 
 /** Pages sent in an earlier night (or before day broke) are no longer being looked at. */
 export const ofNight = (view: StView, night: number | null): boolean => night !== null && view.wakeId.startsWith(night + ':');

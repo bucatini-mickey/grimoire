@@ -30,6 +30,8 @@ import * as T from './timer.ts';
 import * as V from '../net/views.ts';
 import * as SV from '../net/stview.ts';
 import { stScreenRows } from './stscreen.ts';
+import { voiceKey } from './cardvoice.ts';
+import type { CardVoice } from './cardvoice.ts';
 import * as H from '../net/history.ts';
 import * as NB from '../net/notebook.ts';
 import { announce } from '../net/announce.ts';
@@ -1888,8 +1890,29 @@ function watchRows(): Row[] {
 		name,
 		deadAtDusk: (id) => !(view.seats.find((s) => s.id === id)?.alive ?? true),
 		close: () => { ui.watching = false; render(); },
-		away: !demoOnly && !peerOfSeat(ui.shown!.seat)
+		away: !demoOnly && !peerOfSeat(ui.shown!.seat),
+		voice: watchVoice()
 	});
+}
+
+/** The village's voice towards the player whose screen is looked at. */
+function watchVoice(): CardVoice | null {
+	const peer = ui.shown ? peerOfSeat(ui.shown.seat) : null;
+	return village?.voice(peer ?? undefined) ?? null;
+}
+/** How the look's voice line read when last drawn: the page is drawn again when that changes. */
+let voiceDrawn = '';
+
+/** The night has gone on to someone else while a player still reads, and the Storyteller is staying beside them. */
+function stayingWith(): boolean {
+	const step = state.phase.kind === 'night' ? G.nextStep(state) : null;
+	return SV.holds(ui.shown, { wakeId: step ? wakeIdOf(step) : null, seat: step?.seat ?? null }, !!ui.shown && !!peerOfSeat(ui.shown.seat));
+}
+
+/** On to the next wake: their pages stay open on their own phone. */
+function moveOnFromReader() {
+	if (ui.shown) ui.shown = SV.moveOn(ui.shown);
+	render();
 }
 
 /** The id a step's wake carries. */
@@ -3000,6 +3023,15 @@ function villageActions(): StActions | null {
 	if (!a || !ui.shown) return a;
 	// (before the way into the grimoire, which stays last; the main thing to do while only waiting for them)
 	const see: Extra = { label: `See ${name(ui.shown.seat)}’s screen`, primary: !a.buttons.some((b) => b.primary), act: () => { ui.watching = true; render(); } };
+	if (!ui.decision && stayingWith()) {
+		// Beside the one still reading: who it is, and the way on.
+		const reading = name(ui.shown.seat);
+		const grim: Extra = { label: 'Grimoire', act: () => openDrawer('actions') };
+		const step = G.nextStep(state);
+		// (with only dawn left, the way on is to start the day)
+		const on: Extra = !step ? a.buttons[0] : { label: step.seat === null ? 'Move on' : `Move on to ${name(step.seat)}`, primary: true, act: moveOnFromReader };
+		return { text: `${reading} is still reading.${step ? '' : ' Dawn is next.'}`, buttons: [on, { ...see, primary: false }, grim] };
+	}
 	const at = a.buttons.findIndex((b) => b.label === 'Grimoire');
 	const buttons = [...a.buttons];
 	buttons.splice(at < 0 ? buttons.length : at, 0, see);
@@ -3457,10 +3489,14 @@ function syncVillage() {
 		// round the market cross at dusk; nominations, votes and the end are there too.
 		village.phase(p.kind === 'night' ? 'night' : p.kind === 'over' || (p.kind === 'day' && state.day?.stage === 'nominations') ? 'circle' : p.kind === 'setup' ? 'dusk' : 'day');
 	}
-	// At night the Storyteller goes to whoever wakes next.
+	// At night the Storyteller goes to whoever wakes next, but stays beside a player still reading their pages
+	// until they close them or the Storyteller moves on (a dropped phone holds no one).
 	const step = p.kind === 'night' ? G.nextStep(state) : null;
 	const wakeKey = step ? `${state.phase.kind === 'night' ? state.phase.n : 0}:${step.id}` : '';
-	if (wakeKey && wakeKey !== visitedWake) {
+	const staying = stayingWith();
+	// (once past them, by their drop or the Storyteller's word, they are not waited for again)
+	if (!staying && ui.shown && wakeKey !== ui.shown.wakeId) ui.shown = SV.moveOn(ui.shown);
+	if (!staying && wakeKey && wakeKey !== visitedWake) {
 		const phone = step!.seat !== null ? peerOfSeat(step!.seat) : null;
 		if (phone) { visitedWake = wakeKey; village.visit(phone); }
 	}
@@ -3724,6 +3760,8 @@ function tick() {
 		}
 	}
 	if (running && moved) redraw();
+	// (the look's Talk or Mute and its line follow the village's voice)
+	if (ui.watching && ui.shown && voiceKey(watchVoice()) !== voiceDrawn) { voiceDrawn = voiceKey(watchVoice()); render(); }
 }
 /** The clocks, drawn into the cells as they are laid out. */
 const dynamicText = (d: Record<string, string>): string | null => {

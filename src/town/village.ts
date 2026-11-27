@@ -29,6 +29,7 @@ import { figureRows } from '../ui/figure.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
 import { barCols, setTownBig, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, taskbar } from '../ui/ascii.ts';
 import type { Button, Row, TaskbarSlots } from '../ui/ascii.ts';
+import type { CardVoice } from '../ui/cardvoice.ts';
 import type { Grid } from '../term/pterm.ts';
 import { hostRoom, joinRoom, newRoomCode } from '../net/link.ts';
 import type { LinkStatus } from '../net/link.ts';
@@ -1126,6 +1127,35 @@ function tickMap() {
 	redraw();
 }
 
+/** Talk, Mute or Unmute, whichever the voice offers now (the bar's, and a night page's over it). */
+function voiceButton(): Button {
+	const v = S.voice;
+	if (v) return v.mode === 'listen' ? btn('Talk', () => act('voice-talk'), { style: 'primary' })
+		: btn(v.muted ? 'Unmute' : 'Mute', () => act('mute'), { style: v.muted ? 'on' : 'primary' });
+	if (S.voiceBusy) return btn('Starting...', () => {}, { disabled: true });
+	return btn('Talk', () => act('voice-mic'), { style: 'primary' });
+}
+
+/**
+ * The voice for a page of the game laid over the village (cardvoice.ts): the button, and whether the one to talk
+ * to can be heard from here: for a player the Storyteller, for the Storyteller the player on phone `peer`. The
+ * answer is the voices' own rule (loudness), and changes nothing about who hears whom.
+ */
+function cardVoice(peer?: string): CardVoice | null {
+	const p = me(), t = S.town;
+	if (!p || !t) return null;
+	if (p.st) refreshVisit();
+	// (the Storyteller asking about a player whose phone has dropped has nobody to talk to)
+	const q = p.st ? (peer ? S.people.get(peer) : undefined) : [...S.people.values()].find((x) => x.st);
+	const v = S.voice;
+	return {
+		button: voiceButton(),
+		near: !!q && loudness(lvl(p), p, q, S.phase) > 0,
+		mine: !v ? 'off' : v.mode === 'listen' ? 'listening' : v.muted ? 'muted' : 'on',
+		theirs: !!q?.voice
+	};
+}
+
 /**
  * What the bottom bar could offer, sorted into the standard taskbar's slots (see taskbar in ascii.ts):
  * Menu, voice, the one action of the moment, People; everything else waits behind More.
@@ -1146,12 +1176,9 @@ function toolButtons(): { slots: TaskbarSlots; rest: Button[] } {
 		slots.action = btn('Not now', () => act('decline'));
 		return { slots, rest };
 	}
-	const v = S.voice;
-	if (v) {
-		if (v.mode === 'listen') { slots.voice = btn('Talk', () => act('voice-talk'), { style: 'primary' }); rest.push(btn('Stop listening', () => act('voice-stop'), { style: 'on' })); }
-		else slots.voice = btn(v.muted ? 'Unmute' : 'Mute', () => act('mute'), { style: v.muted ? 'on' : 'primary' });
-	} else if (S.voiceBusy) slots.voice = btn('Starting...', () => {}, { disabled: true });
-	else { slots.voice = btn('Talk', () => act('voice-mic'), { style: 'primary' }); rest.push(btn('Listen only', () => act('voice-listen'), { style: 'quiet' })); }
+	slots.voice = voiceButton();
+	if (S.voice?.mode === 'listen') rest.push(btn('Stop listening', () => act('voice-stop'), { style: 'on' }));
+	else if (!S.voice && !S.voiceBusy) rest.push(btn('Listen only', () => act('voice-listen'), { style: 'quiet' }));
 	// The action slot takes the most pressing action; any others wait behind More.
 	const acts: Button[] = [];
 	// Beside a door: Lock or Unlock comes first.
@@ -2594,6 +2621,8 @@ export interface VillageHost {
 	/** The game's clock (shown in the top bar and on the clock at the cross). */
 	clock(src: ClockSource | null): void;
 	toast(text: string): void;
+	/** The voice, for a page laid over the village: can the player on phone `peer` be spoken to? */
+	voice(peer: string | undefined): CardVoice | null;
 	/** The script being played, which picks the town. */
 	script(id: string | undefined): void;
 }
@@ -2632,6 +2661,7 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 		ring: (seats) => { if (JSON.stringify(seats) !== JSON.stringify(S.ring)) { S.ring = seats; S.dirty = true; } },
 		clock: (src) => { S.clock = src; },
 		toast,
+		voice: cardVoice,
 		script: (id) => changeTown(townFor(id)),
 		stop: () => {
 			for (const id of S.welcomed) wire.send(id, { t: 'off' });
@@ -2723,6 +2753,8 @@ export function villageOnPhone(wire: PlayerWire, extra: () => Extra[]) {
 		/** The game's clock, as this phone last heard it. */
 		clock: (src: ClockSource | null) => { S.clock = src; },
 		toast,
+		/** The voice, for a page laid over the village: can the Storyteller be spoken to? */
+		voice: () => cardVoice(),
 		/** Ask the player to pick from a list. */
 		choose: (title: string, options: { id: string; label: string }[], pick: (id: string) => void) => { S.choice = { title, options, pick }; S.sheet = null; drawChrome(); }
 	};

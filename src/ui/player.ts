@@ -22,6 +22,7 @@ import type { SeatId } from '../core/index.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, characterRows, note, revealRows, wakeRows } from './wakepages.ts';
 import { answered, arrive, canGoBack, confirmPick, here, openTrail, tickSeat, turnBack, turnOn } from './wakeflow.ts';
 import type { Trail } from './wakeflow.ts';
+import { WITH_STORYTELLER, voiceHead, voiceKey } from './cardvoice.ts';
 import * as T from './timer.ts';
 import { villageOnPhone } from '../town/village.ts';
 import { faceTile, figureRows } from './figure.ts';
@@ -583,8 +584,17 @@ function overlay(): Row[] {
 	}
 	if (P.menu && !P.wake) return menuRows();
 	if (P.cardOpen && !P.wake) return characterRows(P.card, btn('Hide', () => { P.cardOpen = false; render(); }, { style: 'primary' }));
-	return P.wake && P.trail ? wakePagesRows(P.trail) : [];
+	if (!P.wake || !P.trail) return [];
+	// In the village the page covers the bar: Talk or Mute goes at its head.
+	const voice = nightVoice();
+	voiceDrawn = voiceKey(voice);
+	return [...(voice ? [voiceHead(voice, WITH_STORYTELLER)] : []), ...wakePagesRows(P.trail)];
 }
+
+/** The village's voice towards the Storyteller, for the night pages. */
+const nightVoice = () => (P.inVillage ? village?.voice() ?? null : null);
+/** How the voice line read when last drawn: the pages are drawn again when that changes. */
+let voiceDrawn = '';
 
 /** The page of the night's wake the player is on. */
 function wakePagesRows(t: Trail): Row[] {
@@ -639,6 +649,8 @@ const faces = T.faceWatch();
 function tick() {
 	// (the clock's face changes once a second: redraw only then)
 	if (P.clock && faces.changed('clock', clockText())) redraw();
+	// (the night pages' Talk or Mute and its line follow the village's voice)
+	if (P.wake && !P.announce && voiceKey(nightVoice()) !== voiceDrawn) render();
 }
 
 export function startPlayer(appRoot: HTMLElement, overlayRoot: HTMLElement, code: string) {
