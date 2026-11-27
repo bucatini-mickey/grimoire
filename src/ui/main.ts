@@ -28,6 +28,8 @@ import { COLS, INNER, Canvas, letteredRow, shade, titleRow, blank, blockRow, box
 import type { Button, Row, Seg, Tone } from './ascii.ts';
 import * as T from './timer.ts';
 import * as V from '../net/views.ts';
+import * as SV from '../net/stview.ts';
+import { stScreenRows } from './stscreen.ts';
 import * as H from '../net/history.ts';
 import * as NB from '../net/notebook.ts';
 import { announce } from '../net/announce.ts';
@@ -208,6 +210,13 @@ const ui = {
 	copied: false,
 	/** A wake sent to a player's phone and not yet finished: kept as sent, to send again if their phone drops. */
 	remote: null as null | { wakeId: string; seat: SeatId; answered: boolean; send: string; wake: V.Wake },
+	/**
+	 * The village: the pages a player has open, as their phone shows them (stview.ts), until they press Done, the
+	 * pages are taken back, the next wake is sent or the night ends. Never saved.
+	 */
+	shown: null as SV.StView | null,
+	/** The Storyteller is looking at them. */
+	watching: false,
 	names: 'Ada\nBram\nCael\nDorn\nEsme\nFenn\nGwen\nHal',
 	/** In a village game: players without a phone, seated after those in the room. */
 	extraNames: '',
@@ -1767,7 +1776,7 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 	const phone = step.seat !== null ? peerOfSeat(step.seat) : null;
 	if (ui.remote && ui.remote.wakeId === V.wakeFor(state, step).id) {
 		rows.push(...prose(ui.remote.answered ? `Waiting for ${who?.name} to finish reading...` : `Sent to ${who?.name}'s phone. Waiting for them...`, 'gold'));
-		rows.push(...buttonRows([btn('Take it back', () => { if (phone) sendTo(phone, { t: 'sleep' }); ui.remote = null; render(); }, { style: 'quiet' })]));
+		rows.push(...buttonRows([btn('Take it back', () => takeBack(phone), { style: 'quiet' })]));
 		return rows;
 	}
 	const sendWake = (withAnswer: boolean) => btn(`Send to ${who?.name}'s phone`, () => wakePhone(step, phone!, withAnswer), { style: 'primary' });
@@ -1822,10 +1831,38 @@ function wakePhone(step: G.NightStep, phone: string, withAnswer: boolean) {
 	// (each sending its own mark, so a phone can tell a new one from the same one sent again)
 	const send = Math.random().toString(36).slice(2, 10);
 	ui.remote = { wakeId: w.id, seat: step.seat!, answered: withAnswer && !!playerPicks(step.kind, state, step.seat), send, wake: w };
+	ui.shown = saved.net?.village ? SV.sent(ui.shown, step.seat!, w, send) : null;
 	sendTo(phone, { t: 'wake', wake: w, send });
 	keepLog(step.seat, w);
 	village?.visit(phone);
 	render();
+}
+
+/** Take the pages back from the player's phone. */
+function takeBack(phone: string | null) {
+	if (phone) sendTo(phone, { t: 'sleep' });
+	if (ui.shown && ui.shown.wakeId === ui.remote?.wakeId) ui.shown = null;
+	ui.remote = null;
+	render();
+}
+
+/** The player has closed their pages (or they are gone from their phone): there is no screen left to see. */
+function pagesClosed() {
+	if (!ui.shown) return;
+	if (ui.watching) village?.toast(`${name(ui.shown.seat)} has closed their pages.`);
+	ui.shown = null;
+	ui.watching = false;
+}
+
+/** The Storyteller's look at the pages a player has open: the same page, the same ticks, nothing to press for them. */
+function watchRows(): Row[] {
+	const view = V.publicView(state);
+	return stScreenRows(ui.shown!, {
+		name,
+		deadAtDusk: (id) => !(view.seats.find((s) => s.id === id)?.alive ?? true),
+		close: () => { ui.watching = false; render(); },
+		away: !demoOnly && !peerOfSeat(ui.shown!.seat)
+	});
 }
 
 /** The id a step's wake carries. */
@@ -2914,8 +2951,20 @@ function countByPhones() {
 	render();
 }
 
-/** What the Storyteller does next, as a bar in the village. */
+/** The Storyteller's bar in the village: what to do next, and, while a player has night pages open, their screen. */
 function villageActions(): StActions | null {
+	const a = nextActions();
+	if (!a || !ui.shown) return a;
+	// (before the way into the grimoire, which stays last; the main thing to do while only waiting for them)
+	const see: Extra = { label: `See ${name(ui.shown.seat)}’s screen`, primary: !a.buttons.some((b) => b.primary), act: () => { ui.watching = true; render(); } };
+	const at = a.buttons.findIndex((b) => b.label === 'Grimoire');
+	const buttons = [...a.buttons];
+	buttons.splice(at < 0 ? buttons.length : at, 0, see);
+	return { ...a, buttons };
+}
+
+/** What the Storyteller does next. */
+function nextActions(): StActions | null {
 	const grim: Extra = { label: 'Grimoire', act: () => openDrawer('actions') };
 	const p = state.phase;
 	if (ui.decision) return { text: 'The grimoire needs a ruling.', buttons: [grim] };
@@ -2926,7 +2975,7 @@ function villageActions(): StActions | null {
 		const role = who ? `${who.name}, the ${charName(stepRole(step.kind, who.id))}${WAKE_NOTE[step.kind] ?? ''}` : groupLabel(step.kind).split(':')[0];
 		const phone = step.seat !== null ? peerOfSeat(step.seat) : null;
 		if (ui.remote && phone && ui.remote.seat === step.seat) {
-			return { text: `${role}: their pages are on their phone.`, buttons: [{ label: 'Take it back', act: () => { sendTo(phone, { t: 'sleep' }); ui.remote = null; render(); } }, grim] };
+			return { text: `${role}: their pages are on their phone.`, buttons: [{ label: 'Take it back', act: () => takeBack(phone) }, grim] };
 		}
 		const action = G.stepAction(step.kind);
 		const need = playerPicks(step.kind, state, step.seat);
@@ -3033,9 +3082,11 @@ const sheetSent = new Map<string, string>(), logSent = new Map<string, string>()
 
 const claims = () => saved.net?.claims ?? {};
 const seatOfClient = (clientId: string): SeatId | null => claims()[clientId] ?? null;
+/** The seat's connected phone: the latest to say hello, since a reloaded phone's old line can look open for a while. */
 function peerOfSeat(seat: SeatId): string | null {
-	for (const [peer, client] of phones) if (seatOfClient(client) === seat && link?.peers.get(peer)?.open) return peer;
-	return null;
+	let found: string | null = null;
+	for (const [peer, client] of phones) if (seatOfClient(client) === seat && link?.peers.get(peer)?.open) found = peer;
+	return found;
 }
 function sendTo(peer: string, msg: HostMsg): boolean {
 	return link?.send(peer, msg) ?? false;
@@ -3165,6 +3216,9 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			const step = state.phase.kind === 'night' ? G.nextStep(state) : null;
 			if (step && ui.remote && ui.remote.seat === step.seat && seatOfClient(msg.clientId) === step.seat && ui.remote.wakeId === wakeIdOf(step)) {
 				sendTo(peer, { t: 'wake', wake: ui.remote.wake, send: ui.remote.send });
+			} else if (ui.shown && ui.shown.seat === seatOfClient(msg.clientId) && msg.wake !== ui.shown.wakeId) {
+				// Back without the pages (it reloaded after choosing, or closed them as the line dropped).
+				pagesClosed();
 			}
 			break;
 		}
@@ -3246,9 +3300,24 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			else phoneHands.delete(s);
 			break;
 		}
+		case 'turn': {
+			if (!saved.net?.village || !ui.shown) return;
+			const next = SV.turned(ui.shown, seatOfPeer(peer), msg);
+			if (next === ui.shown) return;
+			ui.shown = next;
+			// (nothing on the screen changes unless the Storyteller is looking)
+			if (!ui.watching) return;
+			break;
+		}
 		case 'done': {
+			// The pages looked at are closed, whether or not the night was waiting on them.
+			const closed = !!ui.shown && msg.wakeId === ui.shown.wakeId && seatOfPeer(peer) === ui.shown.seat;
+			if (closed) pagesClosed();
 			const step = G.nextStep(state);
-			if (!step || !ui.remote || ui.remote.wakeId !== msg.wakeId || wakeIdOf(step) !== msg.wakeId || seatOfPeer(peer) !== ui.remote.seat) return;
+			if (!step || !ui.remote || ui.remote.wakeId !== msg.wakeId || wakeIdOf(step) !== msg.wakeId || seatOfPeer(peer) !== ui.remote.seat) {
+				if (closed) break;
+				return;
+			}
 			const action = G.stepAction(step.kind);
 			ui.remote = null;
 			if (action === 'acknowledge') return void act({ type: 'acknowledge' });
@@ -3567,6 +3636,9 @@ function render() {
 	document.documentElement.dataset.theme = theme;
 	// The home page is the book shut, its leather cover; inside, the pages by night or day.
 	setPalette(() => (ui.page === 'home' ? (ui.coverOpen ? 'folio' : 'cover') : bookKey(theme, state.phase.kind === 'night')));
+	// A look at a player's screen ends with the night, or when their seat is given up.
+	if (ui.shown && !demoOnly && (!SV.ofNight(ui.shown, state.phase.kind === 'night' ? state.phase.n : null) || !Object.values(claims()).includes(ui.shown.seat))) ui.shown = null;
+	if (!ui.shown) ui.watching = false;
 	// A village game: the town is always there; the grimoire is a drawer over it.
 	const vg = villageGame();
 	if (vg && lastKind === 'setup' && state.phase.kind !== 'setup') ui.drawer = null;
@@ -3581,7 +3653,7 @@ function render() {
 	// In the town the page layer is empty until the drawer is pulled out.
 	paint(root, vg && !ui.drawer ? [] : paneled(vg ? drawerScreen() : screen()));
 	const voting = state.phase.kind === 'day' && !!flow().vote && !!openNomination() && (villageGame() ? ui.voteBig : !ui.voteSmall);
-	const pages = ui.banner ? bannerRows() : voting ? voteStage() : ui.show ? showRows() : ui.recall ? recallScreen() : [];
+	const pages = ui.banner ? bannerRows() : voting ? voteStage() : ui.show ? showRows() : ui.recall ? recallScreen() : ui.watching ? watchRows() : [];
 	paint(cardRoot, pages.length ? paneled(pages, CARD_COLS) : [], CARD_COLS);
 	updatePhones();
 	syncVillage();
@@ -3636,6 +3708,7 @@ if (villageDemo) {
 	saved = { events: d.events, marks: [], settings: { ...DEFAULT_SETTINGS }, flow: freshFlow(DEFAULT_SETTINGS), history: d.history };
 	state = d.state;
 	if (d.recall) ui.recall = { ...startRecall(d.recall.seat), turn: d.recall.turn, open: d.recall.open };
+	else if (d.watch) { ui.shown = d.watch; ui.watching = true; }
 	else ui.show = { step: d.step, page: d.page, picks: [], turn: 1 };
 	syncFlow();
 	render();

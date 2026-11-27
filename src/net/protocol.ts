@@ -7,6 +7,7 @@ import type { SeatId } from '../core/index.ts';
 import type { CharacterCard, LogEntry, PublicView, SheetEntry, Wake } from './views.ts';
 import type { VillageDown, VillageUp } from '../town/village.ts';
 import type { Notebook } from './notebook.ts';
+import type { Page } from '../ui/wakepages.ts';
 
 export interface Announcement {
 	title: string;
@@ -73,14 +74,22 @@ export type HostMsg =
 	| { t: 'lobby'; names: string[]; you: number | null; peers?: string[] };
 
 export type PlayerMsg =
-	/** First words, with an id kept on the phone so a reconnect finds its seat again. */
-	| { t: 'hello'; clientId: string; name?: string }
+	/**
+	 * First words, with an id kept on the phone so a reconnect finds its seat again; `wake` is the id of the wake
+	 * whose pages the phone still has open.
+	 */
+	| { t: 'hello'; clientId: string; name?: string; wake?: string }
 	| { t: 'claim'; seat: SeatId }
 	| { t: 'leave-seat' }
 	/** The players chosen on a wake's pick page. */
 	| { t: 'answer'; wakeId: string; picks: SeatId[] }
 	/** Finished reading a wake. */
 	| { t: 'done'; wakeId: string }
+	/**
+	 * The village at night: where my wake's pages are, so the Storyteller can see the same (stview.ts): the page, the
+	 * sending it is drawn from, who is ticked, and whether that is confirmed. Sent on every change and after a reconnect.
+	 */
+	| { t: 'turn'; wakeId: string; send: string; page: Page; picks: SeatId[]; made: boolean }
 	/** I nominate this player (the Storyteller accepts it). */
 	| { t: 'nominate'; nominee: SeatId }
 	/** My hand is up (or down) for the vote. */

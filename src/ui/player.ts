@@ -165,7 +165,7 @@ function connect(code: string) {
 		status: (s, detail) => {
 			P.status = s;
 			P.detail = detail ?? '';
-			if (s === 'open') P.link?.send({ t: 'hello', clientId: clientId(), name: P.name || undefined });
+			if (s === 'open') P.link?.send({ t: 'hello', clientId: clientId(), name: P.name || undefined, wake: P.wake?.id });
 			render();
 		}
 	});
@@ -176,6 +176,8 @@ function connect(code: string) {
 function receive(msg: HostMsg) {
 	switch (msg.t) {
 		case 'welcome':
+			// (back on the line, perhaps: say again where our night pages are)
+			told = '';
 			P.seats = msg.seats;
 			P.seat = msg.you;
 			// Not seated (a new game, a freed seat): nothing of the last game stays on screen.
@@ -210,6 +212,7 @@ function receive(msg: HostMsg) {
 				P.trail = same && msg.wake.info ? answered(same, msg.wake, send) : openTrail(msg.wake, send);
 			}
 			P.wake = msg.wake;
+			told = '';
 			// Your turn in the night comes before any announcement still showing from the day (and the menu).
 			P.announce = null;
 			P.cardOpen = false;
@@ -278,6 +281,17 @@ function receive(msg: HostMsg) {
 			return;
 	}
 	render();
+}
+
+/** The last place in the night pages told to the Storyteller. */
+let told = '';
+/** In the village, the Storyteller can see our night pages: tell their phone where we are, when that changes. */
+function tellTurn() {
+	if (!P.inVillage || !P.wake || !P.trail) return;
+	const { wake, page, send } = here(P.trail);
+	const turn = { t: 'turn' as const, wakeId: wake.id, send, page, picks: [...P.trail.picks], made: P.trail.made };
+	const now = JSON.stringify(turn);
+	if (now !== told && P.link?.send(turn)) told = now;
 }
 
 /** The wake's pages put away (done, taken back, or this phone is no longer seated). */
@@ -617,6 +631,7 @@ function render() {
 	paint(root, village && P.view && P.view.phase !== 'setup' ? [] : paneled(rows));
 	const pages = overlay();
 	paint(cardRoot, pages.length ? paneled(pages, CARD_COLS) : [], CARD_COLS);
+	tellTurn();
 	tick();
 }
 

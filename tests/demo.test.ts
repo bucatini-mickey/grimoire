@@ -63,3 +63,13 @@ test('#demo=recall-confirm opens on the "Hand to <name>?" question, and the othe
 	assert.equal(demoGame('recall').recall!.turn, 2);
 	assert.equal(demoGame('recall-page').recall!.turn, 2);
 });
+
+test('#demo=st-screen opens the Storyteller’s look at the Poisoner choosing, one player ticked and not yet confirmed', async () => {
+	const { shownNow } = await import('../src/net/stview.ts');
+	assert.ok(isDemo('st-screen'));
+	const d = demoGame('st-screen');
+	assert.equal(G.nextStep(d.state)!.kind, 'poisoner');
+	const now = shownNow(d.watch!);
+	assert.deepEqual([now.page, now.picks.length, now.made, d.watch!.seat], ['pick', 1, false, G.nextStep(d.state)!.seat]);
+	assert.deepEqual(G.replay(d.events).seats, d.state.seats);
+});
