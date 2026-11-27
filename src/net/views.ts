@@ -215,6 +215,8 @@ export function logEntry(wake: Wake, night: number): LogEntry | null {
 		else if (body) lines.push(s.title ? `${s.title}: ${body}` : body);
 	}
 	if (wake.grimoire) lines.push('You saw the grimoire.');
+	const you = wake.sections[0]?.lines[0] ?? '';
+	if (/^now /.test(you)) lines.unshift(`You are ${you}.`);
 	if (!lines.length) return null;
 	const role = wake.sections[0]?.lines[0]?.replace(/^(now )?the /, '') ?? '';
 	return { id: wake.id, title: `Night ${night}${role ? ' · ' + role : ''}`, lines };
@@ -225,7 +227,9 @@ export function logEntry(wake: Wake, night: number): LogEntry | null {
 export function cardFor(state: GameState, seat: SeatId): CharacterCard | null {
 	const s = state.seats[seat];
 	if (!s?.believes) return null;
-	const def = G.charDef(script(state), s.believes);
+	// A change not yet told to them waits for its wake: until then the card is what they know.
+	const waiting = state.phase.kind === 'over' ? null : G.changeNews(state, seat);
+	const def = G.charDef(script(state), waiting?.was || s.believes);
 	// The Drunk is told a Townsfolk, so their card says good, like any Townsfolk.
 	return { id: def.id, name: def.name, ability: def.ability, team: G.teamAlignment(def.team) };
 }
@@ -315,9 +319,13 @@ function grimoire(state: GameState): Wake['grimoire'] {
  */
 export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null = null): Wake {
 	const kind = step.kind;
-	const role = stepRole(state, kind, step.seat);
+	// A character that changed and has not been told yet: this wake tells it, whatever else the wake is for.
+	const changed = step.seat !== null && kind !== G.NEW_DEMON && G.wakesPlayer(kind) ? G.changeNews(state, step.seat) : null;
+	const role = changed ? state.seats[changed.seat].believes : stepRole(state, kind, step.seat);
 	const def = G.charDef(script(state), role);
-	const sections: Section[] = [{ title: 'You are', lines: [kind === G.NEW_DEMON ? `now the ${def.name}` : `the ${def.name}`], style: 'big' }];
+	// ("now" only to someone who knew what they were before: not on a first wake of the first night)
+	const knew = !!changed && ((state.night?.n ?? 0) > 1 || !!state.night?.done.some((d) => Number(d.split(':')[1]) === changed.seat));
+	const sections: Section[] = [{ title: 'You are', lines: [kind === G.NEW_DEMON || knew ? `now the ${def.name}` : `the ${def.name}`], style: 'big' }];
 	if (kind === G.EXORCISED && step.seat !== null) {
 		const ex = state.effects.find((e) => e.kind === 'exorcised' && e.target === step.seat);
 		if (ex?.by != null) sections.push({ title: 'The Exorcist chose you', lines: [nameOf(state, ex.by)], style: 'big' }, { title: '', lines: ['You do not act tonight.'], style: 'note' });
@@ -325,6 +333,10 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 	if (state.night?.n === 1) {
 		sections.push({ title: 'Your ability', lines: [def.ability], style: 'text' });
 		sections.push({ title: 'Your team', lines: [G.teamAlignment(def.team) === 'evil' ? 'Evil' : 'Good'], style: 'big' });
+	} else if (changed) {
+		sections.push({ title: 'Your ability', lines: [def.ability], style: 'text' });
+		// A team is stated only where the change itself changed it, and never to one who does not know what they are.
+		if (changed.alignment && !G.isMisled(state.seats[changed.seat].character)) sections.push({ title: 'Your team', lines: [state.seats[changed.seat].alignment === 'evil' ? 'Evil' : 'Good'], style: 'big' });
 	}
 	sections.push(...evilKnowledge(state, kind, step.seat));
 	const wake: Wake = { id: `${state.night?.n ?? 0}:${step.id}`, seat: step.seat, role, sections };

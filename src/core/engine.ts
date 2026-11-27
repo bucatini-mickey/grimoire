@@ -21,7 +21,7 @@ import { allowedCompositions, charDef, getScript, teamAlignment, evilLearnEachOt
 import {
 	hasWorkingAbility, isDroisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
 	canRegisterAsTeam, mustRegisterAsTeam, safeFromDemon, innkeeperProtects, butlerMaster, abilityWorks, teaLadyProtects, inForce, reallyAlive,
-	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, hasNews, twinOptions
+	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, hasNews, twinOptions, isMisled, beliefOptions
 } from './rules.ts';
 import { FABLED } from './scripts/fabled.ts';
 import { REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, TOLD, wakesPlayer, nextStep, stepAction } from './night.ts';
@@ -79,6 +79,8 @@ export type Command =
 			harlot?: 'refused' | 'shown' | 'both-die';
 			/** A player becomes the Evil Twin (the Pit-Hag, the Barber, the Apprentice): the good player who is their twin. */
 			evilTwin?: SeatId;
+			/** A player becomes the Drunk, Lunatic or Marionette (by seat): what they are to think they are. */
+			beliefs?: Record<number, CharacterId>;
 	  }
 	/**
 	 * Resolve an information step. `override` allows false info to a sober, healthy player. `redHerring` answers the
@@ -370,7 +372,7 @@ export function describeStep(state: GameState, kind: string, seatId: SeatId | nu
 	if (kind === MINION_INFO) return `${nm}, to learn their Demon`;
 	if (kind === DEMON_INFO) return `${nm}, to learn their Minions and bluffs`;
 	if (kind === NEW_DEMON) return `the new Demon${who}`;
-	if (kind === TOLD) return `${nm}, to be told something new`;
+	if (kind === TOLD) return `${nm}, to be told something new about themself`;
 	if (kind === GODFATHER_INFO) return `the Godfather${who}, to learn the Outsiders in play`;
 	if (kind === EXORCISED) return `the Demon${who}, to learn who the Exorcist is`;
 	if (kind === TRAVELLER_INFO) return `an evil Traveller${who}, to learn the Demon`;
@@ -801,7 +803,8 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			if (s.seats.some((x) => x.character === cmd.character)) refuse('The Pit-Hag chooses a character not in play.');
 			goonCatches(tx, by, t);
 			if (!works(tx, by, kind)) return;
-			changeCharacter(tx, t, cmd.character!, 'pit-hag');
+			// (a Pit-Hag who changes themself knows what they chose)
+			changeCharacter(tx, t, cmd.character!, 'pit-hag', cmd.beliefs, t === by);
 			if (cmd.character === 'evil-twin' && tx.state.phase.kind !== 'over') newEvilTwin(tx, t, cmd.evilTwin);
 			return;
 		}
@@ -812,7 +815,7 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			if (!works(tx, by, kind)) return;
 			// They gain the ability (we model it as becoming the character); whoever has it is drunk while the Philosopher keeps it.
 			const holder = drunkHolder(tx, holdersOf(s, 'philosopher', by, cmd.character!), cmd.character!, cmd.drunk);
-			changeCharacter(tx, by, cmd.character!, 'philosopher');
+			changeCharacter(tx, by, cmd.character!, 'philosopher', cmd.beliefs, true);
 			if (holder !== null) emit(tx, { type: 'effect-added', effect: { kind: 'drunk', target: holder, by, role: 'philosopher', until: 'game', whileSourceWorks: true } });
 			return;
 		}
@@ -823,8 +826,8 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			if (targets.some((t) => teamOf(s, s.seats[t].character) === 'demon')) refuse('The Barber\u2019s swap cannot include a Demon.');
 			const [a, b] = targets;
 			const ca = s.seats[a].character, cb = s.seats[b].character;
-			changeCharacter(tx, a, cb, 'barber');
-			changeCharacter(tx, b, ca, 'barber');
+			changeCharacter(tx, a, cb, 'barber', cmd.beliefs);
+			changeCharacter(tx, b, ca, 'barber', cmd.beliefs);
 			for (const [t, now, before] of [[a, cb, ca], [b, ca, cb]] as const) {
 				if (now === 'evil-twin' && before !== now && tx.state.phase.kind !== 'over') newEvilTwin(tx, t, cmd.evilTwin);
 			}
@@ -1161,40 +1164,53 @@ function starpass(tx: Tx, imp: SeatId, chosen: SeatId | undefined) {
 }
 
 /**
- * What a player thinks they are once they become this character. Most are told the truth. A new Drunk thinks they are
- * a Townsfolk not in play, a new Lunatic that they are the Demon in play, a new Marionette a good character not in play.
+ * What a player is to think they are once they become this character: the truth, but for the Drunk, Lunatic and
+ * Marionette, where the Storyteller says (as at setup).
  */
-function believesAfterChange(s: GameState, t: SeatId, character: CharacterId): CharacterId {
-	if (character !== 'drunk' && character !== 'lunatic' && character !== 'marionette') return character;
-	const script = getScript(s.scriptId);
-	const inPlay = new Set(s.seats.filter((x) => x.id !== t).flatMap((x) => [x.character, x.believes]));
-	if (character === 'lunatic') {
-		const demon = s.seats.find((x) => x.id !== t && teamOf(s, x.character) === 'demon');
-		return demon ? demon.character : script.characters.find((c) => c.team === 'demon')?.id ?? character;
+function beliefFor(tx: Tx, t: SeatId, character: CharacterId, answer: CharacterId | undefined): CharacterId {
+	if (!isMisled(character)) return character;
+	const options = beliefOptions(tx.state, t, character);
+	if (!options.length) return character;
+	if (answer === undefined || !options.includes(answer)) {
+		const script = getScript(tx.state.scriptId);
+		refuse(`${tx.state.seats[t].name} becomes the ${charDef(script, character).name}. What do they think they are? That is what they are shown, never the truth.`, `believes:${t}:${character}`);
 	}
-	const teams = character === 'drunk' ? ['townsfolk'] : ['townsfolk', 'outsider'];
-	const pool = script.characters.filter((c) => teams.includes(c.team) && c.id !== character);
-	return (pool.find((c) => !inPlay.has(c.id)) ?? pool[0])?.id ?? character;
+	return answer!;
 }
 
-/** A player becomes another character (the Pit-Hag, the Barber, the Philosopher). A new Demon is told, and evil. */
-function changeCharacter(tx: Tx, t: SeatId, character: CharacterId, by: CharacterId) {
+/** A player's own character has changed: they are told on a wake tonight (or, changed by day, the coming night). */
+function tellChange(tx: Tx, t: SeatId, was: CharacterId, alignment: boolean) {
+	if (tx.state.phase.kind !== 'night' && tx.state.phase.kind !== 'day') return;
+	const at = tx.state.phase.kind === 'night' ? { at: tx.place } : {};
+	emit(tx, { type: 'news', seat: t, character: true, ...(alignment ? { alignment: true } : {}), was, ...at });
+}
+
+/**
+ * A player becomes another character (the Pit-Hag, the Barber, the Philosopher, the Apprentice). A new Demon is
+ * told by its own step, and is evil; anyone else is told what they now are, unless they chose it themself.
+ */
+function changeCharacter(tx: Tx, t: SeatId, character: CharacterId, by: CharacterId, beliefs?: Record<number, CharacterId>, own = false) {
 	const s = tx.state;
 	if (teamOf(s, character) === 'demon' && teamOf(s, s.seats[t].character) !== 'demon' && s.seats[t].alive) {
 		emit(tx, { type: 'became-demon', seat: t, character, via: 'pit-hag', at: tx.place });
 		return;
 	}
-	emit(tx, { type: 'character-changed', seat: t, character, believes: believesAfterChange(s, t, character), by, at: tx.place });
+	const was = s.seats[t].believes;
+	const believes = beliefFor(tx, t, character, beliefs?.[t]);
+	emit(tx, { type: 'character-changed', seat: t, character, believes, by, at: tx.place });
 	// The last Demon made into something else: no Demon is left, and good wins.
 	checkWin(tx);
+	if (!(own && believes === character)) tellChange(tx, t, was, false);
 }
 
 /** The Snake Charmer chose the Demon: they swap characters and alignments, and the old Demon is poisoned for good. */
 function snakeCharm(tx: Tx, charmer: SeatId, demon: SeatId) {
 	const s = tx.state;
 	const demonCharacter = s.seats[demon].character;
+	const { believes: was, alignment } = s.seats[demon];
 	emit(tx, { type: 'character-changed', seat: demon, character: 'snake-charmer', believes: 'snake-charmer', by: 'snake-charmer', at: tx.place });
 	emit(tx, { type: 'alignment-changed', seat: demon, alignment: 'good' });
+	tellChange(tx, demon, was, alignment !== 'good');
 	emit(tx, { type: 'became-demon', seat: charmer, character: demonCharacter, via: 'snake-charmer', at: tx.place });
 	emit(tx, { type: 'effect-added', effect: { kind: 'poisoned', target: demon, by: null, role: 'snake-charmer', until: 'game' } });
 }
@@ -1592,11 +1608,16 @@ function adjust(tx: Tx, cmd: Extract<Command, { type: 'adjust' }>) {
 	const script = getScript(s.scriptId);
 	const known = (c: CharacterId) => script.characters.some((d) => d.id === c) || refuse(`"${c}" is not on ${script.name}.`);
 	let { character, believes } = cmd;
+	const before = s.seats[cmd.seat];
 	if (character !== undefined) {
 		known(character);
-		// A new token: the player is told it, unless they are now the Drunk.
-		if (believes === undefined && character !== 'drunk') believes = character;
-		if (character === 'drunk' && believes === undefined) refuse('Choose the Townsfolk the Drunk thinks they are.', 'drunkBelieves');
+		// A new token: the player is told it, unless they are now one who does not know (the Drunk, Lunatic, Marionette).
+		if (believes === undefined && !isMisled(character)) believes = character;
+		if (believes === undefined && character === before.character) believes = before.believes;
+		if (believes === undefined) {
+			const asks = character === 'drunk' ? 'the Townsfolk the Drunk thinks they are' : character === 'lunatic' ? 'the Demon the Lunatic thinks they are' : 'the good character the Marionette thinks they are';
+			refuse(`Choose ${asks}.`, `believes:${cmd.seat}:${character}`);
+		}
 	}
 	if (believes !== undefined) known(believes);
 	const e: GameEvent = { type: 'adjusted', seat: cmd.seat };
@@ -1606,6 +1627,9 @@ function adjust(tx: Tx, cmd: Extract<Command, { type: 'adjust' }>) {
 	if (believes !== undefined) e.believes = believes;
 	const wasTwin = s.seats[cmd.seat].character === 'evil-twin';
 	emit(tx, e);
+	const now = tx.state.seats[cmd.seat];
+	// Told only when what they know of themself changes (a secret change of token tells them nothing).
+	if (now.believes !== before.believes) tellChange(tx, cmd.seat, before.believes, now.alignment !== before.alignment && !isMisled(now.character));
 	// Made the Evil Twin by hand (or given another twin): who the twin is.
 	if (tx.state.seats[cmd.seat].character === 'evil-twin' && (!wasTwin || cmd.evilTwin !== undefined)) newEvilTwin(tx, cmd.seat, cmd.evilTwin);
 	if (s.phase.kind === 'night' || s.phase.kind === 'day') checkWin(tx);

@@ -153,7 +153,28 @@ export function twinsOf(state: GameState, id: SeatId): SeatId[] {
 
 /** Is there something this player has yet to be told? (A twin pairing that has since ended is not.) */
 export function hasNews(state: GameState, id: SeatId): boolean {
-	return !!state.news?.some((x) => x.seat === id && x.twin && twinsOf(state, id).length > 0);
+	return !!state.news?.some((x) => x.seat === id && (x.character || (x.twin && twinsOf(state, id).length > 0)));
+}
+
+/** The change to this player's own character that they have yet to be told, if any. */
+export function changeNews(state: GameState, id: SeatId) {
+	return state.news?.find((x) => x.seat === id && x.character) ?? null;
+}
+
+/** The characters who do not know what they are: the Storyteller says what each is shown. */
+export const isMisled = (c: CharacterId): boolean => c === 'drunk' || c === 'lunatic' || c === 'marionette';
+
+/**
+ * What a player who becomes the Drunk, Lunatic or Marionette may be told they are: a Townsfolk, a Demon, a good
+ * character, as at setup. Those no one else holds or thinks they hold come first.
+ */
+export function beliefOptions(state: GameState, id: SeatId, character: CharacterId): CharacterId[] {
+	const teams = character === 'drunk' ? ['townsfolk'] : character === 'lunatic' ? ['demon'] : ['townsfolk', 'outsider'];
+	const taken = new Set(state.seats.filter((x) => x.id !== id).flatMap((x) => [x.character, x.believes]));
+	const all = getScript(state.scriptId).characters.filter((c) => teams.includes(c.team) && !isMisled(c.id)).map((c) => c.id);
+	// (a Lunatic is most often shown the Demon in play)
+	const first = (c: CharacterId) => (character === 'lunatic' ? taken.has(c) : !taken.has(c));
+	return [...all.filter(first), ...all.filter((c) => !first(c))];
 }
 
 /** Whom the Storyteller may name as the twin of a player who has just become the Evil Twin: any other good player. */

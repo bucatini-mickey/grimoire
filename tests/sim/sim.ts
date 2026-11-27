@@ -182,6 +182,12 @@ function proposeDay(s: GameState, r: Rand): Command {
 		return { type: 'vote', voters };
 	}
 	if (chance(0.03, r)) return { type: 'swap-seats', ...pairOf(seats(s), r) };
+	// The Storyteller changes a player's character by hand (never a Demon, nor one whose ability has something standing).
+	if (chance(0.008, r)) {
+		const free = s.seats.filter((x) => !x.traveller && teamIn(s, x.character) !== 'demon' && !s.effects.some((e) => e.by === x.id));
+		const others = scriptOf(s).characters.filter((c) => c.team !== 'demon');
+		if (free.length && others.length) return { type: 'adjust', seat: pick(free, r).id, character: pick(others, r).id };
+	}
 	// A dead Moonchild (or a bluffer) chooses; the Gossip speaks; the Storyteller kills the Tinker.
 	const mc = s.seats.find((x) => !x.alive && x.believes === 'moonchild' && !s.effects.some((e) => e.kind === 'moonchild' && e.by === x.id));
 	if (mc && chance(0.5, r)) return { type: 'moonchild', by: mc.id, target: chance(0.9, r) ? pick(alive(s), r) : pick(seats(s), r) };
@@ -237,6 +243,15 @@ function pairOf(xs: SeatId[], r: Rand) {
 
 /** The Storyteller answers a question the engine asked. */
 function answer(cmd: Command, decision: string, s: GameState, r: Rand): Command {
+	if (decision.startsWith('believes:')) {
+		const [, at, c] = decision.split(':');
+		const teams = c === 'drunk' ? ['townsfolk'] : c === 'lunatic' ? ['demon'] : ['townsfolk', 'outsider'];
+		const pool = scriptOf(s).characters.filter((x) => teams.includes(x.team)).map((x) => x.id);
+		// Mostly a fair answer, sometimes any character at all (refused, and asked again).
+		const believes = chance(0.85, r) ? pick(pool, r) : pick(scriptOf(s).characters, r).id;
+		if (cmd.type === 'adjust') return { ...cmd, believes: pick(pool, r) } as Command;
+		return { ...cmd, beliefs: { ...(cmd as { beliefs?: Record<number, string> }).beliefs, [Number(at)]: believes } } as Command;
+	}
 	if (decision.startsWith('newTwin:')) {
 		const good = s.seats.filter((x) => x.alignment === 'good' && x.id !== Number(decision.split(':')[1])).map((x) => x.id);
 		return { ...cmd, evilTwin: chance(0.9, r) && good.length ? pick(good, r) : pick(seats(s), r) } as Command;
@@ -613,6 +628,16 @@ export class Checker {
 	private dayOutsiderDied = false;
 	/** Moonchilds who have chosen since they last died. */
 	private moonchildChose = new Set<SeatId>();
+	/** Players whose character changed and who have not been told: what they knew before, and whether their team changed. */
+	private owedChange = new Map<SeatId, { was: string; alignment: boolean }>();
+	/** Players changed by the command now being checked (the wake it resolves was shown before). */
+	private changedNow = new Set<SeatId>();
+	private owe(b: GameState, id: SeatId, alignment: boolean) {
+		const old = this.owedChange.get(id);
+		this.owedChange.set(id, { was: old?.was ?? b.seats[id].believes, alignment: alignment || !!old?.alignment });
+		this.changedNow.add(id);
+		this.hit('a player is owed word of a change');
+	}
 	/** Twins who have been paired and not yet shown each other: player to the twin they are owed. */
 	private owedTwin = new Map<SeatId, SeatId>();
 	/** Players paired by the command now being checked (the wake it resolves was shown before). */
@@ -624,6 +649,23 @@ export class Checker {
 		if (step.kind === 'told') {
 			if (nightSteps(this.start).some((x) => !x.done && x.seat === to && x.kind !== 'told' && !SLEEPS.has(x.kind))) this.fail('told-twice', `${this.start.seats[to].name} was woken only to be told, with another wake of theirs still to come`);
 			this.hit('a wake only to tell a player something new');
+		}
+		const owed = this.owedChange.get(to);
+		if (owed && !this.changedNow.has(to)) {
+			if (skipped) { if (step.kind === 'told') this.owedChange.delete(to); }
+			else {
+				const name = charDef(getScript(this.start.scriptId), this.start.seats[to].believes).name;
+				const page = wakeFor(this.start, step);
+				const you = page.sections[0]?.lines[0] ?? '';
+				if (you !== `the ${name}` && you !== `now the ${name}`) this.fail('told-of-change', `${this.start.seats[to].name}’s wake as ${step.kind} did not say they are the ${name}: "${you}"`);
+				const team = page.sections.find((x) => x.title === 'Your team')?.lines[0];
+				const night1 = this.start.night?.n === 1;
+				const stated = owed.alignment && !['drunk', 'lunatic', 'marionette'].includes(this.start.seats[to].character);
+				if (!night1 && !!team !== stated) this.fail('told-of-change', `${this.start.seats[to].name}’s page ${team ? 'states a team that did not change' : 'does not state their new team'}`);
+				if (!night1 && team && team !== (this.start.seats[to].alignment === 'evil' ? 'Evil' : 'Good')) this.fail('told-of-change', `${this.start.seats[to].name} is told the wrong team`);
+				this.hit(step.kind === 'told' ? 'a change told on a wake of its own' : 'a change told on the player’s own wake');
+				this.owedChange.delete(to);
+			}
 		}
 		const partner = this.owedTwin.get(to);
 		if (partner === undefined || this.pairedNow.has(to)) return;
@@ -690,6 +732,7 @@ export class Checker {
 		this.events = events;
 		this.deathsNow = [];
 		this.pairedNow = new Set();
+		this.changedNow = new Set();
 		this.grandmothersDue = [];
 		this.swDue = null;
 		this.saintDue = false;
@@ -1143,6 +1186,11 @@ export class Checker {
 				break;
 			case 'adjusted':
 				if (e.alive === false && b.seats[e.seat].alive) this.sweetheartDies(b, e.seat);
+				if (e.character !== undefined) this.turned.add(e.seat);
+				if (e.believes !== undefined && e.believes !== b.seats[e.seat].believes && b.phase.kind !== 'setup') {
+					const misled = ['drunk', 'lunatic', 'marionette'].includes(a.seats[e.seat].character);
+					this.owe(b, e.seat, !misled && a.seats[e.seat].alignment !== b.seats[e.seat].alignment);
+				}
 				break;
 			case 'effects-ended':
 				if (e.match.kind === 'twin') for (const t of b.effects) if (t.kind === 'twin' && t.by === e.match.by) { this.owedTwin.delete(t.target); if (t.by !== null) this.owedTwin.delete(t.by); }
@@ -1176,6 +1224,10 @@ export class Checker {
 			case 'character-changed': {
 				// Their alignment no longer follows their character (the Barber, the Pit-Hag).
 				this.turned.add(e.seat);
+				// They are told what they now are, unless they chose it themself.
+				if (!((e.by === 'philosopher' || (e.by === 'pit-hag' && this.due?.seat === e.seat)) && e.believes === e.character)) this.owe(b, e.seat, e.by === 'snake-charmer' && b.seats[e.seat].alignment !== 'good');
+				// A new Drunk, Lunatic or Marionette believes what the Storyteller said.
+				if (['drunk', 'lunatic', 'marionette'].includes(e.character) && (cmd as { beliefs?: Record<number, string> }).beliefs?.[e.seat] !== e.believes) this.fail('belief-asked', `${name(e.seat)} became the ${e.character} believing ${e.believes}, which the Storyteller did not say`);
 				if (e.by === 'pit-hag' && this.start!.seats.some((x) => x.character === e.character)) this.fail('pit-hag', `the Pit-Hag made ${name(e.seat)} the ${e.character}, already in play`);
 				const ok = e.by === 'pit-hag' || e.by === 'barber' || (e.by === 'apprentice' && b.seats[e.seat].traveller && b.seats[e.seat].character === 'apprentice') || (e.by === 'philosopher' && b.seats[e.seat].character === 'philosopher') || (e.by === 'snake-charmer' && teamIn(b, b.seats[e.seat].character) === 'demon');
 				if (!ok) this.fail('character-change', `${name(e.seat)} became the ${e.character} by ${e.by}`);
@@ -1212,6 +1264,7 @@ export class Checker {
 			}
 			case 'became-demon': {
 				const v = b.seats[e.seat];
+				this.owedChange.delete(e.seat); // the new Demon has a step of their own
 				this.turned.add(e.seat); // a red herring made or passed the Demon is evil, rightly
 				if (!v.alive) this.fail('dead-stay-dead', `${name(e.seat)} became the Demon while dead`);
 				// A Minion catches it (starpass, Scarlet Woman); the Snake Charmer swaps; the Fang Gu jumps to an Outsider; the Pit-Hag makes anyone one.
@@ -1451,6 +1504,7 @@ export class Checker {
 				const nt = b.night!;
 				// Every step tonight resolved; each player woke at most once (a new Demon is told separately).
 				if (nightSteps(b).some((st) => !st.done)) this.fail('everyone-wakes', 'day began with someone still to wake');
+				for (const [to] of this.owedChange) this.fail('told-of-change', `day began and ${name(to)} was never told what they now are`);
 				for (const [to, partner] of this.owedTwin) this.fail('twins-told', `day began and ${name(to)} was never shown their twin ${name(partner)}`);
 				const wakes = new Map<number, number>();
 				for (const id of nt.done) {
@@ -1557,7 +1611,9 @@ export class Checker {
 		for (const x of s.seats) {
 			if (x.character && view.includes(`"${x.character}"`)) this.fail('public-view-hides-characters', `the public view mentions ${x.character}`);
 			const card = cardFor(s, x.id);
-			if (x.believes && card?.id !== x.believes) this.fail('card-shows-belief', `${x.name}'s card shows ${card?.id}, they believe ${x.believes}`);
+			// (once the game is over nothing is waiting to be told)
+			const knows = (s.phase.kind === 'over' ? undefined : this.owedChange.get(x.id)?.was) ?? x.believes;
+			if (x.believes && card?.id !== knows) this.fail('card-shows-belief', `${x.name}'s card shows ${card?.id}, they know themself as the ${knows}`);
 		}
 		if (s.phase.kind === 'night' && s.night) {
 			const pv = publicView(s);

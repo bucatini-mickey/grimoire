@@ -202,10 +202,13 @@ export function recallIndex(history: History, seat: SeatId): RecallItem[] {
 		about.push(named(p, twins.size ? `My twin, from night ${p.night}` : 'My twin', null));
 		twins.add(words);
 	}
+	// (after a change of character, a plain "You are" is a repeat of the new one)
+	let known = firstWho?.role;
 	for (const p of pages) {
 		if ((firstWho && p.id === firstWho.id) || (firstTeam && p.id === firstTeam.id) || p.kind === 'bluffs' || p.kind === 'twin') continue;
 		if (p.kind === 'role') {
-			if (firstWho && plainRepeat(p, firstWho.role)) continue;
+			if (known && plainRepeat(p, known)) continue;
+			known = p.role;
 			nights.push(named(p, /^now /i.test(p.sections[0]?.lines[0] ?? '') ? 'Who I am now' : 'Who I am tonight', p.night));
 		} else if (p.kind === 'evil-team') nights.push(named(p, teamLabel(p), p.night));
 		else if (p.kind === 'choice') nights.push(named(p, p.choice?.chosen.length ? 'Whom I chose' : 'My choice', p.night));

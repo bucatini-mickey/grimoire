@@ -1,0 +1,82 @@
+{
+ "rule": "told-of-change",
+ "detail": "the old Demon turned Snake Charmer on the first night was never told",
+ "seed": 0,
+ "commands": [
+  {
+   "type": "create",
+   "names": [
+    "Ada",
+    "Bram",
+    "Cael",
+    "Dorn",
+    "Esme",
+    "Fenn",
+    "Gwen"
+   ],
+   "scriptId": "custom:clockmaker,oracle,soldier,monk,mayor,chef,snake-charmer,mutant,drunk,witch,pit-hag,no-dashii"
+  },
+  {
+   "type": "assign",
+   "characters": [
+    "no-dashii",
+    "witch",
+    "clockmaker",
+    "snake-charmer",
+    "oracle",
+    "monk",
+    "mutant"
+   ],
+   "bluffs": [
+    "soldier",
+    "mayor",
+    "chef"
+   ],
+   "allowNonstandard": true,
+   "redHerring": null
+  },
+  {
+   "type": "begin"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    0
+   ]
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    4
+   ]
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "number",
+    "value": 2
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  }
+ ]
+}

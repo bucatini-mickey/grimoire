@@ -205,10 +205,16 @@ export interface Effect {
 	note?: string;
 }
 
-/** Something a player has yet to be told about themself, on a night wake: their twin (the Evil Twin). */
+/** Something a player has yet to be told about themself, on a night wake: their twin, or a character that changed. */
 export interface News {
 	seat: SeatId;
 	twin?: boolean;
+	/** Their own character, as they are to know it (`Seat.believes`), has changed. */
+	character?: boolean;
+	/** Their alignment changed with it, so the page states it. */
+	alignment?: boolean;
+	/** What they still think they are: their card shows it until they are told. */
+	was?: CharacterId;
 	/** The place in tonight's order it happened; absent: before tonight (by day, or at setup). */
 	at?: number;
 }

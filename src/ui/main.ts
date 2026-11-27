@@ -1703,7 +1703,7 @@ function evilTeam() {
 function flagsText(id: SeatId): string[] {
 	const f: string[] = [];
 	const s = state.seats[id];
-	if (s.character === 'drunk') f.push(`Actually the Drunk (thinks they are the ${charName(s.believes)}).`);
+	if (G.isMisled(s.character)) f.push(`Actually the ${charName(s.character)} (thinks they are the ${charName(s.believes)}).`);
 	if (G.isPoisoned(state, id)) f.push('Poisoned.');
 	if (state.redHerring === id) f.push('The red herring.');
 	return f;
@@ -1734,8 +1734,11 @@ const WAKE_NOTE: Record<string, string> = {
 /** What this wake tells its player about themself, for the Storyteller to say or point out (the phone's pages show it). */
 function newsText(step: G.NightStep): string {
 	if (step.seat === null) return '';
-	const twin = V.wakeFor(state, step).twin;
-	return twin ? ` Their twin: ${twin.flatMap((x) => x.lines).join(', ')}.` : '';
+	const w = V.wakeFor(state, step);
+	const changed = G.wakesPlayer(step.kind) && G.changeNews(state, step.seat);
+	const team = changed && changed.alignment ? ` Their team: ${w.sections.find((x) => x.title === 'Your team')?.lines[0] ?? ''}.` : '';
+	const you = changed ? ` Tell them: you are ${w.sections[0].lines[0]}.${team}` : '';
+	return you + (w.twin ? ` Their twin: ${w.twin.flatMap((x) => x.lines).join(', ')}.` : '');
 }
 
 /** A command that settles something on the way through a step: the players already pointed at stay picked. */
@@ -1779,7 +1782,8 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 		for (const f of flagsText(who.id)) rows.push(...prose(f, 'evil'));
 		rows.push(...prose(G.charDef(script(), stepRole(kind, who.id)).ability, 'dim'));
 		const news = newsText(step);
-		if (news) rows.push(...prose(news.trim(), 'gold'), ...twinChoiceRows());
+		if (news) rows.push(...prose(news.trim(), 'gold'));
+		if (news && V.wakeFor(state, step).twin) rows.push(...twinChoiceRows());
 		if (kind === G.LUNATIC_INFO) rows.push(...prose('The Lunatic: wake them as the Demon. Point at any players as their Minions and give three bluffs; the real Demon learns who the Lunatic is and what they choose each night.', 'evil'));
 		if (kind === G.LUNATIC) rows.push(...prose('The Lunatic: play along, but their choice kills no one. The real Demon learns whom they chose.', 'evil'));
 		if (kind === 'gossip') rows.push(...prose('The Gossip does not wake. Their statement today was true: you choose who dies.', 'evil'));
@@ -2074,6 +2078,14 @@ function decisionRows(): Row[] {
 	const resubmit = (patch: Record<string, unknown>) => act({ ...p, ...patch } as Command);
 	const rows = [rubric('Your ruling'), ...prose(ui.question, 'gold'), blank()];
 	const pick = ui.picks[0];
+	if (ui.decision?.startsWith('believes:')) {
+		// A new Drunk, Lunatic or Marionette: what they are shown that they are.
+		const [, seat, character] = ui.decision.split(':');
+		rows.push(...buttonRows(G.beliefOptions(state, Number(seat), character).map((c) => btn(charName(c), () => {
+			const before = p as { beliefs?: Record<number, CharacterId> };
+			resubmit(p.type === 'adjust' ? { believes: c } : { beliefs: { ...before.beliefs, [Number(seat)]: c } });
+		}))));
+	}
 	if (ui.decision?.startsWith('newTwin:')) {
 		// A new Evil Twin: which good player is their twin.
 		rows.push(...buttonRows(G.twinOptions(state, Number(ui.decision.split(':')[1])).map((id) => btn(name(id), () => resubmit({ evilTwin: id })))));
@@ -2735,12 +2747,13 @@ function inspectRows(): Row[] {
 	if (ui.retoken === 'character') {
 		rows.push(blank(), ...prose('New token:', 'gold'));
 		rows.push(...buttonRows(script().characters.map((c) => btn(c.name, () => {
-			if (c.id === 'drunk') { ui.retoken = 'believes'; ui.retokenTo = 'drunk'; render(); }
+			if (G.isMisled(c.id)) { ui.retoken = 'believes'; ui.retokenTo = c.id; render(); }
 			else edit({ type: 'adjust', seat: id, character: c.id });
 		}))));
 	} else if (ui.retoken === 'believes') {
-		rows.push(blank(), ...prose('The Drunk thinks they are:', 'gold'));
-		rows.push(...buttonRows(G.charactersOfTeam(script(), 'townsfolk').map((c) => btn(c.name, () => edit({ type: 'adjust', seat: id, character: 'drunk', believes: c.id })))));
+		const to = ui.retokenTo ?? 'drunk';
+		rows.push(blank(), ...prose(`The ${charName(to)} thinks they are:`, 'gold'));
+		rows.push(...buttonRows(G.beliefOptions(state, id, to).map((c) => btn(charName(c), () => edit({ type: 'adjust', seat: id, character: to, believes: c })))));
 	} else {
 		// A Cannibal poisoned by an evil meal: the Storyteller may show them a good ability (false, they are poisoned), or none.
 		if (s.character === 'cannibal' && s.eaten?.evil) {
@@ -2784,6 +2797,7 @@ function describe(e: GameEvent): string | null {
 		case 'kill-redirected': return `The Mayor's death passes from ${name(e.from)} to ${name(e.to)}`;
 		case 'died': return `${name(e.seat)} dies (${e.cause})`;
 		case 'became-demon': return `${name(e.seat)} becomes the ${charName(e.character)}`;
+		case 'character-changed': return `${name(e.seat)} becomes the ${charName(e.character)}${e.believes !== e.character ? ` (thinks: the ${charName(e.believes)})` : ''}`;
 		case 'step-skipped': return `Skipped ${e.step}`;
 		case 'nominations-opened': return 'Nominations open';
 		case 'nominated': return `${name(e.nominator)} nominates ${name(e.nominee)}`;

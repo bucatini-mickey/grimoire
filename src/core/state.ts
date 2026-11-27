@@ -163,6 +163,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			seat.believes = e.character;
 			seat.alignment = 'evil';
 			s.newDemon = { seat: e.seat, during: s.phase.kind === 'night' ? 'night' : 'day' };
+			// The new Demon's own step tells them what they are now.
+			if (s.news) s.news = s.news.flatMap((x) => (x.seat !== e.seat ? [x] : x.twin ? [{ seat: x.seat, twin: true, ...(x.at === undefined ? {} : { at: x.at }) }] : []));
 			if (s.night && s.phase.kind === 'night') {
 				s.night.demonMadeTonight = e.seat;
 				(s.night.made ??= []).push({ seat: e.seat, at: e.at ?? 0 });
@@ -263,6 +265,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			// One entry a seat: what is still owed adds up, and the latest change sets the time.
 			const merged = { ...old, ...news };
 			if (news.at === undefined) delete merged.at;
+			// Changed twice before being told: what they know is still the first.
+			if (old?.was !== undefined) merged.was = old.was;
 			s.news = [...(s.news ?? []).filter((x) => x.seat !== e.seat), merged];
 			break;
 		}

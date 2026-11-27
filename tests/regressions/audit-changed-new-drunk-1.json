@@ -1,0 +1,101 @@
+{
+ "rule": "belief-asked",
+ "detail": "the Pit-Hag made a Drunk and the engine chose what they believed without asking",
+ "seed": 0,
+ "commands": [
+  {
+   "type": "create",
+   "names": [
+    "Ada",
+    "Bram",
+    "Cael",
+    "Dorn",
+    "Esme",
+    "Fenn",
+    "Gwen"
+   ],
+   "scriptId": "custom:clockmaker,oracle,soldier,monk,mayor,chef,snake-charmer,mutant,drunk,witch,pit-hag,no-dashii"
+  },
+  {
+   "type": "assign",
+   "characters": [
+    "no-dashii",
+    "pit-hag",
+    "soldier",
+    "clockmaker",
+    "oracle",
+    "monk",
+    "mutant"
+   ],
+   "bluffs": [
+    "mayor",
+    "chef",
+    "snake-charmer"
+   ],
+   "allowNonstandard": true,
+   "redHerring": null
+  },
+  {
+   "type": "begin"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "number",
+    "value": 1
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  },
+  {
+   "type": "end-day"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    4
+   ]
+  },
+  {
+   "type": "choose",
+   "targets": [
+    2
+   ],
+   "character": "drunk",
+   "beliefs": {
+    "2": "chef"
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    4
+   ]
+  },
+  {
+   "type": "end-night"
+  }
+ ]
+}

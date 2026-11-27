@@ -11,7 +11,7 @@
  */
 import type { Effect, GameState, SeatId } from './types.ts';
 import { charDef, evilLearnEachOther, getScript } from './script.ts';
-import { hasNews } from './rules.ts';
+import { changeNews, hasNews } from './rules.ts';
 import { firstNightOrder, otherNightOrder } from './scripts/night-order.ts';
 
 export type StepKind = string; // a character id, or one of the specials below
@@ -44,7 +44,7 @@ export const LUNATIC_INFO = 'lunatic-info';
 export const LUNATIC = 'lunatic';
 /** An evil Traveller, woken to learn the Demon. */
 export const TRAVELLER_INFO = 'traveller-info';
-/** A wake only to tell a player their news (a new twin), when no other wake of theirs is still to come tonight. */
+/** A wake only to tell a player their news (a changed character, a new twin), when no other wake of theirs is still to come tonight. */
 export const TOLD = 'told';
 /** Steps the player named in them is not woken for: the Storyteller acts, or (the Barber) the Demon wakes. */
 const NOT_WOKEN = new Set(['gossip', 'moonchild', 'sweetheart', 'barber']);
@@ -286,6 +286,13 @@ export function nightSteps(state: GameState): NightStep[] {
 		// (Made a different character after that place by the Barber or Pit-Hag: not woken late for it.)
 		const turnedLater = (night.changed ?? []).some((c) => c.seat === id && c.at >= at) && !night.done.includes(`${def.id}:${id}`);
 		if (def.firstNight !== null && def.otherNight === null && state.seats[id].alive && !turnedLater) add(def.id, id, at, true);
+	}
+
+	// Changed on the first night with a wake of their own still to come: that wake shows them, not a second one at the end.
+	for (let i = steps.length - 1; i >= 0; i--) {
+		const r = steps[i];
+		const telling = (x: NightStep) => !x.done && x.seat === r.seat && ![REVEAL, NEW_DEMON, TRAVELLER_INFO].includes(x.kind) && wakesPlayer(x.kind);
+		if (r.kind === REVEAL && !r.done && changeNews(state, r.seat!) && steps.some(telling)) steps.splice(i, 1);
 	}
 
 	// News no other wake tonight will carry: told just after it happened.
