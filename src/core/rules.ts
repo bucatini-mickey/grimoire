@@ -607,7 +607,11 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			if (info.kind !== 'players') return bad('The Sage learns two players.');
 			const [a, b] = info.players;
 			if (!validSeat(a) || !validSeat(b) || a === b) return bad('Show two different players.');
-			return verdict(canRegisterAsTeam(state, a, 'demon') || canRegisterAsTeam(state, b, 'demon'), 'Neither is the Demon.');
+			// "It is 1 of 2 players": the Demon that killed them, not another (or a Recluse registering as the Demon).
+			const killer = state.night?.demonKillers?.[to];
+			const known = killer !== undefined && teamOf(state, state.seats[killer].character) === 'demon';
+			const counts = (p: SeatId) => canRegisterAsTeam(state, p, 'demon') && (!known || p === killer || teamOf(state, state.seats[p].character) !== 'demon');
+			return verdict(counts(a) || counts(b), known ? 'Neither is the Demon that killed them.' : 'Neither is the Demon.');
 		}
 		case 'chambermaid': {
 			if (info.kind !== 'woke') return bad('The Chambermaid chooses two players and learns how many woke.');

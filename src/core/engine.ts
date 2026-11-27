@@ -183,6 +183,8 @@ interface Tx {
 	redirected: boolean;
 	/** At night, the place of the step this command resolves: a character or Demon made now acts or is told just after it. */
 	place: number;
+	/** At night, whose step this command resolves. */
+	actor: SeatId | null;
 }
 
 function emit(tx: Tx, e: GameEvent) {
@@ -221,7 +223,8 @@ export function perform(state: GameState, cmd: Command): Result {
 	if ('mayorRedirect' in cmd) answers.mayorRedirect = cmd.mayorRedirect;
 	if ('executionSurvives' in cmd) answers.executionSurvives = cmd.executionSurvives;
 	for (const k of RULINGS) if (k in cmd) answers[k] = cmd[k];
-	const tx: Tx = { state, events: [], answers, redirected: false, place: state.phase.kind === 'night' ? nextStep(state)?.order ?? 0 : 0 };
+	const step = state.phase.kind === 'night' ? nextStep(state) : null;
+	const tx: Tx = { state, events: [], answers, redirected: false, place: step?.order ?? 0, actor: step?.seat ?? null };
 	try {
 		if (state.phase.kind === 'over' && cmd.type !== 'note') refuse('The game is over.');
 		handle(tx, cmd);
@@ -1164,7 +1167,9 @@ function die(tx: Tx, t: SeatId, cause: DeathCause) {
 	const wasDemon = teamOf(s, v.character) === 'demon';
 	const demonCharacter = v.character;
 	const wasMinion = teamOf(s, v.character) === 'minion';
-	emit(tx, { type: 'died', seat: t, cause });
+	// (a Demon kills on its own step: whose step this is says which Demon, for the Sage)
+	const by = cause === 'demon' ? tx.actor : null;
+	emit(tx, { type: 'died', seat: t, cause, ...(by === null ? {} : { by }) });
 	// The Minstrel: a Minion dying by execution makes everyone else drunk until dusk tomorrow
 	// (counted from the day of the execution: for a madness execution at night, the day just ended).
 	const exDay = executionDay(tx.state);

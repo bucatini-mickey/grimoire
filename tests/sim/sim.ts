@@ -573,7 +573,10 @@ function trueInfo(s: GameState, to: SeatId, role: string, info: Info): boolean |
 	}
 	if (role === 'sage' && info.kind === 'players') {
 		if (info.players[0] === info.players[1]) return null;
-		return info.players.some((x) => mayBeTeam(s, x, 'demon'));
+		// The Demon that killed them, or one who is no Demon and may register as one.
+		const killer = s.night?.demonKillers?.[to];
+		const known = killer !== undefined && teamIn(s, s.seats[killer].character) === 'demon';
+		return info.players.some((x) => mayBeTeam(s, x, 'demon') && (!known || x === killer || teamIn(s, s.seats[x].character) !== 'demon'));
 	}
 	return null;
 }
@@ -1156,6 +1159,7 @@ export class Checker {
 					if (dp(b, e.seat)) this.hit('saint executed while drunk or poisoned');
 					else this.saintDue = true;
 				}
+				if (e.cause === 'demon' && night && e.by !== (this.due?.seat ?? undefined)) this.fail('demon-killer', `${name(e.seat)}'s death names the wrong Demon`);
 				if (e.cause === 'demon' && night && v.character === 'sage') this.sagesTonight.push(e.seat);
 				if (e.cause === 'demon') for (const g of b.effects) if (g.kind === 'grandchild' && g.target === e.seat && g.by !== null && b.seats[g.by].alive && working(b, g.by, 'grandmother')) this.grandmothersDue.push(g.by);
 				// Nothing kills the protected but the Assassin (and an Imp passing on, and the Saint's own execution).

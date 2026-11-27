@@ -103,6 +103,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			seat.undead = false;
 			if (s.night) s.night.deaths.push(e.seat);
 			if (s.night && s.phase.kind === 'night' && e.cause === 'demon') (s.night.demonKills ??= []).push(e.seat);
+			if (s.night && s.phase.kind === 'night' && e.type === 'died' && e.by !== undefined) (s.night.demonKillers ??= {})[e.seat] = e.by;
 			if (s.day && s.phase.kind === 'day') s.day.deaths.push(e.seat);
 			// By day, or at night (madness): the execution of that day, or of the day just ended.
 			const exDay = executionDay(s);

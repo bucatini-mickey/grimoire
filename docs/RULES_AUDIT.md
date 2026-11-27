@@ -33,7 +33,7 @@ Ability wording is our own paraphrase and the Storyteller decides open choices, 
 | B7 | Medium | Red herring not asked when a Fortune Teller is made mid-game [read] **Fixed, daf1457** |
 | B8 | Low-Med | Exile threshold is not in the docs; engine uses half of the living [verify] **Open: the official wiki gives no number** |
 | B9 | Low-Med | Assassin skips the Mayor's bounce (and the Fool); PROGRESS says the bounce applies to any night kill [verify] **Engine is right, 27 Nov** |
-| C1-C9 | Low | Smaller engine gaps (Clockmaker, Sage, Dreamer, Chambermaid, Doomsayer, Mayor count, announcements, bluffs, Fang Gu) **C1, C3-C5, C7 fixed, C6 in part, 27 Nov; C2 open; C8 left** |
+| C1-C9 | Low | Smaller engine gaps (Clockmaker, Sage, Dreamer, Chambermaid, Doomsayer, Mayor count, announcements, bluffs, Fang Gu) **C1-C5, C7 fixed, C6 in part, 27 Nov; C8 left** |
 | D1-D9 | Low | Doc-to-doc inconsistencies and stale notes **Done, 27 Nov (D1 was an engine fault)** |
 
 ## A. Engine contradicts INTERACTIONS.md
@@ -163,6 +163,8 @@ this (tests: bmr.test.ts). PROGRESS E1 now says so.
   smallest and the largest distance, but only the actual registration outcomes are true.
   **Fixed, 27 Nov** (audit-clockmaker.test.ts).
 - **C2. Sage** (`rules.ts:485-490`): accepts any player who could register as a Demon, not the Demon that killed the Sage (matters with two Demons).
+  **Fixed, 27 Nov:** the death records which Demon killed; the two players must include it (or a Recluse registering as the
+  Demon). Tests: audit-sage.test.ts.
 - **C3. Dreamer** (`rules.ts:441-448`): SNV-DREAMER says not themself or a Traveller; only "not themself" is checked.
   **Fixed, 27 Nov** (audit-small.test.ts).
 - **C4. Chambermaid**: BMR-CHAMBERMAID-ALIVE says not woken if fewer than two players can be chosen; `night.ts` has no such case (only reachable with very few players).

@@ -130,6 +130,8 @@ export interface NightState {
 	dayNominators?: SeatId[];
 	/** Players the Demon killed tonight (the Sage). */
 	demonKills?: SeatId[];
+	/** Which Demon killed each of them, by the victim's seat. */
+	demonKillers?: Record<number, SeatId>;
 	/** Players whose character changed tonight, and the place in the night it happened: their new character acts tonight only if its place is still to come. */
 	changed?: { seat: SeatId; at: number }[];
 	/** How far through the night order tonight has got (the place of the latest step resolved). */
@@ -298,7 +300,7 @@ export type GameEvent =
 	| { type: 'demon-told'; to: SeatId }
 	| { type: 'kill-prevented'; target: SeatId; reason: string }
 	| { type: 'kill-redirected'; from: SeatId; to: SeatId }
-	| { type: 'died'; seat: SeatId; cause: DeathCause }
+	| { type: 'died'; seat: SeatId; cause: DeathCause; by?: SeatId }
 	| { type: 'became-demon'; seat: SeatId; character: CharacterId; via: 'starpass' | 'scarlet-woman' | 'snake-charmer' | 'fang-gu' | 'pit-hag'; at?: number; keeps?: boolean }
 	| { type: 'step-done'; step: string; order?: number }
 	| { type: 'step-skipped'; step: string; reason: string; order?: number }

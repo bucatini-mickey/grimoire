@@ -90,6 +90,7 @@ const MUTANTS: Mutant[] = [
 	['A new Demon turns evil', 'state', "if (!e.keeps) seat.alignment = 'evil';", "seat.alignment = 'evil';"],
 	['The Snake Charmer’s swap leaves the charmer’s side', 'engine', "if (mine !== theirs) emit(tx, { type: 'alignment-changed', seat: charmer, alignment: theirs });", ''],
 	['Clockmaker takes any number in between', 'rules', 'for (const v of may) if (v <= hi) ok.add(v);', 'for (let v = Math.min(...may); v <= hi; v++) ok.add(v);'],
+	['The Sage may be shown another Demon', 'rules', "(!known || p === killer || teamOf(state, state.seats[p].character) !== 'demon')", 'true'],
 	// Sects & Violets
 	['Witch curse ignored', 'engine', "if (s.effects.some((e) => e.kind === 'cursed' && e.target === nominator && inForce(s, e)) && living(s).length > 3) attemptDeath(tx, nominator, { cause: 'witch' });", ''],
 	['Vortox lets the truth through', 'engine', 'const fits = forced ? !v.truthful : v.truthful;', 'const fits = v.truthful;'],
