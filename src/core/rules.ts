@@ -549,6 +549,7 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 		case 'dreamer': {
 			if (info.kind !== 'dream' || !validSeat(info.player)) return bad('The Dreamer chooses a player and learns two characters.');
 			if (info.player === to) return bad('The Dreamer chooses another player.');
+			if (state.seats[info.player].traveller) return bad('The Dreamer cannot choose a Traveller.');
 			const [a, b] = info.characters.map((c) => script.characters.find((d) => d.id === c));
 			if (!a || !b || teamAlignment(a.team) === teamAlignment(b.team)) return bad('Show one good character and one evil character.');
 			const ok = canRegisterAs(state, info.player, a.id) || canRegisterAs(state, info.player, b.id);

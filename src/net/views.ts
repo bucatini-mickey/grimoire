@@ -138,7 +138,8 @@ export const PICK_PROMPT: Record<string, string> = {
 /** Who the woken player may choose: the rules of their ability (another player, the living, the dead, not last night's choice). */
 export function pickAllowed(state: GameState, kind: string, by: SeatId | null, target: SeatId): boolean {
 	if (kind === 'chambermaid') return target !== by && state.seats[target].alive;
-	if (kind === 'dreamer' || kind === 'seamstress') return target !== by;
+	if (kind === 'dreamer') return target !== by && !state.seats[target].traveller;
+	if (kind === 'seamstress') return target !== by;
 	if (G.stepAction(kind) !== 'choose') return true;
 	const spec = G.pickSpec(state, kind, by);
 	const t = state.seats[target];

@@ -328,8 +328,10 @@ const isAlive = (s: GameState, id: SeatId) => s.seats[id].alive;
 /** Alive, or the Zombuul living on after its first death. */
 const reallyAlive = (s: GameState, id: SeatId) => s.seats[id].alive || !!s.seats[id].undead;
 const livingIds = (s: GameState) => s.seats.filter((x) => x.alive).map((x) => x.id);
-/** Living players who count for "two left" and the Mayor: not Travellers. */
+/** Living players who count for "two left": not Travellers. */
 const reallyLiving = (s: GameState) => s.seats.filter((x) => (x.alive || x.undead) && !x.traveller).length;
+/** Players alive for the Mayor's "only three": Travellers count (official wiki, Mayor). */
+const livingForMayor = (s: GameState) => reallyLiving(s) + s.seats.filter((x) => x.alive && x.traveller).length;
 const demonsAlive = (s: GameState) => s.seats.filter((x) => (x.alive || x.undead) && teamIn(s, x.character) === 'demon').length;
 
 /**
@@ -540,7 +542,7 @@ function trueInfo(s: GameState, to: SeatId, role: string, info: Info): boolean |
 	}
 	if (role === 'dreamer' && info.kind === 'dream') {
 		const al = info.characters.map((c) => teamAlignment(teamIn(s, c)));
-		if (info.player === to || al[0] === al[1]) return null;
+		if (info.player === to || s.seats[info.player].traveller || al[0] === al[1]) return null;
 		return info.characters.some((c) => mayRegister(s, info.player).chars.has(c));
 	}
 	if (role === 'mathematician' && info.kind === 'number') return info.value >= 0 && info.value <= s.seats.length ? true : null;
@@ -832,7 +834,7 @@ export class Checker {
 		if (stepAction(d.kind) === 'tell') {
 			const others = prev.seats.map((s) => s.id).filter((id) => id !== d.seat);
 			const alive = others.filter((id) => prev.seats[id].alive);
-			const chosen = d.kind === 'chambermaid' ? alive.slice(0, 2) : d.kind === 'fortune-teller' || d.kind === 'seamstress' ? others.slice(0, 2) : ['ravenkeeper', 'dreamer'].includes(d.kind) ? others.slice(0, 1) : [];
+			const chosen = d.kind === 'chambermaid' ? alive.slice(0, 2) : d.kind === 'fortune-teller' || d.kind === 'seamstress' ? others.slice(0, 2) : d.kind === 'dreamer' ? others.filter((x) => !prev.seats[x].traveller).slice(0, 1) : d.kind === 'ravenkeeper' ? others.slice(0, 1) : [];
 			const cands = infoCandidates(prev, d.kind, d.seat, chosen);
 			// Choosing the Goon first tonight makes them drunk (and turns the Goon) before they learn anything.
 			const seen = afterGoonPlain(prev, d.kind, d.seat, chosen);
@@ -1055,7 +1057,7 @@ export class Checker {
 			if (cmd.guesses.some((g) => !result.effects.some((x) => x.kind === 'juggled' && x.by === cmd.by && x.target === g.player && x.note === g.character))) this.fail('juggler-wakes', `${prev.seats[cmd.by].name}, who thinks they are the Juggler, juggled and their guesses were not kept`);
 			else if (prev.seats[cmd.by].character === 'drunk') this.hit('a Drunk who thinks they are the Juggler juggles');
 		}
-		if (cmd.type === 'end-day' && prev.day && prev.day.executed === null && prev.day.block === null && reallyLiving(prev) === 3
+		if (cmd.type === 'end-day' && prev.day && prev.day.executed === null && prev.day.block === null && livingForMayor(prev) === 3
 			&& prev.seats.some((x) => x.alive && working(prev, x.id, 'mayor')) && result.phase.kind !== 'over' && !prev.mastermind && !twinsHold(prev)) {
 			this.fail('mayor-wins', 'three alive, no execution, a working Mayor, and the game went on');
 		}
@@ -1590,7 +1592,7 @@ export class Checker {
 					const executedDemon = this.deathsNow.some((x) => x.cause === 'execution' && teamIn(b, this.start!.seats[x.seat].character) === 'demon');
 					const mastermindStops = executedDemon && b.seats.some((x) => x.alive && working(b, x.id, 'mastermind')); // (worked out after the death, as the engine does: a rules question when the Demon's death frees the Mastermind's disabler, see INBOX)
 					const demonDead = demonsAlive(b) === 0 && !b.mastermind && !mastermindStops;
-					const mayorWin = b.phase.kind === 'day' && reallyLiving(b) === 3 && b.day?.executed === null
+					const mayorWin = b.phase.kind === 'day' && livingForMayor(b) === 3 && b.day?.executed === null
 						&& b.seats.some((x) => x.alive && working(b, x.id, 'mayor'));
 					const mastermindLoss = mastermindDay && ['end-day', 'nominate', 'judge', 'madness'].includes(cmd.type);
 					if (twinsHold(b) && !mastermindLoss) this.fail('evil-twin', 'good won while both twins live');

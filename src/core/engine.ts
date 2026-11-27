@@ -306,7 +306,8 @@ function handle(tx: Tx, cmd: Command) {
 			if (s.spent.includes(`${cmd.by}:doomsayer`)) refuse('Each player calls on the Doomsayer once.');
 			if (!s.seats[cmd.victim].alive || s.seats[cmd.victim].alignment !== s.seats[cmd.by].alignment) refuse('The Doomsayer kills a living player of the caller\u2019s team.');
 			emit(tx, { type: 'ability-spent', seat: cmd.by, ability: 'doomsayer' });
-			attemptDeath(tx, cmd.victim, { cause: 'doomsayer' });
+			// The Storyteller picks someone who can die: one who is protected is not a choice (and the call is not spent).
+			if (!attemptDeath(tx, cmd.victim, { cause: 'doomsayer' })) refuse(`${s.seats[cmd.victim].name} cannot die just now. Choose someone of that team who can.`);
 			return checkWin(tx);
 		}
 		case 'ferryman':
@@ -1517,7 +1518,8 @@ function endDay(tx: Tx) {
 			emit(tx, { type: 'game-over', winner: 'good', reason: 'The Mastermind’s day ended with no execution.' });
 		} else {
 			const mayor = s.seats.find((x) => hasWorkingAbility(s, x.id, 'mayor'));
-			if (mayor && livingResidents(s).length === 3 && !twinsHold(s)) {
+			// (a Traveller is a player too: three residents and a Traveller are four, so Travellers are exiled first)
+			if (mayor && livingResidents(s).length === 3 && !s.seats.some((x) => x.traveller && x.alive) && !twinsHold(s)) {
 				emit(tx, { type: 'game-over', winner: 'good', reason: 'Three players live, no one was executed, and the Mayor stands.' });
 			}
 		}

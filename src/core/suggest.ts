@@ -94,7 +94,7 @@ export function possibleAnswers(state: GameState, role: string, to: SeatId, chos
 		case 'town-crier':
 			return [{ kind: 'yesno', yes: true }, { kind: 'yesno', yes: false }];
 		case 'dreamer': {
-			const player = chosen[0] ?? others[0];
+			const player = chosen[0] ?? others.find((id) => !state.seats[id].traveller)!;
 			const good = script.characters.filter((c) => c.team === 'townsfolk' || c.team === 'outsider');
 			const evil = script.characters.filter((c) => c.team === 'minion' || c.team === 'demon');
 			const own = state.seats[player].character;

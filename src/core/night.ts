@@ -248,6 +248,8 @@ export function nightSteps(state: GameState): NightStep[] {
 				case 'philosopher': applies = applies && !spent(s.id, def.id); break;
 				case 'juggler': applies = applies && !spent(s.id, 'juggler') && state.effects.some((e) => e.kind === 'juggled' && e.by === s.id); break;
 				// Killed by the Demon tonight: the Sage wakes, though dead.
+				// Not woken if there are not two other living players to choose.
+				case 'chambermaid': applies = applies && state.seats.filter((x) => x.alive && x.id !== s.id).length >= 2; break;
 				case 'sage': applies = (night.demonKills ?? []).includes(s.id); break;
 				// The Storyteller acts for a dead Sweetheart; the Demon wakes for a dead Barber.
 				case 'sweetheart': applies = !s.alive && !spent(s.id, 'sweetheart') && !spent(s.id, SWEETHEART_WASTED); break;
