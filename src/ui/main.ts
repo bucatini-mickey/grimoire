@@ -1992,9 +1992,10 @@ function tellRows(kind: string, to: SeatId): Row[] {
 	const goon = need ? ui.picks.find((p) => caught !== state && caught.seats[p].character === 'goon') : undefined;
 	if (goon !== undefined) rows.push(...prose(`The Goon: ${name(goon)} is the first to be chosen tonight, so ${name(to)} is drunk until dusk and ${name(goon)} is now ${caught.seats[goon].alignment}.`, 'evil'), blank());
 	const droisoned = G.isDroisoned(caught, to);
-	rows.push(...prose(droisoned
-		? 'Drunk or poisoned: you may tell them anything, true or false.'
-		: 'Sober and healthy: they must be told the truth.', droisoned ? 'evil' : 'dim'));
+	const vortox = G.vortoxForces(caught, to, kind);
+	rows.push(...prose(vortox ? 'The Vortox: they must be told something false.'
+		: droisoned ? 'Drunk or poisoned: you may tell them anything, true or false.'
+		: 'Sober and healthy: they must be told the truth.', vortox || droisoned ? 'evil' : 'dim'));
 
 	if (!ui.compose) {
 		for (const c of G.infoCandidates(state, kind, to, ui.picks)) {

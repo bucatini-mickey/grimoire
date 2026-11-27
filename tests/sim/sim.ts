@@ -584,6 +584,11 @@ const twinsHold = (s: GameState) => s.effects.some((e) => e.kind === 'twin' && e
 const vortoxOn = (s: GameState) => s.seats.some((x) => working(s, x.id, 'vortox'));
 
 /**
+ * Must this player's answer be false? A working Vortox, a Townsfolk's information (not the Mathematician's count), and
+ * the player really a Townsfolk (drunk and poisoned too) or at least sober.
+ */
+const mustLieTo = (s: GameState, to: SeatId, role: string) => vortoxOn(s) && role !== 'mathematician' && townsfolkRole(s, role) && (!dp(s, to) || teamIn(s, s.seats[to].character) === 'townsfolk');
+/**
  * The official night sheet (The Pandemonium Institute's data, read here from
  * docs/rules/characters.json, not from the engine): each wake's place.
  */
@@ -762,7 +767,7 @@ export class Checker {
 		// A Fortune Teller with no red herring is asked for one first, whatever the answer.
 		if (due.kind === 'fortune-teller' && s.redHerring === null && s.seats[due.seat].character === 'fortune-teller') return;
 		const truth =trueInfo(s, due.seat, due.kind, cmd.info);
-		if (vortoxOn(s) && townsfolkRole(s, due.kind) && due.kind !== 'mathematician') return; // the truth is not allowed
+		if (mustLieTo(s, due.seat, due.kind)) return; // the truth is not allowed
 		if (truth === true) this.fail('true-info-refused', `${s.seats[due.seat].name} (${due.kind}) could not be told the truth: ${JSON.stringify(cmd.info)}`);
 		else if (truth === false && dp(s, due.seat)) this.fail('droisoned-info-refused', `${s.seats[due.seat].name} (${due.kind}, drunk or poisoned) could not be told ${JSON.stringify(cmd.info)}`);
 	}
@@ -838,13 +843,13 @@ export class Checker {
 			const cands = infoCandidates(prev, d.kind, d.seat, chosen);
 			// Choosing the Goon first tonight makes them drunk (and turns the Goon) before they learn anything.
 			const seen = afterGoonPlain(prev, d.kind, d.seat, chosen);
-			const mustLie = vortoxOn(seen) && townsfolkRole(seen, d.kind) && d.kind !== 'mathematician';
+			const mustLie = mustLieTo(seen, d.seat, d.kind);
 			const sick = dp(seen, d.seat);
 			for (const c of cands) {
 				const truth = trueInfo(seen, d.seat, d.kind, c.info);
 				if (truth === null) { this.fail('candidate-well-formed', `${x.name} (${d.kind}) is offered ${JSON.stringify(c.info)}, of the wrong shape`); continue; }
 				if (truth !== c.truthful) this.fail('candidate-marked-right', `${x.name} (${d.kind}) is offered ${JSON.stringify(c.info)} marked truthful=${c.truthful}, really ${truth}`);
-				if (!sick && (mustLie ? truth : !truth)) this.fail('candidate-fits', `${x.name} (${d.kind}), sober, is offered ${truth ? 'a truth under the Vortox' : 'a falsehood'}: ${JSON.stringify(c.info)}`);
+				if (mustLie ? truth : !sick && !truth) this.fail('candidate-fits', `${x.name} (${d.kind}), sober, is offered ${truth ? 'a truth under the Vortox' : 'a falsehood'}: ${JSON.stringify(c.info)}`);
 			}
 			if (sick && cands.length && cands.some((c) => c.truthful)) this.hit(cands.some((c) => !c.truthful) ? 'a drunk or poisoned player is offered false answers' : 'a drunk or poisoned player is offered only true answers');
 		}
@@ -1389,11 +1394,11 @@ export class Checker {
 				if (truth === null) this.fail('info-well-formed', `${name(e.to)} given ${e.role} info of the wrong shape: ${JSON.stringify(e.info)}`);
 				else if (truth !== e.truthful) this.fail('info-marked-right', `${name(e.to)} (${e.role}): ${JSON.stringify(e.info)} marked truthful=${e.truthful}, really ${truth}`);
 				const droisoned = dp(b, e.to);
-				// With a working Vortox, a sober Townsfolk must be told something false.
-				const mustLie = vortoxOn(b) && townsfolkRole(b, e.role) && e.role !== 'mathematician';
+				// With a working Vortox, a Townsfolk must be told something false, drunk or poisoned too.
+				const mustLie = mustLieTo(b, e.to, e.role);
 				const fits = mustLie ? !e.truthful : e.truthful;
-				if (!fits && !droisoned && !e.override) this.fail(mustLie ? 'vortox' : 'sober-told-truth', `${name(e.to)} (sober) told something ${mustLie ? 'true under the Vortox' : 'false'} without "I insist"`);
-				if (e.override && (fits || droisoned)) this.fail('override-only-when-needed', `override recorded for ${name(e.to)} when not needed`);
+				if (!fits && !(droisoned && !mustLie) && !e.override) this.fail(mustLie ? 'vortox' : 'sober-told-truth', `${name(e.to)} (sober) told something ${mustLie ? 'true under the Vortox' : 'false'} without "I insist"`);
+				if (e.override && (fits || (droisoned && !mustLie))) this.fail('override-only-when-needed', `override recorded for ${name(e.to)} when not needed`);
 				break;
 			}
 			case 'nominated': {

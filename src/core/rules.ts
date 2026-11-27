@@ -125,6 +125,17 @@ export function abilityWorks(state: GameState, id: SeatId, character: CharacterI
 	return (reallyAlive(state, id) || keepsAbility(state, id)) && hasAbility(state, id, character) && !isDroisoned(state, id);
 }
 
+/**
+ * Must this answer be false? Under a working Vortox Townsfolk abilities give false information: to every real
+ * Townsfolk, "even if they are drunk or poisoned" (official wiki, Vortox). One who only thinks they are a Townsfolk
+ * (the Drunk) may be told anything. The Mathematician's count is the Storyteller's to judge.
+ */
+export function vortoxForces(state: GameState, to: SeatId, role: string): boolean {
+	if (role === 'mathematician' || !vortoxWorks(state)) return false;
+	if (getScript(state.scriptId).characters.find((c) => c.id === role)?.team !== 'townsfolk') return false;
+	return !isDroisoned(state, to) || teamOf(state, seat(state, to).character) === 'townsfolk';
+}
+
 /** A working Vortox: Townsfolk must be told false things, and a day without an execution loses the game for good. */
 export function vortoxWorks(state: GameState): boolean {
 	return state.seats.some((x) => abilityWorks(state, x.id, 'vortox'));

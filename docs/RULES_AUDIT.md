@@ -182,6 +182,9 @@ this (tests: bmr.test.ts). PROGRESS E1 now says so.
 
 - **D1.** SNV-VORTOX says false information "(drunk or poisoned too)"; GEN-OFFERS says a drunk or poisoned player may be offered anything
   well-formed. The engine follows GEN-OFFERS (`engine.ts:1083`). Reword SNV-VORTOX.
+  **The engine was wrong, fixed 27 Nov:** wiki.bloodontheclocktower.com/Vortox says "Even if they are drunk or poisoned, it
+  must be false." A drunk or poisoned Townsfolk is now offered and given only false information ("I insist" still overrides);
+  the Drunk, not a Townsfolk, may be told anything. GEN-OFFERS reworded. Tests: audit-vortox.test.ts.
 - **D2.** The BMR header says BMR-TRAVELLERS is todo; the Travellers section says tested. SNV-TRAVELLERS has no status.
 - **D3.** The Jinxes section says "not modelled until custom scripts are supported (D3)". Custom scripts now exist (PROGRESS 14:45), and there is no
   jinx code (only the Djinn's text in `fabled.ts`). The seven cross-script pairs and the 131 count match `jinx-pairs.json`.

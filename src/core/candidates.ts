@@ -20,7 +20,7 @@ import type { CharacterId, GameState, Info, Seat, SeatId } from './types.ts';
 import { charDef, getScript, charactersOfTeam } from './script.ts';
 import { possibleAnswers, suggestInfo } from './suggest.ts';
 import {
-	afterGoon, chefNumbers, clockwiseFrom, empathNumbers, fortuneAnswers, isDroisoned, judgeInfo, livingNeighbours, PAIR_ROLE_TEAM, registrations, teamOf, vortoxWorks
+	afterGoon, chefNumbers, clockwiseFrom, empathNumbers, fortuneAnswers, isDroisoned, judgeInfo, livingNeighbours, PAIR_ROLE_TEAM, registrations, teamOf, vortoxForces
 } from './rules.ts';
 
 export type Lean = 'neutral' | 'good' | 'evil';
@@ -45,8 +45,8 @@ export function infoCandidates(asNow: GameState, role: string, to: SeatId, chose
 	const out: Candidate[] = [];
 	const seen = new Set<string>();
 	const droisoned = isDroisoned(state, to);
-	// Under a working Vortox a sober Townsfolk must be told something false: only false answers are offered (the engine refuses a true one).
-	const lying = !droisoned && vortoxWorks(state) && role !== 'mathematician' && getScript(state.scriptId).characters.some((c) => c.id === role && c.team === 'townsfolk');
+	// Under a working Vortox a Townsfolk must be told something false, drunk or poisoned too: only false answers are offered (the engine refuses a true one).
+	const lying = vortoxForces(state, to, role);
 	const falseOk = droisoned || lying;
 	const add = (lean: Lean, info: Info | null | undefined, why: string) => {
 		if (!info) return;

@@ -91,7 +91,8 @@ const MUTANTS: Mutant[] = [
 	['The Snake Charmer’s swap leaves the charmer’s side', 'engine', "if (mine !== theirs) emit(tx, { type: 'alignment-changed', seat: charmer, alignment: theirs });", ''],
 	// Sects & Violets
 	['Witch curse ignored', 'engine', "if (s.effects.some((e) => e.kind === 'cursed' && e.target === nominator && inForce(s, e)) && living(s).length > 3) attemptDeath(tx, nominator, { cause: 'witch' });", ''],
-	['Vortox lets the truth through', 'engine', 'const fits = vortox ? !v.truthful : v.truthful;', 'const fits = v.truthful;'],
+	['Vortox lets the truth through', 'engine', 'const fits = forced ? !v.truthful : v.truthful;', 'const fits = v.truthful;'],
+	['Vortox spares the drunk and poisoned', 'rules', "return !isDroisoned(state, to) || teamOf(state, seat(state, to).character) === 'townsfolk';", 'return !isDroisoned(state, to);'],
 	['Vortox day forgotten', 'engine', "tx.state.day?.executed === null && vortoxWorks(tx.state)) {", 'false) {'],
 	['Evil Twin never wins', 'engine', "if (twin && twin.by !== null && abilityWorks(s, twin.by, 'evil-twin')) {", 'if (false) {'],
 	['Twins do not hold', 'engine', "if (!twinsHold(s)) return emit(tx, { type: 'game-over', winner: 'good'", "if (true) return emit(tx, { type: 'game-over', winner: 'good'"],

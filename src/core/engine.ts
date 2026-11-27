@@ -21,7 +21,7 @@ import { allowedCompositions, charDef, getScript, teamAlignment, evilLearnEachOt
 import {
 	hasWorkingAbility, isDroisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
 	canRegisterAsTeam, mustRegisterAsTeam, safeFromDemon, innkeeperProtects, butlerMaster, abilityWorks, teaLady, inForce, reallyAlive,
-	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, hasNews, twinOptions, isMisled, beliefOptions, voudonVoting, votesNeeded
+	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, hasNews, twinOptions, isMisled, beliefOptions, vortoxForces, voudonVoting, votesNeeded
 } from './rules.ts';
 import { FABLED } from './scripts/fabled.ts';
 import { REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, TOLD, wakesPlayer, nextStep, stepAction } from './night.ts';
@@ -1320,14 +1320,16 @@ function tell(tx: Tx, kind: string, to: SeatId, cmd: Extract<Command, { type: 't
 	const s = tx.state;
 	const v = judgeInfo(s, to, kind, cmd.info);
 	const droisoned = isDroisoned(s, to);
-	// With a working Vortox, every Townsfolk's information is false (the Mathematician's count is the Storyteller's to judge).
-	const vortox = vortoxWorks(s) && kind !== 'mathematician' && getScript(s.scriptId).characters.find((c) => c.id === kind)?.team === 'townsfolk';
-	const fits = vortox ? !v.truthful : v.truthful;
-	if (!fits && !droisoned && !cmd.override) {
-		if (vortox) refuse(`The Vortox is in play: ${s.seats[to].name} must be told something false.`);
+	// With a working Vortox, every Townsfolk's information is false, drunk and poisoned ones' too.
+	const forced = vortoxForces(s, to, kind);
+	const fits = forced ? !v.truthful : v.truthful;
+	// (free: drunk or poisoned, and nothing says the answer must be false)
+	const free = droisoned && !forced;
+	if (!fits && !free && !cmd.override) {
+		if (forced) refuse(`The Vortox is in play: ${s.seats[to].name} must be told something false.`);
 		refuse(`That would be false, and ${s.seats[to].name} is neither drunk nor poisoned. ${v.reason}`);
 	}
-	emit(tx, { type: 'info-given', to, role: kind, info: cmd.info, truthful: v.truthful, override: !fits && !droisoned });
+	emit(tx, { type: 'info-given', to, role: kind, info: cmd.info, truthful: v.truthful, override: !fits && !free });
 	if (kind === 'seamstress') emit(tx, { type: 'ability-spent', seat: to, ability: 'seamstress' });
 	if (kind === 'juggler') emit(tx, { type: 'ability-spent', seat: to, ability: 'juggler' });
 	// The Grandmother's grandchild is whoever she was shown.
