@@ -24,7 +24,7 @@ import {
 	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility
 } from './rules.ts';
 import { FABLED } from './scripts/fabled.ts';
-import { REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, nextStep, stepAction } from './night.ts';
+import { REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, nextStep, stepAction } from './night.ts';
 
 export type Command =
 	| { type: 'create'; names: string[]; scriptId?: string }
@@ -78,8 +78,11 @@ export type Command =
 			/** The Harlot's choice: did they agree to show their character, and do both die? */
 			harlot?: 'refused' | 'shown' | 'both-die';
 	  }
-	/** Resolve an information step. `override` allows false info to a sober, healthy player. */
-	| { type: 'tell'; info: Info; override?: boolean }
+	/**
+	 * Resolve an information step. `override` allows false info to a sober, healthy player. `redHerring` answers the
+	 * question asked of a Fortune Teller made mid-game, before their first answer.
+	 */
+	| { type: 'tell'; info: Info; override?: boolean; redHerring?: SeatId }
 	| { type: 'skip'; reason: string }
 	| { type: 'end-night' }
 	| { type: 'open-nominations' }
@@ -159,8 +162,34 @@ interface Tx {
 }
 
 function emit(tx: Tx, e: GameEvent) {
+	// A Sweetheart drunk or poisoned at the moment they die (by any means, the Storyteller's hand too) makes no one
+	// drunk, now or later: judged here, before the death ends any effect.
+	const dies = e.type === 'died' ? e.seat : e.type === 'adjusted' && e.alive === false ? e.seat : null;
+	const wasted = dies !== null && tx.state.seats[dies].alive && tx.state.seats[dies].character === 'sweetheart' && isDroisoned(tx.state, dies);
 	tx.events.push(e);
 	tx.state = reduce(tx.state, e);
+	if (wasted) {
+		emit(tx, { type: 'ability-spent', seat: dies!, ability: SWEETHEART_WASTED });
+		emit(tx, { type: 'note', text: `${tx.state.seats[dies!].name}, the Sweetheart, died drunk or poisoned: no one becomes drunk.` });
+	}
+}
+
+/**
+ * The seats the Courtier or Philosopher may make drunk by choosing this character: everyone who holds it, dead or
+ * alive (the Philosopher, `by`, apart). With more than one, the Storyteller says which.
+ */
+export function holdersOf(state: GameState, kind: 'courtier' | 'philosopher', by: SeatId, character: CharacterId): SeatId[] {
+	return state.seats.filter((x) => x.character === character && !(kind === 'philosopher' && x.id === by)).map((x) => x.id);
+}
+
+/** The one of them who is drunk (null: no one holds it). A choice between two or more is the Storyteller's. */
+function drunkHolder(tx: Tx, holders: SeatId[], character: CharacterId, chosen: SeatId | undefined): SeatId | null {
+	if (holders.length < 2) return holders[0] ?? null;
+	if (chosen === undefined || !holders.includes(chosen)) {
+		const names = holders.map((h) => tx.state.seats[h].name + (tx.state.seats[h].alive ? '' : ' (dead)')).join(' and ');
+		refuse(`${names} each hold the ${charDef(getScript(tx.state.scriptId), character).name}. Which one of them is drunk?`, 'drunk');
+	}
+	return chosen!;
 }
 
 export function perform(state: GameState, cmd: Command): Result {
@@ -693,8 +722,8 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			if (cmd.none) return;
 			emit(tx, { type: 'ability-spent', seat: by, ability: 'courtier' });
 			if (!works(tx, by, kind)) return;
-			const victim = s.seats.find((x) => x.character === cmd.character);
-			if (victim) emit(tx, { type: 'effect-added', effect: { kind: 'drunk', target: victim.id, by, role: 'courtier', until: { dusk: s.night!.n + 3 }, whileSourceWorks: true } });
+			const victim = drunkHolder(tx, holdersOf(s, 'courtier', by, cmd.character!), cmd.character!, cmd.drunk);
+			if (victim !== null) emit(tx, { type: 'effect-added', effect: { kind: 'drunk', target: victim, by, role: 'courtier', until: { dusk: s.night!.n + 3 }, whileSourceWorks: true } });
 			return;
 		}
 		case 'assassin': {
@@ -739,9 +768,9 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			emit(tx, { type: 'ability-spent', seat: by, ability: 'philosopher' });
 			if (!works(tx, by, kind)) return;
 			// They gain the ability (we model it as becoming the character); whoever has it is drunk while the Philosopher keeps it.
-			const holder = s.seats.find((x) => x.character === cmd.character && x.id !== by);
+			const holder = drunkHolder(tx, holdersOf(s, 'philosopher', by, cmd.character!), cmd.character!, cmd.drunk);
 			changeCharacter(tx, by, cmd.character!, 'philosopher');
-			if (holder) emit(tx, { type: 'effect-added', effect: { kind: 'drunk', target: holder.id, by, role: 'philosopher', until: 'game', whileSourceWorks: true } });
+			if (holder !== null) emit(tx, { type: 'effect-added', effect: { kind: 'drunk', target: holder, by, role: 'philosopher', until: 'game', whileSourceWorks: true } });
 			return;
 		}
 		case 'barber': {
@@ -1148,7 +1177,21 @@ function checkWin(tx: Tx, ctx: { demonExecuted?: boolean } = {}) {
 	}
 }
 
+/**
+ * A Fortune Teller with no red herring: one made mid-game (the Pit-Hag, the Barber, the Philosopher, the
+ * Storyteller's hand) where none was set at the deal. The Storyteller chooses one before the first answer.
+ */
+export function needsRedHerring(state: GameState, to: SeatId): boolean {
+	return state.redHerring === null && hasAbility(state, to, 'fortune-teller') && state.seats.some((x) => x.alignment === 'good');
+}
+
 function tell(tx: Tx, kind: string, to: SeatId, cmd: Extract<Command, { type: 'tell' }>) {
+	if (kind === 'fortune-teller' && needsRedHerring(tx.state, to)) {
+		if (cmd.redHerring === undefined) refuse('There is no red herring yet. Choose the good player the Fortune Teller reads as the Demon, then give the answer.', 'redHerring');
+		validTarget(tx.state, cmd.redHerring!);
+		if (tx.state.seats[cmd.redHerring!].alignment !== 'good') refuse('The red herring must be a good player.');
+		emit(tx, { type: 'red-herring-set', seat: cmd.redHerring! });
+	}
 	const shape = judgeInfo(tx.state, to, kind, cmd.info);
 	if (!shape.wellFormed) refuse(shape.reason);
 	// The players they point at: the first player each night to choose the Goon is caught, as with any other choice.

@@ -1891,6 +1891,16 @@ function tellRows(kind: string, to: SeatId): Row[] {
 	const rows: Row[] = [];
 	const need = playerPicks(kind, state, to);
 	if (need) rows.push(...prose(`They chose ${ui.picks.map(name).join(' and ')}.`, 'gold'), blank());
+	// A Fortune Teller made mid-game has no red herring yet: asked before any answer is offered.
+	if (kind === 'fortune-teller' && G.needsRedHerring(state, to)) {
+		rows.push(...prose('No red herring yet. First choose the good player the Fortune Teller reads as the Demon:', 'evil'));
+		rows.push(...buttonRows(state.seats.filter((x) => x.alignment === 'good').map((x) => btn(x.name, () => {
+			// (their choices stay while the herring is set)
+			const picks = [...ui.picks];
+			if (act({ type: 'set-red-herring', seat: x.id })) { ui.picks = picks; render(); }
+		}))));
+		return rows;
+	}
 	const caught = afterPicks(kind, to);
 	const goon = need ? ui.picks.find((p) => caught !== state && caught.seats[p].character === 'goon') : undefined;
 	if (goon !== undefined) rows.push(...prose(`The Goon: ${name(goon)} is the first to be chosen tonight, so ${name(to)} is drunk until dusk and ${name(goon)} is now ${caught.seats[goon].alignment}.`, 'evil'), blank());
@@ -2018,14 +2028,20 @@ function decisionRows(): Row[] {
 			rows.push(...buttonRows([btn(pick === undefined ? 'Choose...' : `${name(pick)} is the Imp`, () => resubmit({ newDemon: pick }), { disabled: pick === undefined, style: 'primary' })]));
 			break;
 		case 'drunk': {
-			// The Sailor and their choice, or the Innkeeper's two: the Storyteller says which is drunk.
+			// The Sailor and their choice, the Innkeeper's two, or the players who hold the character the Courtier or
+			// Philosopher chose: the Storyteller says which is drunk.
 			const c = p as Extract<Command, { type: 'choose' }>;
 			const step = G.nextStep(state);
 			const targets = c.targets ?? (c.target !== undefined ? [c.target] : []);
-			const options = step?.kind === 'sailor' && step.seat !== null ? [step.seat, ...targets] : targets;
+			const copies = (step?.kind === 'courtier' || step?.kind === 'philosopher') && step.seat !== null && c.character ? G.holdersOf(state, step.kind, step.seat, c.character) : null;
+			const options = copies ?? (step?.kind === 'sailor' && step.seat !== null ? [step.seat, ...targets] : targets);
 			rows.push(...buttonRows([...new Set(options)].map((id) => btn(`${name(id)} is drunk`, () => resubmit({ drunk: id }), { style: 'primary' }))));
 			break;
 		}
+		case 'redHerring':
+			// A Fortune Teller made mid-game: the red herring comes before the first answer.
+			rows.push(...buttonRows(state.seats.filter((x) => x.alignment === 'good').map((x) => btn(x.name, () => resubmit({ redHerring: x.id })))));
+			break;
 		case 'regurgitate': {
 			const step = G.nextStep(state);
 			const last = state.effects.filter((e) => e.kind === 'chose-last' && e.by === step?.seat && e.role === 'shabaloth' && !state.seats[e.target].alive).map((e) => e.target);
@@ -2934,6 +2950,12 @@ function villageActions(): StActions | null {
 				return { text: `${role}: whom do they point at? (${ui.picks.length} of ${need})${by}`, buttons: [...pickFrom(need), skip, grim] };
 			}
 			const seat = who.id;
+			// A Fortune Teller made mid-game: the red herring comes before the first answer.
+			if (step.kind === 'fortune-teller' && G.needsRedHerring(state, seat)) {
+				return { text: `${role}: no red herring yet. Which good player do they read as the Demon?`, buttons: [
+					...state.seats.filter((x) => x.alignment === 'good').map((x) => ({ label: x.name, act: () => { const picks = [...ui.picks]; if (act({ type: 'set-red-herring', seat: x.id })) { ui.picks = picks; render(); } } })),
+					skip, grim] };
+			}
 			const chose = need ? ` chose ${ui.picks.map(name).join(' and ')}` : '';
 			const info = ui.draftInfo;
 			const droisoned = G.isDroisoned(afterPicks(step.kind, seat, info), seat);

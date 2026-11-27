@@ -43,6 +43,8 @@ export const LUNATIC_INFO = 'lunatic-info';
 export const LUNATIC = 'lunatic';
 /** An evil Traveller, woken to learn the Demon. */
 export const TRAVELLER_INFO = 'traveller-info';
+/** `spent` mark of a Sweetheart who was drunk or poisoned when they died: they never make anyone drunk. */
+export const SWEETHEART_WASTED = 'sweetheart-wasted';
 
 export interface NightStep {
 	id: string;
@@ -239,7 +241,7 @@ export function nightSteps(state: GameState): NightStep[] {
 				// Killed by the Demon tonight: the Sage wakes, though dead.
 				case 'sage': applies = (night.demonKills ?? []).includes(s.id); break;
 				// The Storyteller acts for a dead Sweetheart; the Demon wakes for a dead Barber.
-				case 'sweetheart': applies = !s.alive && !spent(s.id, 'sweetheart'); break;
+				case 'sweetheart': applies = !s.alive && !spent(s.id, 'sweetheart') && !spent(s.id, SWEETHEART_WASTED); break;
 				case 'barber': applies = !s.alive && !spent(s.id, 'barber') && (night.dayDeaths.includes(s.id) || night.deaths.includes(s.id)); break;
 				// (A player brought back after her place has passed does not make her wake late: she was a Witch with three alive.)
 				case 'witch': applies = applies && state.seats.filter((x) => x.alive).length > 3 && (order >= (night.reached ?? -Infinity) || night.done.includes(`witch:${s.id}`)); break;

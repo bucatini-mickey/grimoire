@@ -1,0 +1,107 @@
+{
+ "rule": "red-herring-asked",
+ "detail": "a Fortune Teller made by the Pit-Hag was answered with no red herring",
+ "seed": 0,
+ "commands": [
+  {
+   "type": "create",
+   "names": [
+    "Ada",
+    "Bram",
+    "Cael",
+    "Dorn",
+    "Esme",
+    "Fenn",
+    "Gwen"
+   ],
+   "scriptId": "custom:philosopher,courtier,chef,soldier,monk,mayor,slayer,fortune-teller,empath,sweetheart,poisoner,pit-hag,baron,imp"
+  },
+  {
+   "type": "assign",
+   "characters": [
+    "imp",
+    "pit-hag",
+    "soldier",
+    "chef",
+    "monk",
+    "mayor",
+    "slayer"
+   ],
+   "bluffs": [
+    "empath",
+    "courtier",
+    "philosopher"
+   ],
+   "redHerring": null,
+   "allowNonstandard": true
+  },
+  {
+   "type": "begin"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "number",
+    "value": 1
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  },
+  {
+   "type": "end-day"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    3
+   ]
+  },
+  {
+   "type": "choose",
+   "targets": [
+    2
+   ],
+   "character": "fortune-teller"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    6
+   ]
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "fortune",
+    "players": [
+     3,
+     4
+    ],
+    "yes": false
+   },
+   "redHerring": 5
+  },
+  {
+   "type": "end-night"
+  }
+ ]
+}

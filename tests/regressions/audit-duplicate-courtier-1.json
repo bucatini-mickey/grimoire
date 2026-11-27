@@ -1,0 +1,83 @@
+{
+ "rule": "storyteller-chooses-copy",
+ "detail": "two held the Chef and the Courtier made the first seat drunk, not the one the Storyteller chose",
+ "seed": 0,
+ "commands": [
+  {
+   "type": "create",
+   "names": [
+    "Ada",
+    "Bram",
+    "Cael",
+    "Dorn",
+    "Esme",
+    "Fenn",
+    "Gwen"
+   ],
+   "scriptId": "custom:philosopher,courtier,chef,soldier,monk,mayor,slayer,fortune-teller,empath,sweetheart,poisoner,pit-hag,baron,imp"
+  },
+  {
+   "type": "assign",
+   "characters": [
+    "imp",
+    "poisoner",
+    "philosopher",
+    "courtier",
+    "chef",
+    "soldier",
+    "monk"
+   ],
+   "bluffs": [
+    "empath",
+    "mayor",
+    "slayer"
+   ],
+   "redHerring": null,
+   "allowNonstandard": true
+  },
+  {
+   "type": "begin"
+  },
+  {
+   "type": "choose",
+   "character": "chef"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    5
+   ]
+  },
+  {
+   "type": "choose",
+   "character": "chef",
+   "drunk": 4
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "number",
+    "value": 1
+   }
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "number",
+    "value": 1
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  }
+ ]
+}

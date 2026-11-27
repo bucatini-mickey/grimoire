@@ -187,8 +187,9 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			break;
 
 		case 'abilities-restored':
-			// (Not the Fang Gu's jump: that is once a game for the whole game, whoever the Fang Gu is; see SNV-MODEL-FANG-GU.)
-			s.spent = s.spent.filter((x) => !x.startsWith(`${e.seat}:`) || x.endsWith(':fang-gu'));
+			// (Not the Fang Gu's jump: that is once a game for the whole game, whoever the Fang Gu is; see SNV-MODEL-FANG-GU.
+			// Nor a Sweetheart who died drunk or poisoned: that was judged at their death, once and for all.)
+			s.spent = s.spent.filter((x) => !x.startsWith(`${e.seat}:`) || x.endsWith(':fang-gu') || x.endsWith(':sweetheart-wasted'));
 			break;
 
 		case 'vote-tallied': {

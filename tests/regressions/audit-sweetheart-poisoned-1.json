@@ -1,0 +1,122 @@
+{
+ "rule": "sweetheart-droisoned",
+ "detail": "a Sweetheart poisoned when executed still made a player drunk the next night",
+ "seed": 0,
+ "commands": [
+  {
+   "type": "create",
+   "names": [
+    "Ada",
+    "Bram",
+    "Cael",
+    "Dorn",
+    "Esme",
+    "Fenn",
+    "Gwen"
+   ],
+   "scriptId": "custom:philosopher,courtier,chef,soldier,monk,mayor,slayer,fortune-teller,empath,sweetheart,poisoner,pit-hag,baron,imp"
+  },
+  {
+   "type": "assign",
+   "characters": [
+    "imp",
+    "poisoner",
+    "sweetheart",
+    "chef",
+    "soldier",
+    "monk",
+    "mayor"
+   ],
+   "bluffs": [
+    "empath",
+    "slayer",
+    "courtier"
+   ],
+   "redHerring": null,
+   "allowNonstandard": true
+  },
+  {
+   "type": "begin"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    2
+   ]
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "number",
+    "value": 1
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  },
+  {
+   "type": "open-nominations"
+  },
+  {
+   "type": "nominate",
+   "nominator": 3,
+   "nominee": 2
+  },
+  {
+   "type": "vote",
+   "voters": [
+    0,
+    1,
+    3,
+    4,
+    5,
+    6
+   ]
+  },
+  {
+   "type": "end-day"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    3
+   ]
+  },
+  {
+   "type": "choose",
+   "targets": [
+    3
+   ]
+  },
+  {
+   "type": "choose",
+   "targets": [
+    4
+   ]
+  },
+  {
+   "type": "choose",
+   "targets": [
+    5
+   ]
+  },
+  {
+   "type": "end-night"
+  }
+ ]
+}

@@ -92,6 +92,10 @@ function proposeNight(s: GameState, r: Rand): Command {
 	if (chance(0.01, r) && s.seats.some((x) => x.character === 'mutant' || x.character === 'cerenovus')) return { type: 'madness', seat: pick(alive(s), r) }; // at night too
 	if (chance(0.005, r)) return { type: 'storyteller-kill', seat: pick(seats(s), r) }; // mostly refused
 	const action = stepAction(step.kind);
+	// The Storyteller's hand takes the red herring away now and then, and sometimes sets it before the Fortune Teller
+	// is answered (else the answer itself must be asked for one).
+	if (s.redHerring !== null && s.seats.some((x) => x.character === 'fortune-teller') && chance(0.005, r)) return { type: 'set-red-herring', seat: null };
+	if (step.kind === 'fortune-teller' && s.redHerring === null && chance(0.3, r)) return { type: 'set-red-herring', seat: pick(seats(s), r) };
 	if (action === 'acknowledge') return chance(0.97, r) ? { type: 'acknowledge' } : { type: 'choose', target: 0 };
 	if (action === 'choose') return proposeChoice(s, step.kind, step.seat!, r);
 	// Information: the robot picks from the Storyteller's suggestions (true ones, and false ones when drunk or poisoned).
@@ -241,11 +245,18 @@ function answer(cmd: Command, decision: string, s: GameState, r: Rand): Command 
 		case 'targetIsDemon':
 			return { ...cmd, targetIsDemon: chance(0.5, r) } as Command;
 		case 'drunk': {
-			// The Sailor or their choice; one of the Innkeeper's guests. Sometimes someone else (refused).
+			// The Sailor or their choice; one of the Innkeeper's guests; one holder of the character the Courtier or
+			// Philosopher chose. Sometimes someone else (refused).
 			const step = nextStep(s);
 			const c = cmd as Extract<Command, { type: 'choose' }>;
-			const options = [...(c.targets ?? []), ...(step?.kind === 'sailor' && step.seat !== null ? [step.seat] : [])];
+			const options = step?.kind === 'courtier' || step?.kind === 'philosopher'
+				? s.seats.filter((x) => x.character === c.character && !(step.kind === 'philosopher' && x.id === step.seat)).map((x) => x.id)
+				: [...(c.targets ?? []), ...(step?.kind === 'sailor' && step.seat !== null ? [step.seat] : [])];
 			return { ...cmd, drunk: chance(0.95, r) && options.length ? pick(options, r) : pick(seats(s), r) } as Command;
+		}
+		case 'redHerring': {
+			const good = s.seats.filter((x) => x.alignment === 'good').map((x) => x.id);
+			return { ...cmd, redHerring: chance(0.9, r) && good.length ? pick(good, r) : pick(seats(s), r) } as Command;
 		}
 		case 'regurgitate': {
 			const dead = s.seats.filter((x) => !x.alive).map((x) => x.id);
@@ -592,6 +603,14 @@ export class Checker {
 	private dayOutsiderDied = false;
 	/** Moonchilds who have chosen since they last died. */
 	private moonchildChose = new Set<SeatId>();
+	/** Sweethearts who were drunk or poisoned at the moment they died (and have not come back since). */
+	private wastedSweethearts = new Set<SeatId>();
+	/** A Sweetheart dies: what counts is their state at that moment. */
+	private sweetheartDies(b: GameState, id: SeatId) {
+		if (b.seats[id].character !== 'sweetheart') return;
+		if (dp(b, id)) { this.wastedSweethearts.add(id); this.hit('a Sweetheart dies drunk or poisoned'); }
+		else { this.wastedSweethearts.delete(id); this.hit('a Sweetheart dies sober'); }
+	}
 	/** How often each tricky situation came up (the robots must reach them): merged into the game's stats. */
 	cover: Record<string, number> = {};
 	private hit(k: string) { this.cover[k] = (this.cover[k] ?? 0) + 1; }
@@ -625,7 +644,9 @@ export class Checker {
 		if (cmd.type !== 'tell' || s.phase.kind !== 'night' || cmd.override) return;
 		const due = nextStep(s);
 		if (!due || due.seat === null || stepAction(due.kind) !== 'tell') return;
-		const truth = trueInfo(s, due.seat, due.kind, cmd.info);
+		// A Fortune Teller with no red herring is asked for one first, whatever the answer.
+		if (due.kind === 'fortune-teller' && s.redHerring === null && s.seats[due.seat].character === 'fortune-teller') return;
+		const truth =trueInfo(s, due.seat, due.kind, cmd.info);
 		if (vortoxOn(s) && townsfolkRole(s, due.kind) && due.kind !== 'mathematician') return; // the truth is not allowed
 		if (truth === true) this.fail('true-info-refused', `${s.seats[due.seat].name} (${due.kind}) could not be told the truth: ${JSON.stringify(cmd.info)}`);
 		else if (truth === false && dp(s, due.seat)) this.fail('droisoned-info-refused', `${s.seats[due.seat].name} (${due.kind}, drunk or poisoned) could not be told ${JSON.stringify(cmd.info)}`);
@@ -982,7 +1003,8 @@ export class Checker {
 				const v = b.seats[e.seat];
 				if (!v.alive && !v.undead) this.fail('die-once', `${name(e.seat)} died twice`);
 				this.aliveBeforeDeath = reallyLiving(b);
-				this.lastDeath = { seat: e.seat, character: v.character, cause: e.cause, working: !dp(b, e.seat), alignment: v.alignment };
+				this.sweetheartDies(b, e.seat);
+				this.lastDeath ={ seat: e.seat, character: v.character, cause: e.cause, working: !dp(b, e.seat), alignment: v.alignment };
 				this.deathsNow.push({ seat: e.seat, cause: e.cause });
 				// The Scarlet Woman: with five or more alive (Travellers not counted) when the Demon dies, a working one takes over.
 				if (teamIn(b, v.character) === 'demon' && !b.mastermind && demonsAlive(a) === 0) {
@@ -1068,6 +1090,7 @@ export class Checker {
 				if (e.by === 'shabaloth' && teamIn(b, v.character) === 'demon') this.pitHagDemon = true; // a dead former Demon brought back: a rules question (INBOX), not judged here
 				if (e.by === 'shabaloth' && !b.effects.some((x) => x.kind === 'chose-last' && x.role === 'shabaloth' && x.target === e.seat)) this.fail('shabaloth', `the Shabaloth brought back ${name(e.seat)}, not chosen last night`);
 				this.dead.delete(e.seat);
+				this.wastedSweethearts.delete(e.seat);
 				this.virginSpent.delete(e.seat);
 				this.moonchildChose.delete(e.seat);
 				this.seamstressUsed.delete(e.seat);
@@ -1080,7 +1103,23 @@ export class Checker {
 				this.moonchildChose.delete(e.seat);
 				this.seamstressUsed.delete(e.seat);
 				break;
+			case 'adjusted':
+				if (e.alive === false && b.seats[e.seat].alive) this.sweetheartDies(b, e.seat);
+				break;
 			case 'effect-added':
+				if (e.effect.role === 'sweetheart' && e.effect.by !== null && this.wastedSweethearts.has(e.effect.by)) {
+					this.fail('sweetheart-droisoned', `${name(e.effect.by)} died drunk or poisoned and still made ${name(e.effect.target)} drunk`);
+				}
+				// The Courtier and the Philosopher: a holder of the chosen character, and the Storyteller's pick of two or more.
+				if (e.effect.kind === 'drunk' && (e.effect.role === 'courtier' || e.effect.role === 'philosopher') && cmd.type === 'choose') {
+					const chosen = cmd.character;
+					const holders = this.start!.seats.filter((x) => x.character === chosen && !(e.effect.role === 'philosopher' && x.id === e.effect.by)).map((x) => x.id);
+					if (!holders.includes(e.effect.target)) this.fail('duplicate-drunk', `${name(e.effect.target)} was made drunk by the ${e.effect.role}, who chose the ${chosen}`);
+					if (holders.length > 1) {
+						this.hit('a duplicated character: the Storyteller says who is drunk');
+						if (cmd.drunk !== e.effect.target) this.fail('storyteller-chooses-copy', `two hold the ${chosen} and ${name(e.effect.target)} was made drunk without the Storyteller saying so`);
+					}
+				}
 				if (e.effect.kind === 'moonchild' && e.effect.by !== null) {
 					if (this.moonchildChose.has(e.effect.by)) this.fail('moonchild', `${name(e.effect.by)} chose a second time as the Moonchild`);
 					this.moonchildChose.add(e.effect.by);
@@ -1146,6 +1185,11 @@ export class Checker {
 			}
 			case 'chose': {
 				const v = b.seats[e.by];
+				// A Sweetheart who died sober makes the chosen player drunk, whatever has happened to them since.
+				if (e.role === 'sweetheart' && v.character === 'sweetheart' && !this.wastedSweethearts.has(e.by)
+					&& !this.events.some((x) => x.type === 'effect-added' && x.effect.role === 'sweetheart' && x.effect.target === e.targets[0])) {
+					this.fail('sweetheart', `${name(e.by)} died sober and no one became drunk`);
+				}
 				const effective = !dp(b, e.by) && v.character === e.role;
 				if (e.effective !== effective) this.fail('droisoned-abilities-fail', `${name(e.by)} as ${e.role}: effective ${e.effective}, should be ${effective}`);
 				if ((e.role === 'monk' || e.role === 'butler') && e.targets[0] === e.by) this.fail('choose-another', `the ${e.role} chose themselves`);
@@ -1166,6 +1210,11 @@ export class Checker {
 			case 'info-given': {
 				const believes = b.seats[e.to].believes;
 				if (e.role !== believes && !(e.role === 'godfather-info' && believes === 'godfather')) this.fail('wake-as-yourself', `${name(e.to)} told ${e.role} info but believes ${believes}`);
+				// A real Fortune Teller is never answered before there is a red herring.
+				if (e.role === 'fortune-teller' && b.seats[e.to].character === 'fortune-teller') {
+					if (b.redHerring === null && b.seats.some((x) => x.alignment === 'good')) this.fail('red-herring-asked', `${name(e.to)} was answered with no red herring`);
+					if (this.events.some((x) => x.type === 'red-herring-set')) this.hit('the red herring is asked before the first answer');
+				}
 				if (e.role === 'seamstress') {
 					if (this.seamstressUsed.has(e.to)) this.fail('seamstress', `${name(e.to)} used the Seamstress twice`);
 					this.seamstressUsed.add(e.to);
