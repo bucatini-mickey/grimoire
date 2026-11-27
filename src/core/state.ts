@@ -60,6 +60,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 		}
 
 		case 'night-began':
+			// News not yet given is given early tonight.
+			for (const x of s.news ?? []) delete x.at;
 			s.phase = { kind: 'night', n: e.n };
 			s.night = {
 				n: e.n, done: [], deaths: [], aliveAtDusk: s.seats.filter((x) => x.alive).map((x) => x.id), demonMadeTonight: null, revived: [],
@@ -92,6 +94,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			s.night?.done.push(e.step);
 			if (s.night && e.order !== undefined) s.night.reached = Math.max(s.night.reached ?? -Infinity, e.order);
 			if (e.step.startsWith('new-demon:') && s.newDemon && e.step === `new-demon:${s.newDemon.seat}`) s.newDemon = null;
+			if (s.night && e.step.startsWith('told:')) (s.night.told ??= []).push({ id: e.step, order: e.order ?? 0 });
 			break;
 
 		case 'died': {
@@ -252,6 +255,24 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 
 		case 'red-herring-set':
 			s.redHerring = e.seat;
+			break;
+
+		case 'news': {
+			const { type: _, ...news } = e;
+			const old = s.news?.find((x) => x.seat === e.seat);
+			// One entry a seat: what is still owed adds up, and the latest change sets the time.
+			const merged = { ...old, ...news };
+			if (news.at === undefined) delete merged.at;
+			s.news = [...(s.news ?? []).filter((x) => x.seat !== e.seat), merged];
+			break;
+		}
+
+		case 'news-told':
+			s.news = (s.news ?? []).filter((x) => x.seat !== e.seat);
+			break;
+
+		case 'twin-info-set':
+			s.twinNamesOnly = e.namesOnly;
 			break;
 
 		case 'alignment-changed':

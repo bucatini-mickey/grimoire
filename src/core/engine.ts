@@ -21,10 +21,10 @@ import { allowedCompositions, charDef, getScript, teamAlignment, evilLearnEachOt
 import {
 	hasWorkingAbility, isDroisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
 	canRegisterAsTeam, mustRegisterAsTeam, safeFromDemon, innkeeperProtects, butlerMaster, abilityWorks, teaLadyProtects, inForce, reallyAlive,
-	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility
+	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, hasNews, twinOptions
 } from './rules.ts';
 import { FABLED } from './scripts/fabled.ts';
-import { REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, nextStep, stepAction } from './night.ts';
+import { REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, TOLD, wakesPlayer, nextStep, stepAction } from './night.ts';
 
 export type Command =
 	| { type: 'create'; names: string[]; scriptId?: string }
@@ -77,6 +77,8 @@ export type Command =
 			barista?: 'sober' | 'twice';
 			/** The Harlot's choice: did they agree to show their character, and do both die? */
 			harlot?: 'refused' | 'shown' | 'both-die';
+			/** A player becomes the Evil Twin (the Pit-Hag, the Barber, the Apprentice): the good player who is their twin. */
+			evilTwin?: SeatId;
 	  }
 	/**
 	 * Resolve an information step. `override` allows false info to a sober, healthy player. `redHerring` answers the
@@ -129,9 +131,11 @@ export type Command =
 	 * something the engine does not model. Logged, never checked against
 	 * the rules beyond "is this a real seat and character".
 	 */
-	| { type: 'adjust'; seat: SeatId; alive?: boolean; character?: CharacterId; believes?: CharacterId; ghostVote?: boolean }
+	| { type: 'adjust'; seat: SeatId; alive?: boolean; character?: CharacterId; believes?: CharacterId; ghostVote?: boolean; evilTwin?: SeatId }
 	| { type: 'set-poison'; target: SeatId | null }
-	| { type: 'set-red-herring'; seat: SeatId | null };
+	| { type: 'set-red-herring'; seat: SeatId | null }
+	/** Whether the twins' pages show each other's characters as well as their names (both alike). */
+	| { type: 'set-twin-info'; namesOnly: boolean };
 
 export type Result =
 	| { ok: true; events: GameEvent[]; state: GameState }
@@ -200,6 +204,10 @@ export function perform(state: GameState, cmd: Command): Result {
 	try {
 		if (state.phase.kind === 'over' && cmd.type !== 'note') refuse('The game is over.');
 		handle(tx, cmd);
+		// A twin pairing ends when its Evil Twin is something else.
+		for (const e of tx.state.effects.filter((x) => x.kind === 'twin' && x.by !== null && !hasAbility(tx.state, x.by, 'evil-twin'))) {
+			emit(tx, { type: 'effects-ended', match: { kind: 'twin', by: e.by } });
+		}
 		// Some wins wait on something else changing (the Evil Twin made drunk with the Demon already dead): look again.
 		if (tx.state.phase.kind === 'day' || tx.state.phase.kind === 'night') checkWin(tx);
 		if (answers.mayorRedirect !== undefined && answers.mayorRedirect !== null && !tx.redirected) refuse('Only an attack on a working Mayor can be redirected.');
@@ -350,6 +358,8 @@ function handle(tx: Tx, cmd: Command) {
 				if (seat(s, cmd.seat).alignment !== 'good') refuse('The red herring must be a good player.');
 			}
 			return emit(tx, { type: 'red-herring-set', seat: cmd.seat });
+		case 'set-twin-info':
+			return emit(tx, { type: 'twin-info-set', namesOnly: cmd.namesOnly });
 	}
 }
 
@@ -360,6 +370,7 @@ export function describeStep(state: GameState, kind: string, seatId: SeatId | nu
 	if (kind === MINION_INFO) return `${nm}, to learn their Demon`;
 	if (kind === DEMON_INFO) return `${nm}, to learn their Minions and bluffs`;
 	if (kind === NEW_DEMON) return `the new Demon${who}`;
+	if (kind === TOLD) return `${nm}, to be told something new`;
 	if (kind === GODFATHER_INFO) return `the Godfather${who}, to learn the Outsiders in play`;
 	if (kind === EXORCISED) return `the Demon${who}, to learn who the Exorcist is`;
 	if (kind === TRAVELLER_INFO) return `an evil Traveller${who}, to learn the Demon`;
@@ -493,7 +504,26 @@ function assign(tx: Tx, cmd: Extract<Command, { type: 'assign' }>) {
 		bluffs: wantBluffs === 0 ? [] : [...bluffs],
 		...(fabled.length ? { fabled: fabled.map((f) => ({ ...f })) } : {})
 	});
-	if (twinSeat >= 0) emit(tx, { type: 'effect-added', effect: { kind: 'twin', target: cmd.evilTwin!, by: twinSeat, role: 'evil-twin', until: 'game' } });
+	if (twinSeat >= 0) pairTwins(tx, twinSeat, cmd.evilTwin!);
+}
+
+/** The Evil Twin and their good twin: paired, and each of them told on a wake. */
+function pairTwins(tx: Tx, evil: SeatId, good: SeatId) {
+	emit(tx, { type: 'effects-ended', match: { kind: 'twin', by: evil } });
+	emit(tx, { type: 'effect-added', effect: { kind: 'twin', target: good, by: evil, role: 'evil-twin', until: 'game' } });
+	const at = tx.state.phase.kind === 'night' ? { at: tx.place } : {};
+	for (const seatId of [evil, good]) emit(tx, { type: 'news', seat: seatId, twin: true, ...at });
+}
+
+/** A player has become the Evil Twin mid-game: the Storyteller names their twin. */
+function newEvilTwin(tx: Tx, evil: SeatId, good: SeatId | undefined) {
+	const options = twinOptions(tx.state, evil);
+	const name = tx.state.seats[evil].name;
+	if (!options.length) return emit(tx, { type: 'note', text: `${name} is the Evil Twin, with no good player to be their twin.` });
+	if (good === undefined || !options.includes(good)) {
+		refuse(`${name} is now the Evil Twin. Which good player is their twin? Both of them are told.`, `newTwin:${evil}`);
+	}
+	pairTwins(tx, evil, good!);
 }
 
 // ---- night --------------------------------------------------------------------
@@ -504,9 +534,17 @@ function nightCommand(tx: Tx, cmd: Extract<Command, { type: 'acknowledge' | 'cho
 	const step = nextStep(s);
 	if (!step) refuse('Everyone has woken. End the night.');
 	const { kind, seat: who, id } = step!;
+	// News this wake carries to its player (their pages show it).
+	const owed = who !== null && wakesPlayer(kind) && hasNews(s, who);
+	/** The wake is over: its player has had their news, unless this very command gave them more. */
+	const told = () => {
+		if (owed && !tx.events.some((e) => e.type === 'news' && e.seat === who)) emit(tx, { type: 'news-told', seat: who! });
+	};
 
 	if (cmd.type === 'skip') {
 		if (!cmd.reason.trim()) refuse('Say why the step is skipped.');
+		// Skipping the wake that was only for the news drops it; skipping another leaves it to be told.
+		if (kind === TOLD) told();
 		return emit(tx, { type: 'step-skipped', step: id, reason: cmd.reason.trim(), order: step!.order });
 	}
 	const action = stepAction(kind);
@@ -526,7 +564,10 @@ function nightCommand(tx: Tx, cmd: Extract<Command, { type: 'acknowledge' | 'cho
 	} else {
 		tell(tx, kind, who!, cmd);
 	}
-	if (tx.state.phase.kind !== 'over') emit(tx, { type: 'step-done', step: id, order: step!.order });
+	if (tx.state.phase.kind !== 'over') {
+		told();
+		emit(tx, { type: 'step-done', step: id, order: step!.order });
+	}
 }
 
 /**
@@ -759,7 +800,9 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			const t = targets[0];
 			if (s.seats.some((x) => x.character === cmd.character)) refuse('The Pit-Hag chooses a character not in play.');
 			goonCatches(tx, by, t);
-			if (works(tx, by, kind)) changeCharacter(tx, t, cmd.character!, 'pit-hag');
+			if (!works(tx, by, kind)) return;
+			changeCharacter(tx, t, cmd.character!, 'pit-hag');
+			if (cmd.character === 'evil-twin' && tx.state.phase.kind !== 'over') newEvilTwin(tx, t, cmd.evilTwin);
 			return;
 		}
 		case 'philosopher': {
@@ -782,6 +825,9 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			const ca = s.seats[a].character, cb = s.seats[b].character;
 			changeCharacter(tx, a, cb, 'barber');
 			changeCharacter(tx, b, ca, 'barber');
+			for (const [t, now, before] of [[a, cb, ca], [b, ca, cb]] as const) {
+				if (now === 'evil-twin' && before !== now && tx.state.phase.kind !== 'over') newEvilTwin(tx, t, cmd.evilTwin);
+			}
 			return;
 		}
 		case 'sweetheart': {
@@ -836,6 +882,7 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			if (cmd.character === 'marionette') refuse('The Marionette has no ability for the Apprentice to gain.');
 			emit(tx, { type: 'ability-spent', seat: by, ability: 'first-night' });
 			changeCharacter(tx, by, cmd.character!, 'apprentice');
+			if (cmd.character === 'evil-twin') newEvilTwin(tx, by, cmd.evilTwin);
 			return;
 		}
 		case 'no-dashii':
@@ -1557,7 +1604,10 @@ function adjust(tx: Tx, cmd: Extract<Command, { type: 'adjust' }>) {
 	if (cmd.ghostVote !== undefined) e.ghostVote = cmd.ghostVote;
 	if (character !== undefined) e.character = character;
 	if (believes !== undefined) e.believes = believes;
+	const wasTwin = s.seats[cmd.seat].character === 'evil-twin';
 	emit(tx, e);
+	// Made the Evil Twin by hand (or given another twin): who the twin is.
+	if (tx.state.seats[cmd.seat].character === 'evil-twin' && (!wasTwin || cmd.evilTwin !== undefined)) newEvilTwin(tx, cmd.seat, cmd.evilTwin);
 	if (s.phase.kind === 'night' || s.phase.kind === 'day') checkWin(tx);
 }
 

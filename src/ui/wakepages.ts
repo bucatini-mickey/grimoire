@@ -25,7 +25,7 @@ export const CARD_INNER = CARD_COLS - 4;
 /** The block the writing stands in: inset from the page's writing so the book can decorate round it. */
 const IND = 4, BLOCK = CARD_COLS - 2 * IND;
 
-export type Page = 'who' | 'pick' | 'wait' | 'info' | 'bluffs' | 'grimoire' | 'done';
+export type Page = 'who' | 'pick' | 'wait' | 'info' | 'bluffs' | 'twin' | 'grimoire' | 'done';
 
 export interface PageHandlers {
 	go(page: Page): void;
@@ -206,12 +206,13 @@ export function revealRows(items: Announcement[]): Row[] {
 
 /** The page after this one. */
 export function nextPage(w: Wake, from: Page): Page {
-	const order: Page[] = ['who', 'pick', 'info', 'bluffs', 'grimoire', 'done'];
+	const order: Page[] = ['who', 'pick', 'info', 'bluffs', 'twin', 'grimoire', 'done'];
 	for (let i = order.indexOf(from) + 1; i < order.length; i++) {
 		const p = order[i];
 		if (p === 'bluffs' && !bluffsOf(w)) continue;
 		if (p === 'pick' && !w.pick) continue;
 		if (p === 'info' && !w.info) continue;
+		if (p === 'twin' && !w.twin) continue;
 		if (p === 'grimoire' && !w.grimoire) continue;
 		return p;
 	}
@@ -256,6 +257,10 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 			break;
 		case 'info':
 			rows.push(blank(), ...sectionRows(w.info ?? [], w.role), endPanel(), ...onward('info'));
+			break;
+		case 'twin':
+			// The Evil Twin and the good twin, each shown the other.
+			rows.push(blank(), ...para('You and this player are twins: you know each other.', 'dim'), blank(), ...sectionRows(w.twin ?? [], w.role), endPanel(), ...onward('twin'));
 			break;
 		case 'grimoire': {
 			const g = w.grimoire!;

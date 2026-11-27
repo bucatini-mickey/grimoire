@@ -3,7 +3,7 @@ export * from './types.ts';
 export { emptyState, reduce, replay, upgradeLog } from './state.ts';
 export { perform, performAll, describeStep, pickSpec, holdersOf, needsRedHerring } from './engine.ts';
 export type { Command, Result, PickSpec } from './engine.ts';
-export { nightSteps, nextStep, stepAction, REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED } from './night.ts';
+export { nightSteps, nextStep, stepAction, REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, TOLD, wakesPlayer } from './night.ts';
 export { FABLED } from './scripts/fabled.ts';
 export { LORIC } from './scripts/experimental.ts';
 export type { FabledDef } from './scripts/fabled.ts';

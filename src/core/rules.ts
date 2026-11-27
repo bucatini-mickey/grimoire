@@ -131,7 +131,7 @@ export function vortoxWorks(state: GameState): boolean {
 }
 
 /** Ability kinds a player wakes for that are not their own ability (the Chambermaid does not count these). */
-export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart']);
+export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told']);
 
 /** Did this player wake tonight to use their own ability (drunk or not)? */
 export function wokeTonight(state: GameState, id: SeatId): boolean {
@@ -144,6 +144,21 @@ export function wokeTonight(state: GameState, id: SeatId): boolean {
 /** The Innkeeper keeps this player safe tonight, and the Innkeeper still can: a drunk or poisoned Innkeeper protects no one. */
 export function innkeeperProtects(state: GameState, id: SeatId): boolean {
 	return state.effects.some((e) => e.kind === 'safe-tonight' && e.target === id && (e.by === null || !isDroisoned(state, e.by)));
+}
+
+/** This player's twin or twins (the Evil Twin and the good player paired with them): whom they know by it. */
+export function twinsOf(state: GameState, id: SeatId): SeatId[] {
+	return state.effects.flatMap((e) => (e.kind !== 'twin' || e.by === null || !hasAbility(state, e.by, 'evil-twin') ? [] : e.by === id ? [e.target] : e.target === id ? [e.by] : []));
+}
+
+/** Is there something this player has yet to be told? (A twin pairing that has since ended is not.) */
+export function hasNews(state: GameState, id: SeatId): boolean {
+	return !!state.news?.some((x) => x.seat === id && x.twin && twinsOf(state, id).length > 0);
+}
+
+/** Whom the Storyteller may name as the twin of a player who has just become the Evil Twin: any other good player. */
+export function twinOptions(state: GameState, evil: SeatId): SeatId[] {
+	return state.seats.filter((x) => x.id !== evil && x.alignment === 'good').map((x) => x.id);
 }
 
 /** The Tea Lady protects both her living neighbours while both are good. */

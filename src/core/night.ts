@@ -11,6 +11,7 @@
  */
 import type { Effect, GameState, SeatId } from './types.ts';
 import { charDef, evilLearnEachOther, getScript } from './script.ts';
+import { hasNews } from './rules.ts';
 import { firstNightOrder, otherNightOrder } from './scripts/night-order.ts';
 
 export type StepKind = string; // a character id, or one of the specials below
@@ -43,6 +44,14 @@ export const LUNATIC_INFO = 'lunatic-info';
 export const LUNATIC = 'lunatic';
 /** An evil Traveller, woken to learn the Demon. */
 export const TRAVELLER_INFO = 'traveller-info';
+/** A wake only to tell a player their news (a new twin), when no other wake of theirs is still to come tonight. */
+export const TOLD = 'told';
+/** Steps the player named in them is not woken for: the Storyteller acts, or (the Barber) the Demon wakes. */
+const NOT_WOKEN = new Set(['gossip', 'moonchild', 'sweetheart', 'barber']);
+/** Is the player of this step woken, and so told whatever news they have? */
+export const wakesPlayer = (kind: StepKind): boolean => !NOT_WOKEN.has(kind);
+/** The place news from before tonight is given: at the start. */
+const TOLD_AT_DUSK = 0.6;
 /** `spent` mark of a Sweetheart who was drunk or poisoned when they died: they never make anyone drunk. */
 export const SWEETHEART_WASTED = 'sweetheart-wasted';
 
@@ -279,14 +288,23 @@ export function nightSteps(state: GameState): NightStep[] {
 		if (def.firstNight !== null && def.otherNight === null && state.seats[id].alive && !turnedLater) add(def.id, id, at, true);
 	}
 
+	// News no other wake tonight will carry: told just after it happened.
+	for (const d of night.told ?? []) steps.push({ id: d.id, kind: TOLD, seat: Number(d.id.split(':')[1]), order: d.order, done: true });
+	for (const x of state.news ?? []) {
+		if (!hasNews(state, x.seat)) continue;
+		if (steps.some((st) => !st.done && st.seat === x.seat && wakesPlayer(st.kind))) continue;
+		const before = (night.told ?? []).filter((d) => Number(d.id.split(':')[1]) === x.seat).length;
+		steps.push({ id: before ? `${TOLD}:${x.seat}:${before + 1}` : `${TOLD}:${x.seat}`, kind: TOLD, seat: x.seat, order: x.at === undefined ? TOLD_AT_DUSK : x.at + 0.02, done: false });
+	}
+
 	// Woken by a death (the Sage, the Sweetheart, the Barber): a death after their place is dealt with straight away.
 	const progress = Math.max(night.reached ?? -Infinity, ...steps.filter((x) => x.done).map((x) => x.order));
 	for (const st of steps) if (!st.done && DEATH_TRIGGERED.has(st.kind) && st.order < progress) st.order = progress + 0.001;
 	return steps.sort((a, b) => a.order - b.order || (a.seat ?? -1) - (b.seat ?? -1));
 }
 
-/** Steps dealt with as soon as they arise (a death; a Traveller joining at night). */
-const DEATH_TRIGGERED = new Set(['sage', 'ravenkeeper', 'sweetheart', 'barber', TRAVELLER_INFO, 'apprentice', 'undertaker']);
+/** Steps dealt with as soon as they arise (a death; a Traveller joining at night; news). */
+const DEATH_TRIGGERED = new Set(['sage', 'ravenkeeper', 'sweetheart', 'barber', TRAVELLER_INFO, 'apprentice', 'undertaker', TOLD]);
 
 export function nextStep(state: GameState): NightStep | null {
 	return nightSteps(state).find((s) => !s.done) ?? null;

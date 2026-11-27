@@ -48,7 +48,7 @@ const characters: CharacterDef[] = [
 
 	// ---- Minions ----
 	{ id: 'evil-twin', name: 'Evil Twin', team: 'minion', firstNight: 1, otherNight: null,
-		ability: 'The Evil Twin and a good player of the opposite team know each other’s characters. If the good twin is executed, evil wins. Good cannot win while both twins live.' },
+		ability: 'The Evil Twin and one good player, their twin, know each other. If the good twin is executed, evil wins. While both twins live, good cannot win.' },
 	{ id: 'witch', name: 'Witch', team: 'minion', firstNight: 1, otherNight: 1,
 		ability: 'Each night: chooses a player; if they nominate tomorrow, they die. With three players alive, this ability is lost.' },
 	{ id: 'cerenovus', name: 'Cerenovus', team: 'minion', firstNight: 1, otherNight: 1,

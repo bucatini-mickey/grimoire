@@ -1726,8 +1726,29 @@ const WAKE_NOTE: Record<string, string> = {
 	[G.EXORCISED]: ' (learns who the Exorcist is; does not act tonight)',
 	[G.LUNATIC_INFO]: ' (thinks they are the Demon)',
 	[G.LUNATIC]: ' (the Lunatic, choosing as the Demon)',
-	[G.NEW_DEMON]: ' (is now the Demon)'
+	[G.NEW_DEMON]: ' (is now the Demon)',
+	'evil-twin': ' (learns their twin)',
+	[G.TOLD]: ' (to be told something new)'
 };
+
+/** What this wake tells its player about themself, for the Storyteller to say or point out (the phone's pages show it). */
+function newsText(step: G.NightStep): string {
+	if (step.seat === null) return '';
+	const twin = V.wakeFor(state, step).twin;
+	return twin ? ` Their twin: ${twin.flatMap((x) => x.lines).join(', ')}.` : '';
+}
+
+/** A command that settles something on the way through a step: the players already pointed at stay picked. */
+function actKeepingPicks(cmd: Command) {
+	const picks = [...ui.picks];
+	if (act(cmd)) { ui.picks = picks; render(); }
+}
+
+/** What both twins' pages show: the Storyteller chooses, the same for both. */
+function twinChoiceRows(): Row[] {
+	const choose = (namesOnly: boolean, label: string) => btn(label, () => actKeepingPicks({ type: 'set-twin-info', namesOnly }), { style: !!state.twinNamesOnly === namesOnly ? 'on' : undefined });
+	return [...prose('Each twin’s page shows the other’s:', 'dim'), ...buttonRows([choose(false, 'Name and character'), choose(true, 'Name only')])];
+}
 
 function groupLabel(kind: string): string {
 	const { demon, minions } = evilTeam();
@@ -1757,6 +1778,8 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 	if (who) {
 		for (const f of flagsText(who.id)) rows.push(...prose(f, 'evil'));
 		rows.push(...prose(G.charDef(script(), stepRole(kind, who.id)).ability, 'dim'));
+		const news = newsText(step);
+		if (news) rows.push(...prose(news.trim(), 'gold'), ...twinChoiceRows());
 		if (kind === G.LUNATIC_INFO) rows.push(...prose('The Lunatic: wake them as the Demon. Point at any players as their Minions and give three bluffs; the real Demon learns who the Lunatic is and what they choose each night.', 'evil'));
 		if (kind === G.LUNATIC) rows.push(...prose('The Lunatic: play along, but their choice kills no one. The real Demon learns whom they chose.', 'evil'));
 		if (kind === 'gossip') rows.push(...prose('The Gossip does not wake. Their statement today was true: you choose who dies.', 'evil'));
@@ -1933,8 +1956,7 @@ function tellRows(kind: string, to: SeatId): Row[] {
 		rows.push(...prose('No red herring yet. First choose the good player the Fortune Teller reads as the Demon:', 'evil'));
 		rows.push(...buttonRows(state.seats.filter((x) => x.alignment === 'good').map((x) => btn(x.name, () => {
 			// (their choices stay while the herring is set)
-			const picks = [...ui.picks];
-			if (act({ type: 'set-red-herring', seat: x.id })) { ui.picks = picks; render(); }
+			actKeepingPicks({ type: 'set-red-herring', seat: x.id });
 		}))));
 		return rows;
 	}
@@ -2052,6 +2074,10 @@ function decisionRows(): Row[] {
 	const resubmit = (patch: Record<string, unknown>) => act({ ...p, ...patch } as Command);
 	const rows = [rubric('Your ruling'), ...prose(ui.question, 'gold'), blank()];
 	const pick = ui.picks[0];
+	if (ui.decision?.startsWith('newTwin:')) {
+		// A new Evil Twin: which good player is their twin.
+		rows.push(...buttonRows(G.twinOptions(state, Number(ui.decision.split(':')[1])).map((id) => btn(name(id), () => resubmit({ evilTwin: id })))));
+	}
 	switch (ui.decision) {
 		case 'mayorRedirect':
 			rows.push(...prose('Tap who dies instead, or let the Mayor die.', 'dim'));
@@ -2768,6 +2794,9 @@ function describe(e: GameEvent): string | null {
 		case 'cannibal-told': return e.character ? `The Cannibal ${name(e.seat)} is shown the ${charName(e.character)}'s ability (poisoned)` : `The Cannibal ${name(e.seat)} is shown nothing`;
 		case 'poison-set': return e.target === null ? 'By hand: poison cleared' : `By hand: ${name(e.target)} poisoned`;
 		case 'red-herring-set': return e.seat === null ? 'By hand: no red herring' : `By hand: ${name(e.seat)} is the red herring`;
+		case 'effect-added': return e.effect.kind === 'twin' && e.effect.by !== null ? `${name(e.effect.by)} and ${name(e.effect.target)} are twins` : null;
+		case 'news-told': return `${name(e.seat)} told their news`;
+		case 'twin-info-set': return e.namesOnly ? 'The twins’ pages show names only' : 'The twins’ pages show names and characters';
 		case 'game-over': return `${e.winner.toUpperCase()} WINS. ${e.reason}`;
 		case 'note': return e.text;
 		default: return null;
@@ -2984,7 +3013,7 @@ function nextActions(): StActions | null {
 		// from here and tells them by voice.
 		if (phone && canSendFirst(step)) return { text: `${role}.`, buttons: [{ label: `Wake ${who!.name}`, primary: true, act: () => wakePhone(step, phone, false) }, skip, grim] };
 		const away = who !== null && Object.values(claims()).includes(who.id);
-		const by = phone ? '' : away ? ' Their phone is away: tell them yourself.' : ' No phone: tell them yourself.';
+		const by = phone ? '' : newsText(step) + (away ? ' Their phone is away: tell them yourself.' : ' No phone: tell them yourself.');
 		// The players they point at, tapped here (in turn, up to how many they choose).
 		const pickFrom = (count: number): Extra[] => state.order.filter((id) => V.pickAllowed(state, step.kind, step.seat, id)).map((id) => ({
 			label: `${ui.picks.includes(id) ? '✓ ' : ''}${name(id)}`,
@@ -3002,7 +3031,7 @@ function nextActions(): StActions | null {
 			// A Fortune Teller made mid-game: the red herring comes before the first answer.
 			if (step.kind === 'fortune-teller' && G.needsRedHerring(state, seat)) {
 				return { text: `${role}: no red herring yet. Which good player do they read as the Demon?`, buttons: [
-					...state.seats.filter((x) => x.alignment === 'good').map((x) => ({ label: x.name, act: () => { const picks = [...ui.picks]; if (act({ type: 'set-red-herring', seat: x.id })) { ui.picks = picks; render(); } } })),
+					...state.seats.filter((x) => x.alignment === 'good').map((x) => ({ label: x.name, act: () => actKeepingPicks({ type: 'set-red-herring', seat: x.id }) })),
 					skip, grim] };
 			}
 			const chose = need ? ` chose ${ui.picks.map(name).join(' and ')}` : '';

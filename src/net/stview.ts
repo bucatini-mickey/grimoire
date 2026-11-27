@@ -36,6 +36,7 @@ function pagesOf(w: Wake): Page[] {
 	if (w.pick && w.followUp) pages.push('wait');
 	if (w.info) pages.push('info');
 	if (bluffsOf(w)) pages.push('bluffs');
+	if (w.twin) pages.push('twin');
 	if (w.grimoire) pages.push('grimoire');
 	return pages;
 }

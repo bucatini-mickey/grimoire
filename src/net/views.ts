@@ -45,7 +45,7 @@ export interface GrimoireLine {
 	notes: string[];
 }
 
-/** One night wake, as pages: who (sections), then pick, then info, then grimoire. */
+/** One night wake, as pages: who (sections), then pick, info, the twin and the grimoire as they apply. */
 export interface Wake {
 	/** Unique per night and step, so a late answer cannot land on the wrong wake. */
 	id: string;
@@ -57,6 +57,8 @@ export interface Wake {
 	/** After choosing, the player waits for the Storyteller's answer (Fortune Teller, Ravenkeeper). */
 	followUp?: boolean;
 	info?: Section[];
+	/** The Evil Twin and the good twin: the other one. On those two players' wakes only. */
+	twin?: Section[];
 	grimoire?: { lines: GrimoireLine[]; bluffs: string[] };
 }
 
@@ -157,7 +159,7 @@ export function pickPrompt(state: GameState, kind: string, seat: SeatId | null):
 export function stepRole(state: GameState, kind: string, seat: SeatId | null): CharacterId {
 	if (kind === G.NEW_DEMON) return seat !== null ? state.seats[seat].character : 'imp';
 	if (kind === G.GODFATHER_INFO) return 'godfather';
-	if (seat !== null && (kind === G.REVEAL || kind === G.MINION_INFO || kind === G.DEMON_INFO || kind === G.EXORCISED || kind === G.LUNATIC_INFO || kind === G.LUNATIC || kind === G.TRAVELLER_INFO)) return state.seats[seat].believes;
+	if (seat !== null && (kind === G.TOLD || kind === G.REVEAL || kind === G.MINION_INFO || kind === G.DEMON_INFO || kind === G.EXORCISED || kind === G.LUNATIC_INFO || kind === G.LUNATIC || kind === G.TRAVELLER_INFO)) return state.seats[seat].believes;
 	return kind;
 }
 
@@ -206,7 +208,7 @@ export interface LogEntry { id: string; title: string; lines: string[]; }
 export function logEntry(wake: Wake, night: number): LogEntry | null {
 	const skip = new Set(['You are', 'Your ability', 'Your team']);
 	const lines: string[] = [];
-	for (const s of [...wake.sections.filter((x) => !skip.has(x.title)), ...(wake.info ?? [])]) {
+	for (const s of [...wake.sections.filter((x) => !skip.has(x.title)), ...(wake.info ?? []), ...(wake.twin ?? [])]) {
 		const body = s.lines.join(', ');
 		// An answer under its question (a section with no title) goes on the question's line.
 		if (body && !s.title && lines.length) lines[lines.length - 1] += ': ' + body;
@@ -274,6 +276,20 @@ export function infoSections(state: GameState, kind: string, info: Info): Sectio
 	}
 }
 
+/**
+ * What a twin is shown: the other one's name, and their character unless the Storyteller chose names only. Both
+ * twins are shown the same things, so neither learns more than the other.
+ */
+function twinSections(state: GameState, seat: SeatId): Section[] {
+	return G.twinsOf(state, seat).flatMap((other): Section[] => {
+		const c = state.seats[other].character;
+		return [
+			{ title: 'Your twin', lines: [nameOf(state, other)], style: 'big' },
+			...(state.twinNamesOnly ? [] : [{ title: '', lines: [charName(state, c)], style: 'big' as const, roles: [c] }])
+		];
+	});
+}
+
 /** The Spy's view: every seat as the grimoire holds it, and the bluffs. */
 function grimoire(state: GameState): Wake['grimoire'] {
 	const lines = state.order.map((id) => {
@@ -322,6 +338,11 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		if (G.stepAction(kind) === 'tell') wake.followUp = true;
 	}
 	if (answer) wake.info = infoSections(state, kind, answer);
+	// Twins learn each other: on their wakes of the first night, and on the wake that gives them a new pairing.
+	if (step.seat !== null && G.wakesPlayer(kind) && (state.night?.n === 1 || G.hasNews(state, step.seat))) {
+		const twin = twinSections(state, step.seat);
+		if (twin.length) wake.twin = twin;
+	}
 	if (kind === 'spy' || kind === 'widow') wake.grimoire = grimoire(state);
 	return wake;
 }

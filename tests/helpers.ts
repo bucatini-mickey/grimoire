@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
 	emptyState, perform, performAll, nextStep, stepAction, getScript, teamAlignment, charDef, evilLearnEachOther, pickSpec
 } from '../src/core/index.ts';
-import type { Command, GameState, SeatId } from '../src/core/index.ts';
+import type { Command, GameState, NightStep, SeatId } from '../src/core/index.ts';
 import { suggestInfo } from '../src/core/index.ts';
 
 const TB = getScript('trouble-brewing');
@@ -102,11 +102,12 @@ export function gameOn(scriptId: string, characters: string[], opts: { drunkBeli
  * suggestion, or the first players the ability may choose (no one, if it may).
  * Stops at dawn (does not end the night).
  */
-export function autoNight(state: GameState, by: Record<string, Command> = {}, until?: string): GameState {
+export function autoNight(state: GameState, by: Record<string, Command> = {}, until?: string, each?: (s: GameState, step: NightStep) => void): GameState {
 	let s = state;
 	for (let guard = 0; guard < 80; guard++) {
 		const step = nextStep(s);
 		if (!step || s.phase.kind !== 'night' || step.kind === until) return s;
+		each?.(s, step);
 		const given = by[step.id] ?? by[step.kind];
 		let cmd: Command;
 		if (given) cmd = given;

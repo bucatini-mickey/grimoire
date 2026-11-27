@@ -87,6 +87,7 @@ function proposeNight(s: GameState, r: Rand): Command {
 	if (!step) return { type: 'end-night' };
 	if (chance(0.02, r)) return { type: 'skip', reason: 'the robot skips' };
 	if (chance(0.02, r)) return { type: 'end-night' }; // too early: must be refused
+	if (chance(0.003, r) && s.seats.some((x) => x.character === 'evil-twin')) return { type: 'set-twin-info', namesOnly: chance(0.5, r) };
 	if (chance(0.01, r) && s.seats.some((x) => x.character === 'tinker' && x.alive)) return { type: 'tinker', seat: s.seats.find((x) => x.character === 'tinker')!.id };
 	if (s.night?.arbitrary && chance(0.3, r)) return { type: 'storyteller-kill', seat: pick(seats(s), r) };
 	if (chance(0.01, r) && s.seats.some((x) => x.character === 'mutant' || x.character === 'cerenovus')) return { type: 'madness', seat: pick(alive(s), r) }; // at night too
@@ -122,6 +123,8 @@ function proposeChoice(s: GameState, kind: string, by: SeatId, r: Rand): Command
 	if (spec.noneAllowed && chance(0.4, r)) return { type: 'choose', none: true };
 	const chars = scriptOf(s).characters.map((c) => c.id);
 	if (spec.character === 'instead') return { type: 'choose', character: chance(0.6, r) ? pick(s.seats, r).character : pick(chars, r) };
+	// The Pit-Hag now and then makes one of the characters that raise a question or must be told something.
+	const asking = chars.filter((c) => ['evil-twin', 'fortune-teller', 'drunk', 'lunatic', 'marionette'].includes(c) && !s.seats.some((x) => x.character === c));
 	const pool = () => {
 		if (chance(0.35, r) && interesting(s).length) return pick(interesting(s), r);
 		if (spec.dead) return chance(0.85, r) && s.seats.some((x) => !x.alive) ? pick(s.seats.filter((x) => !x.alive), r).id : pick(seats(s), r);
@@ -139,6 +142,7 @@ function proposeChoice(s: GameState, kind: string, by: SeatId, r: Rand): Command
 	if (spec.character === 'required') {
 		// The Gambler: often a right guess, sometimes not.
 		cmd.character = chance(0.5, r) && targets.length ? s.seats[targets[0]].character : pick(chars, r);
+		if (kind === 'pit-hag' && asking.length && chance(0.35, r)) cmd.character = pick(asking, r);
 	}
 	return cmd;
 }
@@ -233,6 +237,10 @@ function pairOf(xs: SeatId[], r: Rand) {
 
 /** The Storyteller answers a question the engine asked. */
 function answer(cmd: Command, decision: string, s: GameState, r: Rand): Command {
+	if (decision.startsWith('newTwin:')) {
+		const good = s.seats.filter((x) => x.alignment === 'good' && x.id !== Number(decision.split(':')[1])).map((x) => x.id);
+		return { ...cmd, evilTwin: chance(0.9, r) && good.length ? pick(good, r) : pick(seats(s), r) } as Command;
+	}
 	switch (decision) {
 		case 'mayorRedirect':
 			return { ...cmd, mayorRedirect: chance(0.4, r) ? null : pick(seats(s), r) } as Command;
@@ -416,7 +424,9 @@ function teaLadyGuards(s: GameState, id: SeatId): boolean {
 }
 
 /** Woke tonight to use their own ability (drunk or not): not the evil team's first-night info, a reveal, or being told something. */
-const NOT_OWN = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'sweetheart', 'traveller-info']);
+const NOT_OWN = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'sweetheart', 'traveller-info', 'told']);
+/** Steps whose named player is not woken (the Storyteller acts, or the Demon wakes for the Barber). */
+const SLEEPS = new Set(['gossip', 'moonchild', 'sweetheart', 'barber']);
 const wokeForAbility = (s: GameState, id: SeatId) => (s.night?.done ?? []).some((d) => {
 	const [kind, at] = d.split(':');
 	return Number(at) === id && !NOT_OWN.has(kind);
@@ -603,6 +613,26 @@ export class Checker {
 	private dayOutsiderDied = false;
 	/** Moonchilds who have chosen since they last died. */
 	private moonchildChose = new Set<SeatId>();
+	/** Twins who have been paired and not yet shown each other: player to the twin they are owed. */
+	private owedTwin = new Map<SeatId, SeatId>();
+	/** Players paired by the command now being checked (the wake it resolves was shown before). */
+	private pairedNow = new Set<SeatId>();
+	/** A wake is over (or skipped): whatever its player is owed must have been on its pages. */
+	private wakeOver(step: NonNullable<ReturnType<typeof nextStep>>, skipped: boolean) {
+		const to = step.seat;
+		if (to === null || SLEEPS.has(step.kind) || !this.start) return;
+		if (step.kind === 'told') {
+			if (nightSteps(this.start).some((x) => !x.done && x.seat === to && x.kind !== 'told' && !SLEEPS.has(x.kind))) this.fail('told-twice', `${this.start.seats[to].name} was woken only to be told, with another wake of theirs still to come`);
+			this.hit('a wake only to tell a player something new');
+		}
+		const partner = this.owedTwin.get(to);
+		if (partner === undefined || this.pairedNow.has(to)) return;
+		if (skipped) { if (step.kind === 'told') this.owedTwin.delete(to); return; }
+		const page = wakeFor(this.start, step).twin;
+		if (!page?.some((x) => x.lines.includes(this.start!.seats[partner].name))) this.fail('twins-told', `${this.start.seats[to].name}’s wake as ${step.kind} did not show their twin ${this.start.seats[partner].name}`);
+		else this.hit('a twin is shown their twin');
+		this.owedTwin.delete(to);
+	}
 	/** Sweethearts who were drunk or poisoned at the moment they died (and have not come back since). */
 	private wastedSweethearts = new Set<SeatId>();
 	/** A Sweetheart dies: what counts is their state at that moment. */
@@ -659,6 +689,7 @@ export class Checker {
 		this.start = prev;
 		this.events = events;
 		this.deathsNow = [];
+		this.pairedNow = new Set();
 		this.grandmothersDue = [];
 		this.swDue = null;
 		this.saintDue = false;
@@ -672,7 +703,7 @@ export class Checker {
 			if (e.type === 'evil-info-shown' && prev.seats[e.to]?.character === 'marionette') this.fail('marionette-not-told', `${prev.seats[e.to].name} the Marionette was shown the evil team`);
 		}
 		const nightCommand = ['acknowledge', 'choose', 'tell', 'skip'].includes(cmd.type);
-		if (d && d.seat !== null && nightCommand && !prev.seats[d.seat].alive && !prev.seats[d.seat].undead && !['ravenkeeper', 'moonchild', 'reveal', 'sage', 'sweetheart', 'barber'].includes(d.kind) && !keeps(prev, d.seat)) {
+		if (d && d.seat !== null && nightCommand && !prev.seats[d.seat].alive && !prev.seats[d.seat].undead && !['ravenkeeper', 'moonchild', 'reveal', 'sage', 'sweetheart', 'barber', 'told'].includes(d.kind) && !keeps(prev, d.seat)) {
 			this.fail('dead-do-not-wake', `${prev.seats[d.seat].name} (dead) woke as ${d.kind}`);
 		}
 		let cur = prev;
@@ -696,6 +727,13 @@ export class Checker {
 		let wake: ReturnType<typeof wakeFor>;
 		try { wake = wakeFor(prev, d, null); } catch (err) { this.fail('wake-pages', `the pages for ${d.kind} crashed: ${(err as Error).message}`); return; }
 		const text = JSON.stringify(wake);
+		// A twin page goes to the two twins alone, names the other one, and shows both the same sort of thing.
+		if (wake.twin) {
+			const partners = prev.effects.flatMap((e) => (e.kind !== 'twin' || e.by === null ? [] : e.by === d.seat ? [e.target] : e.target === d.seat ? [e.by] : []));
+			const allowed = new Set(partners.flatMap((p) => [prev.seats[p].name, ...(prev.twinNamesOnly ? [] : [charDef(getScript(prev.scriptId), prev.seats[p].character).name])]));
+			if (!partners.length) this.fail('twin-leak', `${x.name}, who has no twin, is shown a twin page as ${d.kind}`);
+			else if (wake.twin.some((q) => q.lines.some((l) => !allowed.has(l)))) this.fail('twin-leak', `${x.name}'s twin page shows ${JSON.stringify(wake.twin.map((q) => q.lines))}`);
+		}
 		if (x.character !== x.believes && d.kind !== NEW_DEMON) {
 			const real = charDef(getScript(prev.scriptId), x.character).name;
 			if (wake.role === x.character || new RegExp(`\\b${real}\\b`).test(text)) this.fail('wake-hides-misled', `${x.name} (really the ${real}) is shown the ${real} on their pages`);
@@ -1106,7 +1144,17 @@ export class Checker {
 			case 'adjusted':
 				if (e.alive === false && b.seats[e.seat].alive) this.sweetheartDies(b, e.seat);
 				break;
+			case 'effects-ended':
+				if (e.match.kind === 'twin') for (const t of b.effects) if (t.kind === 'twin' && t.by === e.match.by) { this.owedTwin.delete(t.target); if (t.by !== null) this.owedTwin.delete(t.by); }
+				break;
 			case 'effect-added':
+				if (e.effect.kind === 'twin' && e.effect.by !== null) {
+					if (e.effect.target === e.effect.by || b.seats[e.effect.target].alignment !== 'good') this.fail('evil-twin-paired', `${name(e.effect.target)} was made the good twin`);
+					this.owedTwin.set(e.effect.by, e.effect.target);
+					this.owedTwin.set(e.effect.target, e.effect.by);
+					this.pairedNow.add(e.effect.by).add(e.effect.target);
+					if (cmd.type !== 'assign') this.hit('a twin pairing made mid-game');
+				}
 				if (e.effect.role === 'sweetheart' && e.effect.by !== null && this.wastedSweethearts.has(e.effect.by)) {
 					this.fail('sweetheart-droisoned', `${name(e.effect.by)} died drunk or poisoned and still made ${name(e.effect.target)} drunk`);
 				}
@@ -1339,6 +1387,7 @@ export class Checker {
 			case 'step-done':
 			case 'step-skipped': {
 				const want = this.due;
+				if (want && want.id === e.step) this.wakeOver(want, e.type === 'step-skipped');
 				if (want && want.id === e.step) {
 					const n = this.start!.night!;
 					const madeNow = (n.made ?? []).some((m) => m.seat === want.seat);
@@ -1356,7 +1405,7 @@ export class Checker {
 					if (want.kind === 'zombuul' && (n.dayDeaths ?? []).length) this.fail('zombuul', 'the Zombuul woke though someone died today');
 					if (want.kind === 'exorcised' && exorcist != null && n.revived.includes(exorcist) && place < revivedAt) place = revivedAt + 0.1;
 					// The Moonchild's curse is resolved whenever the Moonchild has chosen, not at a wake.
-					if (want.kind === 'moonchild') { /* no place on the sheet to keep */ }
+					if (want.kind === 'moonchild' || want.kind === 'told') { /* no place on the sheet to keep */ }
 					// Woken by a death that came after their place: straight away.
 					else if (['sage', 'ravenkeeper', 'sweetheart', 'barber', 'apprentice', 'undertaker'].includes(want.kind) && place < this.sheetAt) { /* late, allowed (the Undertaker: a madness execution at night after their place) */ }
 					// An evil Traveller learns the Demon first thing; a Traveller's first night (the Apprentice) comes early.
@@ -1402,9 +1451,10 @@ export class Checker {
 				const nt = b.night!;
 				// Every step tonight resolved; each player woke at most once (a new Demon is told separately).
 				if (nightSteps(b).some((st) => !st.done)) this.fail('everyone-wakes', 'day began with someone still to wake');
+				for (const [to, partner] of this.owedTwin) this.fail('twins-told', `day began and ${name(to)} was never shown their twin ${name(partner)}`);
 				const wakes = new Map<number, number>();
 				for (const id of nt.done) {
-					if (id.startsWith(NEW_DEMON + ':') || id.startsWith('exorcised:') || id.startsWith('traveller-info:')) continue;
+					if (id.startsWith(NEW_DEMON + ':') || id.startsWith('exorcised:') || id.startsWith('traveller-info:') || id.startsWith('told:')) continue;
 					const seat = Number(id.split(':')[1]);
 					if (Number.isInteger(seat)) wakes.set(seat, (wakes.get(seat) ?? 0) + 1);
 				}
@@ -1472,6 +1522,14 @@ export class Checker {
 				const at = s.order.indexOf(m.id), n = s.order.length;
 				const sides = [s.order[(at + 1) % n], s.order[(at + n - 1) % n]];
 				if (!sides.some((id) => teamIn(s, s.seats[id].character) === 'demon')) this.fail('marionette-beside-demon', `${m.name} the Marionette sits between ${sides.map((id) => s.seats[id].character).join(' and ')}`);
+			}
+		}
+		// Every Evil Twin has a twin (while there is a good player to be one), and no one else holds a pairing.
+		if (s.phase.kind === 'night' || s.phase.kind === 'day') {
+			for (const x of s.seats) {
+				const paired = s.effects.some((e) => e.kind === 'twin' && e.by === x.id);
+				if (x.character === 'evil-twin' && !paired && s.seats.some((o) => o.id !== x.id && o.alignment === 'good')) this.fail('evil-twin-paired', `${x.name} is the Evil Twin with no twin`);
+				if (x.character !== 'evil-twin' && paired) this.fail('evil-twin-paired', `${x.name}, the ${x.character}, still has a twin`);
 			}
 		}
 		if ((s.phase.kind === 'night' || s.phase.kind === 'day') && !s.mastermind) {

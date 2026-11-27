@@ -1,0 +1,120 @@
+{
+ "rule": "evil-twin-paired",
+ "detail": "a player the Pit-Hag made the Evil Twin got no twin, and neither was told",
+ "seed": 0,
+ "commands": [
+  {
+   "type": "create",
+   "names": [
+    "Ada",
+    "Bram",
+    "Cael",
+    "Dorn",
+    "Esme",
+    "Fenn",
+    "Gwen"
+   ],
+   "scriptId": "custom:dreamer,clockmaker,oracle,sage,mutant,soldier,monk,evil-twin,witch,pit-hag,no-dashii"
+  },
+  {
+   "type": "assign",
+   "characters": [
+    "no-dashii",
+    "pit-hag",
+    "dreamer",
+    "clockmaker",
+    "soldier",
+    "monk",
+    "mutant"
+   ],
+   "bluffs": [
+    "oracle",
+    "sage"
+   ],
+   "allowNonstandard": true,
+   "redHerring": null
+  },
+  {
+   "type": "begin"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "number",
+    "value": 1
+   }
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "dream",
+    "player": 3,
+    "characters": [
+     "clockmaker",
+     "evil-twin"
+    ]
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  },
+  {
+   "type": "end-day"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    3
+   ]
+  },
+  {
+   "type": "choose",
+   "targets": [
+    4
+   ],
+   "character": "evil-twin",
+   "evilTwin": 6
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    3
+   ]
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "dream",
+    "player": 3,
+    "characters": [
+     "clockmaker",
+     "evil-twin"
+    ]
+   }
+  },
+  {
+   "type": "end-night"
+  }
+ ]
+}

@@ -138,6 +138,8 @@ export interface NightState {
 	made?: { seat: SeatId; at: number }[];
 	/** The Pit-Hag made a Demon tonight: tonight's deaths are the Storyteller's choice. */
 	arbitrary?: boolean;
+	/** The wakes tonight that only told a player their news, with the place each was done. */
+	told?: { id: string; order: number }[];
 }
 
 export type DeathCause = 'demon' | 'execution' | 'slayer' | 'starpass'
@@ -203,6 +205,14 @@ export interface Effect {
 	note?: string;
 }
 
+/** Something a player has yet to be told about themself, on a night wake: their twin (the Evil Twin). */
+export interface News {
+	seat: SeatId;
+	twin?: boolean;
+	/** The place in tonight's order it happened; absent: before tonight (by day, or at setup). */
+	at?: number;
+}
+
 export interface GameState {
 	scriptId: string;
 	seats: Seat[];
@@ -227,6 +237,10 @@ export interface GameState {
 	fabled?: { id: string; character?: CharacterId }[];
 	/** A player who has just become the Demon and has not been told yet. */
 	newDemon: { seat: SeatId; during: 'day' | 'night' } | null;
+	/** What players are still to be told (cleared once their wake is done). */
+	news?: News[];
+	/** The twins' pages show each other's names only, not their characters (the Storyteller's choice, the same for both). */
+	twinNamesOnly?: boolean;
 }
 
 // ---- information a player is given at night -------------------------------
@@ -332,5 +346,9 @@ export type GameEvent =
 	/** Lasting effects end: every one matching all the given fields. */
 	| { type: 'effects-ended'; match: Partial<Pick<Effect, 'kind' | 'target' | 'by' | 'role'>> }
 	| { type: 'red-herring-set'; seat: SeatId | null }
+	/** A player has something to be told at night; `news-told` once they have had that wake. */
+	| ({ type: 'news' } & News)
+	| { type: 'news-told'; seat: SeatId }
+	| { type: 'twin-info-set'; namesOnly: boolean }
 	| { type: 'game-over'; winner: Alignment; reason: string }
 	| { type: 'note'; text: string };

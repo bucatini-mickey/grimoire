@@ -16,7 +16,7 @@ import type { Section, Wake } from './views.ts';
 import { bluffsOf } from './views.ts';
 
 /** The pages of a wake that show something worth keeping (wakepages.ts Page, without the waiting and last pages). */
-export type ShownPageName = 'who' | 'pick' | 'info' | 'bluffs' | 'grimoire';
+export type ShownPageName = 'who' | 'pick' | 'info' | 'bluffs' | 'twin' | 'grimoire';
 
 /**
  * What the page is:
@@ -25,9 +25,10 @@ export type ShownPageName = 'who' | 'pick' | 'info' | 'bluffs' | 'grimoire';
  *  bluffs        the Demon's "Your bluffs" page
  *  choice        the page where they chose (what they were asked, whom they could pick, and whom they chose)
  *  night-result  what they learned
+ *  twin          the Evil Twin's or the good twin's page naming the other
  *  grimoire      the Spy's (or Widow's) look at the grimoire
  */
-export type ShownKind = 'role' | 'evil-team' | 'bluffs' | 'choice' | 'night-result' | 'grimoire';
+export type ShownKind = 'role' | 'evil-team' | 'bluffs' | 'choice' | 'night-result' | 'twin' | 'grimoire';
 
 export interface ShownChoice {
 	count: number;
@@ -82,6 +83,8 @@ export function shownPage(wake: Wake, page: string, night: number, seating: Seat
 			} as ShownPage) : null;
 		case 'info':
 			return wake.info ? copy({ ...base, kind: 'night-result', page, sections: wake.info } as ShownPage) : null;
+		case 'twin':
+			return wake.twin ? copy({ ...base, kind: 'twin', page, sections: wake.twin } as ShownPage) : null;
 		case 'grimoire':
 			return wake.grimoire ? copy({ ...base, kind: 'grimoire', page, sections: [], grimoire: wake.grimoire } as ShownPage) : null;
 		default:
@@ -140,6 +143,7 @@ export function pagesFor(history: History, seat: SeatId): ShownPage[] {
 export function wakeOf(entry: ShownPage, seat: SeatId): Wake {
 	const wake: Wake = { id: entry.id.replace(/#[^#]*$/, ''), seat, role: entry.role, sections: entry.page === 'who' || entry.page === 'bluffs' ? copy(entry.sections) : [] };
 	if (entry.page === 'info') wake.info = copy(entry.sections);
+	if (entry.page === 'twin') wake.twin = copy(entry.sections);
 	if (entry.choice) wake.pick = { count: entry.choice.count, prompt: entry.choice.prompt, allowed: entry.choice.options.map((o) => o.id) };
 	if (entry.grimoire) wake.grimoire = copy(entry.grimoire);
 	return wake;
@@ -190,8 +194,16 @@ export function recallIndex(history: History, seat: SeatId): RecallItem[] {
 	for (const p of pages) if (firstTeam && p.id === firstTeam.id) about.push(named(p, teamLabel(p), null));
 	// The Demon's bluffs stay here for the rest of the game, whatever night they were shown.
 	for (const p of pages) if (p.kind === 'bluffs') about.push(named(p, 'My bluffs', null));
+	// A twin too (the same page seen again, on another wake, is listed once; a later, different twin by its night).
+	const twins = new Set<string>();
 	for (const p of pages) {
-		if ((firstWho && p.id === firstWho.id) || (firstTeam && p.id === firstTeam.id) || p.kind === 'bluffs') continue;
+		const words = JSON.stringify(p.sections);
+		if (p.kind !== 'twin' || twins.has(words)) continue;
+		about.push(named(p, twins.size ? `My twin, from night ${p.night}` : 'My twin', null));
+		twins.add(words);
+	}
+	for (const p of pages) {
+		if ((firstWho && p.id === firstWho.id) || (firstTeam && p.id === firstTeam.id) || p.kind === 'bluffs' || p.kind === 'twin') continue;
 		if (p.kind === 'role') {
 			if (firstWho && plainRepeat(p, firstWho.role)) continue;
 			nights.push(named(p, /^now /i.test(p.sections[0]?.lines[0] ?? '') ? 'Who I am now' : 'Who I am tonight', p.night));
@@ -204,7 +216,7 @@ export function recallIndex(history: History, seat: SeatId): RecallItem[] {
 	return [...about, ...nights];
 }
 
-const KINDS = new Set<string>(['role', 'evil-team', 'bluffs', 'choice', 'night-result', 'grimoire']);
+const KINDS = new Set<string>(['role', 'evil-team', 'bluffs', 'choice', 'night-result', 'twin', 'grimoire']);
 const isPage = (p: unknown): p is ShownPage => {
 	const x = p as ShownPage;
 	return !!x && typeof x.id === 'string' && typeof x.night === 'number' && KINDS.has(x.kind) && typeof x.page === 'string' && typeof x.role === 'string' && Array.isArray(x.sections);

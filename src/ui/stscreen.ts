@@ -13,7 +13,7 @@ import type { Page } from './wakepages.ts';
 
 const PAGE_LABEL: Record<Page, string> = {
 	who: 'who they are', pick: 'choosing', wait: 'waiting for you', info: 'what they learn',
-	bluffs: 'their bluffs', grimoire: 'the grimoire', done: 'last page'
+	bluffs: 'their bluffs', twin: 'their twin', grimoire: 'the grimoire', done: 'last page'
 };
 
 export interface StScreenDeps {
