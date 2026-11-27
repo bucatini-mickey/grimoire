@@ -44,6 +44,11 @@ export interface PageHandlers {
 	 * is only shown as it was made, not made again.
 	 */
 	recall?: () => void;
+	/**
+	 * Their own phone in the village (wakeflow.ts): every page after the first has a Back to the page they came
+	 * from, and a confirmed choice is shown as it was made, with Next in place of Confirm.
+	 */
+	trail?: { back: (() => void) | null; made: boolean };
 }
 
 /** A line in the block. */
@@ -216,35 +221,41 @@ export function nextPage(w: Wake, from: Page): Page {
 export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers): Row[] {
 	const rows: Row[] = [illumined(w.role)];
 	const next = (from: Page) => (h.recall ? btn('Back to my pages', h.recall, { style: 'primary' }) : btn('Next', () => h.go(nextPage(w, from)), { style: 'primary' }));
+	const before = h.trail?.back;
+	const back: Button[] = before ? [btn('Back', before, { style: 'quiet' })] : [];
+	const onward = (from: Page) => cardButtons([...back, next(from)]);
 	switch (page) {
 		case 'who':
-			rows.push(...sectionRows(w.sections.filter((s) => s !== bluffsOf(w)), w.role), endPanel(), ...cardButtons([next('who')]));
+			rows.push(...sectionRows(w.sections.filter((s) => s !== bluffsOf(w)), w.role), endPanel(), ...onward('who'));
 			break;
 		case 'bluffs': {
 			// The Demon's bluffs, apart from the rest, so the Demon sees at once what to say.
 			const b = bluffsOf(w)!;
 			rows.push(blank(), heading('Your bluffs'), ...para('These characters are not in play. If asked, you may say you are one of them.', 'dim'), blank(),
-				...sectionRows([{ ...b, title: '' }], w.role), endPanel(), ...cardButtons([next('bluffs')]));
+				...sectionRows([{ ...b, title: '' }], w.role), endPanel(), ...onward('bluffs'));
 			break;
 		}
 		case 'pick': {
-			const p = w.pick!;
-			rows.push(blank(), heading(p.count === 2 ? 'Choose two' : 'Choose one'), ...para(p.prompt, 'dim'), blank());
-			const seats = p.allowed.map((id) => btn(h.deadAtDusk(id) ? `${h.name(id)} †` : h.name(id), () => h.toggle(id), {
-				style: picks.includes(id) ? 'on' : undefined
+			const p = w.pick!, made = !!h.trail?.made;
+			rows.push(blank(), heading(made ? 'Your choice' : p.count === 2 ? 'Choose two' : 'Choose one'), ...para(p.prompt, 'dim'), blank());
+			// (a choice already confirmed is only shown: those chosen stay marked, nothing can be tapped to change it)
+			const seats = p.allowed.map((id) => btn(h.deadAtDusk(id) ? `${h.name(id)} †` : h.name(id), made ? () => {} : () => h.toggle(id), {
+				style: picks.includes(id) ? 'on' : undefined, disabled: made && !picks.includes(id)
 			}));
 			rows.push(...centredButtons(seats, CARD_COLS, 2));
-			rows.push(endPanel(), blank(), ...cardButtons(h.recall ? [btn('Back to my pages', h.recall, { style: 'primary' })] : [
-				btn('Back', () => h.go('who'), { style: 'quiet' }),
-				btn('Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })
-			]));
+			if (made) rows.push(blank(), ...para('Confirmed and sent. It cannot be changed here.', 'dim'));
+			const foot = h.recall ? cardButtons([btn('Back to my pages', h.recall, { style: 'primary' })])
+				: made ? onward('pick')
+				: cardButtons([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
+			rows.push(endPanel(), blank(), ...foot);
 			break;
 		}
 		case 'wait':
-			rows.push(blank(), heading('Chosen'), ...big(...picks.map(h.name)), blank(), ...para('The Storyteller will answer in a moment. Keep the phone to yourself.', 'dim'), endPanel());
+			rows.push(blank(), heading('Chosen'), ...big(...picks.map(h.name)), blank(), ...para('The Storyteller will answer in a moment. Keep the phone to yourself.', 'dim'), endPanel(),
+				...(back.length ? [blank(), ...cardButtons(back)] : []));
 			break;
 		case 'info':
-			rows.push(blank(), ...sectionRows(w.info ?? [], w.role), endPanel(), ...cardButtons([next('info')]));
+			rows.push(blank(), ...sectionRows(w.info ?? [], w.role), endPanel(), ...onward('info'));
 			break;
 		case 'grimoire': {
 			const g = w.grimoire!;
@@ -255,14 +266,14 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 			}
 			// (the bluffs, if the game has them: a small game has none)
 			if (g.bluffs.length) rows.push(blank(), heading('Not in play'), ...note('The Demon’s bluffs'), ...big(...g.bluffs));
-			rows.push(endPanel(), blank(), ...cardButtons([next('grimoire')]));
+			rows.push(endPanel(), blank(), ...onward('grimoire'));
 			break;
 		}
 		case 'done':
 			rows.push(blank(), heading('Done'),
 				...para(h.ending === 'hand-back' ? 'Hand the phone back to the Storyteller, and close your eyes.' : 'That is all for now. Put your phone down and close your eyes.', 'dim'),
 				endPanel(), blank(), blank(),
-				...cardButtons([btn(h.ending === 'hand-back' ? 'Storyteller: continue' : 'Done', h.finish, { style: h.ending === 'hand-back' ? 'quiet' : 'primary' })]));
+				...cardButtons([...back, btn(h.ending === 'hand-back' ? 'Storyteller: continue' : 'Done', h.finish, { style: h.ending === 'hand-back' ? 'quiet' : 'primary' })]));
 			break;
 	}
 	return rows;

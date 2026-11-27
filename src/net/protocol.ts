@@ -48,8 +48,11 @@ export type HostMsg =
 	| { t: 'public'; view: PublicView; clock: ClockView | null }
 	/** Your own character (null until the characters are dealt). */
 	| { t: 'card'; card: CharacterCard | null }
-	/** Wake up: these are your pages. */
-	| { t: 'wake'; wake: Wake }
+	/**
+	 * Wake up: these are your pages. `send` marks this sending: a new one each time the Storyteller sends, the same
+	 * one when the pages go again to a phone that dropped and came back.
+	 */
+	| { t: 'wake'; wake: Wake; send?: string }
 	/** The Storyteller has withdrawn the wake (skipped, or done in person). */
 	| { t: 'sleep' }
 	| { t: 'announce'; items: Announcement[] }

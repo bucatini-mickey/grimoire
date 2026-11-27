@@ -206,8 +206,8 @@ const ui = {
 	confirm: '' as '' | 'host' | 'grimoire' | 'table' | 'end',
 	showQr: false,
 	copied: false,
-	/** A wake sent to a player's phone and not yet finished. */
-	remote: null as null | { wakeId: string; seat: SeatId; answered: boolean },
+	/** A wake sent to a player's phone and not yet finished: kept as sent, to send again if their phone drops. */
+	remote: null as null | { wakeId: string; seat: SeatId; answered: boolean; send: string; wake: V.Wake },
 	names: 'Ada\nBram\nCael\nDorn\nEsme\nFenn\nGwen\nHal',
 	/** In a village game: players without a phone, seated after those in the room. */
 	extraNames: '',
@@ -1819,12 +1819,17 @@ function withNote(w: V.Wake, step: G.NightStep): V.Wake {
 /** Send a night step to the player's own phone; in the village, the Storyteller goes to them. */
 function wakePhone(step: G.NightStep, phone: string, withAnswer: boolean) {
 	const w = withNote(V.wakeFor(state, step, withAnswer ? ui.draftInfo : null), step);
-	ui.remote = { wakeId: w.id, seat: step.seat!, answered: withAnswer && !!playerPicks(step.kind, state, step.seat) };
-	sendTo(phone, { t: 'wake', wake: w });
+	// (each sending its own mark, so a phone can tell a new one from the same one sent again)
+	const send = Math.random().toString(36).slice(2, 10);
+	ui.remote = { wakeId: w.id, seat: step.seat!, answered: withAnswer && !!playerPicks(step.kind, state, step.seat), send, wake: w };
+	sendTo(phone, { t: 'wake', wake: w, send });
 	keepLog(step.seat, w);
 	village?.visit(phone);
 	render();
 }
+
+/** The id a step's wake carries. */
+const wakeIdOf = (step: G.NightStep) => V.wakeFor(state, step).id;
 
 /** Keep what a wake showed its player, for their log (sent only when the Storyteller keeps logs). */
 function keepLog(seat: SeatId | null, w: V.Wake) {
@@ -3136,8 +3141,8 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			welcome(peer);
 			// Back mid-wake (the phone reloaded or lost signal): their pages again.
 			const step = state.phase.kind === 'night' ? G.nextStep(state) : null;
-			if (step && ui.remote && ui.remote.seat === step.seat && seatOfClient(msg.clientId) === step.seat) {
-				sendTo(peer, { t: 'wake', wake: V.wakeFor(state, step, ui.remote.answered ? ui.draftInfo : null) });
+			if (step && ui.remote && ui.remote.seat === step.seat && seatOfClient(msg.clientId) === step.seat && ui.remote.wakeId === wakeIdOf(step)) {
+				sendTo(peer, { t: 'wake', wake: ui.remote.wake, send: ui.remote.send });
 			}
 			break;
 		}
@@ -3160,7 +3165,9 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 		}
 		case 'answer': {
 			const step = G.nextStep(state);
-			if (!step || !ui.remote || ui.remote.wakeId !== msg.wakeId) return;
+			// Only from the player holding the wake, only for the step it was sent for (not one come back to by Undo),
+			// and only while their pages ask for a choice (not a second answer after ours has gone to them).
+			if (!step || !ui.remote || ui.remote.wakeId !== msg.wakeId || wakeIdOf(step) !== msg.wakeId || seatOfPeer(peer) !== ui.remote.seat || !ui.remote.wake.pick) return;
 			if (G.stepAction(step.kind) === 'choose') {
 				ui.remote = null;
 				if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...msg.picks]; return render(); }
@@ -3219,7 +3226,7 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 		}
 		case 'done': {
 			const step = G.nextStep(state);
-			if (!step || !ui.remote || ui.remote.wakeId !== msg.wakeId) return;
+			if (!step || !ui.remote || ui.remote.wakeId !== msg.wakeId || wakeIdOf(step) !== msg.wakeId || seatOfPeer(peer) !== ui.remote.seat) return;
 			const action = G.stepAction(step.kind);
 			ui.remote = null;
 			if (action === 'acknowledge') return void act({ type: 'acknowledge' });

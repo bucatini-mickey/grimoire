@@ -19,8 +19,9 @@ import { STATUSES, STATUS_GLYPH, STATUS_LABEL, cleanNotebook, cleanText, hasNote
 import type { Notebook, SeatNote } from '../net/notebook.ts';
 import type { CharacterCard, LogEntry, PublicView, SheetEntry, Wake } from '../net/views.ts';
 import type { SeatId } from '../core/index.ts';
-import { CARD_COLS, CARD_INNER, big, cardButtons, characterRows, nextPage, note, revealRows, wakeRows } from './wakepages.ts';
-import type { Page } from './wakepages.ts';
+import { CARD_COLS, CARD_INNER, big, cardButtons, characterRows, note, revealRows, wakeRows } from './wakepages.ts';
+import { answered, arrive, canGoBack, confirmPick, here, openTrail, tickSeat, turnBack, turnOn } from './wakeflow.ts';
+import type { Trail } from './wakeflow.ts';
 import * as T from './timer.ts';
 import { villageOnPhone } from '../town/village.ts';
 import { faceTile, figureRows } from './figure.ts';
@@ -61,8 +62,12 @@ const P = {
 	view: null as PublicView | null,
 	clock: null as (ClockView & { at: number }) | null,
 	wake: null as Wake | null,
-	page: 'who' as Page,
-	picks: [] as SeatId[],
+	/** The wake's pages as this phone has gone through them (wakeflow.ts). */
+	trail: null as Trail | null,
+	/** The last wake closed with Done: its sending, and the choice made in it. */
+	finished: null as null | { send: string; picks: SeatId[] | null },
+	/** The village is up on this phone (a night wake then has Back on its pages). */
+	inVillage: false,
 	announce: null as Announcement[] | null,
 	message: '',
 	/** In the village: their character, opened from the village's bar. */
@@ -175,7 +180,7 @@ function receive(msg: HostMsg) {
 			P.seat = msg.you;
 			// Not seated (a new game, a freed seat): nothing of the last game stays on screen.
 			if (msg.you !== null) setTimeout(sendNotes, 0);
-			if (msg.you === null) { P.card = null; P.wake = null; P.announce = null; P.cardOpen = false; P.vote = null; P.handUp = false; }
+			if (msg.you === null) { P.card = null; closeWake(); P.announce = null; P.cardOpen = false; P.vote = null; P.handUp = false; }
 			break;
 		case 'public':
 			P.view = msg.view;
@@ -186,15 +191,25 @@ function receive(msg: HostMsg) {
 			P.card = msg.card;
 			break;
 		case 'wake': {
-			const again = P.wake?.id === msg.wake.id;
-			P.wake = msg.wake;
-			if (again && msg.wake.info) {
-				// The Storyteller's answer to what we chose.
-				P.page = 'info';
-			} else {
-				P.page = 'who';
-				P.picks = [];
+			const send = msg.send ?? '';
+			// In the village, pages already closed with Done are sent again when the line dropped before the Storyteller
+			// heard: say again what was chosen and that we are done, and leave the pages shut.
+			if (P.inVillage && !P.wake && send && P.finished?.send === send) {
+				if (P.finished.picks && msg.wake.pick) P.link?.send({ t: 'answer', wakeId: msg.wake.id, picks: P.finished.picks });
+				P.link?.send({ t: 'done', wakeId: msg.wake.id });
+				return;
 			}
+			const same = P.wake?.id === msg.wake.id ? P.trail : null;
+			if (P.inVillage) {
+				// A phone that dropped keeps its place, and never chooses twice (wakeflow.ts).
+				const a = arrive(same, msg.wake, send);
+				P.trail = a.trail;
+				if (a.resend) P.link?.send({ t: 'answer', wakeId: msg.wake.id, picks: a.resend });
+			} else {
+				// At the table a sending starts afresh, unless it is the Storyteller's answer to what we chose.
+				P.trail = same && msg.wake.info ? answered(same, msg.wake, send) : openTrail(msg.wake, send);
+			}
+			P.wake = msg.wake;
 			// Your turn in the night comes before any announcement still showing from the day (and the menu).
 			P.announce = null;
 			P.cardOpen = false;
@@ -203,7 +218,7 @@ function receive(msg: HostMsg) {
 			break;
 		}
 		case 'sleep':
-			P.wake = null;
+			closeWake();
 			break;
 		case 'announce':
 			P.announce = msg.items;
@@ -256,9 +271,20 @@ function receive(msg: HostMsg) {
 				});
 			}
 			village?.receive(msg.m);
+			if (msg.m.t === 'welcome' || msg.m.t === 'off') {
+				const on = msg.m.t === 'welcome';
+				if (on !== P.inVillage) { P.inVillage = on; render(); }
+			}
 			return;
 	}
 	render();
+}
+
+/** The wake's pages put away (done, taken back, or this phone is no longer seated). */
+function closeWake() {
+	P.wake = null;
+	P.trail = null;
+	P.finished = null;
 }
 
 // ---- screens ------------------------------------------------------------------------
@@ -543,28 +569,36 @@ function overlay(): Row[] {
 	}
 	if (P.menu && !P.wake) return menuRows();
 	if (P.cardOpen && !P.wake) return characterRows(P.card, btn('Hide', () => { P.cardOpen = false; render(); }, { style: 'primary' }));
-	const w = P.wake;
-	if (!w) return [];
-	return wakeRows(w, P.page, P.picks, {
-		go: (page) => { P.page = page; render(); },
-		toggle: (id) => {
-			if (P.picks.includes(id)) P.picks = P.picks.filter((p) => p !== id);
-			else { P.picks.push(id); if (P.picks.length > (w.pick?.count ?? 1)) P.picks.shift(); }
-			render();
-		},
+	return P.wake && P.trail ? wakePagesRows(P.trail) : [];
+}
+
+/** The page of the night's wake the player is on. */
+function wakePagesRows(t: Trail): Row[] {
+	const { wake: w, page } = here(t);
+	const turn = (f: (t: Trail) => Trail) => { if (P.trail) P.trail = f(P.trail); render(); };
+	return wakeRows(w, page, t.picks, {
+		// (the only way "back to who" is asked for is the pick page's Back)
+		go: (to) => turn(to === 'who' ? turnBack : turnOn),
+		toggle: (id) => turn((was) => tickSeat(was, id)),
 		confirm: () => {
-			P.link?.send({ t: 'answer', wakeId: w.id, picks: [...P.picks] });
-			P.page = w.followUp ? 'wait' : nextPage(w, 'pick');
+			const was = P.trail;
+			if (!was) return;
+			P.trail = confirmPick(was);
+			// (sent once: a confirmed choice cannot be confirmed again)
+			if (P.trail !== was) P.link?.send({ t: 'answer', wakeId: w.id, picks: [...P.trail.picks] });
 			render();
 		},
 		finish: () => {
+			const was = P.trail;
 			P.link?.send({ t: 'done', wakeId: w.id });
-			P.wake = null;
+			closeWake();
+			if (was) P.finished = { send: was.send, picks: was.made ? [...was.picks] : null };
 			render();
 		},
 		ending: 'own-phone',
 		name: nameOf,
-		deadAtDusk: (id) => !(P.view?.seats.find((s) => s.id === id)?.alive ?? true)
+		deadAtDusk: (id) => !(P.view?.seats.find((s) => s.id === id)?.alive ?? true),
+		trail: P.inVillage ? { back: canGoBack(t) ? () => turn(turnBack) : null, made: t.made } : undefined
 	});
 }
 
