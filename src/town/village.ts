@@ -1253,7 +1253,9 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	const tools = barButtons(u.cols).bar;
 	const toolH = buttonRows(tools, u.cols, 0).length * 3;
 	const stBs = stbar ? stbar.buttons.map((b) => btn(b.label, b.act, { style: b.primary ? 'primary' : undefined })) : [];
-	const stH = stbar ? 1 + buttonRows(stBs, u.cols, 0).length * 3 : 0;
+	// What the Storyteller is asked or told, whole: up to five lines (a question cut short cannot be answered).
+	const stText = stbar ? wrap(stbar.text, u.cols - 2).slice(0, 5) : [];
+	const stH = stbar ? stText.length + buttonRows(stBs, u.cols, 0).length * 3 : 0;
 	const fullY = 1, fullH = Math.max(4, u.rows - 3 - stH - toolH);
 	// The camera bar, when the window is one: rows of its own above or below the map, which gives them up.
 	// The camera window at the edge of the screen (camwin.ts Place): a column down the right on a wide
@@ -1299,7 +1301,7 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	u.text(1, iy, (toastMsg && toastMsg.until > now ? toastMsg.text : where).slice(0, u.cols - 2), toastMsg && toastMsg.until > now ? 6 : 3, 0);
 	u.text(1, iy + 1, (near ? 'Near: ' + near : S.voice ? '' : 'voice off').slice(0, u.cols - 2), 3, 0);
 	let y = iy + 2;
-	if (stbar) { u.text(1, y, stbar.text.slice(0, u.cols - 2), 6, 0); y += 1 + stampButtons(u, 0, y + 1, u.cols, stBs) - 1; }
+	if (stbar) { stText.forEach((line, i) => u.text(1, y + i, line, 6, 0)); y += stText.length - 1 + stampButtons(u, 0, y + stText.length, u.cols, stBs); }
 	const from = S.asks.find((id) => S.people.has(id));
 	if (from) u.text(1, y, (nameOf(from) + (S.people.get(from)?.st || p.st ? ' asks for a private word.' : ' asks to meet you.')).slice(0, u.cols - 2), 6, 0);
 	stampButtons(u, 0, u.rows - toolH, u.cols, tools);

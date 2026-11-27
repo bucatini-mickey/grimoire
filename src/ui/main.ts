@@ -1954,7 +1954,7 @@ function chooseRows(kind: string, seat: SeatId | null, handOver: Button): Row[] 
 		if (bad.length) rows.push(...prose(`They cannot choose ${bad.map(name).join(', ')}.`, 'evil'));
 	}
 	if (spec.character) {
-		rows.push(...prose(spec.character === 'instead' ? 'The character they choose:' : 'Their guess:', 'dim'));
+		rows.push(...prose(spec.character === 'instead' || kind !== 'gambler' ? 'The character they choose:' : 'Their guess:', 'dim'));
 		rows.push(...buttonRows(script().characters.map((c) =>
 			btn(c.name, () => { ui.charPick = ui.charPick === c.id ? null : c.id; render(); }, { style: ui.charPick === c.id ? 'on' : undefined }))));
 	}
