@@ -20,13 +20,31 @@ import { reduce, executionDay } from './state.ts';
 import { allowedCompositions, charDef, getScript, teamAlignment, evilLearnEachOther, MIN_PLAYERS, MAX_PLAYERS } from './script.ts';
 import {
 	hasWorkingAbility, isDroisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
-	canRegisterAsTeam, mustRegisterAsTeam, safeFromDemon, innkeeperProtects, butlerMaster, abilityWorks, teaLadyProtects, inForce, reallyAlive,
+	canRegisterAsTeam, mustRegisterAsTeam, safeFromDemon, innkeeperProtects, butlerMaster, abilityWorks, teaLady, inForce, reallyAlive,
 	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, hasNews, twinOptions, isMisled, beliefOptions, voudonVoting, votesNeeded
 } from './rules.ts';
 import { FABLED } from './scripts/fabled.ts';
 import { REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, TOLD, wakesPlayer, nextStep, stepAction } from './night.ts';
 
-export type Command =
+/**
+ * The Storyteller's rulings on how a Spy or Recluse registers to an ability that looks at good and evil, or at a
+ * character. Asked only where it changes what happens; any command that raises the question may carry the answer.
+ */
+export interface Rulings {
+	/** The Tea Lady protects (a neighbour of hers might register either way). */
+	teaLady?: boolean;
+	/** The Moonchild's choice registers as good. */
+	moonchildGood?: boolean;
+	/** The Klutz's choice registers as evil. */
+	klutzEvil?: boolean;
+	/** The Gambler's guess counts as right. */
+	gamblerRight?: boolean;
+}
+const RULINGS = ['teaLady', 'moonchildGood', 'klutzEvil', 'gamblerRight'] as const;
+
+export type Command = CommandKind & Rulings;
+
+type CommandKind =
 	| { type: 'create'; names: string[]; scriptId?: string }
 	| {
 			type: 'assign';
@@ -160,7 +178,7 @@ interface Tx {
 	state: GameState;
 	events: GameEvent[];
 	/** The Storyteller's answers carried by the command (see Command). */
-	answers: { mayorRedirect?: SeatId | null; executionSurvives?: boolean };
+	answers: { mayorRedirect?: SeatId | null; executionSurvives?: boolean } & Rulings;
 	/** The Mayor's bounce was used (a redirect given but never used is refused). */
 	redirected: boolean;
 	/** At night, the place of the step this command resolves: a character or Demon made now acts or is told just after it. */
@@ -202,6 +220,7 @@ export function perform(state: GameState, cmd: Command): Result {
 	const answers: Tx['answers'] = {};
 	if ('mayorRedirect' in cmd) answers.mayorRedirect = cmd.mayorRedirect;
 	if ('executionSurvives' in cmd) answers.executionSurvives = cmd.executionSurvives;
+	for (const k of RULINGS) if (k in cmd) answers[k] = cmd[k];
 	const tx: Tx = { state, events: [], answers, redirected: false, place: state.phase.kind === 'night' ? nextStep(state)?.order ?? 0 : 0 };
 	try {
 		if (state.phase.kind === 'over' && cmd.type !== 'note') refuse('The game is over.');
@@ -900,7 +919,7 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			if (!works(tx, by, kind)) return;
 			// The first Outsider it chooses (once a game): they become an evil Fang Gu, and the old one dies instead.
 			// Official: if the Outsider does not die (the Monk, the Innkeeper, the Tea Lady...), they do not become the Fang Gu and the Fang Gu does not die.
-			const shielded = safeFromDemon(s, t) || hasWorkingAbility(s, t, 'soldier') || innkeeperProtects(s, t) || teaLadyProtects(s, t) || abilityWorks(s, t, 'sailor')
+			const shielded = safeFromDemon(s, t) || hasWorkingAbility(s, t, 'soldier') || innkeeperProtects(s, t) || teaLadyProtects(tx, t) || abilityWorks(s, t, 'sailor')
 				|| (!!s.fabled?.some((f) => f.id === 'storm-catcher' && f.character === s.seats[t].character) && s.seats[t].alignment === 'good');
 			if (t !== by && s.seats[t].alive && !shielded && teamOf(s, s.seats[t].character) === 'outsider' && !s.spent.some((x) => x.endsWith(':fang-gu'))) {
 				emit(tx, { type: 'ability-spent', seat: by, ability: 'fang-gu' });
@@ -1029,9 +1048,19 @@ function single(tx: Tx, kind: string, by: SeatId, t: SeatId, cmd: Extract<Comman
 				emit(tx, { type: 'effect-added', effect: { kind: 'exorcised', target: t, by, role: 'exorcist', until: 'dawn' } });
 			}
 			return;
-		case 'gambler':
-			if (ok && s.seats[t].character !== cmd.character) attemptDeath(tx, by, { cause: 'gambler' });
+		case 'gambler': {
+			if (!ok) return;
+			// A Spy or Recluse might register as the character guessed, or as another: the Storyteller says.
+			const may = registrations(tx.state, t).characters;
+			let right = s.seats[t].character === cmd.character;
+			if (may.length > 1 && may.includes(cmd.character!)) {
+				const said = tx.answers.gamblerRight;
+				if (said === undefined) refuse(`${s.seats[t].name} might register as the ${charDef(getScript(s.scriptId), cmd.character!).name} to the Gambler, or not. Is the guess right?`, 'gamblerRight');
+				right = said!;
+			}
+			if (!right) attemptDeath(tx, by, { cause: 'gambler' });
 			return;
+		}
 		case 'professor':
 			// Choosing no one keeps the once-per-game ability for another night.
 			if (t === undefined) return;
@@ -1057,6 +1086,26 @@ interface Death {
 	bounced?: boolean;
 }
 
+/** A working Tea Lady keeps them alive. Where it turns on how a neighbour registers, the Storyteller says. */
+function teaLadyProtects(tx: Tx, t: SeatId): boolean {
+	const { verdict, doubt } = teaLady(tx.state, t);
+	if (verdict !== 'ask') return verdict === 'protects';
+	const said = tx.answers.teaLady;
+	const names = doubt.map((d) => tx.state.seats[d].name).join(' and ');
+	if (said === undefined) refuse(`${names} might register as good or as evil to the Tea Lady. Does the Tea Lady protect ${tx.state.seats[t].name}?`, 'teaLady');
+	return said!;
+}
+
+/** Does this player count as `side` to an ability? Where they might or might not (a Spy, a Recluse), the Storyteller says. */
+function countsAs(tx: Tx, id: SeatId, side: Alignment, key: 'moonchildGood' | 'klutzEvil', ability: string): boolean {
+	const sides = registrations(tx.state, id).alignments;
+	if (sides.every((a) => a === side)) return true;
+	if (!sides.includes(side)) return false;
+	const said = tx.answers[key];
+	if (said === undefined) refuse(`${tx.state.seats[id].name} might register as ${side} to the ${ability}. Do they, this time?`, key);
+	return said!;
+}
+
 /**
  * The one door every death goes through. Protections first (the Monk, the
  * Soldier, the Innkeeper, the Tea Lady, the Sailor), then the Mayor's bounce,
@@ -1073,7 +1122,7 @@ function attemptDeath(tx: Tx, t: SeatId, d: Death): boolean {
 		if (d.cause === 'demon' && safeFromDemon(s, t)) return prevent('protected by the Monk');
 		if (d.cause === 'demon' && hasWorkingAbility(s, t, 'soldier')) return prevent('the Soldier');
 		if (night && innkeeperProtects(s, t)) return prevent('the Innkeeper');
-		if (teaLadyProtects(s, t)) return prevent('the Tea Lady');
+		if (teaLadyProtects(tx, t)) return prevent('the Tea Lady');
 		if (d.cause !== 'execution' && s.fabled?.some((f) => f.id === 'storm-catcher' && f.character === v.character) && v.alignment === 'good') return prevent('the Storm Catcher');
 		if (abilityWorks(s, t, 'sailor')) return prevent('the Sailor');
 		if (night && !d.bounced && hasWorkingAbility(s, t, 'mayor')) {
@@ -1425,15 +1474,17 @@ function execute(tx: Tx, id: SeatId) {
 	if (st.effects.some((e) => e.kind === 'survives-execution' && e.target === id && inForce(st, e))) return survive('the Devil’s Advocate');
 	// A madness execution at night: the Innkeeper's guests cannot die tonight.
 	if (st.phase.kind === 'night' && innkeeperProtects(st, id)) return survive('the Innkeeper');
-	if (teaLadyProtects(st, id)) return survive('the Tea Lady');
+	if (teaLadyProtects(tx, id)) return survive('the Tea Lady');
 	if (abilityWorks(st, id, 'sailor')) return survive('the Sailor');
 	if (abilityWorks(st, id, 'fool') && !st.spent.includes(`${id}:fool`)) {
 		emit(tx, { type: 'ability-spent', seat: id, ability: 'fool' });
 		return survive('the Fool');
 	}
-	if (v.alignment === 'good' && st.seats.some((x) => abilityWorks(st, x.id, 'pacifist'))) {
+	// (A Spy might register as good to the Pacifist; a good player's survival is the Storyteller's choice as it is.)
+	if (registrations(st, id).alignments.includes('good') && st.seats.some((x) => abilityWorks(st, x.id, 'pacifist'))) {
 		const saved = tx.answers.executionSurvives;
-		if (saved === undefined) refuse(`${v.name} is good and the Pacifist is in play. Do they survive the execution?`, 'executionSurvives');
+		const how = v.alignment === 'good' ? 'is good' : 'might register as good';
+		if (saved === undefined) refuse(`${v.name} ${how} and the Pacifist is in play. Do they survive the execution?`, 'executionSurvives');
 		if (saved) return survive('the Pacifist');
 	}
 	if (abilityWorks(st, id, 'zombuul') && !v.undead) {
@@ -1569,8 +1620,9 @@ function klutz(tx: Tx, cmd: Extract<Command, { type: 'klutz' }>) {
 	emit(tx, { type: 'note', text: `${s.seats[cmd.by].name} (as the Klutz) chooses ${s.seats[cmd.target].name}.` });
 	if (s.seats[cmd.by].character !== 'klutz') return;
 	emit(tx, { type: 'ability-spent', seat: cmd.by, ability: 'klutz' });
-	if (!isDroisoned(s, cmd.by) && s.seats[cmd.target].alignment === 'evil') {
-		emit(tx, { type: 'game-over', winner: 'evil', reason: `The Klutz chose ${s.seats[cmd.target].name}, who is evil.` });
+	if (!isDroisoned(s, cmd.by) && countsAs(tx, cmd.target, 'evil', 'klutzEvil', 'Klutz')) {
+		const how = s.seats[cmd.target].alignment === 'evil' ? 'is evil' : 'registers as evil';
+		emit(tx, { type: 'game-over', winner: 'evil', reason: `The Klutz chose ${s.seats[cmd.target].name}, who ${how}.` });
 	}
 }
 
@@ -1595,7 +1647,8 @@ function moonchild(tx: Tx, cmd: Extract<Command, { type: 'moonchild' }>) {
 	if (s.seats[cmd.by].character !== 'moonchild') return;
 	// Once for each death (coming back to life clears it).
 	emit(tx, { type: 'ability-spent', seat: cmd.by, ability: 'moonchild' });
-	const good = s.seats[cmd.target].alignment === 'good';
+	// Judged as they are chosen (a Spy or Recluse: as the Storyteller says they register).
+	const good = countsAs(tx, cmd.target, 'good', 'moonchildGood', 'Moonchild');
 	emit(tx, { type: 'effect-added', effect: { kind: 'moonchild', target: cmd.target, by: cmd.by, role: 'moonchild', until: 'game', note: good ? 'good' : 'evil' } });
 }
 

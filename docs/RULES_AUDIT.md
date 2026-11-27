@@ -24,14 +24,14 @@ Ability wording is our own paraphrase and the Storyteller decides open choices, 
 | A5 | High | The Goon is not triggered by abilities that choose players through "tell" steps (Fortune Teller, Chambermaid, Dreamer, Seamstress, Ravenkeeper) [read] **Fixed, 1f5c4b0** |
 | A6 | Medium | Madness executions only by day; doc says "even at night" [run] **Fixed, 92af3f1, fa70f5c** |
 | A7 | Medium | Bone Collector does not restore used once-per-game abilities (doc says it does) [read] **Fixed, 92af3f1** |
-| B1 | Medium | Alignment checks ignore Spy/Recluse registration (Tea Lady, Pacifist, Moonchild, Klutz, Mastermind day, Gambler, Exorcist, Snake Charmer) [read, verify] |
+| B1 | Medium | Alignment checks ignore Spy/Recluse registration (Tea Lady, Pacifist, Moonchild, Klutz, Mastermind day, Gambler, Exorcist, Snake Charmer) [read, verify] **Fixed in part, 27 Nov; Mastermind day, Exorcist and Snake Charmer open** |
 | B2 | Medium | Courtier and Philosopher take the first copy of a duplicated character instead of asking [read] **Fixed, daf1457** |
 | B3 | Medium | A changed player is not told after night 1; no belief asked for a new Drunk/Lunatic/Marionette [read] **Fixed, 402684d** |
 | B4 | Medium | Character changes keep alignment, `adjust` recomputes it; Pit-Hag never asks [read, verify] |
 | B5 | Medium | Evil Twin: no step lets the twins learn each other [read] **Fixed, 6c5dddd** |
 | B6 | Medium | Sweetheart's drunkenness ignores a poisoned/drunk Sweetheart [read] **Fixed, daf1457** |
 | B7 | Medium | Red herring not asked when a Fortune Teller is made mid-game [read] **Fixed, daf1457** |
-| B8 | Low-Med | Exile threshold is not in the docs; engine uses half of the living [verify] |
+| B8 | Low-Med | Exile threshold is not in the docs; engine uses half of the living [verify] **Open: the official wiki gives no number** |
 | B9 | Low-Med | Assassin skips the Mayor's bounce (and the Fool); PROGRESS says the bounce applies to any night kill [verify] |
 | C1-C9 | Low | Smaller engine gaps (Clockmaker, Sage, Dreamer, Chambermaid, Doomsayer, Mayor count, announcements, bluffs, Fang Gu) |
 | D1-D9 | Low | Doc-to-doc inconsistencies and stale notes |
@@ -92,6 +92,16 @@ Virgin and the Slayer, but these use the raw `alignment` or `character`: Tea Lad
 (`engine.ts:1247`), Moonchild target (`engine.ts:1410`), Klutz (`engine.ts:1384`), Mastermind's day (`engine.ts:1229`),
 Gambler's guess (`engine.ts:863`), Exorcist and Snake Charmer "is the Demon" (`engine.ts:858`, `630`). A Recluse who
 could register as evil/Demon, or a Spy who could register as good, never prompts the Storyteller there. Policy says ask.
+**Fixed in part (27 November).** Source: the official wiki Glossary (wiki.bloodontheclocktower.com/Glossary), whose
+"Register" entry says a player counts as what they register as "for game rule purposes, and for other players' abilities",
+and whose "Might" entry leaves the choice to the Storyteller; the Spy and Recluse pages say they "might register". Now asked,
+only where it changes what happens and only while the Spy or Recluse is sober and healthy: Pacifist (an executed Spy),
+Tea Lady (a neighbour who might count either way), Moonchild (as the choice is made), Klutz, Gambler (a guess the player
+could register as, or not). Tests: audit-registration.test.ts; checker invariants and planted bugs in tests/sim.
+**Still open (left unchanged, as the wiki does not say):** the Mastermind's day ("their team loses": registering does not
+change a player's team, per the Glossary, but the ability still looks at it); the Exorcist (a Recluse registering as the
+Demon has no attack to lose); the Snake Charmer (whether a Recluse registering as the Demon swaps characters).
+wiki.bloodontheclocktower.com/Snake_Charmer says nothing about it.
 
 **B2. Duplicates [read].** BMR-COURTIER says one copy only if a character is duplicated (the Storyteller's choice).
 `engine.ts:614` uses the first seat with that character; the Philosopher does the same (`engine.ts:660`).
@@ -125,6 +135,10 @@ has none, so `fortuneAnswers` can never answer "yes" through it, and nothing pro
 **B8. Exile threshold [verify].** `engine.ts:1331`: `ceil(living/2)` supporters (the dead may support, so the count can exceed
 it). INTERACTIONS (TRAV-EXILE) gives no threshold. Please check the wiki: I believe the official count is over all players,
 not only the living.
+**Open (looked 27 November, no change).** The official wiki says any player, dead or alive, may support an exile and
+that no ability affects it (Glossary "Exile"; Voudon), but none of the pages read (Glossary, Travellers, Rules Explanation,
+Voudon, Deviant, Scapegoat, Thief, Butcher, Gangster) gives the number needed. Search results quoting copies of the printed
+rules say half of all players, dead included; those are not the publisher's pages, so it is a question for you.
 
 **B9. Assassin vs Mayor/Fool [verify].** `ignoreProtection` skips the whole block, including the Mayor's bounce and the
 Fool (`engine.ts:901-924`). PROGRESS E1 says the checker covers "the Mayor's bounce for any night kill"; BMR-ASSASSIN says

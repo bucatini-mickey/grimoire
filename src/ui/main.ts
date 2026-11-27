@@ -2178,6 +2178,18 @@ function decisionRows(): Row[] {
 		case 'executionSurvives':
 			rows.push(...buttonRows([btn('They survive', () => resubmit({ executionSurvives: true }), { style: 'primary' }), btn('They die', () => resubmit({ executionSurvives: false }), { style: 'danger' })]));
 			break;
+		case 'teaLady':
+			rows.push(...buttonRows([btn('Protected', () => resubmit({ teaLady: true }), { style: 'primary' }), btn('Not protected', () => resubmit({ teaLady: false }), { style: 'danger' })]));
+			break;
+		case 'moonchildGood':
+			rows.push(...buttonRows([btn('As good', () => resubmit({ moonchildGood: true }), { style: 'danger' }), btn('As evil', () => resubmit({ moonchildGood: false }))]));
+			break;
+		case 'klutzEvil':
+			rows.push(...buttonRows([btn('As evil: good loses', () => resubmit({ klutzEvil: true }), { style: 'danger' }), btn('As good', () => resubmit({ klutzEvil: false }))]));
+			break;
+		case 'gamblerRight':
+			rows.push(...buttonRows([btn('Right', () => resubmit({ gamblerRight: true }), { style: 'primary' }), btn('Wrong', () => resubmit({ gamblerRight: false }), { style: 'danger' })]));
+			break;
 		case 'nominatorIsTownsfolk':
 			rows.push(...buttonRows([btn('Yes, executed', () => resubmit({ nominatorIsTownsfolk: true }), { style: 'danger' }), btn('No', () => resubmit({ nominatorIsTownsfolk: false }))]));
 			break;

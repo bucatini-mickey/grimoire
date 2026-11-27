@@ -24,8 +24,8 @@ const files = {
 	views: new URL('../../src/net/views.ts', import.meta.url),
 	candidates: new URL('../../src/core/candidates.ts', import.meta.url)
 };
-/** Planted bugs only the random custom scripts can reach (the Imp and the Innkeeper are on no one official script): played with `mix`. */
-const MIXED = new Set(['Innkeeper-protected Imp starpasses', 'Drunk Juggler not woken']);
+/** Planted bugs only the random custom scripts can reach (the Imp and the Innkeeper, or a Spy and the Tea Lady, are on no one official script): played with `mix`. */
+const MIXED = new Set(['Innkeeper-protected Imp starpasses', 'Drunk Juggler not woken', 'Tea Lady never asks', 'Klutz judges the true alignment only', 'Gambler ruling ignored']);
 /** One planted bug: a name, a file, and one or more [from, to] replacements in it. */
 type Mutant = [name: string, file: keyof typeof files, from: string, to: string, ...more: string[]];
 const MUTANTS: Mutant[] = [
@@ -56,7 +56,7 @@ const MUTANTS: Mutant[] = [
 	['Fortune Teller ignores the red herring', 'rules', "canRegisterAsTeam(state, p, 'demon') || state.redHerring === p);", "canRegisterAsTeam(state, p, 'demon'));"],
 	['Starpass to a dead Minion', 'engine', 'const minions = living(s).filter(', 'const minions = s.seats.filter('],
 	// Bad Moon Rising
-	['Tea Lady ignored', 'engine', "if (teaLadyProtects(s, t)) return prevent('the Tea Lady');", ''],
+	['Tea Lady ignored', 'engine', "if (teaLadyProtects(tx, t)) return prevent('the Tea Lady');", ''],
 	['Sober Sailor dies', 'engine', "if (abilityWorks(s, t, 'sailor')) return prevent('the Sailor');", ''],
 	['Innkeeper ignored', 'engine', "if (night && innkeeperProtects(s, t)) return prevent('the Innkeeper');", ''],
 	['Drunk Innkeeper protects', 'rules', '(e.by === null || !isDroisoned(state, e.by)));', 'true);'],
@@ -72,7 +72,7 @@ const MUTANTS: Mutant[] = [
 	['Grandmother outlives the grandchild', 'engine', ".filter((e) => e.kind === 'grandchild' && e.target === t)", ".filter((e) => e.kind === 'grandchild' && e.target === -1)"],
 	['Po charge forgotten', 'engine', "effectOn('po-charged') ? { count: 3 }", 'false ? { count: 3 }'],
 	['Exorcist ignored', 'engine', "if (ok && teamOf(s, s.seats[t].character) === 'demon' && reallyAlive(s, t)) {", 'if (false) {'],
-	['Gambler survives a wrong guess', 'engine', "if (ok && s.seats[t].character !== cmd.character) attemptDeath(tx, by, { cause: 'gambler' });", ''],
+	['Gambler survives a wrong guess', 'engine', "if (!right) attemptDeath(tx, by, { cause: 'gambler' });", ''],
 	['Godfather kills any night', 'night', "applies = applies && (night.dayOutsiderDied ?? night.dayDeaths.some((d) => charDef(script, state.seats[d].character).team === 'outsider'));", 'applies = applies;'],
 	['Zombuul wakes after a death by day', 'night', "case 'zombuul': applies = alive && night.dayDeaths.length === 0", "case 'zombuul': applies = alive"],
 	['Exorcist wakes after the Demon', 'order', '"exorcist",', '', '"pukka","shabaloth"', '"pukka","exorcist","shabaloth"'],
@@ -81,13 +81,17 @@ const MUTANTS: Mutant[] = [
 	['A dead Demon keeps killing', 'engine', "if (tx.state.phase.kind === 'over') return; // the Demon killed itself: nothing more happens", ''],
 	['Revived players lose tonight\u2019s wake', 'night', 'if (night.revived.includes(s.id) && order < revivedAt) order = revivedAt;', ''],
 	['Moonchild chooses twice', 'engine', ' || s.spent.includes(`${cmd.by}:moonchild`)', ''],
+	// How a Spy or Recluse registers is the Storyteller's to say (audit B1)
+	['Tea Lady never asks', 'rules', "return { verdict: doubt.size ? 'ask' : 'no', doubt: [...doubt] };", "return { verdict: doubt.size ? 'protects' : 'no', doubt: [] };"],
+	['Klutz judges the true alignment only', 'engine', "countsAs(tx, cmd.target, 'evil', 'klutzEvil', 'Klutz')", "s.seats[cmd.target].alignment === 'evil'"],
+	['Gambler ruling ignored', 'engine', 'right = said!;', 'right = false;'],
 	// Sects & Violets
 	['Witch curse ignored', 'engine', "if (s.effects.some((e) => e.kind === 'cursed' && e.target === nominator && inForce(s, e)) && living(s).length > 3) attemptDeath(tx, nominator, { cause: 'witch' });", ''],
 	['Vortox lets the truth through', 'engine', 'const fits = vortox ? !v.truthful : v.truthful;', 'const fits = v.truthful;'],
 	['Vortox day forgotten', 'engine', "tx.state.day?.executed === null && vortoxWorks(tx.state)) {", 'false) {'],
 	['Evil Twin never wins', 'engine', "if (twin && twin.by !== null && abilityWorks(s, twin.by, 'evil-twin')) {", 'if (false) {'],
 	['Twins do not hold', 'engine', "if (!twinsHold(s)) return emit(tx, { type: 'game-over', winner: 'good'", "if (true) return emit(tx, { type: 'game-over', winner: 'good'"],
-	['Klutz harmless', 'engine', "if (!isDroisoned(s, cmd.by) && s.seats[cmd.target].alignment === 'evil') {", 'if (false) {'],
+	['Klutz harmless', 'engine', "if (!isDroisoned(s, cmd.by) && countsAs(tx, cmd.target, 'evil', 'klutzEvil', 'Klutz')) {", 'if (false) {'],
 	['No Dashii poisons no one', 'rules', 'if (depth >= 4 || !isTownsfolk(state, id)) return false;', 'return false;'],
 	['Fang Gu never jumps', 'engine', "!s.spent.some((x) => x.endsWith(':fang-gu'))", 'false'],
 	['Fang Gu jumps every time', 'engine', "!s.spent.some((x) => x.endsWith(':fang-gu'))", 'true'],

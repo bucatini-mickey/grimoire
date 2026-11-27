@@ -298,6 +298,14 @@ function answer(cmd: Command, decision: string, s: GameState, r: Rand): Command 
 			return { ...cmd, exorcised: chance(0.5, r) ? 'acts' : 'idle' } as Command;
 		case 'executionSurvives':
 			return { ...cmd, executionSurvives: chance(0.4, r) } as Command;
+		case 'teaLady':
+			return { ...cmd, teaLady: chance(0.5, r) } as Command;
+		case 'moonchildGood':
+			return { ...cmd, moonchildGood: chance(0.5, r) } as Command;
+		case 'klutzEvil':
+			return { ...cmd, klutzEvil: chance(0.3, r) } as Command;
+		case 'gamblerRight':
+			return { ...cmd, gamblerRight: chance(0.5, r) } as Command;
 		case 'poisonNeighbour':
 			return { ...cmd, poisonNeighbour: pick(seats(s), r) } as Command;
 		case 'barista':
@@ -438,13 +446,26 @@ function nearestLiving(s: GameState, id: SeatId): SeatId[] {
 	return found;
 }
 
-/** The Tea Lady's living neighbours, both good: they are safe. */
-function teaLadyGuards(s: GameState, id: SeatId): boolean {
+/** Only this side, whatever they register as (not a working Spy or Recluse, who may count as either). */
+const surely = (s: GameState, id: SeatId, side: string) => [...mayRegister(s, id).aligns].every((a) => a === side);
+/** Could count as this side. */
+const couldBe = (s: GameState, id: SeatId, side: string) => mayRegister(s, id).aligns.has(side);
+/**
+ * The Tea Lady's living neighbours, both good: they are safe. Surely (neither could register as evil), or perhaps
+ * (both could register as good: safe if the Storyteller says so).
+ */
+function teaLadyGuards(s: GameState, id: SeatId, how: 'surely' | 'perhaps' = 'surely'): boolean {
 	return s.seats.some((x) => {
 		if (!working(s, x.id, 'tea-lady')) return false; // (a dead Tea Lady whose ability the Bone Collector gave back still guards: a rules question, see INBOX)
 		const nb = nearestLiving(s, x.id);
-		return nb.length === 2 && nb.includes(id) && nb.every((n) => s.seats[n].alignment === 'good');
+		return nb.length === 2 && nb.includes(id) && nb.every((n) => (how === 'surely' ? surely : couldBe)(s, n, 'good'));
 	});
+}
+/** Whether a Gambler's guess is right: 'either' where the player may register as that character or as another. */
+function guessed(s: GameState, target: SeatId, character: string | undefined): 'right' | 'wrong' | 'either' {
+	const may = mayRegister(s, target).chars;
+	if (!character || !may.has(character)) return 'wrong';
+	return may.size > 1 ? 'either' : 'right';
 }
 
 /** Woke tonight to use their own ability (drunk or not): not the evil team's first-night info, a reveal, or being told something. */
@@ -1005,8 +1026,12 @@ export class Checker {
 				&& !result.effects.some((x) => x.kind === 'exorcised' && x.target === e.targets[0])) this.fail('exorcist', 'the Exorcist chose the Demon and nothing happened');
 			if (teamIn(prev, e.role) === 'demon' && prev.effects.some((x) => x.kind === 'exorcised' && x.target === e.by)) this.fail('exorcist', `${prev.seats[e.by].name} acted as the Demon the night the Exorcist chose them`);
 			// A working Gambler who guesses wrong dies (unless something saves them).
-			if (e.role === 'gambler' && e.effective && !goonCaught(e.by) && e.character !== prev.seats[e.targets[0]].character && result.seats[e.by].alive
-				&& !events.some((x) => x.type === 'kill-prevented' && x.target === e.by) && result.phase.kind !== 'over') this.fail('gambler', 'the Gambler guessed wrong and lived');
+			if (e.role === 'gambler' && e.effective && !goonCaught(e.by) && result.seats[e.by].alive) {
+				const judged = guessed(prev, e.targets[0], e.character);
+				const wrong = judged === 'wrong' || (judged === 'either' && (cmd as { gamblerRight?: boolean }).gamblerRight === false);
+				if (judged === 'either' && (cmd as { gamblerRight?: boolean }).gamblerRight === undefined && !events.some((x) => x.type === 'kill-prevented' && x.target === e.by)) this.fail('gambler', 'a guess that could be judged either way was judged without asking');
+				if (wrong && !events.some((x) => x.type === 'kill-prevented' && x.target === e.by) && result.phase.kind !== 'over') this.fail('gambler', 'the Gambler guessed wrong and lived');
+			}
 			if (e.role === 'butler' && masterOf(result, e.by) !== e.targets[0]) this.fail('butler', 'the Butler did not get the master they chose');
 			// The Goon: the first player tonight to choose them with their ability is caught.
 			const woken = e.role !== 'gossip' && e.role !== 'lunatic' && e.role !== 'sweetheart' && e.role !== 'barber';
@@ -1045,8 +1070,11 @@ export class Checker {
 			if (twin && !(result.phase.kind === 'over' && result.phase.winner === 'evil')) this.fail('evil-twin', `the good twin ${prev.seats[x.seat].name} was executed and evil did not win`);
 		}
 		// The Klutz: a working Klutz choosing an evil player loses the game for good.
-		if (cmd.type === 'klutz' && events.length && prev.seats[cmd.by].character === 'klutz' && !dp(prev, cmd.by) && prev.seats[cmd.target].alignment === 'evil'
+		if (cmd.type === 'klutz' && events.length && prev.seats[cmd.by].character === 'klutz' && !dp(prev, cmd.by)
+			&& (surely(prev, cmd.target, 'evil') || (couldBe(prev, cmd.target, 'evil') && cmd.klutzEvil === true))
 			&& !(result.phase.kind === 'over' && result.phase.winner === 'evil')) this.fail('klutz', 'the Klutz chose an evil player and evil did not win');
+		if (cmd.type === 'klutz' && events.length && prev.seats[cmd.by].character === 'klutz' && !dp(prev, cmd.by) && cmd.klutzEvil === undefined
+			&& couldBe(prev, cmd.target, 'evil') && !surely(prev, cmd.target, 'evil')) this.fail('klutz', 'a choice that could register either way was judged without asking');
 		// The Fang Gu: its first choice of a living Outsider (if not the Goon's catch) makes them the Fang Gu.
 		for (const x of events) {
 			if (x.type !== 'chose' || x.role !== 'fang-gu' || !x.effective || this.fangJumped && !events.some((y) => y.type === 'became-demon' && y.via === 'fang-gu')) continue;
@@ -1149,7 +1177,8 @@ export class Checker {
 				if (e.cause === 'gambler') {
 					const c = cmd as Extract<Command, { type: 'choose' }>;
 					const t = c.targets?.[0] ?? c.target;
-					if (cmd.type !== 'choose' || t === undefined || !working(b, e.seat, 'gambler') || b.seats[t].character === c.character) this.fail('gambler', `${name(e.seat)} died as a Gambler without a wrong guess`);
+					const judged = t === undefined ? 'wrong' : guessed(b, t, c.character);
+					if (cmd.type !== 'choose' || t === undefined || !working(b, e.seat, 'gambler') || judged === 'right' || (judged === 'either' && c.gamblerRight !== false)) this.fail('gambler', `${name(e.seat)} died as a Gambler without a wrong guess`);
 				}
 				if (e.cause === 'godfather' && !this.dayOutsiderDied) this.fail('godfather', `the Godfather killed ${name(e.seat)} with no Outsider dead today`);
 				if (e.cause === 'grandmother' && !(v.character === 'grandmother' && this.deathsNow.some((x) => x.cause === 'demon' && b.effects.some((g) => g.kind === 'grandchild' && g.by === e.seat && g.target === x.seat)))) {
@@ -1234,6 +1263,9 @@ export class Checker {
 					}
 				}
 				if (e.effect.kind === 'moonchild' && e.effect.by !== null) {
+					const said = (cmd as { moonchildGood?: boolean }).moonchildGood;
+					const may = surely(b, e.effect.target, 'good') ? ['good'] : surely(b, e.effect.target, 'evil') ? ['evil'] : said === undefined ? [] : [said ? 'good' : 'evil'];
+					if (!may.includes(e.effect.note ?? '')) this.fail('moonchild', `${name(e.effect.target)} was noted ${e.effect.note} to the Moonchild without cause`);
 					if (this.moonchildChose.has(e.effect.by)) this.fail('moonchild', `${name(e.effect.by)} chose a second time as the Moonchild`);
 					this.moonchildChose.add(e.effect.by);
 				}
@@ -1271,11 +1303,11 @@ export class Checker {
 				break;
 			case 'survived-execution': {
 				const ok = (e.reason === 'the Devil’s Advocate' && b.effects.some((x) => x.kind === 'survives-execution' && x.target === e.seat))
-					|| (e.reason === 'the Tea Lady' && teaLadyGuards(b, e.seat))
+					|| (e.reason === 'the Tea Lady' && (teaLadyGuards(b, e.seat) || (cmd.teaLady === true && teaLadyGuards(b, e.seat, 'perhaps'))))
 					|| (e.reason === 'the Innkeeper' && b.phase.kind === 'night' && innkeeperKeeps(b, e.seat))
 					|| (e.reason === 'the Sailor' && working(b, e.seat, 'sailor'))
 					|| (e.reason === 'the Fool' && b.seats[e.seat].character === 'fool')
-					|| (e.reason === 'the Pacifist' && b.seats[e.seat].alignment === 'good' && b.seats.some((x) => working(b, x.id, 'pacifist')));
+					|| (e.reason === 'the Pacifist' && couldBe(b, e.seat, 'good') && b.seats.some((x) => working(b, x.id, 'pacifist')));
 				if (!ok) this.fail('survive-execution', `${name(e.seat)} survived execution by ${e.reason} without cause`);
 				break;
 			}
@@ -1562,7 +1594,7 @@ export class Checker {
 					const saint = this.lastDeath?.cause === 'execution' && this.lastDeath.character === 'saint' && this.lastDeath.working;
 					const mastermindWin = mastermindDay && ['end-day', 'nominate', 'judge', 'madness'].includes(cmd.type);
 					const vortoxDay = cmd.type === 'end-day' && b.day?.executed === null && vortoxOn(b);
-					const klutzWin = cmd.type === 'klutz' && b.seats[cmd.by].character === 'klutz' && !dp(b, cmd.by) && b.seats[cmd.target].alignment === 'evil';
+					const klutzWin = cmd.type === 'klutz' && b.seats[cmd.by].character === 'klutz' && !dp(b, cmd.by) && (surely(b, cmd.target, 'evil') || (couldBe(b, cmd.target, 'evil') && cmd.klutzEvil === true));
 					const twin = (cmd.type === 'end-day' || cmd.type === 'nominate' || cmd.type === 'madness' || cmd.type === 'judge') && this.events.some((x) => x.type === 'executed'
 						&& b.effects.some((t) => t.kind === 'twin' && t.target === x.seat && t.by !== null && working(b, t.by, 'evil-twin')));
 					if (!two && !saint && !mastermindWin && !vortoxDay && !klutzWin && !twin) this.fail('evil-wins-fairly', `evil won: ${e.reason}`);

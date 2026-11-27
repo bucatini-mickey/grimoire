@@ -182,13 +182,22 @@ export function twinOptions(state: GameState, evil: SeatId): SeatId[] {
 	return state.seats.filter((x) => x.id !== evil && x.alignment === 'good').map((x) => x.id);
 }
 
-/** The Tea Lady protects both her living neighbours while both are good. */
-export function teaLadyProtects(state: GameState, id: SeatId): boolean {
-	return state.seats.some((x) => {
-		if (!abilityWorks(state, x.id, 'tea-lady')) return false;
+/**
+ * Whether a working Tea Lady keeps this player alive (both her living neighbours good): she does, she does not,
+ * or it turns on how a neighbour registers (a Spy as good, a Recluse as evil), which is the Storyteller's to say.
+ */
+export function teaLady(state: GameState, id: SeatId): { verdict: 'protects' | 'ask' | 'no'; doubt: SeatId[] } {
+	const doubt = new Set<SeatId>();
+	for (const x of state.seats) {
+		if (!abilityWorks(state, x.id, 'tea-lady')) continue;
 		const nb = livingNeighbours(state, x.id);
-		return nb.includes(id) && nb.length === 2 && nb.every((n) => state.seats[n].alignment === 'good');
-	});
+		if (!nb.includes(id) || nb.length !== 2) continue;
+		const sides = nb.map((n) => registrations(state, n).alignments);
+		if (sides.every((a) => a.every((v) => v === 'good'))) return { verdict: 'protects', doubt: [] };
+		// Both could count as good, and one need not (a Spy, a Recluse): the Storyteller says.
+		if (sides.every((a) => a.includes('good'))) nb.forEach((n, i) => { if (sides[i].length > 1) doubt.add(n); });
+	}
+	return { verdict: doubt.size ? 'ask' : 'no', doubt: [...doubt] };
 }
 
 /** Whom the Butler must follow, if anyone (given the Butler's seat: that Butler's master, as two can be in play). */
