@@ -299,7 +299,7 @@ export type GameEvent =
 	| { type: 'kill-prevented'; target: SeatId; reason: string }
 	| { type: 'kill-redirected'; from: SeatId; to: SeatId }
 	| { type: 'died'; seat: SeatId; cause: DeathCause }
-	| { type: 'became-demon'; seat: SeatId; character: CharacterId; via: 'starpass' | 'scarlet-woman' | 'snake-charmer' | 'fang-gu' | 'pit-hag'; at?: number }
+	| { type: 'became-demon'; seat: SeatId; character: CharacterId; via: 'starpass' | 'scarlet-woman' | 'snake-charmer' | 'fang-gu' | 'pit-hag'; at?: number; keeps?: boolean }
 	| { type: 'step-done'; step: string; order?: number }
 	| { type: 'step-skipped'; step: string; reason: string; order?: number }
 	| { type: 'day-began'; n: number }
@@ -321,7 +321,7 @@ export type GameEvent =
 	| { type: 'nominations-opened' }
 	| { type: 'seats-swapped'; a: SeatId; b: SeatId }
 	/** The Storyteller moving tokens by hand, outside the rules. */
-	| { type: 'adjusted'; seat: SeatId; alive?: boolean; character?: CharacterId; believes?: CharacterId; ghostVote?: boolean }
+	| { type: 'adjusted'; seat: SeatId; alive?: boolean; character?: CharacterId; believes?: CharacterId; ghostVote?: boolean; alignment?: Alignment }
 	| { type: 'poison-set'; target: SeatId | null }
 	/** The Storyteller showed a Cannibal poisoned by an evil meal a good ability (or none). */
 	| { type: 'cannibal-told'; seat: SeatId; character: CharacterId | null }

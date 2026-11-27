@@ -234,8 +234,10 @@ export function cardFor(state: GameState, seat: SeatId): CharacterCard | null {
 	// A change not yet told to them waits for its wake: until then the card is what they know.
 	const waiting = state.phase.kind === 'over' ? null : G.changeNews(state, seat);
 	const def = G.charDef(script(state), waiting?.was || s.believes);
-	// The Drunk is told a Townsfolk, so their card says good, like any Townsfolk.
-	return { id: def.id, name: def.name, ability: def.ability, team: G.teamAlignment(def.team) };
+	// Their own side, whatever the character (a good player made a Minion stays good). The Drunk is told a Townsfolk,
+	// so their card says good, like any Townsfolk; a change of side not yet told waits too.
+	const team = waiting?.alignment ? G.teamAlignment(def.team) : G.knownSide(state, seat, def.id);
+	return { id: def.id, name: def.name, ability: def.ability, team };
 }
 
 // ---- one night wake -----------------------------------------------------------------------
@@ -334,14 +336,18 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		const ex = state.effects.find((e) => e.kind === 'exorcised' && e.target === step.seat);
 		if (ex?.by != null) sections.push({ title: 'The Exorcist chose you', lines: [nameOf(state, ex.by)], style: 'big' }, { title: '', lines: ['You do not act tonight.'], style: 'note' });
 	}
+	const side = step.seat === null ? G.teamAlignment(def.team) : G.knownSide(state, step.seat, def.id);
+	const team: Section = { title: 'Your team', lines: [side === 'evil' ? 'Evil' : 'Good'], style: 'big' };
+	// A side that is not the character's usual one (a good player made a Minion or the Demon) is always said.
+	const odd = side !== G.teamAlignment(def.team);
 	if (state.night?.n === 1) {
 		sections.push({ title: 'Your ability', lines: [def.ability], style: 'text' });
-		sections.push({ title: 'Your team', lines: [G.teamAlignment(def.team) === 'evil' ? 'Evil' : 'Good'], style: 'big' });
+		sections.push(team);
 	} else if (changed) {
 		sections.push({ title: 'Your ability', lines: [def.ability], style: 'text' });
-		// A team is stated only where the change itself changed it, and never to one who does not know what they are.
-		if (changed.alignment && !G.isMisled(state.seats[changed.seat].character)) sections.push({ title: 'Your team', lines: [state.seats[changed.seat].alignment === 'evil' ? 'Evil' : 'Good'], style: 'big' });
-	}
+		// Otherwise a team is stated only where the change itself changed it, and never to one who does not know what they are.
+		if ((changed.alignment || odd) && !G.isMisled(state.seats[changed.seat].character)) sections.push(team);
+	} else if (kind === G.NEW_DEMON && odd) sections.push(team);
 	sections.push(...evilKnowledge(state, kind, step.seat));
 	const wake: Wake = { id: `${state.night?.n ?? 0}:${step.id}`, seat: step.seat, role, sections };
 	const need = playerPicks(kind, state, step.seat);

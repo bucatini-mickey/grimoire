@@ -1,0 +1,124 @@
+{
+ "rule": "card-shows-belief",
+ "detail": "Hal's card shows librarian, they know themself as the pit-hag",
+ "seed": 1001,
+ "commands": [
+  {
+   "type": "create",
+   "names": [
+    "Ada",
+    "Bram",
+    "Cael",
+    "Dorn",
+    "Esme",
+    "Fenn",
+    "Gwen",
+    "Hal",
+    "Isolde"
+   ],
+   "scriptId": "custom:clockmaker,pacifist,grandmother,chambermaid,slayer,minstrel,librarian,savant,investigator,philosopher,recluse,moonchild,tinker,klutz,goon,drunk,pit-hag,assassin,spy,poisoner,evil-twin,pukka"
+  },
+  {
+   "type": "assign",
+   "characters": [
+    "savant",
+    "pukka",
+    "minstrel",
+    "recluse",
+    "poisoner",
+    "investigator",
+    "moonchild",
+    "librarian",
+    "grandmother"
+   ],
+   "redHerring": null,
+   "bluffs": [
+    "slayer",
+    "tinker",
+    "klutz"
+   ]
+  },
+  {
+   "type": "begin"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    1
+   ]
+  },
+  {
+   "type": "choose",
+   "targets": [
+    1
+   ]
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "pair",
+    "players": [
+     3,
+     2
+    ],
+    "character": "recluse"
+   }
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "pair",
+    "players": [
+     4,
+     6
+    ],
+    "character": "poisoner"
+   }
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "reveal",
+    "player": 0,
+    "character": "savant"
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  },
+  {
+   "type": "adjust",
+   "seat": 7,
+   "character": "pit-hag"
+  },
+  {
+   "type": "end-day"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    6
+   ]
+  },
+  {
+   "type": "choose",
+   "targets": [
+    2
+   ],
+   "character": "evil-twin",
+   "evilTwin": 7
+  }
+ ]
+}

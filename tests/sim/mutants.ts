@@ -85,6 +85,9 @@ const MUTANTS: Mutant[] = [
 	['Tea Lady never asks', 'rules', "return { verdict: doubt.size ? 'ask' : 'no', doubt: [...doubt] };", "return { verdict: doubt.size ? 'protects' : 'no', doubt: [] };"],
 	['Klutz judges the true alignment only', 'engine', "countsAs(tx, cmd.target, 'evil', 'klutzEvil', 'Klutz')", "s.seats[cmd.target].alignment === 'evil'"],
 	['Gambler ruling ignored', 'engine', 'right = said!;', 'right = false;'],
+	// A new character changes no one's side (audit B4)
+	['A new Demon turns evil', 'state', "if (!e.keeps) seat.alignment = 'evil';", "seat.alignment = 'evil';"],
+	['The Snake Charmer’s swap leaves the charmer’s side', 'engine', "if (mine !== theirs) emit(tx, { type: 'alignment-changed', seat: charmer, alignment: theirs });", ''],
 	// Sects & Violets
 	['Witch curse ignored', 'engine', "if (s.effects.some((e) => e.kind === 'cursed' && e.target === nominator && inForce(s, e)) && living(s).length > 3) attemptDeath(tx, nominator, { cause: 'witch' });", ''],
 	['Vortox lets the truth through', 'engine', 'const fits = vortox ? !v.truthful : v.truthful;', 'const fits = v.truthful;'],

@@ -136,7 +136,7 @@ export function infoCandidates(asNow: GameState, role: string, to: SeatId, chose
 		const [a, b] = chosen;
 		const players: [SeatId, SeatId] = [a, b];
 		const answers = fortuneAnswers(state, chosen);
-		const demonThere = chosen.some((p) => state.seats[p].alignment === 'evil' && teamOf(state, state.seats[p].character) === 'demon');
+		const demonThere = chosen.some((p) => teamOf(state, state.seats[p].character) === 'demon');
 		for (const yes of answers) {
 			const why = answers.length === 1
 				? (state.redHerring !== null && chosen.includes(state.redHerring) && !demonThere ? 'True: the red herring reads as the Demon.' : 'True.')

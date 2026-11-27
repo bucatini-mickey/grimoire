@@ -690,7 +690,10 @@ export class Checker {
 				if (you !== `the ${name}` && you !== `now the ${name}`) this.fail('told-of-change', `${this.start.seats[to].name}’s wake as ${step.kind} did not say they are the ${name}: "${you}"`);
 				const team = page.sections.find((x) => x.title === 'Your team')?.lines[0];
 				const night1 = this.start.night?.n === 1;
-				const stated = owed.alignment && !['drunk', 'lunatic', 'marionette'].includes(this.start.seats[to].character);
+				// (said where the change turned them, or where their side is not their new character's usual one)
+				const them = this.start.seats[to];
+				const odd = them.character !== 'goon' && them.alignment !== teamAlignment(charDef(getScript(this.start.scriptId), them.believes).team);
+				const stated = (owed.alignment || odd) && !['drunk', 'lunatic', 'marionette'].includes(them.character);
 				if (!night1 && !!team !== stated) this.fail('told-of-change', `${this.start.seats[to].name}’s page ${team ? 'states a team that did not change' : 'does not state their new team'}`);
 				if (!night1 && team && team !== (this.start.seats[to].alignment === 'evil' ? 'Evil' : 'Good')) this.fail('told-of-change', `${this.start.seats[to].name} is told the wrong team`);
 				this.hit(step.kind === 'told' ? 'a change told on a wake of its own' : 'a change told on the player’s own wake');
@@ -1096,6 +1099,7 @@ export class Checker {
 			const t = x.targets[0];
 			if (t === undefined || !prev.seats[x.by].alive || teamIn(prev, prev.seats[t].character) !== 'demon') continue;
 			if (!events.some((y) => y.type === 'became-demon' && y.via === 'snake-charmer' && y.seat === x.by)) this.fail('snake-charmer', `${prev.seats[x.by].name} chose the Demon and did not swap`);
+			else if (result.seats[x.by].alignment !== prev.seats[x.targets[0]].alignment || result.seats[x.targets[0]].alignment !== prev.seats[x.by].alignment) this.fail('snake-charmer', 'the Snake Charmer and the Demon did not swap sides');
 		}
 		// The Vortox: a day that ends without an execution, and evil wins.
 		if (cmd.type === 'end-day' && prev.day && prev.day.executed === null && prev.day.block === null && vortoxOn(prev) && !prev.mastermind
@@ -1274,7 +1278,7 @@ export class Checker {
 				// Their alignment no longer follows their character (the Barber, the Pit-Hag).
 				this.turned.add(e.seat);
 				// They are told what they now are, unless they chose it themself.
-				if (!((e.by === 'philosopher' || (e.by === 'pit-hag' && this.due?.seat === e.seat)) && e.believes === e.character)) this.owe(b, e.seat, e.by === 'snake-charmer' && b.seats[e.seat].alignment !== 'good');
+				if (!((e.by === 'philosopher' || (e.by === 'pit-hag' && this.due?.seat === e.seat)) && e.believes === e.character)) this.owe(b, e.seat, e.by === 'snake-charmer' && b.seats.some((x) => x.character === 'snake-charmer' && x.alignment !== b.seats[e.seat].alignment));
 				// A new Drunk, Lunatic or Marionette believes what the Storyteller said.
 				if (['drunk', 'lunatic', 'marionette'].includes(e.character) && (cmd as { beliefs?: Record<number, string> }).beliefs?.[e.seat] !== e.believes) this.fail('belief-asked', `${name(e.seat)} became the ${e.character} believing ${e.believes}, which the Storyteller did not say`);
 				if (e.by === 'pit-hag' && this.start!.seats.some((x) => x.character === e.character)) this.fail('pit-hag', `the Pit-Hag made ${name(e.seat)} the ${e.character}, already in play`);
@@ -1298,7 +1302,7 @@ export class Checker {
 			}
 			case 'alignment-changed':
 				// The Goon takes their chooser's; the Snake Charmer's swap (the old Demon is now the Snake Charmer).
-				if (b.seats[e.seat].character !== 'goon' && b.seats[e.seat].character !== 'snake-charmer') this.fail('alignment', `${name(e.seat)} changed alignment`);
+				if (b.seats[e.seat].character !== 'goon' && b.seats[e.seat].character !== 'snake-charmer' && !this.events.some((x) => x.type === 'became-demon' && x.via === 'snake-charmer' && x.seat === e.seat)) this.fail('alignment', `${name(e.seat)} changed alignment`);
 				this.turned.add(e.seat);
 				break;
 			case 'survived-execution': {
@@ -1315,6 +1319,8 @@ export class Checker {
 				const v = b.seats[e.seat];
 				this.owedChange.delete(e.seat); // the new Demon has a step of their own
 				this.turned.add(e.seat); // a red herring made or passed the Demon is evil, rightly
+				// A new character changes no one's side; the Fang Gu's jump alone makes the Outsider evil (the Snake Charmer's swap is checked apart).
+				if (e.via === 'fang-gu' ? a.seats[e.seat].alignment !== 'evil' : a.seats[e.seat].alignment !== v.alignment) this.fail('alignment', `${name(e.seat)} is on the wrong side as the new Demon`);
 				if (!v.alive) this.fail('dead-stay-dead', `${name(e.seat)} became the Demon while dead`);
 				// A Minion catches it (starpass, Scarlet Woman); the Snake Charmer swaps; the Fang Gu jumps to an Outsider; the Pit-Hag makes anyone one.
 				const from = e.via === 'snake-charmer' ? 'snake-charmer' : e.via === 'fang-gu' ? 'outsider' : e.via === 'pit-hag' ? 'any' : 'minion';

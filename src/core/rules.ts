@@ -161,6 +161,16 @@ export function changeNews(state: GameState, id: SeatId) {
 	return state.news?.find((x) => x.seat === id && x.character) ?? null;
 }
 
+/**
+ * The side a player knows themself to be on: their own, but for those who do not know what they are (their shown
+ * character's usual side), and the Goon, whose side turns without a word.
+ */
+export function knownSide(state: GameState, id: SeatId, shown: CharacterId): Alignment {
+	const s = seat(state, id);
+	if (isMisled(s.character) || s.character === 'goon' || shown !== s.believes) return teamAlignment(charDef(getScript(state.scriptId), shown).team);
+	return s.alignment;
+}
+
 /** The characters who do not know what they are: the Storyteller says what each is shown. */
 export const isMisled = (c: CharacterId): boolean => c === 'drunk' || c === 'lunatic' || c === 'marionette';
 

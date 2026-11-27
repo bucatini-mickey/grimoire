@@ -151,7 +151,7 @@ type CommandKind =
 	 * something the engine does not model. Logged, never checked against
 	 * the rules beyond "is this a real seat and character".
 	 */
-	| { type: 'adjust'; seat: SeatId; alive?: boolean; character?: CharacterId; believes?: CharacterId; ghostVote?: boolean; evilTwin?: SeatId }
+	| { type: 'adjust'; seat: SeatId; alive?: boolean; character?: CharacterId; believes?: CharacterId; alignment?: Alignment; ghostVote?: boolean; evilTwin?: SeatId }
 	| { type: 'set-poison'; target: SeatId | null }
 	| { type: 'set-red-herring'; seat: SeatId | null }
 	/** Whether the twins' pages show each other's characters as well as their names (both alike). */
@@ -557,9 +557,13 @@ function nightCommand(tx: Tx, cmd: Extract<Command, { type: 'acknowledge' | 'cho
 	const { kind, seat: who, id } = step!;
 	// News this wake carries to its player (their pages show it).
 	const owed = who !== null && wakesPlayer(kind) && hasNews(s, who);
-	/** The wake is over: its player has had their news, unless this very command gave them more. */
+	/** The wake is over: its player has had their news. What this very command gave them besides is still owed. */
 	const told = () => {
-		if (owed && !tx.events.some((e) => e.type === 'news' && e.seat === who)) emit(tx, { type: 'news-told', seat: who! });
+		if (!owed) return;
+		const more = tx.events.filter((e) => e.type === 'news' && e.seat === who);
+		emit(tx, { type: 'news-told', seat: who! });
+		// (a Pit-Hag who learns what they are and in the same step is paired as a twin: only the pairing waits)
+		for (const e of more) emit(tx, e);
 	};
 
 	if (cmd.type === 'skip') {
@@ -1173,7 +1177,7 @@ function die(tx: Tx, t: SeatId, cause: DeathCause) {
 	}
 	if (wasDemon) {
 		const sw = scarletWomanCatches(tx.state, aliveBefore);
-		if (sw !== null) emit(tx, { type: 'became-demon', seat: sw, character: demonCharacter, via: 'scarlet-woman', at: tx.place });
+		if (sw !== null) emit(tx, { type: 'became-demon', seat: sw, character: demonCharacter, via: 'scarlet-woman', at: tx.place, keeps: true });
 	}
 	// The Grandmother dies with her grandchild, if the Demon killed them (after a Scarlet Woman has caught the Demon, so the game is not called over between).
 	if (cause === 'demon') {
@@ -1208,7 +1212,7 @@ function starpass(tx: Tx, imp: SeatId, chosen: SeatId | undefined) {
 	}
 	if (chosen !== undefined && heir !== chosen) refuse('That player cannot become the Imp.');
 	emit(tx, { type: 'died', seat: imp, cause: 'starpass' });
-	if (heir !== null) emit(tx, { type: 'became-demon', seat: heir, character: 'imp', via: 'starpass', at: tx.place });
+	if (heir !== null) emit(tx, { type: 'became-demon', seat: heir, character: 'imp', via: 'starpass', at: tx.place, keeps: true });
 	checkWin(tx);
 }
 
@@ -1241,7 +1245,7 @@ function tellChange(tx: Tx, t: SeatId, was: CharacterId, alignment: boolean) {
 function changeCharacter(tx: Tx, t: SeatId, character: CharacterId, by: CharacterId, beliefs?: Record<number, CharacterId>, own = false) {
 	const s = tx.state;
 	if (teamOf(s, character) === 'demon' && teamOf(s, s.seats[t].character) !== 'demon' && s.seats[t].alive) {
-		emit(tx, { type: 'became-demon', seat: t, character, via: 'pit-hag', at: tx.place });
+		emit(tx, { type: 'became-demon', seat: t, character, via: 'pit-hag', at: tx.place, keeps: true });
 		return;
 	}
 	const was = s.seats[t].believes;
@@ -1256,11 +1260,15 @@ function changeCharacter(tx: Tx, t: SeatId, character: CharacterId, by: Characte
 function snakeCharm(tx: Tx, charmer: SeatId, demon: SeatId) {
 	const s = tx.state;
 	const demonCharacter = s.seats[demon].character;
-	const { believes: was, alignment } = s.seats[demon];
+	const { believes: was, alignment: theirs } = s.seats[demon];
+	// Characters and alignments both swap: usually the charmer turns evil and the old Demon good, but not always
+	// (a Demon the Pit-Hag made of a good player, an evil Snake Charmer).
+	const mine = s.seats[charmer].alignment;
 	emit(tx, { type: 'character-changed', seat: demon, character: 'snake-charmer', believes: 'snake-charmer', by: 'snake-charmer', at: tx.place });
-	emit(tx, { type: 'alignment-changed', seat: demon, alignment: 'good' });
-	tellChange(tx, demon, was, alignment !== 'good');
-	emit(tx, { type: 'became-demon', seat: charmer, character: demonCharacter, via: 'snake-charmer', at: tx.place });
+	if (mine !== theirs) emit(tx, { type: 'alignment-changed', seat: demon, alignment: mine });
+	tellChange(tx, demon, was, mine !== theirs);
+	emit(tx, { type: 'became-demon', seat: charmer, character: demonCharacter, via: 'snake-charmer', at: tx.place, keeps: true });
+	if (mine !== theirs) emit(tx, { type: 'alignment-changed', seat: charmer, alignment: theirs });
 	emit(tx, { type: 'effect-added', effect: { kind: 'poisoned', target: demon, by: null, role: 'snake-charmer', until: 'game' } });
 }
 
@@ -1678,11 +1686,14 @@ function adjust(tx: Tx, cmd: Extract<Command, { type: 'adjust' }>) {
 	if (cmd.ghostVote !== undefined) e.ghostVote = cmd.ghostVote;
 	if (character !== undefined) e.character = character;
 	if (believes !== undefined) e.believes = believes;
+	// A new token changes no one's side: the Storyteller says so apart (`alignment`).
+	if (character !== undefined || cmd.alignment !== undefined) e.alignment = cmd.alignment ?? s.seats[cmd.seat].alignment;
 	const wasTwin = s.seats[cmd.seat].character === 'evil-twin';
 	emit(tx, e);
 	const now = tx.state.seats[cmd.seat];
 	// Told only when what they know of themself changes (a secret change of token tells them nothing).
-	if (now.believes !== before.believes) tellChange(tx, cmd.seat, before.believes, now.alignment !== before.alignment && !isMisled(now.character));
+	const turned = now.alignment !== before.alignment && !isMisled(now.character);
+	if (now.believes !== before.believes || turned) tellChange(tx, cmd.seat, before.believes, turned);
 	// Made the Evil Twin by hand (or given another twin): who the twin is.
 	if (tx.state.seats[cmd.seat].character === 'evil-twin' && (!wasTwin || cmd.evilTwin !== undefined)) newEvilTwin(tx, cmd.seat, cmd.evilTwin);
 	if (s.phase.kind === 'night' || s.phase.kind === 'day') checkWin(tx);

@@ -27,12 +27,12 @@ Ability wording is our own paraphrase and the Storyteller decides open choices, 
 | B1 | Medium | Alignment checks ignore Spy/Recluse registration (Tea Lady, Pacifist, Moonchild, Klutz, Mastermind day, Gambler, Exorcist, Snake Charmer) [read, verify] **Fixed in part, 27 Nov; Mastermind day, Exorcist and Snake Charmer open** |
 | B2 | Medium | Courtier and Philosopher take the first copy of a duplicated character instead of asking [read] **Fixed, daf1457** |
 | B3 | Medium | A changed player is not told after night 1; no belief asked for a new Drunk/Lunatic/Marionette [read] **Fixed, 402684d** |
-| B4 | Medium | Character changes keep alignment, `adjust` recomputes it; Pit-Hag never asks [read, verify] |
+| B4 | Medium | Character changes keep alignment, `adjust` recomputes it; Pit-Hag never asks [read, verify] **Fixed, 27 Nov** |
 | B5 | Medium | Evil Twin: no step lets the twins learn each other [read] **Fixed, 6c5dddd** |
 | B6 | Medium | Sweetheart's drunkenness ignores a poisoned/drunk Sweetheart [read] **Fixed, daf1457** |
 | B7 | Medium | Red herring not asked when a Fortune Teller is made mid-game [read] **Fixed, daf1457** |
 | B8 | Low-Med | Exile threshold is not in the docs; engine uses half of the living [verify] **Open: the official wiki gives no number** |
-| B9 | Low-Med | Assassin skips the Mayor's bounce (and the Fool); PROGRESS says the bounce applies to any night kill [verify] |
+| B9 | Low-Med | Assassin skips the Mayor's bounce (and the Fool); PROGRESS says the bounce applies to any night kill [verify] **Engine is right, 27 Nov** |
 | C1-C9 | Low | Smaller engine gaps (Clockmaker, Sage, Dreamer, Chambermaid, Doomsayer, Mayor count, announcements, bluffs, Fang Gu) |
 | D1-D9 | Low | Doc-to-doc inconsistencies and stale notes |
 
@@ -118,6 +118,15 @@ or Barber making or swapping with a Drunk, Lunatic or Marionette never asks what
 `became-demon` forces evil; `adjusted` with a character recomputes alignment from the team (`state.ts:203-206`). So a Pit-Hag
 turning a good player into a Minion leaves them good, and the manual adjust does the opposite. Nothing asks the
 Storyteller. The Barber's "alignments stay" is stated in the doc and correct.
+**Fixed (27 November).** Source: wiki.bloodontheclocktower.com/Pit-Hag ("Your ability changes a player's character, but not
+their alignment"; a good player made a Demon is a good Demon; nothing is asked) and /Barber (alignments stay on a swap). A new
+Demon by the Pit-Hag, a starpass or the Scarlet Woman keeps their side; the Fang Gu's jump still makes the Outsider evil; the
+Snake Charmer and the Demon swap sides, whichever they were. A new token by hand keeps the side, with a "Make evil" /
+"Make good" button beside it. A player on the other side from their character's usual one is told their team on the wake that
+tells the change, and their card shows it (never the Drunk, Lunatic or Marionette; the Goon's card is left as it was). Games
+saved earlier play back as they were played. Found on the way and fixed: a player given a twin in the same step that told them
+their new character was told it twice and their card lagged. Tests: audit-alignment.test.ts,
+tests/regressions/audit-changed-twin-same-step-1.json.
 
 **B5. SNV-EVIL-TWIN [read].** Doc: the twins know each other. The Evil Twin's night step is a bare acknowledge
 (`engine.ts:444-451` has no branch), the good twin has no step, and nothing displays the other twin. The twin link is only an
@@ -143,6 +152,10 @@ rules say half of all players, dead included; those are not the publisher's page
 **B9. Assassin vs Mayor/Fool [verify].** `ignoreProtection` skips the whole block, including the Mayor's bounce and the
 Fool (`engine.ts:901-924`). PROGRESS E1 says the checker covers "the Mayor's bounce for any night kill"; BMR-ASSASSIN says
 "regardless of any protection". Decide whether the bounce counts as protection.
+**No code change (27 November).** wiki.bloodontheclocktower.com/Assassin: the chosen player dies "even if for some reason
+they could not", protected in any way, and nothing they do prevents it (the Fool dies too). The Mayor page speaks only of
+the Mayor being attacked and says nothing of the Assassin, so the Assassin page governs: no bounce. The engine already does
+this (tests: bmr.test.ts). PROGRESS E1 now says so.
 
 ## C. Smaller engine gaps
 

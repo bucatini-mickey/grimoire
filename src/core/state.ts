@@ -161,7 +161,9 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			const seat = s.seats[e.seat];
 			seat.character = e.character;
 			seat.believes = e.character;
-			seat.alignment = 'evil';
+			// A new character changes no one's side (`keeps`), but for the Fang Gu's jump, which makes the Outsider evil.
+			// (Games saved before this was recorded: evil, as they were played.)
+			if (!e.keeps) seat.alignment = 'evil';
 			s.newDemon = { seat: e.seat, during: s.phase.kind === 'night' ? 'night' : 'day' };
 			// The new Demon's own step tells them what they are now.
 			if (s.news) s.news = s.news.flatMap((x) => (x.seat !== e.seat ? [x] : x.twin ? [{ seat: x.seat, twin: true, ...(x.at === undefined ? {} : { at: x.at }) }] : []));
@@ -238,8 +240,10 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 				// A dead Minion's kept ability (the Vigormortis) was that Minion's: it ends, as when an ability changes them.
 				if (e.character !== seat.character) s.effects = s.effects.filter((x) => !(x.kind === 'keeps-ability' && x.target === e.seat));
 				seat.character = e.character;
-				seat.alignment = teamAlignment(charDef(getScript(s.scriptId), e.character).team);
+				// (games saved before the side was recorded: the new character's usual one, as they were played)
+				if (e.alignment === undefined) seat.alignment = teamAlignment(charDef(getScript(s.scriptId), e.character).team);
 			}
+			if (e.alignment !== undefined) seat.alignment = e.alignment;
 			if (e.believes !== undefined) seat.believes = e.believes;
 			if (e.alive === false) s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === e.seat));
 			break;

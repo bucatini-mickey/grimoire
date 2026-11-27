@@ -74,10 +74,14 @@ test('B3: changed by hand by day: told that coming night; a secret change of tok
 	assert.equal(you(wakeFor(night, nextStep(night)!)), 'now the Mayor');
 	const secret = ok(day, { type: 'adjust', seat: 3, character: 'drunk', believes: 'clockmaker' });
 	assert.equal(changeNews(secret, 3), null);
-	// A team is stated only where the change changed it.
-	const turned = ok(day, [{ type: 'adjust', seat: 2, character: 'witch' }, { type: 'end-day' }]);
+	// A team is stated where the change turned them, or their side is not the new character's usual one (audit B4:
+	// a new token alone turns no one).
+	const turned = ok(day, [{ type: 'adjust', seat: 2, character: 'witch', alignment: 'evil' }, { type: 'end-day' }]);
 	const w = wakeFor(turned, nightSteps(turned).find((x) => x.seat === 2)!);
 	assert.deepEqual([you(w), section(w, 'Your team')], ['now the Witch', ['Evil']]);
+	const kept = ok(day, [{ type: 'adjust', seat: 2, character: 'witch' }, { type: 'end-day' }]);
+	const k = wakeFor(kept, nightSteps(kept).find((x) => x.seat === 2)!);
+	assert.deepEqual([you(k), section(k, 'Your team')], ['now the Witch', ['Good']]);
 	// Changed again before being told, to one who does not know what they are: no team gives it away.
 	const again = ok(day, [{ type: 'adjust', seat: 2, character: 'witch' }, { type: 'adjust', seat: 2, character: 'marionette', believes: 'chef' }, { type: 'end-day' }]);
 	const m = wakeFor(again, nightSteps(again).find((x) => x.seat === 2)!);

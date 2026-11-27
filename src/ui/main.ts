@@ -1738,7 +1738,8 @@ function newsText(step: G.NightStep): string {
 	if (step.seat === null) return '';
 	const w = V.wakeFor(state, step);
 	const changed = G.wakesPlayer(step.kind) && G.changeNews(state, step.seat);
-	const team = changed && changed.alignment ? ` Their team: ${w.sections.find((x) => x.title === 'Your team')?.lines[0] ?? ''}.` : '';
+	const said = w.sections.find((x) => x.title === 'Your team')?.lines[0];
+	const team = changed && said && state.night?.n !== 1 ? ` Their team: ${said}.` : '';
 	const you = changed ? ` Tell them: you are ${w.sections[0].lines[0]}.${team}` : '';
 	return you + (w.twin ? ` Their twin: ${w.twin.flatMap((x) => x.lines).join(', ')}.` : '');
 }
@@ -2809,6 +2810,8 @@ function inspectRows(): Row[] {
 			btn(state.redHerring === id ? 'Not herring' : 'Red herring', () => edit({ type: 'set-red-herring', seat: state.redHerring === id ? null : id })),
 			...(!s.alive ? [btn(s.ghostVote ? 'Spend vote' : 'Give vote', () => edit({ type: 'adjust', seat: id, ghostVote: !s.ghostVote }))] : []),
 			btn('New token', () => { ui.retoken = 'character'; render(); }),
+			// A new token changes no one's side, so the side is turned apart.
+			btn(s.alignment === 'good' ? 'Make evil' : 'Make good', () => edit({ type: 'adjust', seat: id, alignment: s.alignment === 'good' ? 'evil' : 'good' })),
 			btn('Move seat', () => { ui.rearrange = true; ui.moving = id; ui.inspect = null; render(); })
 		]));
 	}
@@ -2839,7 +2842,7 @@ function describe(e: GameEvent): string | null {
 		case 'vote-tallied': return `  ${e.votes} of ${e.needed} for ${name(e.nominee)}: ${e.outcome.replace(/-/g, ' ')}`;
 		case 'executed': return `${name(e.seat)} is executed`;
 		case 'slayer-shot': return `${name(e.by)} shoots ${name(e.target)}: ${e.hit ? 'hit' : 'nothing happens'}`;
-		case 'adjusted': return `By hand: ${name(e.seat)}${e.alive !== undefined ? (e.alive ? ' revived' : ' killed') : ''}${e.character ? ` made the ${charName(e.character)}` : ''}${e.ghostVote !== undefined ? (e.ghostVote ? ' given a vote' : ' vote spent') : ''}`;
+		case 'adjusted': return `By hand: ${name(e.seat)}${e.alive !== undefined ? (e.alive ? ' revived' : ' killed') : ''}${e.character ? ` made the ${charName(e.character)}` : e.alignment ? ` now ${e.alignment}` : ''}${e.ghostVote !== undefined ? (e.ghostVote ? ' given a vote' : ' vote spent') : ''}`;
 		case 'cannibal-told': return e.character ? `The Cannibal ${name(e.seat)} is shown the ${charName(e.character)}'s ability (poisoned)` : `The Cannibal ${name(e.seat)} is shown nothing`;
 		case 'poison-set': return e.target === null ? 'By hand: poison cleared' : `By hand: ${name(e.target)} poisoned`;
 		case 'red-herring-set': return e.seat === null ? 'By hand: no red herring' : `By hand: ${name(e.seat)} is the red herring`;
