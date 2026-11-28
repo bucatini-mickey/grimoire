@@ -148,6 +148,10 @@ export function baseComposition(players: number): Composition {
 /** Fewer than no Outsiders is none, and the Townsfolk stay as they were without that change. */
 const noFewerThanNone = (c: Composition): Composition => (c.outsider < 0 ? { ...c, townsfolk: c.townsfolk + c.outsider, outsider: 0 } : c);
 
+/** No more Outsiders than the script has to give (`room`): the places left over are Townsfolk. */
+export const withinRoom = (c: Composition, room: number): Composition =>
+	(c.outsider > room ? { ...c, townsfolk: c.townsfolk + c.outsider - room, outsider: room } : c);
+
 /** Team counts once the chosen characters' fixed setup changes are applied. */
 export function expectedComposition(script: Script, players: number, chosen: CharacterId[]): Composition {
 	// One fewer Outsider when there are none (the Vigormortis at 5 players): nothing changes.
@@ -178,8 +182,11 @@ export function allowedCompositions(script: Script, players: number, chosen: Cha
 	// fewer at a table with no Outsiders): both are answers.
 	const inTurn = withChoices(script, expectedComposition(script, players, chosen), chosen, fabled);
 	const together = withChoices(script, fixedChanges(script, players, chosen), chosen, fabled, true);
+	// A script with fewer Outsiders than the setup asks for (the Baron on a script with two) puts all it
+	// has in play, and Townsfolk in the other places.
+	const room = charactersOfTeam(script, 'outsider').length;
 	const seen = new Set<string>();
-	return [...inTurn, ...together].filter((c) => {
+	return [...inTurn, ...together].map((c) => withinRoom(c, room)).filter((c) => {
 		const key = `${c.townsfolk}/${c.outsider}/${c.minion}/${c.demon}`;
 		return !seen.has(key) && !!seen.add(key);
 	});

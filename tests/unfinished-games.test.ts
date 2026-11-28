@@ -30,7 +30,7 @@ test('TRAV-VOUDON: a dead player whose vote token is spent still votes, and spen
 });
 
 test('SETUP: the Godfather’s one more Outsider may cancel the Vigormortis’s one fewer at a table with none', () => {
-	const script = getScript(customScriptId(['washerwoman', 'chef', 'empath', 'godfather', 'vigormortis', 'baron', 'imp']));
+	const script = getScript(customScriptId(['washerwoman', 'chef', 'empath', 'butler', 'godfather', 'vigormortis', 'baron', 'imp']));
 	const counts = (chosen: string[]) => allowedCompositions(script, 13, chosen).map((c) => `${c.townsfolk}/${c.outsider}`).sort();
 	assert.deepEqual(counts(['godfather', 'vigormortis']), ['8/1', '9/0']);
 	assert.deepEqual(counts(['godfather']), ['8/1'], 'alone, the Godfather cannot take one from none');

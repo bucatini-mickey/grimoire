@@ -229,3 +229,4 @@ Fixed. None of these games ended before the 1,500-command cap; the causes and fi
 - Simulator faults, not rules: it kept proposing a Moonchild who had already chosen, hands that had to be refused (spent ghost votes, living voters under the Voudon), and random custom scripts too small for the table (they never got past setup: most of the "unfinished" custom games).
 
 Left as it is: a custom script with too few Outsiders for a setup character (the Baron on a script with two) can still give a random deal the engine refuses; the Storyteller can change the deal.
+  **Fixed, 28 Nov:** where a setup asks for more Outsiders than the script has, all it has are in play and Townsfolk take the other places; the deal and the check agree (SETUP-ROOM in setup.test.ts). The app's own choice, for the user to confirm.

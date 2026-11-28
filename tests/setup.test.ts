@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, perform, performAll, randomDeal, getScript, nightSteps, MIN_PLAYERS, MAX_PLAYERS } from '../src/core/index.ts';
+import { emptyState, perform, performAll, randomDeal, getScript, customScriptId, nightSteps, MIN_PLAYERS, MAX_PLAYERS } from '../src/core/index.ts';
+import type { CharacterId } from '../src/core/types.ts';
 import { NAMES, ok, refused, game, playNight } from './helpers.ts';
 
 const TB = getScript('trouble-brewing');
@@ -74,6 +75,36 @@ test('random deals are always legal, for every script and player count', () => {
 			}
 		}
 	}
+});
+
+test('SETUP-ROOM: a custom script with too few Outsiders still deals a game the engine takes', () => {
+	const townsfolk = ['washerwoman', 'librarian', 'investigator', 'chef', 'empath', 'fortune-teller', 'undertaker', 'monk', 'ravenkeeper', 'virgin', 'slayer', 'soldier', 'mayor'];
+	// None, one and two Outsiders, with the Baron (two more) as the only Minion or among others, and the Godfather's choice.
+	for (const outsiders of [[], ['butler'], ['butler', 'saint'], ['drunk', 'recluse']]) {
+		for (const evil of [['baron', 'imp'], ['baron', 'poisoner', 'spy', 'scarlet-woman', 'imp'], ['godfather', 'poisoner', 'spy', 'vigormortis']]) {
+			const id = customScriptId([...townsfolk, ...outsiders, ...evil] as CharacterId[]);
+			const sc = getScript(id);
+			for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
+				// (a table needing more Minions than the script has, or more Townsfolk, cannot be dealt at all)
+				if (evil.length - 1 < Math.floor((n - 4) / 3)) continue;
+				for (let seed = 1; seed <= 20; seed++) {
+					const deal = randomDeal(sc, n, seed * 7919 + n);
+					assert.equal(deal.characters.length, n, `${outsiders} + ${evil}, n=${n} seed=${seed}: dealt short`);
+					const start = ok(emptyState(), { type: 'create', names: NAMES.slice(0, n), scriptId: id });
+					const r = performAll(start, [deal, { type: 'begin' }]);
+					assert.ok(r.ok, `${outsiders} + ${evil}, n=${n} seed=${seed}: ${!r.ok && r.error}`);
+				}
+			}
+		}
+	}
+});
+
+test('SETUP-ROOM: with two Outsiders and the Baron at nine, both are in and the rest are Townsfolk; one is still too few', () => {
+	const id = customScriptId(['washerwoman', 'librarian', 'investigator', 'chef', 'empath', 'monk', 'virgin', 'slayer', 'soldier', 'mayor', 'butler', 'saint', 'baron', 'imp'] as CharacterId[]);
+	const s = ok(emptyState(), { type: 'create', names: NAMES.slice(0, 9), scriptId: id });
+	const bluffs = ['slayer', 'soldier', 'mayor'];
+	ok(s, { type: 'assign', characters: ['washerwoman', 'librarian', 'investigator', 'chef', 'empath', 'butler', 'saint', 'baron', 'imp'], bluffs });
+	refused(s, { type: 'assign', characters: ['washerwoman', 'librarian', 'investigator', 'chef', 'empath', 'monk', 'butler', 'baron', 'imp'], bluffs }, /expects 5 Townsfolk, 2 Outsiders/);
 });
 
 test('the same seed deals the same game', () => {

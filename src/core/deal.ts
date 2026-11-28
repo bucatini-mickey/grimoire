@@ -7,7 +7,7 @@
  */
 import type { CharacterId, Script, SeatId, Team } from './types.ts';
 import type { Command } from './engine.ts';
-import { allowedCompositions, baseComposition, charactersOfTeam, evilLearnEachOther, teamAlignment, charDef } from './script.ts';
+import { allowedCompositions, baseComposition, charactersOfTeam, evilLearnEachOther, teamAlignment, charDef, withinRoom } from './script.ts';
 
 /** mulberry32: small, fast, good enough for shuffling tokens. */
 export function rng(seed: number): () => number {
@@ -72,6 +72,7 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		comp.outsider += mod?.outsider ?? 0;
 	}
 	if (comp.outsider < 0) { comp.townsfolk += comp.outsider; comp.outsider = 0; }
+	Object.assign(comp, withinRoom(comp, room));
 	// Only a count the engine takes: two changes that cannot both come off the same Outsider (the
 	// Godfather's and the Vigormortis's) fall back to the first count it allows.
 	const allowed = allowedCompositions(script, players, [...demon, ...minions]);
