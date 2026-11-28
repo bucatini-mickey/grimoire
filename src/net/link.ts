@@ -21,6 +21,8 @@ const PREFIX = 'grimoire-';
  */
 const BEAT = { __beat: 1 };
 const BEAT_MS = 3000, QUIET_MS = 10000, GONE_MS = 30000;
+/** A connection that has not opened in this long is given up and made again (an offer sent while out of signal is simply lost). */
+const OPENING_MS = 12000;
 const isBeat = (d: unknown) => !!d && typeof d === 'object' && (d as { __beat?: number }).__beat === 1;
 /** Letters that cannot be misread for one another when spoken across a room. */
 const LETTERS = 'ACDEFHJKLMNPRTVWXY';
@@ -147,6 +149,7 @@ export function joinRoom<In = HostMsg, Out = PlayerMsg>(
 	// Beat to the host; if the host has gone quiet, start again.
 	const beat = setInterval(() => {
 		if (closing || !conn) return;
+		if (!conn.open && Date.now() - heard > OPENING_MS) return again(0);
 		if (link.status === 'open' && Date.now() - heard > QUIET_MS) return again();
 		if (conn.open) conn.send(BEAT);
 	}, BEAT_MS);

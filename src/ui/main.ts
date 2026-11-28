@@ -212,6 +212,8 @@ const ui = {
 	copied: false,
 	/** A wake sent to a player's phone and not yet finished: kept as sent, to send again if their phone drops. */
 	remote: null as null | { wakeId: string; seat: SeatId; answered: boolean; send: string; wake: V.Wake },
+	/** A player has chosen, or read their pages, and the Storyteller has still to finish that step: its wake id, and whom they chose. */
+	held: null as null | { wakeId: string; picks: SeatId[] },
 	/**
 	 * The village: the pages a player has open, as their phone shows them (stview.ts), until they press Done, the
 	 * pages are taken back, the next wake is sent or the night ends. Never saved.
@@ -351,6 +353,7 @@ function undo() {
 	ui.question = '';
 	ui.show = null;
 	ui.recall = null;
+	ui.held = null;
 	clearPicks();
 	syncFlow();
 	save();
@@ -364,6 +367,7 @@ function newGame() {
 	save();
 	ui.confirmNew = false;
 	ui.recall = null; // (no game's pages are carried into the next)
+	ui.held = null;
 	ui.message = '';
 	ui.tab = 'grimoire';
 	if (saved.net?.village) ui.mode = 'village';
@@ -1791,6 +1795,10 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 		if (kind === G.LUNATIC) rows.push(...prose('The Lunatic: play along, but their choice kills no one. The real Demon learns whom they chose.', 'evil'));
 		if (kind === 'gossip') rows.push(...prose('The Gossip does not wake. Their statement today was true: you choose who dies.', 'evil'));
 		if (kind === 'moonchild') rows.push(...prose('The Moonchild chose earlier: if that player is good, they die now.', 'dim'));
+		if (kind === 'barber') rows.push(...prose(`The Barber does not wake: the Demon (${demonNames()}) may choose two players, who swap characters.`, 'evil'));
+		if (kind === 'sweetheart') rows.push(...prose('The Sweetheart does not wake: you choose who is drunk from now on.', 'evil'));
+		const held = heldFor(step);
+		if (held && G.stepAction(kind) === 'choose') rows.push(...prose(held.picks.length ? `${who.name} chose ${held.picks.map(name).join(' and ')}.` : `${who.name} has read their pages: ask what they choose.`, 'gold'));
 		if (kind === 'spy' && G.isDroisoned(state, who.id)) rows.push(...prose('The Spy is poisoned, so what they see need not be true. The phone shows the true grimoire: show it, or tell them otherwise in person.', 'evil'));
 	} else {
 		rows.push(...prose(kind === G.MINION_INFO ? 'They wake together and learn who their Demon is.' : 'They learn their Minions, and three characters not in play.', 'dim'));
@@ -1821,7 +1829,9 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 			if (ui.wakeNote.step !== step.id) ui.wakeNote = { step: step.id, text: '' };
 			rows.push(field('wake-note', 'What they learn (shown on their card)', ui.wakeNote.text, (v) => { ui.wakeNote.text = v; render(); }, 60, 'tap to write, or leave empty'));
 		}
-		rows.push(...buttonRows([hand('who'), btn('Done without the phone', () => act({ type: 'acknowledge' }), { style: 'quiet' })]));
+		rows.push(...buttonRows(G.wakesPlayer(kind)
+			? [hand('who'), btn('Done without the phone', () => act({ type: 'acknowledge' }), { style: 'quiet' })]
+			: [btn('Done', () => act({ type: 'acknowledge' }), { style: 'primary' })]));
 	} else if (need && ui.picks.length < need) {
 		rows.push(...buttonRows([hand('who')]));
 		rows.push(...prose(`Or tap the ${need === 2 ? 'two players' : 'player'} they point at on the table.`, 'dim'));
@@ -1860,6 +1870,7 @@ function wakePhone(step: G.NightStep, phone: string, withAnswer: boolean) {
 	const w = withNote(V.wakeFor(state, step, withAnswer ? ui.draftInfo : null), step);
 	// (each sending its own mark, so a phone can tell a new one from the same one sent again)
 	const send = Math.random().toString(36).slice(2, 10);
+	if (!withAnswer) ui.held = null;
 	ui.remote = { wakeId: w.id, seat: step.seat!, answered: withAnswer && !!playerPicks(step.kind, state, step.seat), send, wake: w };
 	ui.shown = saved.net?.village ? SV.sent(ui.shown, step.seat!, w, send) : null;
 	sendTo(phone, { t: 'wake', wake: w, send });
@@ -1935,8 +1946,26 @@ function keepLog(seat: SeatId | null, w: V.Wake) {
 /** Can this step go to the phone before the Storyteller has decided anything? (Not an answer still to be chosen.) */
 function canSendFirst(step: G.NightStep): boolean {
 	const need = playerPicks(step.kind, state, step.seat);
-	return step.kind !== 'gossip' && !(G.stepAction(step.kind) === 'tell' && (!need || ui.picks.length >= need));
+	return G.wakesPlayer(step.kind) && !(G.stepAction(step.kind) === 'tell' && (!need || ui.picks.length >= need));
 }
+
+/** What this step's player did on their pages, if it still waits for the Storyteller. */
+const heldFor = (step: G.NightStep) => (ui.held && ui.held.wakeId === wakeIdOf(step) ? ui.held : null);
+
+/** A player has chosen, or closed their pages, on a step the Storyteller finishes. */
+function hold(step: G.NightStep, picks: SeatId[]) {
+	ui.held = { wakeId: wakeIdOf(step), picks: [...picks] };
+}
+
+/** Back from a question that was cancelled: their choice is put back where it was. */
+function restoreHeld() {
+	const step = state.phase.kind === 'night' ? G.nextStep(state) : null;
+	const held = step ? heldFor(step) : null;
+	if (held) ui.picks = [...held.picks];
+}
+
+/** The Demon's name, for a step where the Demon chooses for someone else. */
+const demonNames = () => evilTeam().demon.map((d) => d.name).join(' and ');
 
 /**
  * A choosing step on the Storyteller's screen: the players they point at
@@ -1948,14 +1977,16 @@ function chooseRows(kind: string, seat: SeatId | null, handOver: Button): Row[] 
 	const picks = ui.picks;
 	const storytellers = kind === 'gossip';
 	if (spec.count) {
-		if (!storytellers) rows.push(...buttonRows([handOver]));
+		if (G.wakesPlayer(kind)) rows.push(...buttonRows([handOver]));
 		rows.push(...prose(storytellers ? 'Tap who dies on the table:' : spec.count === 1 ? 'Or tap their choice on the table:' : `Or tap their ${spec.count} choices on the table (${picks.length}/${spec.count}):`, 'dim'));
 		const bad = picks.filter((t) => !V.pickAllowed(state, kind, seat, t));
 		if (bad.length) rows.push(...prose(`They cannot choose ${bad.map(name).join(', ')}.`, 'evil'));
 	}
 	if (spec.character) {
 		rows.push(...prose(spec.character === 'instead' || kind !== 'gambler' ? 'The character they choose:' : 'Their guess:', 'dim'));
-		rows.push(...buttonRows(script().characters.map((c) =>
+		// (the Philosopher takes a good character's ability only)
+		const offered = script().characters.filter((c) => kind !== 'philosopher' || G.teamAlignment(c.team) === 'good');
+		rows.push(...buttonRows(offered.map((c) =>
 			btn(c.name, () => { ui.charPick = ui.charPick === c.id ? null : c.id; render(); }, { style: ui.charPick === c.id ? 'on' : undefined }))));
 	}
 	const ready = picks.length === spec.count && (!spec.character || ui.charPick !== null);
@@ -2199,7 +2230,7 @@ function decisionRows(): Row[] {
 			rows.push(...buttonRows([btn('Yes, they die', () => resubmit({ targetIsDemon: true }), { style: 'danger' }), btn('No', () => resubmit({ targetIsDemon: false }))]));
 			break;
 	}
-	rows.push(...buttonRows([btn('Cancel', () => { ui.pending = null; ui.decision = null; clearPicks(); render(); }, { style: 'quiet' })]));
+	rows.push(...buttonRows([btn('Cancel', () => { ui.pending = null; ui.decision = null; clearPicks(); restoreHeld(); render(); }, { style: 'quiet' })]));
 	return rows;
 }
 
@@ -2257,6 +2288,7 @@ function finishShow() {
 	const step = G.nextStep(state);
 	if (!step) return render();
 	const action = G.stepAction(step.kind);
+	if (action !== 'acknowledge' && !ui.draftInfo) hold(step, sh.picks);
 	if (action === 'choose') {
 		// A character to go with it (the Gambler): the Storyteller asks and taps it.
 		if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...sh.picks]; return render(); }
@@ -2547,7 +2579,8 @@ function travellerRows(day: boolean): Row[] {
 		const first = state.day!.nominations.find((n) => n.votes !== null);
 		if (x.character === 'gunslinger' && first && !state.spent.includes(`${x.id}:gunslinger@${state.day!.n}`)) {
 			rows.push(...prose('The Gunslinger may shoot one who voted in the first vote:', 'dim'));
-			rows.push(...buttonRows((first.voters ?? []).map((id) => btn(state.seats[id].name, () => act({ type: 'gunslinger', by: x.id, target: id }), { width: 10, style: 'danger' })), INNER, 0));
+			// (a dead voter cannot die again: the shot would be spent on nothing)
+			rows.push(...buttonRows((first.voters ?? []).filter((id) => state.seats[id].alive).map((id) => btn(state.seats[id].name, () => act({ type: 'gunslinger', by: x.id, target: id }), { width: 10, style: 'danger' })), INNER, 0));
 		}
 	}
 	return rows;
@@ -3045,7 +3078,7 @@ function villageActions(): StActions | null {
 		const grim: Extra = { label: 'Grimoire', act: () => openDrawer('actions') };
 		const step = G.nextStep(state);
 		// (with only dawn left, the way on is to start the day)
-		const on: Extra = !step ? a.buttons[0] : { label: step.seat === null ? 'Move on' : `Move on to ${name(step.seat)}`, primary: true, act: moveOnFromReader };
+		const on: Extra = !step ? a.buttons[0] : { label: step.seat === null || !G.wakesPlayer(step.kind) ? 'Move on' : `Move on to ${name(step.seat)}`, primary: true, act: moveOnFromReader };
 		return { text: `${reading} is still reading.${step ? '' : ' Dawn is next.'}`, buttons: [on, { ...see, primary: false }, grim] };
 	}
 	const at = a.buttons.findIndex((b) => b.label === 'Grimoire');
@@ -3073,9 +3106,12 @@ function nextActions(): StActions | null {
 		const skip: Extra = { label: 'Skip', act: () => void act({ type: 'skip', reason: 'Storyteller skipped' }) };
 		// Their phone wakes them; without one (or while it is away) the Storyteller runs the step
 		// from here and tells them by voice.
-		if (phone && canSendFirst(step)) return { text: `${role}.`, buttons: [{ label: `Wake ${who!.name}`, primary: true, act: () => wakePhone(step, phone, false) }, skip, grim] };
+		// (once they have chosen or read their pages, the step is the Storyteller's to finish: not "Wake" again as if nothing had happened)
+		const held = heldFor(step);
+		if (phone && canSendFirst(step) && !held) return { text: `${role}.`, buttons: [{ label: `Wake ${who!.name}`, primary: true, act: () => wakePhone(step, phone, false) }, skip, grim] };
 		const away = who !== null && Object.values(claims()).includes(who.id);
-		const by = phone ? '' : newsText(step) + (away ? ' Their phone is away: tell them yourself.' : ' No phone: tell them yourself.');
+		// (nothing to tell one who is not woken: the Barber, the Moonchild)
+		const by = phone || !G.wakesPlayer(step.kind) ? '' : newsText(step) + (away ? ' Their phone is away: tell them yourself.' : ' No phone: tell them yourself.');
 		// The players they point at, tapped here (in turn, up to how many they choose).
 		const pickFrom = (count: number): Extra[] => state.order.filter((id) => V.pickAllowed(state, step.kind, step.seat, id)).map((id) => ({
 			label: `${ui.picks.includes(id) ? '✓ ' : ''}${name(id)}`,
@@ -3113,14 +3149,19 @@ function nextActions(): StActions | null {
 		}
 		if (action === 'choose') {
 			const spec = G.pickSpec(state, step.kind, step.seat);
+			const chosen = held?.picks.length ? `${role} chose ${held.picks.map(name).join(' and ')}.` : '';
+			const again: Extra[] = held && phone ? [{ label: `Wake ${who!.name} again`, act: () => wakePhone(step, phone, false) }] : [];
+			if (held && spec.character) {
+				return { text: `${chosen || `${role} has read their pages.`} Ask which character, and tap it in the grimoire.`, buttons: [{ label: 'Open the grimoire', primary: true, act: grim.act }, ...again, skip] };
+			}
 			if (spec.count && !spec.character) {
 				const ready = ui.picks.length === spec.count;
-				const ask = step.kind === 'gossip' ? 'who dies?' : 'whom do they choose?';
-				return { text: `${role}: ${ask} ${ready ? ui.picks.map(name).join(', ') : `(${ui.picks.length} of ${spec.count})`}${step.kind === 'gossip' ? '' : by}`, buttons: [
+				const ask = step.kind === 'gossip' ? 'who dies?' : step.kind === 'barber' ? `which two does the Demon (${demonNames()}) swap?` : step.kind === 'sweetheart' ? 'who is drunk now? You choose.' : 'whom do they choose?';
+				return { text: chosen || `${role}: ${ask} ${ready ? ui.picks.map(name).join(', ') : `(${ui.picks.length} of ${spec.count})`}${step.kind === 'gossip' ? '' : by}`, buttons: [
 					...(ready ? [{ label: `Confirm: ${ui.picks.map(name).join(', ')}`, primary: true, act: () => void act({ type: 'choose', targets: [...ui.picks] }) }] : []),
 					...pickFrom(spec.count),
 					...(spec.noneAllowed ? [{ label: 'No one', act: () => void act({ type: 'choose', none: true }) }] : []),
-					skip, grim] };
+					...again, skip, grim] };
 			}
 		}
 		if (who && action === 'acknowledge') {
@@ -3335,6 +3376,7 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			// Only from the player holding the wake, only for the step it was sent for (not one come back to by Undo),
 			// and only while their pages ask for a choice (not a second answer after ours has gone to them).
 			if (!step || !ui.remote || ui.remote.wakeId !== msg.wakeId || wakeIdOf(step) !== msg.wakeId || seatOfPeer(peer) !== ui.remote.seat || !ui.remote.wake.pick) return;
+			hold(step, msg.picks);
 			if (G.stepAction(step.kind) === 'choose') {
 				ui.remote = null;
 				if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...msg.picks]; return render(); }
@@ -3411,6 +3453,8 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			}
 			const action = G.stepAction(step.kind);
 			ui.remote = null;
+			// (a choice told to the Storyteller aloud: the Philosopher's, say)
+			if (action === 'choose') hold(step, []);
 			if (action === 'acknowledge') return void act({ type: 'acknowledge' });
 			if (action === 'tell' && ui.draftInfo) return void act({ type: 'tell', info: ui.draftInfo, override: ui.draftOverride });
 			break;
