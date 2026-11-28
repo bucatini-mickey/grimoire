@@ -27,8 +27,8 @@ import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
-import { barCols, setTownBig, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, taskbar } from '../ui/ascii.ts';
-import type { Button, Row, TaskbarSlots } from '../ui/ascii.ts';
+import { setTownBig, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, menuRow } from '../ui/ascii.ts';
+import type { Button, Row } from '../ui/ascii.ts';
 import type { CardVoice } from '../ui/cardvoice.ts';
 import type { Grid } from '../term/pterm.ts';
 import { hostRoom, joinRoom, newRoomCode } from '../net/link.ts';
@@ -231,7 +231,9 @@ const S = {
 	cell: 20,
 	dirty: true,
 	stOpen: false,
-	sheet: null as null | 'people' | 'more' | 'faces' | 'cams' | 'figure',
+	sheet: null as null | 'people' | 'menu' | 'faces' | 'cams' | 'figure',
+	/** The sheet open was reached through the menu: closing it goes back there. */
+	nested: false,
 	/**
 	 * The camera window (camwin.ts): shown, folded to its title, its corner, letters or pictures, and
 	 * stand-in faces for everyone (to try the window with nobody else's camera).
@@ -1157,62 +1159,92 @@ function cardVoice(peer?: string): CardVoice | null {
 }
 
 /**
- * What the bottom bar could offer, sorted into the standard taskbar's slots (see taskbar in ascii.ts):
- * Menu, voice, the one action of the moment, People; everything else waits behind More.
+ * What the village offers just now: the voice; the actions of the moment, which stand above the dock; and
+ * everything else, nested under the menu.
  */
-function toolButtons(): { slots: TaskbarSlots; rest: Button[] } {
+function toolButtons(): { voice: Button; context: Button[]; menu: Button[] } {
 	const p = me();
-	const slots: TaskbarSlots = {};
-	const rest: Button[] = [];
-	// The Menu is the game's own (a player's menu) or the Storyteller's; a plain village's opens More, which holds the way out.
-	const own = S.extra().find((e) => e.label === 'Menu');
-	slots.menu = S.host ? btn('Menu', () => act('st-toggle'), { style: S.stOpen ? 'on' : undefined })
-		: own ? btn('Menu', own.act)
-		: btn('Menu', () => act('more'), { style: S.sheet === 'more' ? 'on' : undefined });
-	slots.people = btn('People', () => act('people'));
-	const asker = S.asks.map((id) => S.people.get(id)).find(Boolean);
-	if (asker) {
-		slots.voice = btn(asker.st || p?.st ? 'Talk' : 'Meet', () => act('accept'), { style: 'primary' });
-		slots.action = btn('Not now', () => act('decline'));
-		return { slots, rest };
+	const context: Button[] = [];
+	const menu: Button[] = [btn('People', () => act('people'))];
+	if (S.host) {
+		if (S.game) menu.push(btn('Grimoire', () => act('back-game')));
+		menu.push(btn('Storyteller tools', () => act('st-toggle')));
 	}
-	slots.voice = voiceButton();
-	if (S.voice?.mode === 'listen') rest.push(btn('Stop listening', () => act('voice-stop'), { style: 'on' }));
-	else if (!S.voice && !S.voiceBusy) rest.push(btn('Listen only', () => act('voice-listen'), { style: 'quiet' }));
-	// The action slot takes the most pressing action; any others wait behind More.
-	const acts: Button[] = [];
-	// Beside a door: Lock or Unlock comes first.
-	const door = doorBeside();
-	if (door !== null) acts.push(btn(S.town!.locked.has(door) ? 'Unlock' : 'Lock', () => act('door'), { style: 'primary' }));
-	if (p?.with) acts.push(btn(p.secret ? 'End' : 'Call off', () => act('end')));
-	const mate = p?.with ? S.people.get(p.with) : null;
-	if (mate && !mate.st && !p?.st) acts.push(btn('Find ' + mate.name.slice(0, 8), () => act('find'), { style: 'primary' }));
+	// The game's own menu (a player's circle, notes and characters).
+	const own = S.extra().find((e) => e.label === 'Menu');
+	if (own) menu.push(btn('My game', own.act));
+	const asker = S.asks.map((id) => S.people.get(id)).find(Boolean);
+	if (asker) context.push(btn(asker.st || p?.st ? 'Talk' : 'Meet', () => act('accept'), { style: 'primary' }), btn('Not now', () => act('decline')));
+	else {
+		// Beside a door: Lock or Unlock comes first.
+		const door = doorBeside();
+		if (door !== null) context.push(btn(S.town!.locked.has(door) ? 'Unlock' : 'Lock', () => act('door'), { style: 'primary' }));
+		if (p?.with) context.push(btn(p.secret ? 'End' : 'Call off', () => act('end')));
+		const mate = p?.with ? S.people.get(p.with) : null;
+		if (mate && !mate.st && !p?.st) context.push(btn('Find ' + mate.name.slice(0, 8), () => act('find'), { style: 'primary' }));
+	}
 	for (const e of S.extra()) {
 		if (e.label === 'Menu') continue;
-		if (e.primary) acts.push(btn(e.label, e.act, { style: 'primary' })); else rest.push(btn(e.label, e.act));
+		if (e.primary) context.push(btn(e.label, e.act, { style: 'primary' })); else menu.push(btn(e.label, e.act));
 	}
-	if (S.phase === 'dusk' && (!S.game || S.town?.council) && p && !p.st && S.town && gathering(S.town)) acts.push(btn('My seat', () => act('seat'), { style: 'primary' }));
-	// With nothing pressing, the action slot holds the Cameras; otherwise they are first behind More.
-	const cams = CAMS ? btn('Cameras', () => act('cams'), { style: S.sheet === 'cams' ? 'on' : undefined }) : undefined;
-	if (cams) acts.push(cams);
-	slots.action = acts.shift();
-	rest.unshift(...acts);
-	if (p && !p.st) rest.push(btn('My face', () => act('figure'), { style: 'quiet' }));
-	if (!S.game && !S.host) rest.push(btn('Leave', () => act('back'), { style: 'quiet' }));
-	if (FACES) rest.push(btn('Faces', () => act('faces'), { style: S.sheet === 'faces' ? 'on' : undefined }));
-	return { slots, rest };
+	if (S.phase === 'dusk' && (!S.game || S.town?.council) && p && !p.st && S.town && gathering(S.town)) context.push(btn('My seat', () => act('seat'), { style: 'primary' }));
+	if (S.voice?.mode === 'listen') menu.push(btn('Stop listening', () => act('voice-stop')));
+	else if (!S.voice && !S.voiceBusy) menu.push(btn('Listen only', () => act('voice-listen')));
+	if (p && !p.st) menu.push(btn('My face', () => act('figure')));
+	if (FACES) menu.push(btn('Faces', () => act('faces')));
+	if (!S.game && !S.host) menu.push(btn('Leave', () => act('back')));
+	return { voice: voiceButton(), context, menu };
 }
 
-/** The bar: the standard taskbar fitted to `cols`; what does not fit is behind More. */
-function barButtons(cols: number): { bar: Button[]; more: Button[] } {
-	const more = btn('More', () => act('more'), { style: S.sheet === 'more' ? 'on' : 'quiet' });
-	const { slots, rest } = toolButtons();
-	return taskbar(slots, rest, cols, more);
+// ---- the dock -------------------------------------------------------------------------------------
+
+/** The dock's height, and the width of its picture buttons: both a fair target for a thumb. */
+const DOCK_H = 3, DOCK_W = 8;
+
+/**
+ * The dock along the foot: one row of buttons three lines tall, each a large symbol over its word. The menu
+ * and the camera at the left, the voice at the right with any action of the moment beside it, and between
+ * them the time of day and who can hear you.
+ */
+function dock(u: Grid, y: number, voice: Button, actions: Button[], said: string[], ink: number) {
+	u.fill({ x: 0, y, w: u.cols, h: u.rows - y }, ' ', 3, 0);
+	const key = (x: number, glyph: string, word: string, style: Button['style'], fn: () => void, off = false) => {
+		// (the plate and its inks are a button's own)
+		drawButton({ g: u, x, y, w: DOCK_W, ink: () => 4, hit: () => {} }, x, y, DOCK_W, { label: ' ', act: fn, style, disabled: off });
+		const plate = u.get(x, y + 1)?.bg ?? 0, fg = u.get(x, y + 1)?.fg ?? 4;
+		u.fill({ x, y, w: DOCK_W, h: DOCK_H }, ' ', fg, plate);
+		u.big(x + Math.floor((DOCK_W - 2) / 2), y, glyph, fg, plate);
+		u.text(x + Math.floor((DOCK_W - word.length) / 2), y + 2, word, fg, plate);
+		if (!off) u.hit({ x, y, w: DOCK_W, h: DOCK_H }, fn);
+	};
+	key(0, '≡', 'Menu', S.sheet === 'menu' || S.stOpen || S.nested ? 'on' : undefined, () => act('menu'));
+	let left = DOCK_W + 1;
+	if (CAMS) { key(left, '◙', 'Camera', S.sheet === 'cams' ? 'on' : undefined, () => act('cams')); left += DOCK_W + 1; }
+	let x = u.cols - DOCK_W;
+	key(x, voice.label === 'Mute' ? '♫' : '♪', voice.label.slice(0, DOCK_W), voice.style, voice.act, voice.disabled);
+	for (const b of [...actions].reverse()) {
+		const w = segWidth(b);
+		x -= w + 1;
+		drawButton({ g: u, x, y, w, ink: () => 4, hit: (rc, fn) => u.hit(rc, fn) }, x, y, w, b);
+	}
+	const room = x - left - 1;
+	if (room < 6) return;
+	said.flatMap((s) => wrap(s, room)).slice(0, DOCK_H).forEach((line, i) => u.text(left, y + i, line.slice(0, room), i ? 3 : ink, 0));
+}
+
+/** Where you stand, as the dock says it: who can hear you, in a few words. */
+function hearing(t: Town, p: Person): string {
+	return p.secret ? 'private: ' + nameOf(p.with)
+		: S.phase === 'night' ? (p.st ? 'room hears you' : 'at home')
+		: inMeeting(t, p, S.phase) ? 'ring hears you'
+		: atSpeakingPlace(t, p) ? 'town hears you'
+		: p.z ? 'level ' + p.z + ' only'
+		: t.room[p.x + p.y * t.w] === t.outdoors ? 'outdoors' : 'indoors';
 }
 
 /** Stamp wrapped buttons at (x, y) in `w` columns; returns the height used. */
 function stampButtons(g: Grid, x: number, y: number, w: number, bs: Button[]): number {
-	const lines = buttonRows(bs, w, 0);
+	const lines = buttonRows(bs, w, 1);
 	lines.forEach((r, i) => {
 		// Each row of buttons in the middle of the bar.
 		const used = r.segs.reduce((k, sg) => k + segWidth(sg), 0);
@@ -1250,13 +1282,17 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	const now = performance.now();
 	const u = ui ?? g;
 	const stbar = S.host ? S.stActions : null;
-	const tools = barButtons(u.cols).bar;
-	const toolH = buttonRows(tools, u.cols, 0).length * 3;
-	const stBs = stbar ? stbar.buttons.map((b) => btn(b.label, b.act, { style: b.primary ? 'primary' : undefined })) : [];
+	const tools = toolButtons();
+	// (the grimoire is under the menu: its button need not stand on the bar too)
+	const stBs = stbar ? stbar.buttons.filter((b) => b.label !== 'Grimoire').map((b) => btn(b.label, b.act, { style: b.primary ? 'primary' : undefined })) : [];
 	// What the Storyteller is asked or told, whole: up to five lines (a question cut short cannot be answered).
 	const stText = stbar ? wrap(stbar.text, u.cols - 2).slice(0, 5) : [];
-	const stH = stbar ? stText.length + buttonRows(stBs, u.cols, 0).length * 3 : 0;
-	const fullY = 1, fullH = Math.max(4, u.rows - 3 - stH - toolH);
+	// The action of the moment shares the dock's line; where it leaves no room for words, it stands above.
+	const taken = tools.context.reduce((k, b) => k + segWidth(b) + 1, (CAMS ? 3 : 2) * (DOCK_W + 1));
+	const above = taken > u.cols - 10 ? tools.context : [];
+	const stH = stbar ? stText.length + (stBs.length ? buttonRows(stBs, u.cols, 1).length * 3 : 0) : 0;
+	const aboveH = above.length ? buttonRows(above, u.cols, 1).length * 3 : 0;
+	const fullY = 0, fullH = Math.max(4, u.rows - DOCK_H - stH - aboveH);
 	// The camera bar, when the window is one: rows of its own above or below the map, which gives them up.
 	// The camera window at the edge of the screen (camwin.ts Place): a column down the right on a wide
 	// screen, whose columns the map gives up; a bar across the top or bottom, whose rows it gives up.
@@ -1275,12 +1311,10 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	const mapY = fullY + (place === 'top' ? bar : 0), mapH = fullH - bar;
 	// Split: the bars are solid, so a tap on them (not on a button) does not fall through and walk you there.
 	if (ui) { u.hit({ x: 0, y: 0, w: u.cols, h: mapY }, () => {}); u.hit({ x: 0, y: mapY + mapH, w: u.cols, h: u.rows - mapY - mapH }, () => {}); }
-	// Top line: where we are in the game.
+	// Where we are in the game: said on the dock.
 	const c = S.clock?.get() ?? null;
 	const sec = c ? Math.ceil(c.left / 1000) : 0;
-	const top = PHASE_NAME[S.phase] + '  ' + S.room + (S.status === 'open' ? '' : '  ' + (S.status === 'error' ? S.statusDetail : 'connecting...')) + (c ? '  ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') : '');
-	u.fill({ x: 0, y: 0, w: u.cols, h: 1 }, ' ', 5, 1);
-	u.text(1, 0, top.slice(0, u.cols - 2), 5, 1);
+	const when = PHASE_NAME[S.phase] + (c ? ' ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') : '');
 	// The council sits in the great hall itself; a town without one shows the old ethereal ring.
 	// Nominations and votes: the council room, apart from the map.
 	// Split (a phone held upright): the map fills the big cells under everything; the bars lie over it.
@@ -1288,23 +1322,22 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	else mapCells(g, ui ? 0 : mapY, ui ? g.rows : mapH, p, lvl(p), now, ui ? openBand(g.rows, u.rows, mapY, mapH) : undefined);
 	if (FACES) faceStrip(u, mapY, mapH, p);
 	if (CAMS) camWindow(u, place === 'side' ? { x: u.cols - sideWidth(tileSz), y: fullY, w: sideWidth(tileSz), h: fullH } : bar ? { x: 0, y: place === 'top' ? fullY : fullY + fullH - bar, w: u.cols, h: bar } : { x: 0, y: mapY, w: u.cols, h: mapH }, p, now);
-	// The line of what you can hear, and the passing notice.
-	const where = p.secret ? 'Private with ' + nameOf(p.with) + ': nobody else hears you'
-		: S.phase === 'night' ? (p.st ? 'Night: whoever is in this room hears you' : 'Night: at home. Only the Storyteller may visit')
-		: inMeeting(t, p, S.phase) ? 'In the ring of seats: all in it hear you'
-		: atSpeakingPlace(t, p) ? 'At the market cross: the whole town hears you'
-		: p.z ? `Upstairs (level ${p.z}): only those up here hear you`
-		: t.room[p.x + p.y * t.w] === t.outdoors ? 'Outdoors: voices carry' : 'Indoors: voices carry through open doors';
-	const near = hearList().filter((h) => h.loud > 0).sort((a, b) => b.loud - a.loud).slice(0, 3).map((h) => (h.q.st ? 'Storyteller' : h.q.name) + ' ' + Math.round(h.loud * 100) + '%').join('  ');
-	const iy = fullY + fullH;
-	u.fill({ x: 0, y: iy, w: u.cols, h: ui ? u.rows - iy : 2 }, ' ', 3, 0);
-	u.text(1, iy, (toastMsg && toastMsg.until > now ? toastMsg.text : where).slice(0, u.cols - 2), toastMsg && toastMsg.until > now ? 6 : 3, 0);
-	u.text(1, iy + 1, (near ? 'Near: ' + near : S.voice ? '' : 'voice off').slice(0, u.cols - 2), 3, 0);
-	let y = iy + 2;
-	if (stbar) { stText.forEach((line, i) => u.text(1, y + i, line, 6, 0)); y += stText.length - 1 + stampButtons(u, 0, y + stText.length, u.cols, stBs); }
-	const from = S.asks.find((id) => S.people.has(id));
-	if (from) u.text(1, y, (nameOf(from) + (S.people.get(from)?.st || p.st ? ' asks for a private word.' : ' asks to meet you.')).slice(0, u.cols - 2), 6, 0);
-	stampButtons(u, 0, u.rows - toolH, u.cols, tools);
+	// Above the dock: what the Storyteller is asked, and any action there was no room for.
+	let y = fullY + fullH;
+	if (stH || aboveH) u.fill({ x: 0, y, w: u.cols, h: u.rows - y }, ' ', 3, 0);
+	if (stbar) {
+		stText.forEach((line, i) => u.text(1, y + i, line, 6, 0));
+		y += stText.length;
+		if (stBs.length) y += stampButtons(u, 0, y, u.cols, stBs);
+	}
+	if (above.length) stampButtons(u, 0, y, u.cols, above);
+	// The dock's words: a passing notice, one who asks for you, trouble with the line, else the hour and the hearing.
+	const asker = S.asks.find((id) => S.people.has(id));
+	const near = hearList().filter((h) => h.loud > 0).sort((a, b) => b.loud - a.loud).slice(0, 3).map((h) => (h.q.st ? 'Storyteller' : h.q.name)).join(', ');
+	const notice = toastMsg && toastMsg.until > now ? toastMsg.text
+		: asker ? nameOf(asker) + ' asks for you'
+		: S.status !== 'open' ? (S.status === 'error' ? S.statusDetail : 'connecting...') : '';
+	dock(u, u.rows - DOCK_H, tools.voice, above.length ? [] : tools.context, notice ? [notice] : [when, hearing(t, p), near ? 'near: ' + near : S.voice ? '' : 'voice off'].filter(Boolean), notice ? 6 : 5);
 	if (banner && banner.until > now) {
 		const w = Math.min(u.cols - 2, Math.max(banner.title.length, banner.line.length) + 4);
 		const lines = wrap(banner.line, w - 4);
@@ -2248,15 +2281,14 @@ function sheetRows(): Row[] {
 	const p = me();
 	if (inLobby) return lobbyRows();
 	if (!shown) return [];
-	const close = (a: string) => navRow('Close', () => act(a));
+	const close = (a: string) => (S.nested && (a === 'sheet-close' || a === 'st-toggle') ? navRow('Menu', () => act('menu-back')) : navRow('Close', () => act(a)));
 	if (S.choice) {
 		return [close('choice-close'), rubric(S.choice.title), ...S.choice.options.map((o) => buttonBlock([btn(o.label, () => act('choice', o.id), { width: INNER })])), endPanel()];
 	}
 	if (S.sheet === 'figure' && p) return [close('sheet-close'), ...figureRows(p.name, p.ink, (look) => { up({ t: 'look', look }); if (S.host) p.look = look; drawChrome(); })];
-	if (S.sheet === 'more') {
-		const more = barButtons(barCols()).more;
-		// Each choice closes the page as it is made.
-		return [close('sheet-close'), rubric('More'), buttonBlock(more.map((b) => btn(b.label, () => { S.sheet = null; b.act(); drawChrome(); }, { style: b.style === 'quiet' ? undefined : b.style }))), endPanel()];
+	if (S.sheet === 'menu') {
+		// Each entry closes the menu as it is chosen, and a sheet it opens leads back here.
+		return [navRow('Close', () => act('sheet-close')), rubric('Menu'), ...(S.room ? prose('Village ' + S.room, 'dim') : []), ...toolButtons().menu.map((b) => menuRow(b.label, () => { S.sheet = null; S.nested = true; b.act(); drawChrome(); })), endPanel()];
 	}
 	if (S.sheet === 'faces') {
 		const rows: Row[] = [rubric('Faces'), ...wrap('Faces in ASCII, from each phone’s camera: you see those you can hear, and everyone in the circle. Only small frames of letters are sent, never video.', INNER).map((l) => row(txt(l, 'dim')))];
@@ -2469,7 +2501,7 @@ function act(a: string, id = '') {
 		case 'people': S.sheet = S.sheet === 'people' ? null : 'people'; S.stOpen = false; drawChrome(); break;
 		case 'faces': S.sheet = S.sheet === 'faces' ? null : 'faces'; S.stOpen = false; drawChrome(); break;
 		case 'faces-show': S.showFaces = !S.showFaces; store.set('grimoire.faces', S.showFaces ? 'on' : 'off'); drawChrome(); break;
-		case 'cams': S.sheet = S.sheet === 'cams' ? null : 'cams'; S.stOpen = false; drawChrome(); break;
+		case 'cams': S.sheet = S.sheet === 'cams' ? null : 'cams'; S.stOpen = false; S.nested = false; drawChrome(); break;
 		case 'cams-open':
 			// Closing the window turns the camera off too.
 			S.cams.open = !S.cams.open;
@@ -2491,8 +2523,9 @@ function act(a: string, id = '') {
 			store.set('grimoire.avatarPlaces', S.cams.places);
 			S.dirty = true; drawChrome(); break;
 		case 'cams-corner': S.cams.place = nextPlace(S.cams.place); store.set('grimoire.camsPlace', S.cams.place); S.dirty = true; drawChrome(); break;
-		case 'more': S.sheet = S.sheet === 'more' ? null : 'more'; S.stOpen = false; drawChrome(); break;
-		case 'sheet-close': S.sheet = null; drawChrome(); break;
+		case 'menu': S.sheet = S.sheet === 'menu' || S.stOpen ? null : 'menu'; S.stOpen = false; S.nested = false; drawChrome(); break;
+		case 'menu-back': S.sheet = 'menu'; S.stOpen = false; S.nested = false; drawChrome(); break;
+		case 'sheet-close': S.sheet = null; S.nested = false; drawChrome(); break;
 		case 'ask': up({ t: 'ask', to: id }); S.sheet = null; drawChrome(); break;
 		case 'find': {
 			const q = me()?.with ? S.people.get(me()!.with!) : null;

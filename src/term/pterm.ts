@@ -456,7 +456,11 @@ export class Term extends Grid {
 				else if (c.ch === '▀' || c.ch === '▄') {
 					const bgc = c.bg === CLEAR ? 'transparent' : p[c.bg] ?? p[0];
 					const [hi, lo] = c.ch === '▀' ? [p[c.fg] ?? p[4], bgc] : [bgc, p[c.fg] ?? p[4]];
-					out.push(`<i style="background:linear-gradient(${hi} 50%,${lo} 50%)"> </i>`);
+					// (a run of the same halves is one box, so no hairline shows between its cells)
+					let n = 1;
+					for (let d = this.cells[y * this.cols + x + n]; x + n < this.cols && d.ch === c.ch && d.fg === c.fg && d.bg === c.bg && !d.wide; d = this.cells[y * this.cols + x + n]) n++;
+					out.push(`<i style="width:calc(${n} * var(--pt-cw));background:linear-gradient(${hi} 50%,${lo} 50%)"> </i>`);
+					x += n - 1;
 				}
 				else if (c.bold) out.push(`<b>${esc(c.ch)}</b>`);
 				else if (c.ch.charCodeAt(0) > 126) out.push(SPILL.test(c.ch) ? `<i class="s">${c.ch}</i>` : `<i>${c.ch}</i>`);

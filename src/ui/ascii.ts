@@ -38,6 +38,8 @@ export interface Button {
 	/** 'on' chosen (gold); 'target' chosen as the one acted on (red); 'split' both at once (themselves). */
 	style?: 'primary' | 'on' | 'danger' | 'quiet' | 'target' | 'split';
 	disabled?: boolean;
+	/** The symbol before the label, where the usual one (see faceOf) will not do. */
+	icon?: string;
 	/** Exact width in columns (label is padded/cut to fit). Used inside art. */
 	width?: number;
 	aria?: string;
@@ -85,10 +87,37 @@ export const row = (...segs: (Seg | string)[]): Row => ({ segs: segs.map((s) => 
 export const blank = (): Row => row('');
 export const blockRow = (h: number, draw: Block['draw'], cls?: string): Row => ({ segs: [], cls, block: { h, draw } });
 
-/** The width a segment takes on the grid. A button is a box: label, a space each side, a border each side. */
+/** The symbols buttons carry, by what they do: the same one everywhere in the app (all CP437). */
+const SYMBOLS: [RegExp, string][] = [
+	[/^Back\b/, '◄'], [/^Close$/, 'x'], [/^Home$/, '⌂'], [/^(Confirm|Done|Accept)\b/, '√'], [/^(Not now|Cancel|Withdraw)$/, 'x'], [/^Skip$/, '»'],
+	[/^(Grimoire|Open the grimoire)$/, '§'], [/^Wake /, '☼'], [/^(Talk|Unmute)$/, '♪'], [/^(Mute|Listen only)$/, '♫'], [/^Stop listening$/, '■'],
+	[/^Lock$/, '■'], [/^Unlock$/, '□'], [/^My seat$/, 'π'], [/^Leave$/, '◄'], [/^(Visit|Join)$/, '→'], [/^Ask$/, '?'], [/^Hand up$/, '↑'],
+	[/^No hand$/, '↓'], [/^People$/, '☺'], [/^My game$/, '♣'], [/^Storyteller tools$/, '♠'], [/^(My face|Faces)$/, '☻']
+];
+
+/** A button's lines as written on it: its symbol before the first, an arrow after a way onward. */
+export function faceOf(b: Button): string[] {
+	const lines = b.label.split('\n');
+	const bare = lines[0].replace(/^[‹<]\s*/, '').replace(/\s*>$/, '');
+	const back = bare !== lines[0] && /^[‹<]/.test(lines[0]);
+	if (/^Next\b/.test(bare)) lines[0] = bare + ' ►';
+	else {
+		const sym = b.icon ?? (bare === 'Close' ? 'x' : back ? '◄' : SYMBOLS.find(([re]) => re.test(bare))?.[1]);
+		lines[0] = sym ? sym + ' ' + bare : lines[0];
+	}
+	return lines;
+}
+
+/** The narrowest a button is made: wide enough for a thumb. */
+const MIN_BUTTON = 7;
+
+/** The width a segment takes on the grid. A button is a plate: its face and a space each side. */
 export function segWidth(s: Seg): number {
 	if (!isButton(s)) return [...s.t].length;
-	return s.width ?? Math.max(...s.label.split('\n').map((l) => [...l].length)) + 4;
+	if (s.width !== undefined) return s.width;
+	// (as much plate each side, so the words sit in the middle)
+	const n = Math.max(...faceOf(s).map((l) => [...l].length));
+	return n + 2 * Math.ceil((Math.max(MIN_BUTTON, n + 2) - n) / 2);
 }
 
 /** How tall a button is: three lines, and one more for each further line of a label that wraps. */
@@ -537,98 +566,45 @@ export const leafBreak = (): Row => ({ segs: [], cls: 'leaf-break' });
 /** Whether pages are shown as the open book's two leaves (so a page can be laid out for both). */
 export const twoLeaves = () => isBook() && wideScreen() && (term?.cols ?? 0) >= 2 * (COLS + 12);
 
+/** A button's inks by its style: the words and the plate (-1: none, the page shows). */
+function buttonInks(st: NonNullable<Button['style']> | 'off' | 'normal'): [number, number] {
+	const pick = (t: Record<string, [number, number]>) => t[st === 'split' ? 'on' : st] ?? t.normal;
+	if (isBook()) {
+		const night = paletteKey().endsWith('-night');
+		const q = (r: number, g: number, b: number) => quant([r, g, b]);
+		const red = q(132, 30, 28), gold = q(204, 160, 66), dark = q(38, 26, 16), cream = q(240, 226, 192);
+		const plate = night ? q(92, 72, 50) : q(196, 176, 134), faint = night ? q(66, 52, 38) : q(212, 197, 160);
+		return pick({
+			normal: [night ? cream : dark, plate], primary: [cream, red], on: [dark, gold], target: [cream, red],
+			danger: [red, plate], quiet: [3, faint], off: [2, -1]
+		});
+	}
+	// (over the town in a game kept in the book, plates of parchment laid on the map)
+	if (onMap()) return pick({ normal: [0, 4], primary: [4, 8], on: [0, 6], target: [0, 8], danger: [8, 4], quiet: [0, 3], off: [2, -1] });
+	return pick({ normal: [5, 1], primary: [0, 8], on: [0, 6], target: [0, 8], danger: [8, 1], quiet: [3, 1], off: [2, -1] });
+}
+
 /**
- * Draw a button: a ruled cartouche three lines tall. The main action is a
- * rubric plate in a gold double rule; an ordinary one is vellum in a gold
- * rule with its first letter in red, as a scribe would letter it.
+ * Draw a button, the one shape the whole app uses: a plate with its symbol and words, three lines to the
+ * thumb, of which the plate fills the middle one and half of each of the others. The main action is red, a
+ * chosen one gold.
  */
 export function drawButton(c: Ctx, x: number, y: number, w: number, b: Button) {
 	const g = c.g;
 	const st = b.disabled ? 'off' : b.style ?? 'normal';
-	// On a leaf of the book a button is an entry written on the page: its words in ink (the main one
-	// in red), its numeral or first letter on a red plate, a flourish at each end and a dotted rule
-	// under it, so it reads as writing and still shows where to tap.
-	if (isBook()) {
-		// On a leaf of the book a button is a ruled frame round its words: the main one in a double rule
-		// of red, its words highlighted (HL); a chosen one a plate of gold, a quiet one in a faint rule.
-		// A wide button's spare room grows a vine.
-		const lines = b.label.split('\n').map((l) => [...l].slice(0, Math.max(1, w - 4)).join('')), h = lines.length + 2, label = lines[0];
-		const bw = Math.min(w, Math.max(...lines.map((l) => [...l].length)) + 4), lx = x + 2;
-		const [ink, rule, line, ground]: [number, number, 'single' | 'double', number] =
-			st === 'primary' ? [8, 8, 'double', -1]
-			: st === 'danger' ? [8, 8, 'single', -1]
-			: st === 'on' || st === 'split' ? [paletteKey().endsWith('-night') || !paletteKey().startsWith('folio') ? 0 : 5, 6, 'double', 6]
-			: st === 'target' ? [0, 8, 'double', 8]
-			: st === 'quiet' ? [3, 2, 'single', -1]
-			: st === 'off' ? [2, 1, 'single', -1]
-			: [5, 3, 'single', -1];
-		if (ground >= 0) g.fill({ x: x + 1, y: y + 1, w: bw - 2, h: lines.length }, ' ', ink, ground);
-		// (else the page shows through, but not its grain: no specks round the label)
-		else for (let k = 0; k < lines.length; k++) for (let i = 1; i < bw - 1; i++) { const cell = g.get(x + i, y + 1 + k); g.set(x + i, y + 1 + k, ' ', ink, cell ? cell.bg : 0); }
-		const [hz, v, tl, tr, bl, br] = line === 'double' ? ['═', '║', '╔', '╗', '╚', '╝'] : ['─', '│', '┌', '┐', '└', '┘'];
-		const at = (cx: number, cy: number, ch: string) => { const cell = g.get(cx, cy); g.set(cx, cy, ch, rule, cell ? cell.bg : 0); };
-		for (let i = 1; i < bw - 1; i++) { at(x + i, y, hz); at(x + i, y + h - 1, hz); }
-		at(x, y, tl); at(x + bw - 1, y, tr); at(x, y + h - 1, bl); at(x + bw - 1, y + h - 1, br);
-		for (let k = 1; k <= lines.length; k++) { at(x, y + k, v); at(x + bw - 1, y + k, v); }
-		if (lines.length > 1) {
-			// (a name on several lines: each centred in the frame, in the button's colours)
-			lines.forEach((l, k) => {
-				const cx = x + 2 + Math.floor((bw - 4 - [...l].length) / 2);
-				if (st === 'primary' || st === 'danger') { g.fill({ x: x + 1, y: y + 1 + k, w: bw - 2, h: 1 }, ' ', HL.fg, HL.bg); highlight(g, cx, y + 1 + k, l); }
-				else if (ground >= 0) g.text(cx, y + 1 + k, l, ink, ground);
-				else g.text(cx, y + 1 + k, l, ink);
-			});
-		} else if (st === 'split') {
-			// Gold the half that acts, red the half acted on: a player who picks themselves.
-			const half = Math.floor(bw / 2);
-			g.fill({ x: x + 1, y: y + 1, w: half - 1, h: 1 }, ' ', ink, 6);
-			g.fill({ x: x + half, y: y + 1, w: bw - 1 - half, h: 1 }, ' ', 0, 8);
-			[...label].forEach((ch, i) => { const at = lx + i; g.set(at, y + 1, ch, at < x + half ? ink : 0, at < x + half ? 6 : 8); });
-		} else if (st === 'primary' || st === 'danger') {
-			// (the highlight fills the frame, a space either side of the words)
-			g.fill({ x: x + 1, y: y + 1, w: bw - 2, h: 1 }, ' ', HL.fg, HL.bg);
-			highlight(g, lx, y + 1, label);
-		} else if (ground >= 0) g.text(lx, y + 1, label, ink, ground);
-		else g.text(lx, y + 1, label, ink);
-		// The vine: a stem off the frame's side, a leaf every few steps.
-		// (in each look its own: a leafy vine, a pine bough, a chain with its links, the sea and its bubbles)
-		const [run, knot] = ({ medieval: ['~', '♣'], grimm: ['~', '♠'], clockwork: ['-', '○'], lovecraft: ['≈', '°'] } as const)[themeOfKey(paletteKey())];
-		if (w - bw >= 4 && st !== 'off') for (let i = bw; i < w; i++) g.set(x + i, y + 1, (i - bw) % 4 === 2 ? knot : run, 10);
-		if (!b.disabled) c.hit({ x, y, w, h }, b.act);
-		return;
-	}
-	// label ink, ground, rule, initial, rule style
-	const [fg, bg, edge, cap, line]: [number, number, number, number, 'single' | 'double'] =
-		// Over the town in a game kept in the book, buttons are labels of parchment laid on the map.
-		onMap() ? (st === 'primary' ? [4, 8, 6, 4, 'double']
-			: st === 'on' || st === 'split' ? [0, 6, 15, 9, 'double']
-			: st === 'target' ? [0, 8, 9, 0, 'double']
-			: st === 'danger' ? [8, 4, 8, 8, 'single']
-			: st === 'quiet' ? [0, 3, 2, 0, 'single']
-			: st === 'off' ? [2, 1, 2, 2, 'single']
-			: [0, 4, 15, 8, 'single'])
-		: st === 'primary' ? [0, 8, 6, 0, 'double']
-		: st === 'on' || st === 'split' ? [0, 6, 9, 9, 'double']
-		: st === 'target' ? [0, 8, 9, 0, 'double']
-		: st === 'danger' ? [8, 1, 8, 8, 'single']
-		: st === 'quiet' ? [3, 1, 2, 3, 'single']
-		: st === 'off' ? [2, 1, 2, 2, 'single']
-		: [5, 1, 6, 8, 'single'];
-	const all = b.label.split('\n'), bh = all.length + 2;
-	g.fill({ x, y, w, h: bh }, ' ', fg, bg);
-	g.box({ x, y, w, h: bh }, edge, bg, '', edge, line);
-	const room = Math.max(1, w - 4);
-	const label = [...all[0]].slice(0, room).join('');
-	const lx = x + 2 + Math.floor((room - [...label].length) / 2);
-	all.forEach((l, k) => { const t = [...l].slice(0, room).join(''); g.text(x + 2 + Math.floor((room - [...t].length) / 2), y + 1 + k, t, fg, bg); });
+	const [fg, bg] = buttonInks(st);
+	const lines = faceOf(b), h = lines.length + 2;
+	const under = (i: number, j: number) => g.get(x + i, y + j)?.bg ?? 0;
+	if (bg >= 0) for (let i = 0; i < w; i++) { g.set(x + i, y, '▄', bg, under(i, 0)); g.set(x + i, y + h - 1, '▀', bg, under(i, h - 1)); }
+	lines.forEach((l, k) => {
+		for (let i = 0; i < w; i++) g.set(x + i, y + 1 + k, ' ', fg, bg < 0 ? under(i, 1 + k) : bg);
+		const t = [...l].slice(0, w);
+		const lx = Math.floor((w - t.length) / 2);
+		t.forEach((ch, i) => { g.set(x + lx + i, y + 1 + k, ch, fg); if (st === 'primary') g.bold(x + lx + i, y + 1 + k); });
+	});
 	// (one who picks themselves: the right half red)
-	if (st === 'split') for (let i = x + Math.floor(w / 2); i < x + w - 1; i++) { const cl = g.get(i, y + 1); if (cl) { cl.bg = 8; cl.fg = 0; } }
-	// The main one's first letter (or numeral) in its own colour, bold.
-	if (st === 'primary' || st === 'danger') {
-		const lead = label.match(/^[IVXLC]+(?=\.)/)?.[0].length ?? (/\p{L}/u.test(label[0] ?? '') ? 1 : 0);
-		for (let k = 0; k < lead; k++) { g.set(lx + k, y + 1, [...label][k], cap === fg ? 6 : cap, bg); g.bold(lx + k, y + 1); }
-	}
-	if (!b.disabled) c.hit({ x, y, w, h: bh }, b.act);
+	if (st === 'split') for (let i = x + Math.floor(w / 2); i < x + w; i++) { const cl = g.get(i, y + 1); if (cl) cl.bg = quant([132, 30, 28]); }
+	if (!b.disabled) c.hit({ x, y, w, h }, b.act);
 }
 
 /**
@@ -1159,14 +1135,15 @@ export function footButtons(back?: Button, on?: Button): Row {
 	return blockRow(3, (c) => {
 		const w = Math.min(24, Math.floor((c.w - 2) / 2));
 		const fit = (b: Button): Button => ({ ...b, label: [...b.label].length > w - 4 ? [...b.label].slice(0, w - 5).join('') + '…' : b.label });
-		if (back) drawButton(c, c.x, c.y, w, fit(back));
-		if (on) drawButton(c, c.x + c.w - w, c.y, w, fit(on));
+		const wide = (b: Button) => Math.min(w, segWidth(b) + 2);
+		if (back) drawButton(c, c.x, c.y, wide(fit(back)), fit(back));
+		if (on) drawButton(c, c.x + c.w - wide(fit(on)), c.y, wide(fit(on)), fit(on));
 	}, 'foot');
 }
 /** One small quiet button in the foot's left-hand corner (the Credits mark on the first page). */
 export function cornerButton(b: Button): Row {
 	return blockRow(3, (c) => {
-		const w = Math.min(c.w, Math.max(10, [...b.label].length + 4));
+		const w = Math.min(c.w, segWidth(b) + 2);
 		drawButton(c, c.x, c.y, w, { ...b, style: 'quiet' });
 	}, 'foot');
 }
@@ -1818,15 +1795,27 @@ export function tabStrip(tabs: Tab[], width = COLS): Row {
  * the page, so a thumb finds it in one place on every screen.
  */
 export function navRow(label: string, act: () => void, right?: Button): Row {
-	const text = '‹ ' + label.replace(/^[<‹]s*/, '');
-	const lw = Math.max(12, [...text].length + 4);
+	const text = '‹ ' + label.replace(/^[<‹]\s*/, '');
+	const lw = Math.max(10, segWidth(btn(text, act)) + 2);
 	if (!right) return { ...buttonBlock([btn(text, act, { style: 'quiet', width: lw })]), cls: 'nav' };
 	// A second quiet button at the right of the same line (the Credits mark on the first page).
-	const rw = Math.max(10, [...right.label].length + 4);
+	const rw = Math.max(10, segWidth(right) + 2);
 	return blockRow(3, (c) => {
 		drawButton(c, c.x, c.y, Math.min(lw, c.w), btn(text, act, { style: 'quiet' }));
 		if (c.w >= lw + rw + 1) drawButton(c, c.x + c.w - rw, c.y, rw, { ...right, style: 'quiet' });
 	}, 'nav');
+}
+
+/** An entry in a menu: its symbol and words, a dotted leader and a pointer; three lines tall, the whole of it tapped. */
+export function menuRow(label: string, act: () => void): Row {
+	return blockRow(3, (c) => {
+		const face = faceOf({ label, act })[0];
+		const text = face === label ? '  ' + label : face;
+		c.g.text(c.x, c.y + 1, text, c.ink('plain'));
+		for (let x = c.x + [...text].length + 1; x < c.x + c.w - 2; x += 2) c.g.set(x, c.y + 1, '·', c.ink('dim'));
+		c.g.text(c.x + c.w - 1, c.y + 1, '►', c.ink('rubric'));
+		c.hit({ x: c.x, y: c.y, w: c.w, h: 3 }, act);
+	});
 }
 
 /** A run of buttons as one block row (wraps like buttonRows). */

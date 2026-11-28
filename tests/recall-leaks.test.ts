@@ -80,7 +80,7 @@ test('Remind me starts on "Hand to <name>?", which names the seat and shows noth
 	const rows = recallRows(r, d);
 	const text = textOf(rows);
 	assert.match(text, /Hand to Ada\?/);
-	assert.deepEqual(buttonsOf(rows).map((b) => b.label), ['Hand to Ada', 'Not now']);
+	assert.deepEqual(buttonsOf(rows).map((b) => b.label), ['Not now', 'Hand to Ada']);
 	// Nothing kept for the seat, and no other name, is on it.
 	for (const x of ['Who I am', 'My Minions', 'My bluffs', 'Imp', 'Demon', 'Minion', 'bluff', ...s.seats.slice(1).map((x) => x.name)]) assert.ok(!text.includes(x), `the confirm shows "${x}"`);
 	assert.equal(calls.render + calls.close, 0, 'drawing it does nothing');
@@ -100,7 +100,7 @@ test('"Not now" closes it without going on; only the Storyteller\'s yes and then
 	const over = textOf(recallRows(r, d));
 	assert.match(over, /look away/);
 	for (const x of ['Who I am', 'My Demon', 'Whom I chose', 'Demon', 'Poisoner']) assert.ok(!over.includes(x), `the hand-over shows "${x}"`);
-	assert.deepEqual(buttonsOf(recallRows(r, d)).map((b) => b.label), ['I am holding the phone', 'Not now']);
+	assert.deepEqual(buttonsOf(recallRows(r, d)).map((b) => b.label), ['Not now', 'I am holding the phone']);
 	find(recallRows(r, d), 'Not now').act();
 	assert.equal(calls.close, 2);
 	assert.equal(r.turn, 1, 'a Not now never advances');

@@ -11,7 +11,7 @@
  * (folio: the vines, the roundel). Handed over on the Storyteller's own phone, the pages come between
  * a page naming who takes the phone and one asking for it back (main.ts).
  */
-import { COLS, blank, btn, center, centredButtons, endPanel, hasPortrait, headingRow, letteredRow, miniature, nameLines, namePlate, namePlates, roleEntry, rubric, starRow, pad, row, txt, wrap } from './ascii.ts';
+import { COLS, blank, btn, center, centredButtons, endPanel, hasPortrait, headingRow, letteredRow, miniature, nameLines, namePlate, namePlates, roleEntry, rubric, starRow, pad, row, txt, wrap, segWidth } from './ascii.ts';
 import type { Announcement } from '../net/protocol.ts';
 import type { Button, Row, Tone } from './ascii.ts';
 import { ALL_CHARACTERS } from '../core/index.ts';
@@ -59,6 +59,15 @@ export const big = (...lines: string[]): Row[] => lines.flatMap((l) => wrap(l, B
 export const note = (text: string): Row[] => wrap(text, BLOCK - 2).map((l) => line(l, 'dim'));
 /** The way on, in the middle at the foot. */
 export const cardButtons = (buttons: Button[]): Row[] => centredButtons(buttons, CARD_COLS);
+/** A card's way back and way on, in the same places on every page: at the foot, back at the left, on at the right. */
+export function footPair(buttons: Button[]): Row[] {
+	const isBack = (b: Button) => /^(‹ )?(Back|Not now)\b/.test(b.label);
+	const left = buttons.filter(isBack), right = buttons.filter((b) => !isBack(b));
+	const used = buttons.reduce((k, b) => k + segWidth(b) + 1, 0);
+	if (used > CARD_COLS) return cardButtons(buttons);
+	const spread = (bs: Button[]) => bs.flatMap((b, i) => (i ? [txt(' '), b] : [b]));
+	return [{ segs: [...spread(left), txt(' '.repeat(CARD_COLS - used + 1)), ...spread(right)], cls: 'foot' }];
+}
 
 /** A heading, in red. */
 const heading = (title: string): Row => headingRow(line(title, 'rubric'), title, IND);
@@ -124,7 +133,7 @@ export function handOverRows(who: string, holding: () => void, opts: { line?: st
 		mid('The phone goes to', 'dim'),
 		namePlate(who) ?? mid(who, 'gold'),
 		blank(), mid(opts.line ?? 'Everyone else, eyes closed.', 'dim'), blank(),
-		...cardButtons([btn('I am holding the phone', holding, { style: 'primary' }), ...(opts.cancel ? [btn('Not now', opts.cancel, { style: 'quiet' })] : [])])
+		...footPair([btn('I am holding the phone', holding, { style: 'primary' }), ...(opts.cancel ? [btn('Not now', opts.cancel, { style: 'quiet' })] : [])])
 	];
 }
 
@@ -140,7 +149,7 @@ export function handConfirmRows(who: string, yes: () => void, no: () => void): R
 		namePlate(who) ?? mid(who, 'gold'),
 		blank(), mid(`Hand to ${who}?`),
 		mid('They will read again what they were shown.', 'dim'), blank(),
-		...cardButtons([btn(`Hand to ${who}`, yes, { style: 'primary' }), btn('Not now', no, { style: 'quiet' })])
+		...footPair([btn(`Hand to ${who}`, yes, { style: 'primary' }), btn('Not now', no, { style: 'quiet' })])
 	];
 }
 
@@ -163,7 +172,7 @@ export function recallIndexRows(who: string, role: string | undefined, lines: Re
 		}
 		rows.push(...cardButtons([btn(l.label, l.open)]));
 	}
-	rows.push(endPanel(), blank(), ...cardButtons([btn('Hand the phone back', handBack, { style: 'primary' })]));
+	rows.push(endPanel(), blank(), ...footPair([btn('Hand the phone back', handBack, { style: 'primary' })]));
 	return rows;
 }
 
@@ -228,7 +237,7 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 	const next = (from: Page) => (h.recall ? btn('Back to my pages', h.recall, { style: 'primary' }) : btn('Next', () => h.go(nextPage(w, from)), { style: 'primary' }));
 	const before = h.trail?.back;
 	const back: Button[] = before ? [btn('Back', before, { style: 'quiet' })] : [];
-	const onward = (from: Page) => cardButtons([...back, next(from)]);
+	const onward = (from: Page) => footPair([...back, next(from)]);
 	switch (page) {
 		case 'who':
 			rows.push(...sectionRows(w.sections.filter((s) => s !== bluffsOf(w)), w.role), endPanel(), ...onward('who'));
@@ -249,15 +258,15 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 			}));
 			rows.push(...centredButtons(seats, CARD_COLS, 2));
 			if (made) rows.push(blank(), ...para(h.ending === 'hand-back' ? 'Confirmed. It cannot be changed here.' : 'Confirmed and sent. It cannot be changed here.', 'dim'));
-			const foot = h.recall ? cardButtons([btn('Back to my pages', h.recall, { style: 'primary' })])
+			const foot = h.recall ? footPair([btn('Back to my pages', h.recall, { style: 'primary' })])
 				: made ? onward('pick')
-				: cardButtons([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
+				: footPair([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
 			rows.push(endPanel(), blank(), ...foot);
 			break;
 		}
 		case 'wait':
 			rows.push(blank(), heading('Chosen'), ...big(...picks.map(h.name)), blank(), ...para('The Storyteller will answer in a moment. Keep the phone to yourself.', 'dim'), endPanel(),
-				...(back.length ? [blank(), ...cardButtons(back)] : []));
+				...(back.length ? [blank(), ...footPair(back)] : []));
 			break;
 		case 'info':
 			rows.push(blank(), ...sectionRows(w.info ?? [], w.role), endPanel(), ...onward('info'));
@@ -282,7 +291,7 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 			rows.push(blank(), heading('Done'),
 				...para(h.ending === 'hand-back' ? 'Hand the phone back to the Storyteller, and close your eyes.' : 'That is all for now. Put your phone down and close your eyes.', 'dim'),
 				endPanel(), blank(), blank(),
-				...cardButtons([...back, btn(h.ending === 'hand-back' ? 'Storyteller: continue' : 'Done', h.finish, { style: h.ending === 'hand-back' ? 'quiet' : 'primary' })]));
+				...footPair([...back, btn(h.ending === 'hand-back' ? 'Storyteller: continue' : 'Done', h.finish, { style: h.ending === 'hand-back' ? 'quiet' : 'primary' })]));
 			break;
 	}
 	return rows;
