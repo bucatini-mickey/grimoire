@@ -17,7 +17,7 @@
  */
 import * as G from '../core/index.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
-import { leafBreak, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, footButtons, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip } from './ascii.ts';
+import { leafBreak, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, footButtons, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip, choiceRows, headingRow } from './ascii.ts';
 import { CREDITS, HOW_TO_PLAY, INTERACTIONS, TIPS } from '../core/codex.ts';
 import type { CodexPage } from '../core/codex.ts';
 import { THEMES, bookKey, themeOf } from './theme.ts';
@@ -838,8 +838,8 @@ function resumeRows(busy: boolean): Row[] {
 /** Play: the Storyteller's leaf and the players'. */
 function contentsRows(rows: Row[], toLeaf: (l: typeof ui.leaf) => () => void): Row[] {
 	rows.push(rubric('Play'));
-	rows.push(buttonBlock([btn('For the Storyteller', toLeaf('st'), { width: INNER })]), ...prose('Run a game: on your one phone, with every player\u2019s phone, or in the village online.', 'dim'), blank());
-	rows.push(buttonBlock([btn('For the players', toLeaf('players'), { width: INNER })]), ...prose('Join the Storyteller\u2019s game, or walk the village.', 'dim'));
+	rows.push(...choiceRows('For the Storyteller', 'Run a game: on your one phone, with every player\u2019s phone, or in the village online.', toLeaf('st')), blank());
+	rows.push(...choiceRows('For the players', 'Join the Storyteller\u2019s game, or walk the village.', toLeaf('players')));
 	return rows;
 }
 
@@ -904,9 +904,9 @@ function codexRows(home: () => void): Row[] {
 	return [
 		navRow('Back', home), rubric('The Codex'),
 		...prose('The book’s own guide: for a newcomer, and for anyone checking a rule.', 'dim'), blank(),
-		buttonBlock([btn(HOW_TO_PLAY.title, to('how'), { width: INNER, style: 'primary' })]), ...prose('The two sides, the night and the day, nominations and votes: the game in a few minutes.', 'dim'), blank(),
-		buttonBlock([btn('The characters', to('list'), { width: INNER })]), ...prose('Every character of each script: what they do, their portrait, and first thoughts on playing them.', 'dim'), blank(),
-		buttonBlock([btn(INTERACTIONS.title, to('meet'), { width: INNER })]), ...prose('Drunk and poisoned, registering, protection, the Demon’s death: the rules that surprise people.', 'dim')
+		...choiceRows(HOW_TO_PLAY.title, 'The two sides, the night and the day, nominations and votes: the game in a few minutes.', to('how'), { style: 'primary' }), blank(),
+		...choiceRows('The characters', 'Every character of each script: what they do, their portrait, and first thoughts on playing them.', to('list')), blank(),
+		...choiceRows(INTERACTIONS.title, 'Drunk and poisoned, registering, protection, the Demon’s death: the rules that surprise people.', to('meet'))
 	];
 }
 
@@ -914,7 +914,7 @@ function codexRows(home: () => void): Row[] {
 function codexPage(p: CodexPage, back: () => void, backLabel = 'Codex'): Row[] {
 	const rows: Row[] = [navRow(backLabel, back), rubric(p.title)];
 	for (const l of p.lines) {
-		if (l.startsWith('## ')) rows.push(blank(), row(txt(l.slice(3), 'rubric', 'heading')));
+		if (l.startsWith('## ')) rows.push(blank(), headingRow(row(txt(l.slice(3), 'rubric', 'heading')), l.slice(3)));
 		else rows.push(...prose(l));
 	}
 	rows.push(endPanel());
@@ -928,12 +928,15 @@ function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 		buttonBlock([btn(ui.confirm === 'end' ? 'Sure? End it' : 'End the game going', () => { if (ui.confirm === 'end') endSaved(); else { ui.confirm = 'end'; render(); } }, { style: 'danger' })]), blank());
 	const mode = (key: typeof ui.confirm, title: string, sub: string, start: () => void) => {
 		const sure = ui.confirm === key;
-		rows.push(buttonBlock([btn(sure ? 'End the game going and start?' : title, () => {
+		const choose = () => {
 			if (busy && !sure) { ui.confirm = key; render(); return; }
 			// Phones in the old room follow into a new one (moveRoom), so the line stays up for that.
 			if (busy) endSaved(start === hostTable || start === hostNew);
 			start();
-		}, { style: sure ? 'danger' : undefined, width: INNER })]), ...prose(sure ? 'Your current game will end. Tap again.' : sub, 'dim'), blank());
+		};
+		// (the question "sure?" stays a button, in the colour of danger)
+		if (sure) rows.push(buttonBlock([btn('End the game going and start?', choose, { style: 'danger', width: INNER })]), ...prose('Your current game will end. Tap again.', 'dim'), blank());
+		else rows.push(...choiceRows(title, sub, choose), blank());
 	};
 	mode('grimoire', 'I. The Grimoire', 'One phone, in person. You keep it; players come to you at night.', () => go('#grimoire'));
 	mode('table', 'II. Phones at the table', 'In person. Each player is woken on their own phone; no phone is passed round.', hostTable);
@@ -946,8 +949,8 @@ function playersLeaf(back: () => void): Row[] {
 	const rows: Row[] = [navRow('Play', back), rubric('For the players')];
 	const mine = (() => { try { return { room: localStorage.getItem('grimoire.room') ?? '', name: localStorage.getItem('grimoire.name') ?? '' }; } catch { return { room: '', name: '' }; } })();
 	if (mine.room && mine.name) rows.push(buttonBlock([btn('Rejoin room ' + mine.room, () => go('#join=' + mine.room), { style: 'primary', width: INNER })]), ...prose('as ' + mine.name, 'dim'), blank());
-	rows.push(buttonBlock([btn('Join a game', () => go('#join'), { style: mine.room ? undefined : 'primary', width: INNER })]), ...prose('Type the four letters the Storyteller gives you.', 'dim'), blank());
-	rows.push(buttonBlock([btn('Walk the village alone', () => go('#village'), { width: INNER })]), ...prose('No game: walk any town, as the Storyteller or as a player, to learn the way round.', 'dim'));
+	rows.push(...choiceRows('Join a game', 'Type the four letters the Storyteller gives you.', () => go('#join'), { style: mine.room ? undefined : 'primary' }), blank());
+	rows.push(...choiceRows('Walk the village alone', 'No game: walk any town, as the Storyteller or as a player, to learn the way round.', () => go('#village')));
 	return rows;
 }
 
@@ -2248,6 +2251,10 @@ interface Show {
 	picks: SeatId[];
 	/** 0: the page naming who takes the phone; 1: their pages (and the hand-back page after them). */
 	turn: number;
+	/** The pages they came through, the latest last: where Back goes. */
+	trail?: Page[];
+	/** They confirmed their choice: Back shows it as made. */
+	made?: boolean;
 }
 
 function showRows(): Row[] {
@@ -2257,19 +2264,29 @@ function showRows(): Row[] {
 	const w = withNote(V.wakeFor(state, step, ui.draftInfo), step);
 	// First, whose turn it is; last, the phone back to the Storyteller.
 	if (sh.turn === 0) return handOverRows(step.seat === null ? groupLabel(step.kind).split(':')[0] : name(step.seat), () => { sh.turn = 1; noteShown(w, sh.page); render(); });
-	if (sh.page === 'done') return handBackRows(finishShow);
+	// Back only walks the pages they have seen: nothing is chosen, held or worked out again.
+	const back = sh.trail?.length ? () => { sh.page = sh.trail!.pop()!; render(); } : null;
+	if (sh.page === 'done') return handBackRows(finishShow, back);
+	const turnTo = (page: Page) => {
+		(sh.trail ??= []).push(sh.page);
+		sh.page = page;
+		// (a confirmed choice seen again is already in their history, as made)
+		if (!(sh.made && page === 'pick')) noteShown(w, page);
+		render();
+	};
 	return wakeRows(w, sh.page, sh.picks, {
-		go: (page) => { sh.page = page; noteShown(w, page); render(); },
+		go: turnTo,
 		toggle: (id) => {
 			if (sh.picks.includes(id)) sh.picks = sh.picks.filter((p) => p !== id);
 			else { sh.picks.push(id); if (sh.picks.length > (w.pick?.count ?? 1)) sh.picks.shift(); }
 			render();
 		},
-		confirm: () => { if (w.seat !== null) H.recordChoice((saved.history ??= {}), w.seat, w.id, sh.picks); hold(step, sh.picks); sh.page = nextPage(w, 'pick'); noteShown(w, sh.page); render(); },
+		confirm: () => { if (w.seat !== null) H.recordChoice((saved.history ??= {}), w.seat, w.id, sh.picks); sh.made = true; hold(step, sh.picks); turnTo(nextPage(w, 'pick')); },
 		finish: finishShow,
 		ending: 'hand-back',
 		name,
-		deadAtDusk: (id) => V.deadAtDusk(state, id)
+		deadAtDusk: (id) => V.deadAtDusk(state, id),
+		trail: { back, made: !!sh.made }
 	});
 }
 

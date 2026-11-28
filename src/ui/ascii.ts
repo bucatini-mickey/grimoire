@@ -67,6 +67,10 @@ export interface Row {
 	title?: string;
 	/** A row that draws itself (the seating circle, a field, a picture). */
 	block?: Block;
+	/** Lettered forms of a title, the biggest first: in the book, taken where the page has room (see enlarge). */
+	larger?: Block[];
+	/** The form a line takes when the title above it is lettered (the same height: a choice's words, centred). */
+	beside?: Block;
 }
 
 export const isButton = (s: Seg): s is Button => 'act' in s;
@@ -208,8 +212,7 @@ export function rubric(title: string, width = COLS): Row {
 
 /** The top of a frame: `+-= Title =---+`, drawn by paint (class frame-top). */
 export function frameTop(title: string, width = COLS): Row[] {
-	void width;
-	return [{ segs: [txt(title)], cls: 'frame-top' }];
+	return [{ segs: [txt(title)], cls: 'frame-top', larger: headingForms(title, width) }];
 }
 
 /** The foot of a frame. */
@@ -385,7 +388,7 @@ let split = false;
 export const PHONE_UI_COLS = 44;
 /** The columns the village's bars are written in: the overlay's when it is in use. */
 export const barCols = () => (split && overlay ? overlay.cols : term?.cols ?? 44);
-interface Layer { rows: Row[]; width: number; page: number; sig: string }
+interface Layer { rows: Row[]; width: number; page: number; sig: string; shown?: Row[] }
 const layers = new Map<unknown, Layer>();
 /** Latest on top: the card layer (set by the caller) covers the app layer. */
 const order: unknown[] = [];
@@ -763,13 +766,39 @@ const TEXTURA_UPPER: Record<string, string> = {
 };
 const texturaGlyph = (ch: string, cap: boolean) => (cap ? TEXTURA_UPPER[ch.toUpperCase()] : TEXTURA_LOWER[ch.toLowerCase()])?.split('/');
 
-/** The glyphs of a name in the textura, each word's first letter a capital; null if one is missing. */
-function texturaGlyphs(word: string, capFirst = true): { px: string[]; cap: boolean }[] | null {
+/** Figures and stops, for titles (a name is lettered without them). */
+const TEXTURA_MARKS: Record<string, string> = {
+	'0': '.##./#..#/#..#/#..#/#..#/#..#/#..#/#..#/#..#/.##./..../....',
+	'1': '.#./##./.#./.#./.#./.#./.#./.#./.#./###/.../...',
+	'2': '.##./#..#/...#/...#/..#./..#./.#../#.../#.../####/..../....',
+	'3': '###./...#/...#/...#/.##./...#/...#/...#/...#/###./..../....',
+	'4': '#..#/#..#/#..#/#..#/####/...#/...#/...#/...#/...#/..../....',
+	'5': '####/#.../#.../#.../###./...#/...#/...#/...#/###./..../....',
+	'6': '.##./#.../#.../#.../###./#..#/#..#/#..#/#..#/.##./..../....',
+	'7': '####/...#/...#/..#./..#./..#./.#../.#../.#../.#../..../....',
+	'8': '.##./#..#/#..#/#..#/.##./#..#/#..#/#..#/#..#/.##./..../....',
+	'9': '.##./#..#/#..#/#..#/.###/...#/...#/...#/...#/.##./..../....',
+	'.': './././././././././#/./.',
+	',': '../../../../../../../../.#/.#/#.',
+	':': './././././#/././././#/./.',
+	'?': '.##./#..#/...#/...#/..#./.#../.#../.#../..../.#../..../....',
+	'!': '#/#/#/#/#/#/#/././#/./.',
+	'(': '.#/#./#./#./#./#./#./#./#./#./.#/..',
+	')': '#./.#/.#/.#/.#/.#/.#/.#/.#/.#/#./..',
+	'/': '...#/...#/...#/..#./..#./.#../.#../#.../#.../#.../..../....',
+	'\u2019': '#/#/./././././././././.'
+};
+
+/**
+ * The glyphs of a name in the textura, each word's first letter a capital; null if one is missing. A title
+ * (`written`) keeps the capitals it is written with, and may carry figures and stops.
+ */
+function texturaGlyphs(word: string, capFirst = true, written = false): { px: string[]; cap: boolean }[] | null {
 	const out: { px: string[]; cap: boolean }[] = [];
 	for (const [k, ch] of [...word].entries()) {
 		if (ch === ' ') { out.push({ px: Array(12).fill('...'), cap: false }); continue; }
-		const cap = (k === 0 && capFirst) || word[k - 1] === ' ';
-		const px = texturaGlyph(ch, cap) ?? (cap ? texturaGlyph(ch, false) : undefined);
+		const cap = written ? ch !== ch.toLowerCase() : (k === 0 && capFirst) || word[k - 1] === ' ';
+		const px = texturaGlyph(ch, cap) ?? (cap ? texturaGlyph(ch, false) : undefined) ?? (written ? TEXTURA_MARKS[ch]?.split('/') : undefined);
 		if (!px) return null;
 		out.push({ px, cap });
 	}
@@ -780,8 +809,8 @@ function texturaGlyphs(word: string, capFirst = true): { px: string[]; cap: bool
  * A name in the textura as pixels, twelve rows high: 1 where a capital's ink is, 2 the rest. `tight`
  * condenses it as a scribe short of room would: the four-wide letters lose a column (".##." to ".#.").
  */
-export function texturaPixels(word: string, tight: boolean | 0 | 1 | 2 | 3, capFirst = true): { at: (0 | 1 | 2)[][]; w: number } | null {
-	const gl = texturaGlyphs(word, capFirst);
+export function texturaPixels(word: string, tight: boolean | 0 | 1 | 2 | 3, capFirst = true, written = false): { at: (0 | 1 | 2)[][]; w: number } | null {
+	const gl = texturaGlyphs(word, capFirst, written);
 	if (!gl) return null;
 	// (tighter still, 2: every small letter four wide or more loses a middle column, and the spaces narrow;
 	// 3: the capitals too)
@@ -1195,6 +1224,107 @@ export function letteredRow(word: string, width: number, ink?: number, centred =
 	});
 }
 
+// ---- titles lettered where there is room -------------------------------------------------------
+
+type Lettered = { at: (0 | 1 | 2)[][]; w: number };
+
+/**
+ * A title in the textura on as few lines of `room` pixels as will hold it, condensed no more than that
+ * needs; null if a letter is missing or a word is too long even condensed.
+ */
+export function titleLines(title: string, room: number): Lettered[] | null {
+	const words = title.trim().split(/\s+/);
+	let best: Lettered[] | null = null;
+	for (const level of [0, 1, 2, 3] as const) {
+		const lines: string[] = [];
+		let fits = true;
+		for (const word of words) {
+			const joined = lines.length ? lines[lines.length - 1] + ' ' + word : word;
+			const t = texturaPixels(joined, level, false, true);
+			if (!t) return null;
+			if (lines.length && t.w <= room) lines[lines.length - 1] = joined;
+			else if (texturaPixels(word, level, false, true)!.w <= room) lines.push(word);
+			else { fits = false; break; }
+		}
+		if (fits && lines.length <= 3 && (!best || lines.length < best.length)) best = lines.map((l) => texturaPixels(l, level, false, true)!);
+	}
+	return best;
+}
+
+/** The pixel rows a line really uses: ten, or twelve if a letter hangs below the line. */
+const depth = (t: Lettered) => (t.at.slice(10).some((r) => r.some(Boolean)) ? 12 : 10);
+/** The lines a title takes at this size (1: two pixels to a cell; 2: a pixel two cells wide and a line tall). */
+const titleH = (lines: Lettered[], size: 1 | 2) => ((lines.length - 1) * 12 + depth(lines[lines.length - 1])) * (size === 2 ? 1 : 0.5);
+
+/** The title's lines from line `y`, each in the middle: its capitals in gold, the rest in `ink`. */
+function stampTitle(c: Ctx, y: number, lines: Lettered[], size: 1 | 2, ink: number) {
+	const gold = c.ink('gold');
+	lines.forEach((t, k) => {
+		const px = t.at.slice(0, depth(t)).map((r) => r.map((p) => (p === 0 ? -1 : p === 1 ? gold : ink)));
+		const x = c.x + Math.floor((c.w - t.w * (size === 2 ? 2 : 1)) / 2);
+		if (size === 1) stampPixels(c.g, x, y + k * 6, px);
+		else px.forEach((r, j) => r.forEach((p, i) => { if (p >= 0) { c.g.set(x + i * 2, y + k * 12 + j, ' ', 4, p); c.g.set(x + i * 2 + 1, y + k * 12 + j, ' ', 4, p); } }));
+	});
+}
+
+/** A heading's lettered forms, the biggest first: red with gold capitals, a gold rule running out each side. */
+export function headingForms(title: string, width = COLS): Block[] {
+	const forms: Block[] = [];
+	for (const size of [2, 1] as const) {
+		const lines = titleLines(title, Math.floor((width - 2) / size));
+		// (the largest size is for a title of one line)
+		if (!lines || (size === 2 && lines.length > 1)) continue;
+		const h = titleH(lines, size), wide = Math.max(...lines.map((t) => t.w)) * size;
+		forms.push({
+			h: h + 1,
+			draw: (c) => {
+				stampTitle(c, c.y, lines, size, c.ink('rubric'));
+				const side = Math.floor((c.w - wide) / 2) - 2, y = c.y + Math.floor((h - 1) / 2);
+				if (side < 3) return;
+				for (let i = 0; i < side; i++) {
+					const ch = i === side - 1 ? '\u2666' : '\u2500';
+					c.g.set(c.x + i, y, ch, 6);
+					c.g.set(c.x + c.w - 1 - i, y, ch, 6);
+				}
+			}
+		});
+	}
+	return forms;
+}
+
+/** A heading that is not a panel's title (a night page's, a codex page's): plain, or lettered where there is room. */
+export const headingRow = (plain: Row, title: string): Row => ({ ...plain, larger: headingForms(title, INNER) });
+
+/**
+ * A choice on one of the book's leaves: a button with a line on what it does; where the page has room, its
+ * name lettered large in ink over a gold rule (a numeral, "II.", set in the middle of the rule), the words
+ * centred under it, and the whole name tapped.
+ */
+export function choiceRows(title: string, sub: string, act: () => void, extra: Partial<Button> = {}): Row[] {
+	const [, numeral, name] = /^(?:([IVX]+)\.\s+)?(.*)$/.exec(title)!;
+	// (a choice may reach a column into the margin each side, which saves it a line)
+	const lines = titleLines(name, COLS - 2);
+	const plain = buttonBlock([btn(title, act, { width: INNER, ...extra })]);
+	const form: Block | null = lines && {
+		h: titleH(lines, 1) + 1,
+		draw: (c) => {
+			const h = titleH(lines, 1);
+			stampTitle(c, c.y, lines, 1, c.ink('plain'));
+			const rw = Math.min(c.w - 4, Math.max(20, Math.max(...lines.map((t) => t.w)) + 8)), x = c.x + Math.floor((c.w - rw) / 2), mid = rw >> 1;
+			for (let i = 0; i < rw; i++) { const d = Math.abs(i - mid); c.g.set(x + i, c.y + h, d === 0 ? '\u2666' : d % 4 === 2 ? '\u00b7' : d % 4 === 0 ? '\u2666' : '-', d === 0 ? 8 : 6); }
+			if (numeral) c.g.text(x + mid - Math.floor((numeral.length + 2) / 2), c.y + h, ` ${numeral} `, 8);
+			c.hit({ x: c.x, y: c.y, w: c.w, h: h + 1 }, act);
+		}
+	};
+	return [
+		form ? { ...plain, larger: [form] } : plain,
+		...wrap(sub, INNER).map((l): Row => ({
+			...row(txt(l, 'dim')),
+			beside: { h: 1, draw: (c) => c.g.text(c.x + Math.max(0, Math.floor((c.w - [...l].length) / 2)), c.y, l, c.ink('dim')) }
+		}))
+	];
+}
+
 /** The head of the home page: the logo, and the book's name lettered under it. Small screens get the logo at half size. */
 export function titleRow(word = 'Grimoire'): Row {
 	const L = logo();
@@ -1319,6 +1449,7 @@ function drawRow(g: Grid, r: Row, x0: number, y: number, width: number, h: numbe
 	// flourish each side, and the words below it stand on the page.
 	const book = isBook();
 	if (book && (r.cls === 'frame-top' || r.cls === 'frame-bot')) {
+		if (r.block) return r.block.draw(ctx);
 		const t = r.cls === 'frame-top' && r.segs[0] && !isButton(r.segs[0]) ? r.segs[0].t : '';
 		if (t) {
 			// A rubric, set at the left of the text like a heading in a book, a flourish after it.
@@ -1409,44 +1540,103 @@ export function paginate(rows: Row[], avail: number, leaves = false): { from: nu
 	return pages;
 }
 
+/** The pages of a screen `high` lines tall: whole if it fits (or lies on two leaves), else with room for the page-turns. */
+function pagesFor(rows: Row[], high: number, top: number, foot: number, leaves: boolean): { pages: { from: number; to: number }[]; turns: boolean } {
+	const total = rows.reduce((a, r) => a + lineH(r), 0);
+	const pages = paginate(rows, high - top, leaves);
+	if (total <= high - top && pages.length <= 2) return { pages, turns: false };
+	return { pages: paginate(rows, high - top - 3 - foot, leaves), turns: true };
+}
+
+/**
+ * Letter a leaf of the book's titles as large as it will bear without costing a turn of the page: no more
+ * pages than it had, nothing moved to a later page, and a lettered page kept clear of the rule at its foot.
+ * The titles of a page are lettered together, so they match; if they will not all go, the first of them
+ * alone, else the rest. The screen's first title is then made larger still if there is room for that.
+ */
+export function enlarge(rows: Row[], high: number, leaves = false): Row[] {
+	const titles = rows.flatMap((r, i) => (r.larger?.length ? [i] : []));
+	if (!titles.length) return rows;
+	// (the book's writing starts a line down and stands two clear of the foot: see drawLayer)
+	const lay = (rs: Row[]) => {
+		const { pages, turns } = pagesFor(rs, high, 1, 2, leaves);
+		const of: number[] = [];
+		pages.forEach((p, k) => { for (let i = p.from; i < p.to; i++) of[i] = k; });
+		return { pages, of, room: turns ? high - 6 : high - 3 };
+	};
+	const base = lay(rows);
+	const take = (rs: Row[], which: number[], size: (forms: Block[]) => Block): Row[] => {
+		const out = [...rs];
+		for (const i of which) {
+			out[i] = { ...out[i], block: size(rows[i].larger!) };
+			for (let j = i + 1; j < out.length && rows[j].beside; j++) out[j] = { ...out[j], block: rows[j].beside };
+		}
+		return out;
+	};
+	const holds = (rs: Row[], which: number[]) => {
+		const t = lay(rs);
+		if (t.pages.length > base.pages.length || base.of.some((k, i) => k !== undefined && t.of[i] > k)) return false;
+		return which.every((i) => {
+			const p = t.pages[t.of[i]];
+			let used = (p.from > 0 ? keepH(rs) : 0) + (inFrame(rs[p.from]) ? 1 : 0);
+			for (let j = p.from; j < p.to; j++) used += lineH(rs[j]);
+			return used <= t.room;
+		});
+	};
+	let out = rows;
+	base.pages.forEach((_, k) => {
+		const on = titles.filter((i) => base.of[i] === k);
+		for (const which of [on, on.slice(0, 1), on.slice(1)]) {
+			if (!which.length) continue;
+			const next = take(out, which, (f) => f[f.length - 1]);
+			if (holds(next, which)) { out = next; break; }
+		}
+	});
+	const first = titles[0];
+	if (out[first] !== rows[first] && rows[first].larger!.length > 1) {
+		const next = take(out, [first], (f) => f[0]);
+		if (holds(next, [first])) out = next;
+	}
+	return out;
+}
+
 function drawLayer(g: Grid, key: unknown, ink: (t: Tone | undefined) => number, sheet = false) {
 	const L = layers.get(key)!;
-	const total = L.rows.reduce((a, r) => a + lineH(r), 0);
+	const rows = L.shown ?? L.rows;
 	const barH = 3;
 	// On a leaf of the book the writing starts a line down, under the gold rule round the text.
 	const top = isBook() && !sheet ? 1 : 0;
 	// ...and its page-turns stand clear of the rule at the foot.
 	const foot = isBook() && !sheet ? 2 : 0;
 	const half = sheet ? 0 : spreadOf(g, L.width);
-	let pages = paginate(L.rows, g.rows - top, !!half);
-	if (total > g.rows - top || pages.length > 2) pages = paginate(L.rows, g.rows - top - barH - foot, !!half);
+	const { pages } = pagesFor(rows, g.rows, top, foot, !!half);
 	L.page = Math.max(0, Math.min(L.page, pages.length - 1));
-	if (half) return drawSpread(g, key, L, pages, half, top, foot, ink);
+	if (half) return drawSpread(g, key, L, rows, pages, half, top, foot, ink);
 	const x0 = Math.max(0, Math.floor((g.cols - L.width) / 2));
-	let y = top + (sheet ? 0 : illumPad(g, L.rows));
+	let y = top + (sheet ? 0 : illumPad(g, rows));
 	const p = pages[L.page];
 	if (sheet) {
 		let h = 0;
-		for (let i = p.from; i < p.to; i++) h += lineH(L.rows[i]);
-		if (p.from > 0) h += keepH(L.rows);
+		for (let i = p.from; i < p.to; i++) h += lineH(rows[i]);
+		if (p.from > 0) h += keepH(rows);
 		g.fill({ x: Math.max(0, x0 - 1), y: 0, w: Math.min(g.cols, L.width + 2), h: Math.min(g.rows, h + 2) }, ' ', 4, 0);
 		if (pages.length > 1) g.fill({ x: 0, y: g.rows - barH, w: g.cols, h: barH }, ' ', 4, 0);
 	}
-	if (p.from > 0 && keepH(L.rows)) { drawRow(g, L.rows[0], x0, y, L.width, keepH(L.rows), ink); y += keepH(L.rows); }
+	if (p.from > 0 && keepH(rows)) { drawRow(g, rows[0], x0, y, L.width, keepH(rows), ink); y += keepH(rows); }
 	// A panel carried over from the page before: its rule again, its title marked as continued.
-	if (inFrame(L.rows[p.from])) {
+	if (inFrame(rows[p.from])) {
 		let k = p.from;
-		while (k > 0 && L.rows[k].cls !== 'frame-top') k--;
-		const t = L.rows[k].segs[0] && !isButton(L.rows[k].segs[0]) ? (L.rows[k].segs[0] as Text).t : '';
+		while (k > 0 && rows[k].cls !== 'frame-top') k--;
+		const t = rows[k].segs[0] && !isButton(rows[k].segs[0]) ? (rows[k].segs[0] as Text).t : '';
 		drawRow(g, { segs: [txt(t ? t + ' (cont.)' : '')], cls: 'frame-top' }, x0, y++, L.width, 1, ink);
 	}
 	for (let i = p.from; i < p.to; i++) {
-		const h = lineH(L.rows[i]);
-		if (pages.length === 1 && !sheet) y = pinned(L.rows[i], y, g.rows - foot);
-		drawRow(g, L.rows[i], x0, y, L.width, h, ink);
+		const h = lineH(rows[i]);
+		if (pages.length === 1 && !sheet) y = pinned(rows[i], y, g.rows - foot);
+		drawRow(g, rows[i], x0, y, L.width, h, ink);
 		y += h;
 	}
-	if (inFrame(L.rows[p.to - 1])) drawRow(g, { segs: [], cls: 'frame-bot' }, x0, y, L.width, 1, ink);
+	if (inFrame(rows[p.to - 1])) drawRow(g, { segs: [], cls: 'frame-bot' }, x0, y, L.width, 1, ink);
 	if (pages.length > 1) {
 		const by = g.rows - barH - foot;
 		const w = Math.min(g.cols, Math.max(L.width, 30));
@@ -1476,7 +1666,7 @@ function illumPad(g: Grid, rows: Row[]): number {
  * page-turns at the foot of each; a short page on the left-hand leaf, so the writing never jumps
  * from one leaf to the other as a page grows or shrinks.
  */
-function drawSpread(g: Grid, key: unknown, L: Layer, pages: { from: number; to: number }[], half: number, top: number, foot: number, ink: (t: Tone | undefined) => number) {
+function drawSpread(g: Grid, key: unknown, L: Layer, rows: Row[], pages: { from: number; to: number }[], half: number, top: number, foot: number, ink: (t: Tone | undefined) => number) {
 	const multi = pages.length > 1;
 	// Two pages are the two leaves at once: no page-turns, and each leaf's foot row stays at its foot.
 	const turns = pages.length > 2;
@@ -1486,15 +1676,15 @@ function drawSpread(g: Grid, key: unknown, L: Layer, pages: { from: number; to: 
 		if (!p) continue;
 		const x0 = leafText({ x: left ? 0 : half, w: left ? half : g.cols - half, mirror: left }, L.width);
 		let y = top;
-		if (p.from > 0 && keepH(L.rows)) { drawRow(g, L.rows[0], x0, y, L.width, keepH(L.rows), ink); y += keepH(L.rows); }
-		if (inFrame(L.rows[p.from])) {
+		if (p.from > 0 && keepH(rows)) { drawRow(g, rows[0], x0, y, L.width, keepH(rows), ink); y += keepH(rows); }
+		if (inFrame(rows[p.from])) {
 			let k = p.from;
-			while (k > 0 && L.rows[k].cls !== 'frame-top') k--;
-			const t = L.rows[k].segs[0] && !isButton(L.rows[k].segs[0]) ? (L.rows[k].segs[0] as Text).t : '';
+			while (k > 0 && rows[k].cls !== 'frame-top') k--;
+			const t = rows[k].segs[0] && !isButton(rows[k].segs[0]) ? (rows[k].segs[0] as Text).t : '';
 			drawRow(g, { segs: [txt(t ? t + ' (cont.)' : '')], cls: 'frame-top' }, x0, y++, L.width, 1, ink);
 		}
-		for (let i = p.from; i < p.to; i++) { const h = lineH(L.rows[i]); if (!turns) y = pinned(L.rows[i], y, g.rows - foot); drawRow(g, L.rows[i], x0, y, L.width, h, ink); y += h; }
-		if (inFrame(L.rows[p.to - 1])) drawRow(g, { segs: [], cls: 'frame-bot' }, x0, y, L.width, 1, ink);
+		for (let i = p.from; i < p.to; i++) { const h = lineH(rows[i]); if (!turns) y = pinned(rows[i], y, g.rows - foot); drawRow(g, rows[i], x0, y, L.width, h, ink); y += h; }
+		if (inFrame(rows[p.to - 1])) drawRow(g, { segs: [], cls: 'frame-bot' }, x0, y, L.width, 1, ink);
 	}
 	pagesOf.set(key, pages.length);
 	if (!turns) return;
@@ -2129,26 +2319,28 @@ function frame(g: Grid) {
 	g.clear(4, 0);
 	const top = [...order].reverse().map((k) => layers.get(k)).find((L) => L && L.rows.length);
 	pageIllum = top?.rows.find((r) => r.cls?.startsWith('illum-'))?.cls?.slice(6) ?? '';
+	if (top) top.shown = isBook() ? enlarge(top.rows, g.rows, !!spreadOf(g, top.width)) : top.rows;
 	if (top) {
+		const rows = top.shown!;
 		// How much of the screen the page shown takes, and what its page-turns keep at the foot: the
 		// book's margins draw their pictures only where nothing is written.
-		const off = isBook() ? 1 : 0, total = top.rows.reduce((k, r) => k + lineH(r), 0);
-		const pin = footH(top.rows);
-		let used = Math.min(g.rows, total - pin + off + illumPad(g, top.rows)), reserve = pin ? pin + (isBook() ? 2 : 0) : 0;
+		const off = isBook() ? 1 : 0, total = rows.reduce((k, r) => k + lineH(r), 0);
+		const pin = footH(rows);
+		let used = Math.min(g.rows, total - pin + off + illumPad(g, rows)), reserve = pin ? pin + (isBook() ? 2 : 0) : 0;
 		if (total > g.rows - off) {
-			const pages = paginate(top.rows, g.rows - off - 3 - (isBook() ? 2 : 0));
+			const pages = paginate(rows, g.rows - off - 3 - (isBook() ? 2 : 0));
 			const p = pages[Math.max(0, Math.min(top.page, pages.length - 1))];
-			used = off + (inFrame(top.rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(top.rows) : 0);
-			for (let i = p.from; i < p.to; i++) used += lineH(top.rows[i]);
+			used = off + (inFrame(rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(rows) : 0);
+			for (let i = p.from; i < p.to; i++) used += lineH(rows[i]);
 			reserve = 3 + (isBook() ? 2 : 0);
 		}
 		const half = spreadOf(g, top.width);
 		if (half) {
 			// The book open: a long page runs on from the left leaf to the right; a short one is written on
 			// the left, and the right faces it with its pictures alone.
-			const pages = total > g.rows - off ? paginate(top.rows, g.rows - off - 5) : null;
+			const pages = total > g.rows - off ? paginate(rows, g.rows - off - 5) : null;
 			const pl = pages ? Math.max(0, Math.min(top.page, pages.length - 1)) & ~1 : 0;
-			const usedOf = (p?: { from: number; to: number }) => { if (!p) return 0; let u = off + (inFrame(top.rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(top.rows) : 0); for (let i = p.from; i < p.to; i++) u += lineH(top.rows[i]); return u; };
+			const usedOf = (p?: { from: number; to: number }) => { if (!p) return 0; let u = off + (inFrame(rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(rows) : 0); for (let i = p.from; i < p.to; i++) u += lineH(rows[i]); return u; };
 			const r = pages ? 5 : 0;
 			ground(g, top.width, used, reserve, top.sig, [
 				{ x: 0, w: half, mirror: true, used: pages ? usedOf(pages[pl]) : used, reserve: pages ? r : reserve, seed: top.sig + '<' },

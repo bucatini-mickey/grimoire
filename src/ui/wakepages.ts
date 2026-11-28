@@ -11,7 +11,7 @@
  * (folio: the vines, the roundel). Handed over on the Storyteller's own phone, the pages come between
  * a page naming who takes the phone and one asking for it back (main.ts).
  */
-import { COLS, blank, btn, center, centredButtons, endPanel, hasPortrait, letteredRow, miniature, nameLines, namePlate, namePlates, roleEntry, rubric, starRow, pad, row, txt, wrap } from './ascii.ts';
+import { COLS, blank, btn, center, centredButtons, endPanel, hasPortrait, headingRow, letteredRow, miniature, nameLines, namePlate, namePlates, roleEntry, rubric, starRow, pad, row, txt, wrap } from './ascii.ts';
 import type { Announcement } from '../net/protocol.ts';
 import type { Button, Row, Tone } from './ascii.ts';
 import { ALL_CHARACTERS } from '../core/index.ts';
@@ -45,8 +45,9 @@ export interface PageHandlers {
 	 */
 	recall?: () => void;
 	/**
-	 * Their own phone in the village (wakeflow.ts): every page after the first has a Back to the page they came
-	 * from, and a confirmed choice is shown as it was made, with Next in place of Confirm.
+	 * A phone in the player's hand (their own in the village, wakeflow.ts, or the Storyteller's passed to them):
+	 * every page after the first has a Back to the page they came from, and a confirmed choice is shown as it
+	 * was made, with Next in place of Confirm.
 	 */
 	trail?: { back: (() => void) | null; made: boolean };
 }
@@ -60,7 +61,7 @@ export const note = (text: string): Row[] => wrap(text, BLOCK - 2).map((l) => li
 export const cardButtons = (buttons: Button[]): Row[] => centredButtons(buttons, CARD_COLS);
 
 /** A heading, in red. */
-const heading = (title: string): Row => line(title, 'rubric');
+const heading = (title: string): Row => headingRow(line(title, 'rubric'), title);
 /** A paragraph. */
 const para = (text: string, tone?: Tone): Row[] => wrap(text, BLOCK - 2).map((l) => line(l, tone));
 
@@ -91,7 +92,8 @@ export function sectionRows(sections: Section[], role?: string): Row[] {
 			const arch = miniature(role, sideOf(role), CARD_COLS);
 			if (plate) { rows.push(...(arch ? [arch] : [blank()]), row(txt(center('You are ' + l.slice(0, l.length - name.length).trim(), CARD_COLS), 'dim')), plate, blank()); continue; }
 		}
-		if (s.title) rows.push(heading(s.title));
+		// (a section's heading stays small, so that what the player is told is the larger thing)
+		if (s.title) rows.push(line(s.title, 'rubric'));
 		// Characters named here are shown with their portrait where one is drawn (the page has room to scroll).
 		if (s.roles?.length === s.lines.length && s.roles.some((r) => hasPortrait(r))) {
 			s.roles.forEach((r, i) => rows.push(roleEntry(r, s.lines[i], sideOf(r), teamName(r), IND)));
@@ -166,13 +168,15 @@ export function recallIndexRows(who: string, role: string | undefined, lines: Re
 }
 
 /** After them: the great star, "hand the phone back to the Storyteller", and the Storyteller's button. */
-export function handBackRows(holding: () => void): Row[] {
+export function handBackRows(holding: () => void, back: (() => void) | null = null): Row[] {
 	return [
 		illumined(), starRow(), blank(),
 		mid('Close your eyes, and hand the phone back to the', 'dim'),
 		namePlate('Storyteller') ?? mid('Storyteller', 'gold'),
 		blank(),
-		...cardButtons([btn('Storyteller: holding the phone', holding, { style: 'primary' })])
+		...cardButtons([btn('Storyteller: holding the phone', holding, { style: 'primary' })]),
+		// (for the player who tapped on too soon, before the phone leaves their hand)
+		...(back ? cardButtons([btn('Back to my pages', back, { style: 'quiet' })]) : [])
 	];
 }
 
@@ -244,7 +248,7 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 				style: picks.includes(id) ? 'on' : undefined, disabled: made && !picks.includes(id)
 			}));
 			rows.push(...centredButtons(seats, CARD_COLS, 2));
-			if (made) rows.push(blank(), ...para('Confirmed and sent. It cannot be changed here.', 'dim'));
+			if (made) rows.push(blank(), ...para(h.ending === 'hand-back' ? 'Confirmed. It cannot be changed here.' : 'Confirmed and sent. It cannot be changed here.', 'dim'));
 			const foot = h.recall ? cardButtons([btn('Back to my pages', h.recall, { style: 'primary' })])
 				: made ? onward('pick')
 				: cardButtons([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
