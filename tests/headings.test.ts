@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { choiceGap, choiceRows, enlarge, headingGap, navRow, paginate, paneled, row, rubric, txt } from '../src/ui/ascii.ts';
-import { headingForm } from '../src/ui/ascii.ts';
+import { headingForm, mainRubric } from '../src/ui/ascii.ts';
+import { Grid } from '../src/term/pterm.ts';
 import type { Row } from '../src/ui/ascii.ts';
 
 const height = (r: Row) => (r.block ? r.block.h : r.segs.some((s) => 'act' in s) ? 3 : 1);
@@ -49,6 +50,36 @@ test('the spaces between choices open only once the titles are lettered and ther
 		const shown = enlarge(screen, high);
 		if (opened(shown)) assert.equal(lettered(shown, screen), 4, `height ${high}`);
 	}
+});
+
+test('a page’s own heading is written double size in the same height; the others are not', () => {
+	const big = (r: Row) => {
+		const g = new Grid();
+		g.resize(60, 12);
+		r.larger!.draw({ g, x: 0, y: 0, w: 52, ink: () => 4, hit: () => {} });
+		return g.cells.filter((c) => c.big).map((c) => c.ch).join('');
+	};
+	const [main] = paneled([mainRubric('For the Storyteller'), row(txt('words'))]);
+	const [other] = paneled([rubric('For the Storyteller'), row(txt('words'))]);
+	assert.equal(big(main).replace(/ /g, ''), 'ortheStoryteller');
+	assert.equal(big(other), '');
+	assert.equal(main.larger!.h, other.larger!.h);
+});
+
+test('a page’s own heading with no room for its initial is still written double size where two lines will go', () => {
+	const screen = paneled([navRow('Play', () => {}), mainRubric('For the Storyteller'), headingGap(),
+		...choiceRows('I. The Grimoire', 'One phone, in person.', () => {}), choiceGap(),
+		...choiceRows('II. Phones at the table', 'In person.', () => {}), choiceGap(),
+		...choiceRows('III. The village', 'Online.', () => {})]);
+	const head = screen.findIndex((r) => r.main || r.compact);
+	let compact = 0;
+	for (let high = 24; high <= 120; high++) {
+		const shown = enlarge(screen, high);
+		if (shown[head].block === screen[head].compact) compact++;
+		const before = pageOf(screen, high), after = pageOf(shown, high);
+		before.forEach((page, i) => assert.ok(after[i] <= page, `height ${high}, line ${i}`));
+	}
+	assert.ok(compact > 0, 'some height of screen takes the short form');
 });
 
 test('the titles the book uses can all be illuminated; one that will not go is left plain', () => {

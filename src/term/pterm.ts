@@ -59,6 +59,8 @@ export interface Cell {
 	wide?: boolean;
 	/** The glyph is drawn bold (an initial, a heading's first letter); set with Grid.bold, cleared by the next set. */
 	bold?: boolean;
+	/** The glyph is drawn twice the size, over this cell, the next and the two below (see Grid.big). */
+	big?: boolean;
 }
 
 export interface Rect {
@@ -93,7 +95,7 @@ export class Grid {
 	}
 
 	clear(fg = 4, bg = 0) {
-		for (const c of this.cells) { c.ch = ' '; c.fg = fg; c.bg = bg; c.wide = false; c.bold = false; }
+		for (const c of this.cells) { c.ch = ' '; c.fg = fg; c.bg = bg; c.wide = false; c.bold = false; c.big = false; }
 		this.hits = [];
 	}
 
@@ -103,10 +105,11 @@ export class Grid {
 		const c = this.cells[i];
 		// Writing into either half of a wide glyph splits it back into two ordinary cells.
 		if (c.wide && x + 1 < this.cols) { c.wide = false; this.cells[i + 1].ch = ' '; }
-		if (x > 0 && this.cells[i - 1].wide) { this.cells[i - 1].wide = false; }
+		if (x > 0 && this.cells[i - 1].wide) { this.cells[i - 1].wide = false; this.cells[i - 1].big = false; }
 		c.ch = ch;
 		c.fg = fg;
 		c.bold = false;
+		c.big = false;
 		if (bg !== undefined) c.bg = bg;
 	}
 
@@ -122,6 +125,17 @@ export class Grid {
 		this.set(x, y, ch, fg, bg);
 		this.set(x + 1, y, '', fg, bg);
 		this.cells[y * this.cols + x].wide = true;
+	}
+
+	/**
+	 * A glyph drawn twice the size (a page's own heading), as a terminal's double-height line: it takes two
+	 * cells across and two down. Where those do not fit on the grid it is drawn the usual size.
+	 */
+	big(x: number, y: number, ch: string, fg: number, bg?: number) {
+		if (x < 0 || y < 0 || x + 1 >= this.cols || y + 1 >= this.rows) { this.set(x, y, ch, fg, bg); return; }
+		for (const [i, j] of [[0, 1], [1, 1]]) this.set(x + i, y + j, ' ', fg, bg);
+		this.setWide(x, y, ch, fg, bg);
+		this.cells[y * this.cols + x].big = true;
 	}
 
 	get(x: number, y: number): Cell | undefined {
@@ -257,6 +271,9 @@ export class Term extends Grid {
 			// (a bold glyph keeps to its cell, so the row stays on the grid)
 			+ '.pt-row b{display:inline-block;width:var(--pt-cw);height:100%;text-align:center;font-weight:900;vertical-align:top}'
 			+ '.pt-row i.w{width:calc(2 * var(--pt-cw))}'
+			// (a double-size glyph: one cell's worth scaled up from its top left corner, out over the line below)
+			+ '.pt-row i.d{width:calc(2 * var(--pt-cw));overflow:visible;text-align:left}'
+			+ '.pt-row i.d u{display:inline-block;width:var(--pt-cw);text-align:center;text-decoration:none;font-weight:700;transform:scale(2);transform-origin:0 0}'
 			// (a few glyphs wider than a cell, the far face's Korean mouths and its laugh, spill evenly into the
 			// blank cells beside them rather than being cut)
 			+ '.pt-row i.s{display:inline-flex;justify-content:center;overflow:visible;white-space:nowrap}'
@@ -433,7 +450,8 @@ export class Term extends Grid {
 					out.push(`<span style="color:${p[c.fg] ?? p[4]};background:${c.bg === CLEAR ? 'transparent' : p[c.bg] ?? p[0]}">`);
 					cur = key;
 				}
-				if (c.wide) { out.push(/[^\x00-\x7e]/.test(c.ch) ? `<i class="w f">${esc(c.ch)}\uFE0E</i>` : `<i class="w">${esc(c.ch)}</i>`); x++; }
+				if (c.big) { out.push(`<i class="d"><u>${esc(c.ch)}</u></i>`); x++; }
+				else if (c.wide) { out.push(/[^\x00-\x7e]/.test(c.ch) ? `<i class="w f">${esc(c.ch)}\uFE0E</i>` : `<i class="w">${esc(c.ch)}</i>`); x++; }
 				// Half blocks are painted as two exact halves of colour, so pixel pictures have no seams.
 				else if (c.ch === '▀' || c.ch === '▄') {
 					const bgc = c.bg === CLEAR ? 'transparent' : p[c.bg] ?? p[0];

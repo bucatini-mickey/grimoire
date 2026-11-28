@@ -17,7 +17,7 @@
  */
 import * as G from '../core/index.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
-import { leafBreak, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, footButtons, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip, choiceRows, choiceGap, headingGap, headingRow } from './ascii.ts';
+import { leafBreak, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, footButtons, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
 import { CREDITS, HOW_TO_PLAY, INTERACTIONS, TIPS } from '../core/codex.ts';
 import type { CodexPage } from '../core/codex.ts';
 import { THEMES, bookKey, themeOf } from './theme.ts';
@@ -837,7 +837,7 @@ function resumeRows(busy: boolean): Row[] {
 
 /** Play: the Storyteller's leaf and the players'. */
 function contentsRows(rows: Row[], toLeaf: (l: typeof ui.leaf) => () => void): Row[] {
-	rows.push(rubric('Play'), headingGap());
+	rows.push(mainRubric('Play'), headingGap());
 	rows.push(...choiceRows('For the Storyteller', 'Run a game: on your one phone, with every player\u2019s phone, or in the village online.', toLeaf('st')), choiceGap());
 	rows.push(...choiceRows('For the players', 'Join the Storyteller\u2019s game, or walk the village.', toLeaf('players'), 1));
 	return rows;
@@ -889,7 +889,7 @@ function codexRows(home: () => void): Row[] {
 		return rows;
 	}
 	if (cx.page === 'list') {
-		const rows: Row[] = [navRow('Codex', to('index')), rubric('The characters')];
+		const rows: Row[] = [navRow('Codex', to('index')), mainRubric('The characters')];
 		rows.push(...buttonRows(scripts.map((s) => btn(s.name, to('list', { script: s.id }), { style: s.id === sc.id ? 'on' : 'quiet' }))));
 		const TEAMS: [string, string][] = [['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider'], ['Minions', 'minion'], ['Demons', 'demon'], ['Travellers', 'traveller'], ['Fabled', 'fabled']];
 		for (const [label, team] of TEAMS) {
@@ -902,7 +902,7 @@ function codexRows(home: () => void): Row[] {
 		return rows;
 	}
 	return [
-		navRow('Back', home), rubric('The Codex'),
+		navRow('Back', home), mainRubric('The Codex'),
 		...prose('The book’s own guide: for a newcomer, and for anyone checking a rule.', 'dim'), blank(),
 		...choiceRows(HOW_TO_PLAY.title, 'The two sides, the night and the day, nominations and votes: the game in a few minutes.', to('how'), 0, { style: 'primary' }), choiceGap(),
 		...choiceRows('The characters', 'Every character of each script: what they do, their portrait, and first thoughts on playing them.', to('list'), 1), choiceGap(),
@@ -912,7 +912,7 @@ function codexRows(home: () => void): Row[] {
 
 /** A page of the codex: its headings in red, its paragraphs plain. */
 function codexPage(p: CodexPage, back: () => void, backLabel = 'Codex'): Row[] {
-	const rows: Row[] = [navRow(backLabel, back), rubric(p.title)];
+	const rows: Row[] = [navRow(backLabel, back), mainRubric(p.title)];
 	for (const l of p.lines) {
 		if (l.startsWith('## ')) rows.push(blank(), headingRow(row(txt(l.slice(3), 'rubric', 'heading')), l.slice(3)));
 		else rows.push(...prose(l));
@@ -923,7 +923,7 @@ function codexPage(p: CodexPage, back: () => void, backLabel = 'Codex'): Row[] {
 
 /** The Storyteller's leaf: the three ways to run a game (a game going asks before it is ended). */
 function storytellerLeaf(busy: boolean, back: () => void): Row[] {
-	const rows: Row[] = [navRow('Play', back), rubric('For the Storyteller'), headingGap()];
+	const rows: Row[] = [navRow('Play', back), mainRubric('For the Storyteller'), headingGap()];
 	if (busy) rows.push(...prose('A game is going: starting another ends it. (End it here, or pick it up from the contents.)', 'dim'),
 		buttonBlock([btn(ui.confirm === 'end' ? 'Sure? End it' : 'End the game going', () => { if (ui.confirm === 'end') endSaved(); else { ui.confirm = 'end'; render(); } }, { style: 'danger' })]), blank());
 	const mode = (key: typeof ui.confirm, title: string, sub: string, start: () => void) => {
@@ -946,7 +946,7 @@ function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 
 /** The players' leaf: join a game (or rejoin the last one), or walk the village alone. */
 function playersLeaf(back: () => void): Row[] {
-	const rows: Row[] = [navRow('Play', back), rubric('For the players'), headingGap()];
+	const rows: Row[] = [navRow('Play', back), mainRubric('For the players'), headingGap()];
 	const mine = (() => { try { return { room: localStorage.getItem('grimoire.room') ?? '', name: localStorage.getItem('grimoire.name') ?? '' }; } catch { return { room: '', name: '' }; } })();
 	if (mine.room && mine.name) rows.push(buttonBlock([btn('Rejoin room ' + mine.room, () => go('#join=' + mine.room), { style: 'primary', width: INNER })]), ...prose('as ' + mine.name, 'dim'), blank());
 	rows.push(...choiceRows('Join a game', 'Type the four letters the Storyteller gives you.', () => go('#join'), 0, { style: mine.room ? undefined : 'primary' }), choiceGap());

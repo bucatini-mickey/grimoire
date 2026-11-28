@@ -67,8 +67,12 @@ export interface Row {
 	title?: string;
 	/** A row that draws itself (the seating circle, a field, a picture). */
 	block?: Block;
+	/** Set on the heading of a page itself (see mainRubric). */
+	main?: boolean;
 	/** A title's illuminated form: in the book, taken where the page has room (see enlarge). */
 	larger?: Block;
+	/** A page's own heading with no initial, double size on two lines: taken where the illuminated form will not go. */
+	compact?: Block;
 	/** A wider form of a space, taken where the page still has room once its titles are illuminated (see enlarge). */
 	spare?: Block;
 }
@@ -210,10 +214,17 @@ export function rubric(title: string, width = COLS): Row {
 	return { ...row(txt('─'.repeat(left) + '§', 'dim'), txt(inner, 'rubric'), txt('§' + '─'.repeat(right), 'dim')), title };
 }
 
+/** The heading of a page itself: where the page is illuminated, lettered larger than anything under it. */
+export const mainRubric = (title: string): Row => ({ ...rubric(title), main: true });
+
 /** The top of a frame: `+-= Title =---+`, drawn by paint (class frame-top). */
-export function frameTop(title: string, width = COLS): Row[] {
+export function frameTop(title: string, width = COLS, main = false): Row[] {
 	// (illuminated, it starts where the writing under it does, two columns in)
-	return [{ segs: [txt(title)], cls: 'frame-top', larger: headingForm(title, 2, width) }];
+	const larger = (main ? headingForm(title, 2, width, 2) : undefined) ?? headingForm(title, 2, width);
+	const compact: Block | undefined = main && 2 + [...title].length * 2 <= width
+		? { h: 2, draw: (c) => [...title].forEach((ch, i) => c.g.big(c.x + 2 + i * 2, c.y, ch, c.ink('rubric'))) }
+		: undefined;
+	return [{ segs: [txt(title)], cls: 'frame-top', larger, compact }];
 }
 
 /** The foot of a frame. */
@@ -244,11 +255,11 @@ export function paneled(rows: Row[], width = COLS): Row[] {
 		while (body.length && isBlank(body[body.length - 1])) body.pop();
 		if (!body.length) {
 			// A heading with nothing under it: in the book, a heading like any other.
-			out.push(isBook() ? frameTop(title, width)[0] : opener!);
+			out.push(isBook() ? frameTop(title, width, opener!.main)[0] : opener!);
 			body = null;
 			return;
 		}
-		out.push(...frameTop(title, width));
+		out.push(...frameTop(title, width, opener?.main));
 		for (const r of body) {
 			const used = r.segs.reduce((a, g) => a + segWidth(g), 0);
 			out.push({ ...r, segs: [txt('  '), ...r.segs, txt(' '.repeat(Math.max(0, inner - used))), txt('  ')], cls: ['frame-mid', r.cls ?? ''].join(' ').trim() });
@@ -1242,23 +1253,29 @@ function boldText(g: Grid, x: number, y: number, text: string, ink: number) {
 }
 
 /**
- * A heading's illuminated form: a painted initial, the rest of the title in red beside its foot, and a
- * line-filler out to the margin. Starts `indent` columns in; undefined if the title will not go.
+ * A heading's illuminated form: a painted initial, the rest of the title in red beside it, and a
+ * line-filler out to the margin. Starts `indent` columns in; undefined if the title will not go. At
+ * `size` 2 (a page's own heading) the rest is written double size, in the same height.
  */
-export function headingForm(title: string, indent: number, width = COLS): Block | undefined {
+export function headingForm(title: string, indent: number, width = COLS, size: 1 | 2 = 1): Block | undefined {
 	const t = initialOf(title);
 	if (!t) return undefined;
-	const room = width - indent - t.w - 1;
+	const room = Math.floor((width - indent - t.w - 1) / size);
 	const lines = wrap(t.rest, room);
 	// (no word is broken to make it go)
-	if (lines.length > 3 || t.rest.split(' ').some((word) => [...word].length > room)) return undefined;
+	if (lines.length * size > INITIAL_H || lines.length > 3 || t.rest.split(' ').some((word) => [...word].length > room)) return undefined;
 	return {
 		h: INITIAL_H + 1,
 		draw: (c) => {
-			const x = c.x + indent, tx = x + t.w + 1, first = c.y + Math.floor((INITIAL_H - lines.length) / 2);
+			const x = c.x + indent, tx = x + t.w + 1, first = c.y + Math.floor((INITIAL_H - lines.length * size) / 2);
 			paintInitial(c.g, x, c.y, t.cap, 'blue');
-			lines.forEach((l, k) => boldText(c.g, tx, first + k, l, c.ink('rubric')));
-			lineFiller(c.g, tx + [...lines[lines.length - 1]].length + 1, c.x + c.w - 1, first + lines.length - 1);
+			lines.forEach((l, k) => {
+				if (size === 1) boldText(c.g, tx, first + k, l, c.ink('rubric'));
+				else [...l].forEach((ch, i) => c.g.big(tx + i * size, first + k * size, ch, c.ink('rubric')));
+			});
+			// (on the foot of the last line's letters; a stub of two or three would look a slip, so none)
+			const from = tx + [...lines[lines.length - 1]].length * size + 1, to = c.x + c.w - 1;
+			if (to - from >= 6) lineFiller(c.g, from, to, first + lines.length * size - 1);
 		}
 	};
 }
@@ -1550,7 +1567,8 @@ const ANIMALS = 11;
  * pages than it had, nothing moved to a later page, and room still left at the foot of a lettered page for
  * its animals. The titles of a page are lettered together, so they match; if they will not all go, the
  * first of them alone, else the rest. Where they all go and there is still room, the spaces between them
- * are opened too (see choiceGap).
+ * are opened too (see choiceGap). A page's own heading left plain is written double size without its
+ * initial if that will go, so it is never the smallest title on the leaf.
  */
 export function enlarge(rows: Row[], high: number, leaves = false): Row[] {
 	const titles = rows.flatMap((r, i) => (r.larger ? [i] : []));
@@ -1566,7 +1584,7 @@ export function enlarge(rows: Row[], high: number, leaves = false): Row[] {
 		return { pages, of, room: (turns ? high - 6 : high - 3) - keep };
 	};
 	const base = lay(rows);
-	const take = (rs: Row[], which: number[], form: 'larger' | 'spare' = 'larger'): Row[] => {
+	const take = (rs: Row[], which: number[], form: 'larger' | 'spare' | 'compact' = 'larger'): Row[] => {
 		const out = [...rs];
 		for (const i of which) out[i] = { ...out[i], block: rows[i][form] };
 		return out;
@@ -1589,8 +1607,13 @@ export function enlarge(rows: Row[], high: number, leaves = false): Row[] {
 			const next = take(out, which);
 			if (holds(next, which)) { out = next; break; }
 		}
+		for (const i of on) {
+			if (!rows[i].compact || out[i] !== rows[i]) continue;
+			const next = take(out, [i], 'compact');
+			if (holds(next, [i], keep ? 2 : 0)) out = next;
+		}
 		const between = gaps.filter((i) => base.of[i] === k);
-		if (between.length && on.every((i) => out[i] !== rows[i])) {
+		if (between.length && on.every((i) => out[i].block === rows[i].larger)) {
 			const next = take(out, between, 'spare');
 			// (the room kept for the animals is two lines more than the tallest stands: a space may have those)
 			if (holds(next, between, keep ? 2 : 0)) out = next;
