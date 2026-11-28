@@ -33,6 +33,7 @@ import { stScreenRows } from './stscreen.ts';
 import { voiceKey } from './cardvoice.ts';
 import type { CardVoice } from './cardvoice.ts';
 import * as H from '../net/history.ts';
+import { toKeep, toRestore, type Held, type NightKept, type SentPages } from '../net/nightheld.ts';
 import * as NB from '../net/notebook.ts';
 import { announce } from '../net/announce.ts';
 import { hostRoom, newRoomCode } from '../net/link.ts';
@@ -115,6 +116,8 @@ interface Saved {
 	history?: H.History;
 	/** What each player has written in their notebook and asked of the Storyteller, by seat (notebook.ts). The Storyteller's eyes only. */
 	notebooks?: Record<number, NB.StoredNotebook>;
+	/** The night step in hand: the pages out on a player's phone, and a choice of theirs still to be finished (net/nightheld.ts). Neither is lost to a reload. */
+	night?: NightKept;
 }
 
 function freshFlow(settings: Settings): Flow {
@@ -128,7 +131,7 @@ function load(): Saved {
 			const s = JSON.parse(raw) as Saved;
 			G.replay(s.events); // throws if the log is unreadable
 			const settings = { ...DEFAULT_SETTINGS, ...s.settings };
-			return { events: s.events, marks: s.marks ?? [], settings, flow: { ...freshFlow(settings), ...s.flow }, net: s.net, log: s.log, history: H.reviveHistory(s.history), notebooks: s.notebooks };
+			return { events: s.events, marks: s.marks ?? [], settings, flow: { ...freshFlow(settings), ...s.flow }, net: s.net, log: s.log, history: H.reviveHistory(s.history), notebooks: s.notebooks, night: s.night };
 		}
 	} catch {
 		/* fall through to a fresh game */
@@ -211,9 +214,9 @@ const ui = {
 	showQr: false,
 	copied: false,
 	/** A wake sent to a player's phone and not yet finished: kept as sent, to send again if their phone drops. */
-	remote: null as null | { wakeId: string; seat: SeatId; answered: boolean; send: string; wake: V.Wake },
+	remote: null as null | SentPages,
 	/** A player has chosen, or read their pages, and the Storyteller has still to finish that step: its wake id, and whom they chose. */
-	held: null as null | { wakeId: string; picks: SeatId[] },
+	held: null as null | Held,
 	/**
 	 * The village: the pages a player has open, as their phone shows them (stview.ts), until they press Done, the
 	 * pages are taken back, the next wake is sent or the night ends. Never saved.
@@ -2262,7 +2265,7 @@ function showRows(): Row[] {
 			else { sh.picks.push(id); if (sh.picks.length > (w.pick?.count ?? 1)) sh.picks.shift(); }
 			render();
 		},
-		confirm: () => { if (w.seat !== null) H.recordChoice((saved.history ??= {}), w.seat, w.id, sh.picks); sh.page = nextPage(w, 'pick'); noteShown(w, sh.page); render(); },
+		confirm: () => { if (w.seat !== null) H.recordChoice((saved.history ??= {}), w.seat, w.id, sh.picks); hold(step, sh.picks); sh.page = nextPage(w, 'pick'); noteShown(w, sh.page); render(); },
 		finish: finishShow,
 		ending: 'hand-back',
 		name,
@@ -3764,7 +3767,38 @@ const cardRoot = document.createElement('div');
 /** Talking in the lobby: everyone in the room hears everyone, until the game begins. */
 const lobbyVoice = new LobbyVoice(() => link?.peer ?? null, () => render());
 
+/** The wake id of the night step in hand, or null by day, at dawn and outside a game. */
+function stepInHand(): string | null {
+	const step = state.phase.kind === 'night' ? G.nextStep(state) : null;
+	return step ? wakeIdOf(step) : null;
+}
+
+/** Write down what a reload must not forget about the step in hand, when it has changed. */
+function keepNight() {
+	const now = toKeep(stepInHand(), { remote: ui.remote, held: ui.held, picks: ui.picks, info: ui.draftInfo, override: ui.draftOverride, asking: !!ui.decision });
+	if (now?.held) ui.held = now.held;
+	if (JSON.stringify(now) === JSON.stringify(saved.night)) return;
+	saved.night = now;
+	save();
+}
+
+/** After a reload: the pages still out on a phone, and the player's choice still waiting, as they were. */
+function restoreNight() {
+	const { sent, held } = toRestore(stepInHand(), saved.night);
+	if (sent) {
+		ui.remote = sent;
+		// (and the Storyteller can look at their screen again: their next page turn brings it up to date)
+		if (saved.net?.village) ui.shown = SV.sent(null, sent.seat, sent.wake, sent.send);
+	}
+	if (!held) return;
+	ui.held = held;
+	ui.picks = [...held.picks];
+	ui.draftInfo = held.info ?? null;
+	ui.draftOverride = !!held.override;
+}
+
 function render() {
+	keepNight();
 	if (lobbyVoice.voice) {
 		if (state.phase.kind !== 'setup' || !link) lobbyVoice.stop();
 		else lobbyVoice.setPeers([...phones.keys()]);
@@ -3855,12 +3889,14 @@ if (villageDemo) {
 	render();
 } else if ((location.hash === '#host' && saved.net?.village) || location.hash === '#grimoire') {
 	syncFlow();
+	restoreNight();
 	render();
 	if (saved.net) startHosting(saved.net.room);
 	forwardOldRoom();
 } else {
 	ui.page = 'home';
 	if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+	restoreNight(); // (kept while the title page shows)
 	render();
 }
 
