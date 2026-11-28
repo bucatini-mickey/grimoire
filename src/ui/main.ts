@@ -17,7 +17,7 @@
  */
 import * as G from '../core/index.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
-import { leafBreak, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, footButtons, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip, choiceRows, headingRow } from './ascii.ts';
+import { leafBreak, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, footButtons, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip, choiceRows, choiceGap, headingGap, headingRow } from './ascii.ts';
 import { CREDITS, HOW_TO_PLAY, INTERACTIONS, TIPS } from '../core/codex.ts';
 import type { CodexPage } from '../core/codex.ts';
 import { THEMES, bookKey, themeOf } from './theme.ts';
@@ -837,9 +837,9 @@ function resumeRows(busy: boolean): Row[] {
 
 /** Play: the Storyteller's leaf and the players'. */
 function contentsRows(rows: Row[], toLeaf: (l: typeof ui.leaf) => () => void): Row[] {
-	rows.push(rubric('Play'));
-	rows.push(...choiceRows('For the Storyteller', 'Run a game: on your one phone, with every player\u2019s phone, or in the village online.', toLeaf('st')), blank());
-	rows.push(...choiceRows('For the players', 'Join the Storyteller\u2019s game, or walk the village.', toLeaf('players')));
+	rows.push(rubric('Play'), headingGap());
+	rows.push(...choiceRows('For the Storyteller', 'Run a game: on your one phone, with every player\u2019s phone, or in the village online.', toLeaf('st')), choiceGap());
+	rows.push(...choiceRows('For the players', 'Join the Storyteller\u2019s game, or walk the village.', toLeaf('players'), 1));
 	return rows;
 }
 
@@ -904,9 +904,9 @@ function codexRows(home: () => void): Row[] {
 	return [
 		navRow('Back', home), rubric('The Codex'),
 		...prose('The book’s own guide: for a newcomer, and for anyone checking a rule.', 'dim'), blank(),
-		...choiceRows(HOW_TO_PLAY.title, 'The two sides, the night and the day, nominations and votes: the game in a few minutes.', to('how'), { style: 'primary' }), blank(),
-		...choiceRows('The characters', 'Every character of each script: what they do, their portrait, and first thoughts on playing them.', to('list')), blank(),
-		...choiceRows(INTERACTIONS.title, 'Drunk and poisoned, registering, protection, the Demon’s death: the rules that surprise people.', to('meet'))
+		...choiceRows(HOW_TO_PLAY.title, 'The two sides, the night and the day, nominations and votes: the game in a few minutes.', to('how'), 0, { style: 'primary' }), choiceGap(),
+		...choiceRows('The characters', 'Every character of each script: what they do, their portrait, and first thoughts on playing them.', to('list'), 1), choiceGap(),
+		...choiceRows(INTERACTIONS.title, 'Drunk and poisoned, registering, protection, the Demon’s death: the rules that surprise people.', to('meet'), 2)
 	];
 }
 
@@ -923,7 +923,7 @@ function codexPage(p: CodexPage, back: () => void, backLabel = 'Codex'): Row[] {
 
 /** The Storyteller's leaf: the three ways to run a game (a game going asks before it is ended). */
 function storytellerLeaf(busy: boolean, back: () => void): Row[] {
-	const rows: Row[] = [navRow('Play', back), rubric('For the Storyteller')];
+	const rows: Row[] = [navRow('Play', back), rubric('For the Storyteller'), headingGap()];
 	if (busy) rows.push(...prose('A game is going: starting another ends it. (End it here, or pick it up from the contents.)', 'dim'),
 		buttonBlock([btn(ui.confirm === 'end' ? 'Sure? End it' : 'End the game going', () => { if (ui.confirm === 'end') endSaved(); else { ui.confirm = 'end'; render(); } }, { style: 'danger' })]), blank());
 	const mode = (key: typeof ui.confirm, title: string, sub: string, start: () => void) => {
@@ -936,7 +936,7 @@ function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 		};
 		// (the question "sure?" stays a button, in the colour of danger)
 		if (sure) rows.push(buttonBlock([btn('End the game going and start?', choose, { style: 'danger', width: INNER })]), ...prose('Your current game will end. Tap again.', 'dim'), blank());
-		else rows.push(...choiceRows(title, sub, choose), blank());
+		else rows.push(...choiceRows(title, sub, choose, ['grimoire', 'table', 'host'].indexOf(key)), choiceGap());
 	};
 	mode('grimoire', 'I. The Grimoire', 'One phone, in person. You keep it; players come to you at night.', () => go('#grimoire'));
 	mode('table', 'II. Phones at the table', 'In person. Each player is woken on their own phone; no phone is passed round.', hostTable);
@@ -946,11 +946,11 @@ function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 
 /** The players' leaf: join a game (or rejoin the last one), or walk the village alone. */
 function playersLeaf(back: () => void): Row[] {
-	const rows: Row[] = [navRow('Play', back), rubric('For the players')];
+	const rows: Row[] = [navRow('Play', back), rubric('For the players'), headingGap()];
 	const mine = (() => { try { return { room: localStorage.getItem('grimoire.room') ?? '', name: localStorage.getItem('grimoire.name') ?? '' }; } catch { return { room: '', name: '' }; } })();
 	if (mine.room && mine.name) rows.push(buttonBlock([btn('Rejoin room ' + mine.room, () => go('#join=' + mine.room), { style: 'primary', width: INNER })]), ...prose('as ' + mine.name, 'dim'), blank());
-	rows.push(...choiceRows('Join a game', 'Type the four letters the Storyteller gives you.', () => go('#join'), { style: mine.room ? undefined : 'primary' }), blank());
-	rows.push(...choiceRows('Walk the village alone', 'No game: walk any town, as the Storyteller or as a player, to learn the way round.', () => go('#village')));
+	rows.push(...choiceRows('Join a game', 'Type the four letters the Storyteller gives you.', () => go('#join'), 0, { style: mine.room ? undefined : 'primary' }), choiceGap());
+	rows.push(...choiceRows('Walk the village alone', 'No game: walk any town, as the Storyteller or as a player, to learn the way round.', () => go('#village'), 1));
 	return rows;
 }
 

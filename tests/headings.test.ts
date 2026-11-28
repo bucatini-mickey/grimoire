@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blank, choiceRows, enlarge, navRow, paginate, paneled, row, rubric, titleLines, txt } from '../src/ui/ascii.ts';
+import { choiceGap, choiceRows, enlarge, headingGap, navRow, paginate, paneled, row, rubric, txt } from '../src/ui/ascii.ts';
+import { headingForm } from '../src/ui/ascii.ts';
 import type { Row } from '../src/ui/ascii.ts';
 
 const height = (r: Row) => (r.block ? r.block.h : r.segs.some((s) => 'act' in s) ? 3 : 1);
@@ -13,9 +14,9 @@ function pageOf(rows: Row[], high: number): number[] {
 	return of;
 }
 const leaf = () => paneled([
-	navRow('Play', () => {}), rubric('For the Storyteller'),
-	...choiceRows('I. The Grimoire', 'One phone, in person.', () => {}), blank(),
-	...choiceRows('II. Phones at the table', 'In person.', () => {}), blank(),
+	navRow('Play', () => {}), rubric('For the Storyteller'), headingGap(),
+	...choiceRows('I. The Grimoire', 'One phone, in person.', () => {}), choiceGap(),
+	...choiceRows('II. Phones at the table', 'In person.', () => {}), choiceGap(),
 	...choiceRows('III. The village', 'Online.', () => {})
 ]);
 const long = () => paneled([navRow('Back', () => {}), ...['Fabled', 'The red herring', 'Nominations', 'Today'].flatMap((t) => [rubric(t), ...Array.from({ length: 14 }, () => row(txt('words')))])]);
@@ -40,11 +41,18 @@ test('titles are lettered where there is room and left as they were where there 
 	assert.ok(some >= 1 && some < 4, `a short screen letters only some (${some})`);
 });
 
-test('the textura letters the titles the book uses, within the width of the page', () => {
-	for (const t of ['For the Storyteller', 'For the players', 'Phones at the table', 'Players - 12', 'The Demon’s bluffs 0/3', 'Exile Ada?', 'Seat 3, Bram']) {
-		const lines = titleLines(t, 46);
-		assert.ok(lines, t);
-		assert.ok(lines.every((l) => l.w <= 46), t);
+test('the spaces between choices open only once the titles are lettered and there is room still', () => {
+	const screen = leaf();
+	const opened = (rows: Row[]) => rows.filter((r) => r.spare && r.block === r.spare).length;
+	assert.equal(opened(enlarge(screen, 120)), 3, 'a tall screen opens the space under the heading and both between the choices');
+	for (let high = 24; high <= 120; high++) {
+		const shown = enlarge(screen, high);
+		if (opened(shown)) assert.equal(lettered(shown, screen), 4, `height ${high}`);
 	}
-	assert.equal(titleLines('Antidisestablishmentarianism', 46), null);
+});
+
+test('the titles the book uses can all be illuminated; one that will not go is left plain', () => {
+	for (const t of ['For the Storyteller', 'For the players', 'The characters', 'Players - 12', 'The Demon\u2019s bluffs 0/3', 'Exile Ada?', 'Seat 3, Bram']) assert.ok(headingForm(t, 2), t);
+	assert.equal(headingForm('7 players', 2), undefined, 'no capital to paint');
+	assert.equal(headingForm('A' + 'ntidisestablishmentarianism'.repeat(3), 2), undefined);
 });

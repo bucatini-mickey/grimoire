@@ -61,7 +61,7 @@ export const note = (text: string): Row[] => wrap(text, BLOCK - 2).map((l) => li
 export const cardButtons = (buttons: Button[]): Row[] => centredButtons(buttons, CARD_COLS);
 
 /** A heading, in red. */
-const heading = (title: string): Row => headingRow(line(title, 'rubric'), title);
+const heading = (title: string): Row => headingRow(line(title, 'rubric'), title, IND);
 /** A paragraph. */
 const para = (text: string, tone?: Tone): Row[] => wrap(text, BLOCK - 2).map((l) => line(l, tone));
 

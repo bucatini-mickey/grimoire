@@ -67,10 +67,10 @@ export interface Row {
 	title?: string;
 	/** A row that draws itself (the seating circle, a field, a picture). */
 	block?: Block;
-	/** Lettered forms of a title, the biggest first: in the book, taken where the page has room (see enlarge). */
-	larger?: Block[];
-	/** The form a line takes when the title above it is lettered (the same height: a choice's words, centred). */
-	beside?: Block;
+	/** A title's illuminated form: in the book, taken where the page has room (see enlarge). */
+	larger?: Block;
+	/** A wider form of a space, taken where the page still has room once its titles are illuminated (see enlarge). */
+	spare?: Block;
 }
 
 export const isButton = (s: Seg): s is Button => 'act' in s;
@@ -212,7 +212,8 @@ export function rubric(title: string, width = COLS): Row {
 
 /** The top of a frame: `+-= Title =---+`, drawn by paint (class frame-top). */
 export function frameTop(title: string, width = COLS): Row[] {
-	return [{ segs: [txt(title)], cls: 'frame-top', larger: headingForms(title, width) }];
+	// (illuminated, it starts where the writing under it does, two columns in)
+	return [{ segs: [txt(title)], cls: 'frame-top', larger: headingForm(title, 2, width) }];
 }
 
 /** The foot of a frame. */
@@ -766,39 +767,13 @@ const TEXTURA_UPPER: Record<string, string> = {
 };
 const texturaGlyph = (ch: string, cap: boolean) => (cap ? TEXTURA_UPPER[ch.toUpperCase()] : TEXTURA_LOWER[ch.toLowerCase()])?.split('/');
 
-/** Figures and stops, for titles (a name is lettered without them). */
-const TEXTURA_MARKS: Record<string, string> = {
-	'0': '.##./#..#/#..#/#..#/#..#/#..#/#..#/#..#/#..#/.##./..../....',
-	'1': '.#./##./.#./.#./.#./.#./.#./.#./.#./###/.../...',
-	'2': '.##./#..#/...#/...#/..#./..#./.#../#.../#.../####/..../....',
-	'3': '###./...#/...#/...#/.##./...#/...#/...#/...#/###./..../....',
-	'4': '#..#/#..#/#..#/#..#/####/...#/...#/...#/...#/...#/..../....',
-	'5': '####/#.../#.../#.../###./...#/...#/...#/...#/###./..../....',
-	'6': '.##./#.../#.../#.../###./#..#/#..#/#..#/#..#/.##./..../....',
-	'7': '####/...#/...#/..#./..#./..#./.#../.#../.#../.#../..../....',
-	'8': '.##./#..#/#..#/#..#/.##./#..#/#..#/#..#/#..#/.##./..../....',
-	'9': '.##./#..#/#..#/#..#/.###/...#/...#/...#/...#/.##./..../....',
-	'.': './././././././././#/./.',
-	',': '../../../../../../../../.#/.#/#.',
-	':': './././././#/././././#/./.',
-	'?': '.##./#..#/...#/...#/..#./.#../.#../.#../..../.#../..../....',
-	'!': '#/#/#/#/#/#/#/././#/./.',
-	'(': '.#/#./#./#./#./#./#./#./#./#./.#/..',
-	')': '#./.#/.#/.#/.#/.#/.#/.#/.#/.#/#./..',
-	'/': '...#/...#/...#/..#./..#./.#../.#../#.../#.../#.../..../....',
-	'\u2019': '#/#/./././././././././.'
-};
-
-/**
- * The glyphs of a name in the textura, each word's first letter a capital; null if one is missing. A title
- * (`written`) keeps the capitals it is written with, and may carry figures and stops.
- */
-function texturaGlyphs(word: string, capFirst = true, written = false): { px: string[]; cap: boolean }[] | null {
+/** The glyphs of a name in the textura, each word's first letter a capital; null if one is missing. */
+function texturaGlyphs(word: string, capFirst = true): { px: string[]; cap: boolean }[] | null {
 	const out: { px: string[]; cap: boolean }[] = [];
 	for (const [k, ch] of [...word].entries()) {
 		if (ch === ' ') { out.push({ px: Array(12).fill('...'), cap: false }); continue; }
-		const cap = written ? ch !== ch.toLowerCase() : (k === 0 && capFirst) || word[k - 1] === ' ';
-		const px = texturaGlyph(ch, cap) ?? (cap ? texturaGlyph(ch, false) : undefined) ?? (written ? TEXTURA_MARKS[ch]?.split('/') : undefined);
+		const cap = (k === 0 && capFirst) || word[k - 1] === ' ';
+		const px = texturaGlyph(ch, cap) ?? (cap ? texturaGlyph(ch, false) : undefined);
 		if (!px) return null;
 		out.push({ px, cap });
 	}
@@ -809,8 +784,8 @@ function texturaGlyphs(word: string, capFirst = true, written = false): { px: st
  * A name in the textura as pixels, twelve rows high: 1 where a capital's ink is, 2 the rest. `tight`
  * condenses it as a scribe short of room would: the four-wide letters lose a column (".##." to ".#.").
  */
-export function texturaPixels(word: string, tight: boolean | 0 | 1 | 2 | 3, capFirst = true, written = false): { at: (0 | 1 | 2)[][]; w: number } | null {
-	const gl = texturaGlyphs(word, capFirst, written);
+export function texturaPixels(word: string, tight: boolean | 0 | 1 | 2 | 3, capFirst = true): { at: (0 | 1 | 2)[][]; w: number } | null {
+	const gl = texturaGlyphs(word, capFirst);
 	if (!gl) return null;
 	// (tighter still, 2: every small letter four wide or more loses a middle column, and the spaces narrow;
 	// 3: the capitals too)
@@ -1224,106 +1199,123 @@ export function letteredRow(word: string, width: number, ink?: number, centred =
 	});
 }
 
-// ---- titles lettered where there is room -------------------------------------------------------
+// ---- titles illuminated where there is room ----------------------------------------------------
 
-type Lettered = { at: (0 | 1 | 2)[][]; w: number };
+/** The lines a painted initial stands: fourteen pixels, a capital of ten with two of its ground above and below. */
+const INITIAL_H = 7;
+
+/** A title's initial (the textura's capital) with how wide its square is; null if the face lacks it. */
+function initialOf(title: string): { cap: string[]; w: number; rest: string } | null {
+	const cap = texturaGlyph(title[0] ?? '', true);
+	return cap ? { cap, w: cap[0].length + 4, rest: title.slice(1) } : null;
+}
 
 /**
- * A title in the textura on as few lines of `room` pixels as will hold it, condensed no more than that
- * needs; null if a letter is missing or a word is too long even condensed.
+ * An initial painted at (x, y): the capital in gold on a square of red or blue, ruled round inside in a
+ * paler line of the same, a bead of gold at each corner.
  */
-export function titleLines(title: string, room: number): Lettered[] | null {
-	const words = title.trim().split(/\s+/);
-	let best: Lettered[] | null = null;
-	for (const level of [0, 1, 2, 3] as const) {
-		const lines: string[] = [];
-		let fits = true;
-		for (const word of words) {
-			const joined = lines.length ? lines[lines.length - 1] + ' ' + word : word;
-			const t = texturaPixels(joined, level, false, true);
-			if (!t) return null;
-			if (lines.length && t.w <= room) lines[lines.length - 1] = joined;
-			else if (texturaPixels(word, level, false, true)!.w <= room) lines.push(word);
-			else { fits = false; break; }
-		}
-		if (fits && lines.length <= 3 && (!best || lines.length < best.length)) best = lines.map((l) => texturaPixels(l, level, false, true)!);
+function paintInitial(g: Grid, x: number, y: number, cap: string[], colour: 'red' | 'blue') {
+	const gold = quant([188, 146, 62]), letter = quant([246, 214, 128]);
+	const field = quant(colour === 'red' ? [132, 30, 28] : [36, 54, 112]);
+	const rule = quant(colour === 'red' ? [178, 66, 50] : [70, 100, 160]);
+	const w = cap[0].length + 4, h = INITIAL_H * 2;
+	const px = Array.from({ length: h }, (_, j) => Array.from({ length: w }, (_, i) => {
+		const edgeX = i === 0 || i === w - 1, edgeY = j === 0 || j === h - 1;
+		return edgeX && edgeY ? gold : edgeX || edgeY ? rule : field;
+	}));
+	cap.forEach((r, j) => [...r].forEach((p, i) => { if (p === '#') px[j + 2][i + 2] = letter; }));
+	stampPixels(g, x, y, px);
+}
+
+/** A line-filler from column `from` up to `to`: lozenges of red and blue by turns, a point of gold between. */
+function lineFiller(g: Grid, from: number, to: number, y: number) {
+	for (let x = from; x < to; x++) {
+		const n = (x - from) % 4;
+		g.set(x, y, n === 0 ? '\u2666' : n === 2 ? '\u00b7' : '-', n === 0 ? ((x - from) % 8 ? 12 : 8) : 6);
 	}
-	return best;
 }
 
-/** The pixel rows a line really uses: ten, or twelve if a letter hangs below the line. */
-const depth = (t: Lettered) => (t.at.slice(10).some((r) => r.some(Boolean)) ? 12 : 10);
-/** The lines a title takes at this size (1: two pixels to a cell; 2: a pixel two cells wide and a line tall). */
-const titleH = (lines: Lettered[], size: 1 | 2) => ((lines.length - 1) * 12 + depth(lines[lines.length - 1])) * (size === 2 ? 1 : 0.5);
-
-/** The title's lines from line `y`, each in the middle: its capitals in gold, the rest in `ink`. */
-function stampTitle(c: Ctx, y: number, lines: Lettered[], size: 1 | 2, ink: number) {
-	const gold = c.ink('gold');
-	lines.forEach((t, k) => {
-		const px = t.at.slice(0, depth(t)).map((r) => r.map((p) => (p === 0 ? -1 : p === 1 ? gold : ink)));
-		const x = c.x + Math.floor((c.w - t.w * (size === 2 ? 2 : 1)) / 2);
-		if (size === 1) stampPixels(c.g, x, y + k * 6, px);
-		else px.forEach((r, j) => r.forEach((p, i) => { if (p >= 0) { c.g.set(x + i * 2, y + k * 12 + j, ' ', 4, p); c.g.set(x + i * 2 + 1, y + k * 12 + j, ' ', 4, p); } }));
-	});
+/** Words of a title written bold, as the rest of a line begun by an initial. */
+function boldText(g: Grid, x: number, y: number, text: string, ink: number) {
+	g.text(x, y, text, ink);
+	for (let i = 0; i < [...text].length; i++) g.bold(x + i, y);
 }
-
-/** A heading's lettered forms, the biggest first: red with gold capitals, a gold rule running out each side. */
-export function headingForms(title: string, width = COLS): Block[] {
-	const forms: Block[] = [];
-	for (const size of [2, 1] as const) {
-		const lines = titleLines(title, Math.floor((width - 2) / size));
-		// (the largest size is for a title of one line)
-		if (!lines || (size === 2 && lines.length > 1)) continue;
-		const h = titleH(lines, size), wide = Math.max(...lines.map((t) => t.w)) * size;
-		forms.push({
-			h: h + 1,
-			draw: (c) => {
-				stampTitle(c, c.y, lines, size, c.ink('rubric'));
-				const side = Math.floor((c.w - wide) / 2) - 2, y = c.y + Math.floor((h - 1) / 2);
-				if (side < 3) return;
-				for (let i = 0; i < side; i++) {
-					const ch = i === side - 1 ? '\u2666' : '\u2500';
-					c.g.set(c.x + i, y, ch, 6);
-					c.g.set(c.x + c.w - 1 - i, y, ch, 6);
-				}
-			}
-		});
-	}
-	return forms;
-}
-
-/** A heading that is not a panel's title (a night page's, a codex page's): plain, or lettered where there is room. */
-export const headingRow = (plain: Row, title: string): Row => ({ ...plain, larger: headingForms(title, INNER) });
 
 /**
- * A choice on one of the book's leaves: a button with a line on what it does; where the page has room, its
- * name lettered large in ink over a gold rule (a numeral, "II.", set in the middle of the rule), the words
- * centred under it, and the whole name tapped.
+ * A heading's illuminated form: a painted initial, the rest of the title in red beside its foot, and a
+ * line-filler out to the margin. Starts `indent` columns in; undefined if the title will not go.
  */
-export function choiceRows(title: string, sub: string, act: () => void, extra: Partial<Button> = {}): Row[] {
-	const [, numeral, name] = /^(?:([IVX]+)\.\s+)?(.*)$/.exec(title)!;
-	// (a choice may reach a column into the margin each side, which saves it a line)
-	const lines = titleLines(name, COLS - 2);
-	const plain = buttonBlock([btn(title, act, { width: INNER, ...extra })]);
-	const form: Block | null = lines && {
-		h: titleH(lines, 1) + 1,
+export function headingForm(title: string, indent: number, width = COLS): Block | undefined {
+	const t = initialOf(title);
+	if (!t) return undefined;
+	const room = width - indent - t.w - 1;
+	const lines = wrap(t.rest, room);
+	// (no word is broken to make it go)
+	if (lines.length > 3 || t.rest.split(' ').some((word) => [...word].length > room)) return undefined;
+	return {
+		h: INITIAL_H + 1,
 		draw: (c) => {
-			const h = titleH(lines, 1);
-			stampTitle(c, c.y, lines, 1, c.ink('plain'));
-			const rw = Math.min(c.w - 4, Math.max(20, Math.max(...lines.map((t) => t.w)) + 8)), x = c.x + Math.floor((c.w - rw) / 2), mid = rw >> 1;
-			for (let i = 0; i < rw; i++) { const d = Math.abs(i - mid); c.g.set(x + i, c.y + h, d === 0 ? '\u2666' : d % 4 === 2 ? '\u00b7' : d % 4 === 0 ? '\u2666' : '-', d === 0 ? 8 : 6); }
-			if (numeral) c.g.text(x + mid - Math.floor((numeral.length + 2) / 2), c.y + h, ` ${numeral} `, 8);
-			c.hit({ x: c.x, y: c.y, w: c.w, h: h + 1 }, act);
+			const x = c.x + indent, tx = x + t.w + 1, first = c.y + Math.floor((INITIAL_H - lines.length) / 2);
+			paintInitial(c.g, x, c.y, t.cap, 'blue');
+			lines.forEach((l, k) => boldText(c.g, tx, first + k, l, c.ink('rubric')));
+			lineFiller(c.g, tx + [...lines[lines.length - 1]].length + 1, c.x + c.w - 1, first + lines.length - 1);
 		}
 	};
-	return [
-		form ? { ...plain, larger: [form] } : plain,
-		...wrap(sub, INNER).map((l): Row => ({
-			...row(txt(l, 'dim')),
-			beside: { h: 1, draw: (c) => c.g.text(c.x + Math.max(0, Math.floor((c.w - [...l].length) / 2)), c.y, l, c.ink('dim')) }
-		}))
-	];
 }
+
+/** A heading that is not a panel's title (a night page's, a codex page's), written `indent` columns in. */
+export const headingRow = (plain: Row, title: string, indent = 0): Row => ({ ...plain, larger: headingForm(title, indent, INNER) });
+
+/**
+ * A choice on one of the book's leaves: a button with a line on what it does; where the page has room, a
+ * painted initial (red or blue by turns, `n`) with the rest of its name written beside it, a line-filler,
+ * its numeral ("II.") and a pointer at the end of the line, the words on what it does under the name, and
+ * the whole of it tapped.
+ */
+export function choiceRows(title: string, sub: string, act: () => void, n = 0, extra: Partial<Button> = {}): Row[] {
+	const [, numeral, name] = /^(?:([IVX]+)\.\s+)?(.*)$/.exec(title)!;
+	const button = buttonBlock([btn(title, act, { width: INNER, ...extra })]).block!;
+	const under = wrap(sub, INNER);
+	const plain = blockRow(button.h + under.length, (c) => {
+		button.draw(c);
+		under.forEach((l, k) => c.g.text(c.x, c.y + button.h + k, l, c.ink('dim')));
+	});
+	const t = initialOf(name);
+	const mark = (numeral ? numeral + ' ' : '') + '\u25ba';
+	if (!t || t.w + 1 + [...t.rest].length > INNER - [...mark].length - 1) return [plain];
+	const beside = wrap(sub, INNER - t.w - 1);
+	const h = Math.max(INITIAL_H, 2 + beside.length);
+	return [{
+		...plain,
+		larger: {
+			h,
+			draw: (c) => {
+				const tx = c.x + t.w + 1, end = c.x + c.w - [...mark].length;
+				paintInitial(c.g, c.x, c.y, t.cap, n % 2 ? 'blue' : 'red');
+				boldText(c.g, tx, c.y, t.rest, c.ink('plain'));
+				lineFiller(c.g, tx + [...t.rest].length + 1, end - 1, c.y);
+				c.g.text(end, c.y, mark, c.ink('rubric'));
+				beside.forEach((l, k) => c.g.text(tx, c.y + 2 + k, l, c.ink('dim')));
+				c.hit({ x: c.x, y: c.y, w: c.w, h }, act);
+			}
+		}
+	}];
+}
+
+/** A gold rule across the middle of the leaf, dotted away at its ends, a red lozenge between two curls at its heart. */
+function flourish(c: Ctx, y: number) {
+	const arm = '· - ' + '─'.repeat(7), end = '─'.repeat(7) + ' - ·', heart = ' ~ ♦ ~ ';
+	const x = c.x + Math.floor((c.w - arm.length - heart.length - end.length) / 2);
+	c.g.text(x, y, arm, 6);
+	c.g.text(x + arm.length, y, heart, 8);
+	c.g.text(x + arm.length + heart.length, y, end, 6);
+}
+
+/** The space between two of a leaf's choices: a line; where the page has room, three, a flourish across the middle one. */
+export const choiceGap = (): Row => ({ ...blank(), spare: { h: 3, draw: (c) => flourish(c, c.y + 1) } });
+
+/** Between a heading and the first choice under it: a line more, where the page has room. */
+export const headingGap = (): Row => ({ ...blockRow(0, () => {}), spare: { h: 1, draw: () => {} } });
 
 /** The head of the home page: the logo, and the book's name lettered under it. Small screens get the logo at half size. */
 export function titleRow(word = 'Grimoire'): Row {
@@ -1522,12 +1514,14 @@ export function paginate(rows: Row[], avail: number, leaves = false): { from: nu
 			if (leaves && pages.length % 2 === 0) { pages.push({ from, to: i }); from = i + 1; used = keepH(rows); }
 			continue;
 		}
+		// (a space not yet opened takes no part in where the pages break)
+		if (!h && r.spare) continue;
 		let need = h + (inFrame(r) ? 1 : 0);
 		if (r.cls === 'frame-top') {
 			let whole = 0;
 			for (let j = i; j < rows.length; j++) { whole += lineH(rows[j]); if (rows[j].cls === 'frame-bot') break; }
 			// Keep it whole if it fits on a page and would not leave much of this one empty; else start it here if a row of it fits.
-			need = whole <= avail && avail - used < 8 ? whole : h + lineH(rows[i + 1] ?? r) + 1;
+			need = whole <= avail && avail - used < 8 ? whole : h + lineH(rows.slice(i + 1).find((next) => lineH(next)) ?? r) + 1;
 		}
 		if (used > 0 && used + need > avail) {
 			pages.push({ from, to: i });
@@ -1548,39 +1542,43 @@ function pagesFor(rows: Row[], high: number, top: number, foot: number, leaves: 
 	return { pages: paginate(rows, high - top - 3 - foot, leaves), turns: true };
 }
 
+/** The lines kept clear at the foot of a leaf for the animals painted there (the tallest, and its ground). */
+const ANIMALS = 11;
+
 /**
- * Letter a leaf of the book's titles as large as it will bear without costing a turn of the page: no more
- * pages than it had, nothing moved to a later page, and a lettered page kept clear of the rule at its foot.
- * The titles of a page are lettered together, so they match; if they will not all go, the first of them
- * alone, else the rest. The screen's first title is then made larger still if there is room for that.
+ * Letter a leaf of the book's titles where it will bear them without costing a turn of the page: no more
+ * pages than it had, nothing moved to a later page, and room still left at the foot of a lettered page for
+ * its animals. The titles of a page are lettered together, so they match; if they will not all go, the
+ * first of them alone, else the rest. Where they all go and there is still room, the spaces between them
+ * are opened too (see choiceGap).
  */
 export function enlarge(rows: Row[], high: number, leaves = false): Row[] {
-	const titles = rows.flatMap((r, i) => (r.larger?.length ? [i] : []));
+	const titles = rows.flatMap((r, i) => (r.larger ? [i] : []));
 	if (!titles.length) return rows;
+	const gaps = rows.flatMap((r, i) => (r.spare ? [i] : []));
+	// (a player's own card has no animals to keep room for)
+	const keep = rows.some((r) => r.cls?.startsWith('illum-')) ? 0 : ANIMALS;
 	// (the book's writing starts a line down and stands two clear of the foot: see drawLayer)
 	const lay = (rs: Row[]) => {
 		const { pages, turns } = pagesFor(rs, high, 1, 2, leaves);
 		const of: number[] = [];
 		pages.forEach((p, k) => { for (let i = p.from; i < p.to; i++) of[i] = k; });
-		return { pages, of, room: turns ? high - 6 : high - 3 };
+		return { pages, of, room: (turns ? high - 6 : high - 3) - keep };
 	};
 	const base = lay(rows);
-	const take = (rs: Row[], which: number[], size: (forms: Block[]) => Block): Row[] => {
+	const take = (rs: Row[], which: number[], form: 'larger' | 'spare' = 'larger'): Row[] => {
 		const out = [...rs];
-		for (const i of which) {
-			out[i] = { ...out[i], block: size(rows[i].larger!) };
-			for (let j = i + 1; j < out.length && rows[j].beside; j++) out[j] = { ...out[j], block: rows[j].beside };
-		}
+		for (const i of which) out[i] = { ...out[i], block: rows[i][form] };
 		return out;
 	};
-	const holds = (rs: Row[], which: number[]) => {
+	const holds = (rs: Row[], which: number[], more = 0) => {
 		const t = lay(rs);
 		if (t.pages.length > base.pages.length || base.of.some((k, i) => k !== undefined && t.of[i] > k)) return false;
 		return which.every((i) => {
 			const p = t.pages[t.of[i]];
 			let used = (p.from > 0 ? keepH(rs) : 0) + (inFrame(rs[p.from]) ? 1 : 0);
 			for (let j = p.from; j < p.to; j++) used += lineH(rs[j]);
-			return used <= t.room;
+			return used <= t.room + more;
 		});
 	};
 	let out = rows;
@@ -1588,15 +1586,16 @@ export function enlarge(rows: Row[], high: number, leaves = false): Row[] {
 		const on = titles.filter((i) => base.of[i] === k);
 		for (const which of [on, on.slice(0, 1), on.slice(1)]) {
 			if (!which.length) continue;
-			const next = take(out, which, (f) => f[f.length - 1]);
+			const next = take(out, which);
 			if (holds(next, which)) { out = next; break; }
 		}
+		const between = gaps.filter((i) => base.of[i] === k);
+		if (between.length && on.every((i) => out[i] !== rows[i])) {
+			const next = take(out, between, 'spare');
+			// (the room kept for the animals is two lines more than the tallest stands: a space may have those)
+			if (holds(next, between, keep ? 2 : 0)) out = next;
+		}
 	});
-	const first = titles[0];
-	if (out[first] !== rows[first] && rows[first].larger!.length > 1) {
-		const next = take(out, [first], (f) => f[0]);
-		if (holds(next, [first])) out = next;
-	}
 	return out;
 }
 
