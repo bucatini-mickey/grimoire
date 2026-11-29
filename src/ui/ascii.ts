@@ -10,6 +10,7 @@
  * Nothing here knows about the game.
  */
 
+import { STONE } from './emblem.ts';
 import { bookKey, themeOfKey } from './theme.ts';
 import type { Theme } from './theme.ts';
 import { SIGHT } from '../town/map.ts';
@@ -491,8 +492,8 @@ const ART_HEX: string[] = (() => {
 		if (P) for (const f of Object.values(P.figures)) for (const r of f) for (const ch of r) if (P.ink[ch]) seen.add(P.ink[ch].toLowerCase());
 	}
 	// (a cell's colours are keyed fg * 256 + bg in pterm: the palette stays under 256 entries)
-	// (after them come the paper's twelve tones and the initials' twelve)
-	return [...seen].slice(0, 256 - INKS - 24);
+	// (after them come the paper's twelve tones, the initials' twelve and the stone's five)
+	return [...seen].slice(0, 256 - INKS - 29);
 })();
 const ART_AT = new Map(ART_HEX.map((h, i) => [h, INKS + i]));
 
@@ -521,6 +522,8 @@ const PIGMENT = {
 };
 const PIGMENT_AT = PAPER_AT + Object.keys(PAPER).length;
 const pigmentAt = (colour: keyof typeof PIGMENT, k: number) => PIGMENT_AT + (colour === 'red' ? 0 : PIGMENT.red.length) + k;
+/** The grey stone of the script menus' tiles (emblem.ts), after the pigments in a book's palette. */
+const STONE_AT = PIGMENT_AT + PIGMENT.red.length + PIGMENT.blue.length;
 
 /**
  * A picture's colour as the page paints it: a little less bright than a screen's (pigment, not light),
@@ -553,7 +556,9 @@ function bookPalette(key: string): Palette {
 		const skin = rgb(night ? inks[0] : inks.slice(0, INKS).reduce((a, b) => (far(b) < far(a) ? b : a)));
 		const paper = Object.values(PAPER).map((d) => hex2(skin.map((v, i) => Math.max(0, Math.min(255, v + d[night ? 1 : 0][i])))));
 		const pigment = [...PIGMENT.red, ...PIGMENT.blue].map((c) => hex2(paintedOn(c, theme, night)));
-		withArt.set(key, [...inks, ...ART_HEX.map((h) => hex2(paintedOn(rgb(h), theme, night))), ...paper, ...pigment]);
+		// (stone stays grey under any book's air; by candlelight it only dims)
+		const stone = Object.values(STONE).map((c) => hex2(night ? c.map((v) => Math.round(v * 0.86)) : c));
+		withArt.set(key, [...inks, ...ART_HEX.map((h) => hex2(paintedOn(rgb(h), theme, night))), ...paper, ...pigment, ...stone]);
 	}
 	return withArt.get(key)!;
 }
@@ -1954,12 +1959,12 @@ export function menuRow(label: string, act: () => void): Row {
 export function entryRow(icon: string | string[], label: string, sub: string, act: () => void, style?: 'on' | 'primary' | 'danger'): Row {
 	// (with words under the name, a line more: both lie across the middle of the plate)
 	const badge = typeof icon === 'string' ? null : icon;
-	// (a badge stands four lines tall, and a line of page parts it from the next)
-	const h = badge ? 5 : sub ? 4 : 3;
+	// (a badge's tile, and a line of page to part it from the next)
+	const h = badge ? badge.length / 2 + 1 : sub ? 4 : 3;
 	return blockRow(h, (c) => {
 		const g = c.g, [fg, bg] = buttonInks(style ?? 'normal');
 		const left = badge ? badge[0].length + 2 : 7;
-		if (badge) stampPixels(g, c.x, c.y, emblemPixels(badge, c.ink(style === 'on' ? 'gold' : 'plain')));
+		if (badge) stampPixels(g, c.x, c.y, emblemPixels(badge));
 		else {
 			for (let i = 0; i < 5; i++) {
 				g.set(c.x + i, c.y, '▄', bg, g.get(c.x + i, c.y)?.bg ?? 0);
@@ -1979,14 +1984,14 @@ export function entryRow(icon: string | string[], label: string, sub: string, ac
 	});
 }
 
-/** A badge's pixels: its one ink where it is cut, the page showing elsewhere. */
-const emblemPixels = (rows: string[], ink: number): number[][] => rows.map((r) => [...r].map((ch) => (ch === '#' ? ink : -1)));
+/** A tile's pixels: its own greys in a book's palette, elsewhere the nearest inks. */
+const emblemPixels = (rows: string[]): number[][] => rows.map((r) => [...r].map((ch) => (isBook() ? STONE_AT + Object.keys(STONE).indexOf(ch) : quant(STONE[ch]))));
 
 /** A script's logo: its badge, and its name beside it in letters twice the size where they will go. */
 export function scriptLogo(art: string[], name: string): Row {
 	const w = art[0].length, h = art.length / 2;
 	return blockRow(h + 1, (c) => {
-		stampPixels(c.g, c.x, c.y, emblemPixels(art, c.ink('plain')));
+		stampPixels(c.g, c.x, c.y, emblemPixels(art));
 		const x = c.x + w + 2, room = c.x + c.w - x, half = Math.floor(room / 2);
 		const big = wrap(name, half);
 		const fits = big.length * 2 <= h && !name.split(' ').some((word) => [...word].length > half);

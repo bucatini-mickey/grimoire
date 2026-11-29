@@ -42,16 +42,17 @@ test('the day’s clocks shorten as the table thins, between what was set and a 
 	assert.equal(forTheLiving(300_000, 5, 0), 300_000);
 });
 
-test('every script of the book has a badge of its own, in one ink', () => {
+test('every script of the book has a stone tile of its own, ten pixels square', () => {
 	const ids = [...new Set([...Object.keys(G.SCRIPTS), ...G.LIBRARY.map((e) => e.id)])];
 	const seen = new Map<string, string>();
 	for (const id of ids) {
 		const art = scriptEmblem(id);
-		assert.ok(art.length === 8 && art.every((r) => /^[#.]{12}$/.test(r)), id);
-		const key = art.join('');
+		assert.ok(art.length === 10 && art.every((r) => /^[lsgdc]{10}$/.test(r)), id + ' is not a square tile');
+		// (what is cut, apart from the stone's grain)
+		const key = art.join('').replace(/[^c]/g, '.');
 		assert.equal(seen.get(key), undefined, `${id} wears the badge of ${seen.get(key)}`);
 		seen.set(key, id);
 	}
-	for (const art of Object.values(SECTION_EMBLEMS)) assert.ok(art.length === 8 && art.every((r) => /^[#.]{12}$/.test(r)));
+	for (const art of Object.values(SECTION_EMBLEMS)) assert.ok(art.length === 10 && art.every((r) => /^[lsgdc]{10}$/.test(r)));
 	assert.deepEqual(scriptEmblem(G.customScriptId(['imp'], 'Ours')), scriptEmblem(G.customScriptId(['imp', 'chef'], 'Ours')), 'a custom script keeps its badge while its name stays');
 });
