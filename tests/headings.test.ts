@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { choiceGap, choiceRows, enlarge, headingGap, navRow, paginate, paneled, row, rubric, txt } from '../src/ui/ascii.ts';
-import { headingForm, mainRubric } from '../src/ui/ascii.ts';
+import { headingForm, mainRubric, titleForm } from '../src/ui/ascii.ts';
 import { Grid } from '../src/term/pterm.ts';
 import type { Row } from '../src/ui/ascii.ts';
 
@@ -52,18 +52,20 @@ test('the spaces between choices open only once the titles are lettered and ther
 	}
 });
 
-test('a page’s own heading is a banner with the whole title double size, in the height of any heading; the others are not', () => {
-	const big = (r: Row) => {
+test('a page’s own heading is small: a capital in the textura and the rest bold beside it, nothing double size', () => {
+	const drawn = (r: Row) => {
 		const g = new Grid();
 		g.resize(60, 12);
 		r.larger!.draw({ g, x: 0, y: 0, w: 52, ink: () => 4, hit: () => {} });
-		return g.cells.filter((c) => c.big).map((c) => c.ch).join('');
+		return g;
 	};
 	const [main] = paneled([mainRubric('For the Storyteller'), row(txt('words'))]);
 	const [other] = paneled([rubric('For the Storyteller'), row(txt('words'))]);
-	assert.equal(big(main).replace(/ /g, ''), 'FortheStoryteller');
-	assert.equal(big(other), '');
-	assert.equal(main.larger!.h, other.larger!.h);
+	const g = drawn(main);
+	assert.equal(g.cells.filter((c) => c.big).length, 0);
+	assert.match(g.toText().split('\n')[3], /or the Storyteller/);
+	assert.ok(main.larger!.h < other.larger!.h, 'shorter than the headings under it');
+	assert.equal(titleForm('A title far too long ever to be set on a single line of this leaf at all'), undefined);
 });
 
 test('a menu’s entry is named double size where the page has room', () => {
@@ -74,7 +76,7 @@ test('a menu’s entry is named double size where the page has room', () => {
 	assert.equal(g.cells.filter((c) => c.big).map((c) => c.ch).join('').replace(/ /g, ''), 'honesatthetable');
 });
 
-test('a page’s own heading with no room for its banner takes a short one where that will go', () => {
+test('a page’s own heading with no room for its capital takes a short one where that will go', () => {
 	const screen = paneled([navRow('Play', () => {}), mainRubric('For the Storyteller'), headingGap(),
 		...choiceRows('I. The Grimoire', 'One phone, in person.', () => {}), choiceGap(),
 		...choiceRows('II. Phones at the table', 'In person.', () => {}), choiceGap(),

@@ -218,6 +218,9 @@ export interface TermOptions {
 	onHover?: (cell: { x: number; y: number } | null) => void;
 }
 
+/** The typing box out of sight: at the head of the screen, so that a phone has nothing to push the page up for. */
+const OUT_OF_SIGHT = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0;';
+
 const esc = (c: string) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c);
 
 export class Term extends Grid {
@@ -244,8 +247,10 @@ export class Term extends Grid {
 	private queued = false;
 	/** Text being typed (empty when no entry is open). */
 	entry = '';
-	/** Whether the hidden input is taking text. */
+	/** Whether the input is taking text. */
 	editing = false;
+	/** The size of the window the grid was last fitted to. */
+	private fitted = { w: 0, h: 0 };
 	private entryDone: ((v: string | null) => void) | null = null;
 	/** Where the last tap fell, and the field it opened for typing. */
 	private tapAt: { x: number; y: number } | null = null;
@@ -286,7 +291,8 @@ export class Term extends Grid {
 		this.pre.style.cssText = 'margin:0;font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,"DejaVu Sans Mono","Liberation Mono",monospace;white-space:pre;user-select:none;-webkit-user-select:none;cursor:default;font-variant-ligatures:none;';
 		host.appendChild(this.pre);
 		this.input = doc.createElement('input');
-		this.input.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0;';
+		this.input.style.cssText = OUT_OF_SIGHT;
+		this.input.setAttribute('enterkeyhint', 'done');
 		this.input.autocomplete = 'off';
 		this.input.setAttribute('autocapitalize', 'off');
 		this.input.setAttribute('aria-label', 'text entry');
@@ -308,6 +314,8 @@ export class Term extends Grid {
 			this.opts.onKey?.(ev.key, ev);
 		});
 		doc.defaultView?.addEventListener('resize', () => this.fit());
+		// (a phone may slide what can be seen under its keyboard: the typing box goes with it)
+		for (const k of ['resize', 'scroll']) doc.defaultView?.visualViewport?.addEventListener(k, () => { if (this.editing) this.follow(); });
 		this.fit();
 	}
 
@@ -331,10 +339,11 @@ export class Term extends Grid {
 	}
 
 	/** Open text entry (call from a tap so phones raise the keyboard). `done(null)` means cancelled. */
-	startEntry(initial: string, maxLen: number, done: (v: string | null) => void) {
+	startEntry(initial: string, maxLen: number, done: (v: string | null) => void, label = '') {
 		this.entry = initial;
 		this.input.value = initial;
 		this.input.maxLength = maxLen;
+		this.typingBox(label);
 		this.editing = true;
 		this.entryDone = done;
 		const t = this.tapAt;
@@ -349,8 +358,31 @@ export class Term extends Grid {
 		this.editing = false;
 		this.entryDone = null;
 		this.input.blur();
+		this.typingBox(null);
 		done?.(ok ? this.entry : null);
+		// (back where it was, and the right size again if the keyboard changed it)
+		const win = this.pre.ownerDocument.defaultView!;
+		win.scrollTo?.(0, 0);
+		if (win.innerWidth !== this.fitted.w || win.innerHeight !== this.fitted.h) this.fit();
 		this.draw();
+	}
+
+	/**
+	 * The box being typed in: while a field is open it lies along the top of what can be seen, large, with the
+	 * field's name in it while empty, so the words are read as they are typed with the keyboard up; else (null)
+	 * out of sight.
+	 */
+	private typingBox(label: string | null) {
+		if (label === null) { this.input.style.cssText = OUT_OF_SIGHT; this.input.placeholder = ''; return; }
+		const p = this.palette;
+		this.input.placeholder = label;
+		this.input.style.cssText = 'position:fixed;left:0;top:0;width:100%;box-sizing:border-box;z-index:2000;margin:0;padding:14px 16px;font:18px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;border-radius:0;outline:none;'
+			+ `color:${p[4]};background:${p[0]};caret-color:${p[4]};border:0;border-bottom:4px solid ${p[6]};box-shadow:0 6px 18px rgba(0,0,0,.35);`;
+		this.follow();
+	}
+
+	private follow() {
+		this.input.style.transform = `translateY(${this.pre.ownerDocument.defaultView?.visualViewport?.offsetTop ?? 0}px)`;
 	}
 
 	/** Ask for at least this many columns (a screen that wants a margin round its page); refits when it changes. */
@@ -380,6 +412,9 @@ export class Term extends Grid {
 		const doc = this.pre.ownerDocument;
 		const win = doc.defaultView!;
 		const W = win.innerWidth, H = win.innerHeight;
+		// (a keyboard that shortens the page while a field is open must not shrink the writing with it)
+		if (this.editing && W === this.fitted.w && H < this.fitted.h) return;
+		this.fitted = { w: W, h: H };
 		const want = this.opts.cols ?? 44;
 		const probe = doc.createElement('span');
 		probe.style.cssText = `position:absolute;visibility:hidden;font:100px ${this.pre.style.fontFamily};white-space:pre;`;

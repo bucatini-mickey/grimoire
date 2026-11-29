@@ -254,9 +254,10 @@ export const mainRubric = (title: string): Row => ({ ...rubric(title), main: tru
 
 /** The top of a frame: `+-= Title =---+`, drawn by paint (class frame-top). */
 export function frameTop(title: string, width = COLS, main = false): Row[] {
-	// (illuminated, it starts where the writing under it does, two columns in; a page's own heading is a banner)
-	const larger = (main ? bannerForm(title, width) : undefined) ?? headingForm(title, 2, width, main ? 2 : 1) ?? headingForm(title, 2, width);
-	const compact = main ? bannerForm(title, width, true) : undefined;
+	// (illuminated, it starts where the writing under it does, two columns in; a page's own heading is a small
+	// calligraphic one, with no square or banner about it)
+	const larger = (main ? titleForm(title, width) : undefined) ?? headingForm(title, 2, width);
+	const compact = main ? titleForm(title, width, true) : undefined;
 	return [{ segs: [txt(title)], cls: 'frame-top', larger, compact }];
 }
 
@@ -1343,45 +1344,48 @@ export function headingForm(title: string, indent: number, width = COLS, size: 1
 /** A heading that is not a panel's title (a night page's, a codex page's), written `indent` columns in. */
 export const headingRow = (plain: Row, title: string, indent = 0): Row => ({ ...plain, larger: headingForm(title, indent, INNER) });
 
-/** Whether a page's banner has a field of red (else the vellum shows, and its title is written in red). */
-const BANNER_FIELD = true;
+/**
+ * The capitals that open the book's page titles, written small with a broad pen: eight pixels high, a heavy
+ * stem, a hairline spur at its head. A title beginning with any other letter takes the textura's capital.
+ */
+const PEN_CAPITALS: Record<string, string[]> = {
+	C: ['..####.', '.##..##', '##....#', '##.....', '##.....', '##....#', '.##..##', '..####.'],
+	F: ['#.#####', '.##...#', '.##....', '.####.#', '.##..##', '.##....', '.##....', '####...'],
+	H: ['##.....', '.##....', '.##....', '.##.##.', '.###.##', '.##..##', '.##..##', '###...#'],
+	P: ['#.####.', '.##..##', '.##..##', '.##..##', '.#####.', '.##....', '.##....', '####...'],
+	T: ['.######', '#.##..#', '..##...', '..##...', '..##...', '..##...', '..##..#', '...###.'],
+	W: ['##...#...#', '.##..##..#', '.##..##..#', '.##..##..#', '.##.##.#.#', '.##.##.#.#', '.###..###.', '..#....#..']
+};
 
 /**
- * A page's own heading: a banner across the leaf, ruled in gold above and below with a fleuron on each
- * rule, a jewel on a square of blue at either end, and the whole title double size between them. `short`
- * is the field alone, two lines with a smaller jewel and no rules, for a leaf short of room. Undefined
- * if the title is too long for it.
+ * A page's own heading, small and set left as a scribe opens a leaf: the capital written with a broad pen in
+ * vermilion, the rest of the title bold beside it along its foot, and a fine flourish running out to the
+ * margin. `short` is the line of words alone, its first letter gilt, for a leaf with no room for the capital.
+ * Undefined if the title will not go on one line.
  */
-export function bannerForm(title: string, width = COLS, short = false): Block | undefined {
-	const END = 4, bw = width - 2, tw = [...title].length * 2;
-	if (tw > bw - 2 * END - 2) return undefined;
-	const h = short ? 2 : 8;
+export function titleForm(title: string, width = COLS, short = false): Block | undefined {
+	const cap = PEN_CAPITALS[title[0]] ?? initialOf(title)?.cap;
+	if (!cap) return undefined;
+	const cw = cap[0].length, rest = title.slice(1), tail = [...rest].length;
+	if (2 + (short ? 1 : cw + 1) + tail > width - 1) return undefined;
+	const rows = Math.ceil(cap.length / 2);
 	return {
-		h,
+		h: short ? 2 : rows + 1,
 		draw: (c) => {
-			const g = c.g, x = c.x + 1;
-			const gold = quant([204, 160, 66]), red = quant([132, 30, 28]), blue = quant([36, 54, 112]), cream = quant([246, 226, 180]), pale = quant([178, 66, 50]);
-			// (the rows between the two rules: the field)
-			const top = c.y + (short ? 0 : 2), tall = short ? 2 : 4, mid = bw >> 1;
-			if (BANNER_FIELD) {
-				g.fill({ x, y: top, w: bw, h: tall }, ' ', cream, red);
-				if (!short) for (let i = END + 2; i < bw - END - 1; i += 4) { g.set(x + i, top, '·', pale, red); g.set(x + i, top + tall - 1, '·', pale, red); }
+			const x = c.x + 2, y = short ? c.y : c.y + rows - 1;
+			let at = x;
+			if (short) {
+				c.g.set(at, y, title[0], c.ink('gold'));
+				c.g.bold(at, y);
+				at += 1;
+			} else {
+				const red = c.ink('rubric');
+				stampPixels(c.g, x, c.y, cap.map((r) => [...r].map((p) => (p === '#' ? red : -1))));
+				at = x + cw + 1;
 			}
-			// The jewels: a lozenge of gold with a red heart on blue.
-			const gem = short ? ['....', '.gg.', '.gg.', '....'] : ['....', '.gg.', 'gggg', 'grrg', 'grrg', 'gggg', '.gg.', '....'];
-			for (const ex of [x, x + bw - END]) stampPixels(g, ex, top, gem.map((r) => [...r].map((p) => (p === 'g' ? gold : p === 'r' ? red : blue))));
-			// The rules, and a fleuron rising from the upper and hanging from the lower, dots running out from it.
-			const rule = (y: number, upper: boolean) => {
-				const art = ['..............g..............', '.......gg....grg....gg.......', '..gg..g..g..ggggg..g..g..gg..'];
-				const px = Array.from({ length: 4 }, () => Array<number>(bw).fill(-1));
-				px[upper ? 3 : 0].fill(gold);
-				const left = mid - (art[0].length >> 1);
-				art.forEach((r, j) => [...r].forEach((p, i) => { if (p !== '.') px[upper ? j : 3 - j][left + i] = p === 'g' ? gold : red; }));
-				stampPixels(g, x, y, px);
-			};
-			if (!short) { rule(c.y, true); rule(top + tall, false); }
-			const tx = x + Math.floor((bw - tw) / 2), ty = top + (tall - 2) / 2;
-			[...title].forEach((ch, i) => g.big(tx + i * 2, ty, ch, BANNER_FIELD ? cream : c.ink('rubric'), BANNER_FIELD ? red : undefined));
+			boldText(c.g, at, y, rest, c.ink('rubric'));
+			const from = at + tail + 1, to = c.x + c.w - 1;
+			if (to - from >= 6) lineFiller(c.g, from, to, y);
 		}
 	};
 }
@@ -1537,7 +1541,7 @@ export function field(id: string, label: string, value: string, set: (v: string)
 		if (active) c.g.set(c.x + 2 + [...view].length, c.y + 1, '_', 6, 1);
 		c.hit({ x: c.x, y: c.y, w: c.w, h: 3 }, () => {
 			fieldId = id;
-			term?.startEntry(value, max, (v) => { if (v !== null) set(v); term?.draw(); });
+			term?.startEntry(value, max, (v) => { if (v !== null) set(v); term?.draw(); }, label || placeholder);
 		});
 	});
 }
