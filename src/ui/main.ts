@@ -452,10 +452,11 @@ const ABBR: Record<string, string> = {
 	saint: 'SNT', poisoner: 'POI', spy: 'SPY', 'scarlet-woman': 'SCW', baron: 'BAR', imp: 'IMP'
 };
 
+/** A team's ink. */
+const teamTone = (team: G.Team): Tone => (team === 'minion' || team === 'demon' ? 'evil' : 'good');
+/** The ink of a character in play (one of the game's own script). */
 function toneFor(character: string | null | undefined): Tone {
-	if (!character) return 'dim';
-	const team = G.charDef(script(), character).team;
-	return team === 'minion' || team === 'demon' ? 'evil' : 'good';
+	return character ? teamTone(G.charDef(script(), character).team) : 'dim';
 }
 
 /** A sentence or two, wrapped to the grid (inside a panel by default). */
@@ -1267,7 +1268,7 @@ function scriptPage(next: () => void = () => { ui.setup = 'players'; render(); }
 	if (!view) {
 		const sc = chosenScript();
 		const ids = sc?.characters.map((c) => c.id) ?? [];
-		const rows: Row[] = [{ ...navRow(home[0], home[1]), cls: 'keep' }, mainRubric('The script')];
+		const rows: Row[] = [{ ...navRow(home[0], home[1]), cls: 'keep' }, mainRubric('The script'), ...messageRows()];
 		rows.push(scriptLogo(scriptEmblem(sc?.id ?? ''), sc?.name ?? 'No characters yet'));
 		if (sc) rows.push(...prose(`${ids.length} characters: ${teamCounts(ids)}.`, 'dim'));
 		rows.push(buttonBlock(sc ? [
@@ -1569,10 +1570,18 @@ function draftCharacters(back: [string, () => void]): Row[] {
 		[txt(`${label} `), txt(`${have[k]}/${want[k]}`, have[k] === want[k] ? 'good' : 'evil'), txt('  ')];
 	rows.push(...prose(`${n} players. Choose who is in play, or take a random set.`, 'dim'));
 	rows.push(row(...count('Town', 'townsfolk'), ...count('Out', 'outsider'), ...count('Min', 'minion'), ...count('Dem', 'demon')));
+	// A script short of Minions for this table (High Stakes Betting has none) is dealt with good players in
+	// their places: its own rules for those seats are the Storyteller's to apply.
+	const minions = G.charactersOfTeam(sc, 'minion').length, short = G.baseComposition(n).minion - minions;
+	if (short > 0) {
+		rows.push(...prose(`${minions ? `Only ${minions} Minion` : 'No Minions'} on this script: ${short === 1 ? 'a Townsfolk takes the spare place' : `Townsfolk take the ${short} spare places`}. If its rules make more players evil, do that after the start (tap a player: New token, Make evil).`, 'gold'));
+	}
 	const teams: [string, G.Team][] = [['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider'], ['Minions', 'minion'], ['Demon', 'demon']];
 	for (const [label, team] of teams) {
+		const of = G.charactersOfTeam(sc, team);
+		if (!of.length) continue;
 		rows.push(row(txt(label, 'dim')));
-		rows.push(...tickGrid(G.charactersOfTeam(sc, team).map((c) => ({ label: c.name, on: d.selected.includes(c.id), act: () => tapDraftCharacter(c.id) }))));
+		rows.push(...tickGrid(of.map((c) => ({ label: c.name, on: d.selected.includes(c.id), act: () => tapDraftCharacter(c.id) }))));
 	}
 	rows.push(...buttonRows([btn('Random set', randomDraft), btn('Clear', () => { flow().draft = emptyDraft(); save(); render(); }, { style: 'quiet' }), btn('What they do', () => { ui.reading = true; render(); }, { style: 'quiet' })]));
 
@@ -1732,7 +1741,7 @@ function readingPage(): Row[] {
 		if (!of.length) continue;
 		if (team === 'minion' && twoLeaves()) rows.push(leafBreak());
 		rows.push(blank(), rubric(label));
-		for (const c of of) rows.push(row(txt(c.name, toneFor(c.id))), ...prose(c.ability, 'dim'));
+		for (const c of of) rows.push(row(txt(c.name, teamTone(c.team))), ...prose(c.ability, 'dim'));
 	}
 	rows.push(endPanel(), footButtons(backWay(close)));
 	return rows;
@@ -4130,7 +4139,28 @@ function restoreNight() {
 	ui.draftOverride = !!held.override;
 }
 
+/**
+ * Draw the app. A page that fails to draw must not leave the one before it on the screen with every button
+ * dead (each tap would only fail again): what was opened aside is shut and the fault said; if the page under
+ * it fails too, the book is shut to its cover. Pages held up to a player are never swapped for the grimoire.
+ */
 function render() {
+	try { draw(); }
+	catch (fault) {
+		console.error(fault);
+		Object.assign(ui, { reading: false, sharing: false, clocks: false, lookAt: '', scriptView: '', scriptDetail: '', bluffing: null, telling: false });
+		ui.message = 'That page could not be shown, so it has been closed.';
+		try { draw(); }
+		catch (again) {
+			console.error(again);
+			ui.page = 'home';
+			ui.coverOpen = false;
+			draw();
+		}
+	}
+}
+
+function draw() {
 	keepNight();
 	if (lobbyVoice.voice) {
 		if (state.phase.kind !== 'setup' || !link) lobbyVoice.stop();

@@ -22,13 +22,25 @@ test('LIBRARY: every script loads, has a Demon and words about it, and no id twi
 	for (const id of ['trouble-brewing', 'bad-moon-rising', 'sects-and-violets', 'laissez-un-faire']) assert.equal(libraryEntry(id)?.kind === 'popular', false, `${id} is official`);
 });
 
-test('LIBRARY-DEAL: a game can be created and dealt on every library script', () => {
-	// High Stakes Betting has no Minions (every evil player is a Riot): the Storyteller deals it by hand.
-	for (const e of LIBRARY.filter((x) => x.id !== 'lib:high-stakes-betting')) {
-		const players = e.size === 'teensy' ? 6 : 9;
-		const s = ok(emptyState(), { type: 'create', names: NAMES.slice(0, players), scriptId: e.id });
-		assert.equal(s.scriptId, e.id);
-		for (let seed = 1; seed <= 20; seed++) assert.equal(randomDeal(getScript(e.id), players, seed).characters.length, players, `${e.name}: dealt ${players} (seed ${seed})`);
+test('LIBRARY-DEAL: every library script deals and begins at every size of table it is for', () => {
+	for (const e of LIBRARY) {
+		for (let players = 5; players <= (e.size === 'teensy' ? 6 : 15); players++) {
+			const s = ok(emptyState(), { type: 'create', names: NAMES.slice(0, players), scriptId: e.id });
+			assert.equal(s.scriptId, e.id);
+			for (let seed = 1; seed <= 5; seed++) {
+				const deal = randomDeal(getScript(e.id), players, seed);
+				assert.equal(deal.characters.length, players, `${e.name}: dealt ${players} (seed ${seed})`);
+				ok(s, [deal, { type: 'begin' }]);
+			}
+		}
+	}
+});
+
+test('SHORT-OF-MINIONS: their places are Townsfolk, and the table can begin', () => {
+	for (const [id, minions] of [['lib:high-stakes-betting', 0], ['lib:the-academy', 1]] as const) {
+		const sc = getScript(id), deal = randomDeal(sc, 12, 1);
+		const of = (team: string) => deal.characters.filter((c) => sc.characters.find((x) => x.id === c)!.team === team).length;
+		assert.deepEqual([of('minion'), of('demon'), of('townsfolk') + of('outsider')], [minions, 1, 11 - minions], id);
 	}
 });
 

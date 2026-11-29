@@ -72,7 +72,7 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		comp.outsider += mod?.outsider ?? 0;
 	}
 	if (comp.outsider < 0) { comp.townsfolk += comp.outsider; comp.outsider = 0; }
-	Object.assign(comp, withinRoom(comp, room));
+	Object.assign(comp, withinRoom(comp, room, charactersOfTeam(script, 'minion').length));
 	// Only a count the engine takes: two changes that cannot both come off the same Outsider (the
 	// Godfather's and the Vigormortis's) fall back to the first count it allows.
 	const allowed = allowedCompositions(script, players, [...demon, ...minions]);

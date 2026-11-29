@@ -150,9 +150,12 @@ export function baseComposition(players: number): Composition {
 /** Fewer than no Outsiders is none, and the Townsfolk stay as they were without that change. */
 const noFewerThanNone = (c: Composition): Composition => (c.outsider < 0 ? { ...c, townsfolk: c.townsfolk + c.outsider, outsider: 0 } : c);
 
-/** No more Outsiders than the script has to give (`room`): the places left over are Townsfolk. */
-export const withinRoom = (c: Composition, room: number): Composition =>
-	(c.outsider > room ? { ...c, townsfolk: c.townsfolk + c.outsider - room, outsider: room } : c);
+/** No more Outsiders or Minions than the script has to give: the places left over are Townsfolk. */
+export const withinRoom = (c: Composition, outsiders: number, minions: number): Composition => {
+	const outsider = Math.min(c.outsider, outsiders), minion = Math.min(c.minion, minions);
+	return outsider === c.outsider && minion === c.minion ? c
+		: { ...c, townsfolk: c.townsfolk + (c.outsider - outsider) + (c.minion - minion), outsider, minion };
+};
 
 /** Team counts once the chosen characters' fixed setup changes are applied. */
 export function expectedComposition(script: Script, players: number, chosen: CharacterId[]): Composition {
@@ -184,11 +187,12 @@ export function allowedCompositions(script: Script, players: number, chosen: Cha
 	// fewer at a table with no Outsiders): both are answers.
 	const inTurn = withChoices(script, expectedComposition(script, players, chosen), chosen, fabled);
 	const together = withChoices(script, fixedChanges(script, players, chosen), chosen, fabled, true);
-	// A script with fewer Outsiders than the setup asks for (the Baron on a script with two) puts all it
-	// has in play, and Townsfolk in the other places.
-	const room = charactersOfTeam(script, 'outsider').length;
+	// A script with fewer Outsiders or Minions than the setup asks for (the Baron on a script with two
+	// Outsiders; a script with one Minion at a table of twelve) puts all it has in play, and Townsfolk in
+	// the other places.
+	const room = charactersOfTeam(script, 'outsider').length, evil = charactersOfTeam(script, 'minion').length;
 	const seen = new Set<string>();
-	return [...inTurn, ...together].map((c) => withinRoom(c, room)).filter((c) => {
+	return [...inTurn, ...together].map((c) => withinRoom(c, room, evil)).filter((c) => {
 		const key = `${c.townsfolk}/${c.outsider}/${c.minion}/${c.demon}`;
 		return !seen.has(key) && !!seen.add(key);
 	});
