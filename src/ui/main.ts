@@ -17,7 +17,7 @@
  */
 import * as G from '../core/index.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
-import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
+import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
 import { CREDITS, HINTS_SOBER, HOW_TO_PLAY, INTERACTIONS, TIPS } from '../core/codex.ts';
 import type { CodexPage } from '../core/codex.ts';
 import { THEMES, bookKey, themeOf } from './theme.ts';
@@ -309,7 +309,9 @@ const ui = {
 	customSaved: false,
 	/** The lobby's script page is open. */
 	scriptsOpen: false,
-	nonstandard: false
+	nonstandard: false,
+	/** The player picked up on the circle the table is set by (their place in the order), or -1. */
+	seatPick: -1
 };
 
 function clearPicks() {
@@ -321,6 +323,7 @@ function clearPicks() {
 	ui.composeChar = null;
 	ui.charPick = null;
 	ui.telling = false;
+	ui.seatPick = -1;
 }
 
 type Banner = Announcement;
@@ -1077,12 +1080,17 @@ function hostLobbyPage(): Row[] {
 		...prose('Players open this app, tap Join a game, and type the code and their name.', 'dim'),
 		buttonBlock([btn(ui.copied ? 'Link copied' : 'Invite link', copyInvite)]), endPanel(),
 		rubric('Voice'), ...prose(lobbyVoice.line(), 'dim'), buttonBlock(lobbyVoice.buttons()), endPanel(),
-		rubric('Players - ' + list.length), ...prose('5 to 15 to play. Seats go in this order.', 'dim')];
-	if (!list.length) rows.push(row(txt('Waiting for players to join...', 'dim')));
-	list.forEach((e, i) => {
-		const local = e.client.startsWith('local:'), on = local || online.has(e.client);
-		rows.push(listRow(e.name + (local ? ' (no phone)' : on ? '' : ' (away)'), on ? undefined : 'dim', [...(i ? [btn('Up', () => lobbyUp(e.client), { width: 6, style: 'quiet' })] : []), btn('x', () => dropFromLobby(e.client), { width: 6, style: 'quiet' })]));
-	});
+		rubric('Players - ' + list.length)];
+	// (the circle stands straight under its heading, so the two turn the page together)
+	if (!list.length) rows.push(...prose('5 to 15 to play.', 'dim'), row(txt('Waiting for players to join...', 'dim')));
+	else {
+		const local = (e: (typeof list)[number]) => e.client.startsWith('local:');
+		const away = list.filter((e) => !local(e) && !online.has(e.client));
+		rows.push(...seatingRows(list, (e) => ({ name: e.name, dim: away.includes(e) }), setLobby, (e) => dropFromLobby(e.client)));
+		const phoneless = list.filter(local).map((e) => e.name);
+		if (phoneless.length) rows.push(...prose('No phone: ' + phoneless.join(', ') + '.', 'dim'));
+		if (away.length) rows.push(...prose('Away: ' + away.map((e) => e.name).join(', ') + '.', 'evil'));
+	}
 	rows.push(field('add-name', 'Add someone without a phone', '', addLocal, 14, 'tap to type a name'), endPanel());
 	const n = list.length, ok = n >= 5 && n <= 15;
 	return [
@@ -1350,19 +1358,52 @@ function randomCustom(teensy: boolean) {
 	render();
 }
 
+/**
+ * The circle the table is set by, with the ways of changing it. A tap picks a player up; a tap on another seat
+ * puts them there, the others shuffling along; the arrows step them round a place at a time, changing places
+ * with the neighbour. With nobody picked up, the same place offers the sheet to send the players, with their
+ * names round its circle. `keep` takes the new order.
+ */
+function seatingRows<T>(list: T[], face: (t: T) => { name: string; dim?: boolean }, keep: (next: T[]) => void, drop: (t: T) => void): Row[] {
+	const n = list.length, at = ui.seatPick < n ? ui.seatPick : -1;
+	const tap = (i: number) => {
+		if (at < 0 || at === i) { ui.seatPick = at === i ? -1 : i; return render(); }
+		const next = [...list];
+		next.splice(i, 0, ...next.splice(at, 1));
+		ui.seatPick = -1;
+		keep(next);
+	};
+	const step = (dir: 1 | -1) => () => {
+		const to = (at + dir + n) % n, next = [...list];
+		[next[at], next[to]] = [next[to], next[at]];
+		ui.seatPick = to;
+		keep(next);
+	};
+	return [
+		seatingRow(list.map(face), at, ['clockwise', 'from the top'], tap),
+		...prose(at < 0 ? 'Tap a player to move or remove them.' : `${face(list[at]).name}: tap their seat, or step them round.`, at < 0 ? 'dim' : 'gold'),
+		buttonBlock(at < 0 ? [btn('Send the players this circle’s sheet', () => {
+			Object.assign(ui, { sharing: true, shareCircle: true, lookAt: '', shareCopied: false, linkCopied: false });
+			render();
+		}, { width: INNER, disabled: n < 5 || n > 15 })] : [
+			btn('◄ Back one', step(-1), { disabled: n < 2 }),
+			btn('On one ►', step(1), { disabled: n < 2 }),
+			btn('Remove', () => { const gone = list[at]; ui.seatPick = -1; drop(gone); })
+		])
+	];
+}
+
 /** The second page: the players' names, round the table from the Storyteller's left. */
 function playersPage(): Row[] {
-	const toScript = () => { ui.setup = 'script'; render(); };
+	const toScript = () => { ui.setup = 'script'; ui.seatPick = -1; render(); };
 	const rows: Row[] = [...keptHead('The players', 'The script', toScript)];
-	rows.push(...prose('Picture yourself at the table: name the players clockwise, starting from the one on your left. 5 to 15 players.', 'dim'));
+	rows.push(...prose('Name the players clockwise, starting from the one on your left. 5 to 15 players.', 'dim'));
 	const names = ui.names.split('\n').map((x) => x.trim()).filter(Boolean);
-	names.forEach((nm, i) => rows.push(listRow((i + 1) + '. ' + nm, undefined, [
-		...(i ? [btn('Up', () => { const n = [...names]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; ui.names = n.join('\n'); render(); }, { width: 6, style: 'quiet' })] : []),
-		btn('x', () => { ui.names = names.filter((_, k) => k !== i).join('\n'); render(); }, { width: 5, style: 'quiet' })
-	])));
-	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); ui.names = [...names, ...add].join('\n'); render(); }, 14, 'tap to type a name'));
-	rows.push(...messageRows(), endPanel(), clocksEntry());
+	const keep = (next: string[]) => { ui.names = next.join('\n'); render(); };
+	if (names.length) rows.push(...seatingRows(names, (nm) => ({ name: nm }), keep, (nm) => { const at = names.indexOf(nm); keep(names.filter((_, k) => k !== at)); }));
 	const n = names.length;
+	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); keep([...names, ...add]); }, 14, 'tap to type a name'));
+	rows.push(...messageRows(), endPanel(), clocksEntry());
 	rows.push(onward(n < 5 ? `Need ${5 - n} more` : n > 15 ? 'Too many (15 at most)' : 'Next: the characters', () => {
 		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; render(); }
 	}, n < 5 || n > 15, toScript));
@@ -3590,12 +3631,10 @@ function dropFromLobby(client: string) {
 	render();
 }
 
-/** Move someone one place earlier round the circle. */
-function lobbyUp(client: string) {
-	const list = saved.net?.lobby;
-	const i = list?.findIndex((e) => e.client === client) ?? -1;
-	if (!list || i <= 0) return;
-	[list[i - 1], list[i]] = [list[i], list[i - 1]];
+/** The lobby's new order round the circle. */
+function setLobby(next: ReturnType<typeof lobby>) {
+	if (!saved.net) return;
+	saved.net.lobby = next;
 	save();
 	for (const p of phones.keys()) welcome(p);
 	render();

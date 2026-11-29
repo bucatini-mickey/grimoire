@@ -26,7 +26,11 @@ test('the sheet names every character with its ability and the night order, and 
 	assert.ok(!/Show hints|data-mark="|class="mark"/.test(html));
 	for (const team of ['townsfolk', 'outsider', 'minion', 'demon']) assert.ok(html.includes(`<button type="button" class="${team}" data-team="${team}"`), team);
 	assert.ok(!html.includes('data-team="traveller"'), 'no tab for a team the script has none of');
-	assert.ok(!/\b(src|href)=|url\(|fetch\(|XMLHttpRequest/.test(html), 'it reaches outside itself');
+	// (headed as the book heads a leaf, on its own vellum, light whatever the phone prefers)
+	assert.match(html, /<h1 class="lined" aria-label="Trouble Brewing"><svg [^>]*class='initial'/);
+	assert.match(html, /<span>rouble Brewing<\/span>/);
+	assert.ok(!html.includes('prefers-color-scheme') && html.includes('url("data:image/svg+xml,'));
+	assert.ok(!/\b(src|href)=|url\((?!"data:)|fetch\(|XMLHttpRequest/.test(html), 'it reaches outside itself');
 	assert.equal(sheetFileName(sc), 'trouble-brewing-script.html');
 });
 
@@ -53,7 +57,7 @@ test('names and notes cannot write into the sheet, and its script is sound', () 
 	const html = sheetHtml(G.getScript('trouble-brewing'), () => null, { seats: [bad, 'Bram'], kept, you: 1 });
 	assert.equal(html.match(/<\/script>/g)!.length, 1);
 	assert.ok(!html.includes('<b>'));
-	assert.ok(!/\b(src|href)=|url\(|fetch\(|XMLHttpRequest/.test(html), 'it reaches outside itself');
+	assert.ok(!/\b(src|href)=|url\((?!"data:)|fetch\(|XMLHttpRequest/.test(html), 'it reaches outside itself');
 	assert.doesNotThrow(() => new Function(html.slice(html.indexOf('<script>') + 8, html.indexOf('</script>'))));
 	assert.doesNotThrow(() => sheetHtml(G.getScript('trouble-brewing'), () => null, { kept: 'not notes' }));
 });

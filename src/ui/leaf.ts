@@ -1,0 +1,108 @@
+/**
+ * leaf.ts - the look of the book's leaf for a page that is not drawn on the character grid (the script
+ * sheet): mottled vellum, the margin's vine, the line-filler and the painted initial of a heading, each a
+ * small picture of square pixels written as SVG. Pure drawing: it knows nothing of any game.
+ */
+import { texturaGlyph } from './textura.ts';
+
+type Pixels = (string | null)[][];
+
+const hex = (c: number[]) => '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+/** A steady scatter, 0-1, for a pair of numbers. */
+const luck = (a: number, b: number) => ((Math.imul(a * 374761393 + b * 668265263 + 1013, 1274126177) >>> 0) % 4096) / 4096;
+const blank = (w: number, h: number): Pixels => Array.from({ length: h }, () => Array<string | null>(w).fill(null));
+
+/** The pixels as an SVG, one path to a colour (runs of a colour joined). */
+function drawing(px: Pixels, cls = ''): string {
+	const by = new Map<string, string>();
+	px.forEach((row, y) => {
+		for (let x = 0; x < row.length;) {
+			const ink = row[x];
+			let n = 1;
+			while (x + n < row.length && row[x + n] === ink) n++;
+			if (ink) by.set(ink, (by.get(ink) ?? '') + `M${x} ${y}h${n}v1h-${n}z`);
+			x += n;
+		}
+	});
+	const w = px[0].length, h = px.length;
+	return `<svg xmlns='http://www.w3.org/2000/svg'${cls ? ` class='${cls}' aria-hidden='true'` : ''} viewBox='0 0 ${w} ${h}' width='${w}' height='${h}' shape-rendering='crispEdges'>${[...by].map(([ink, d]) => `<path fill='${ink}' d='${d}'/>`).join('')}</svg>`;
+}
+
+/** A picture to lay as a background (it travels inside the page: nothing is fetched). */
+const laid = (px: Pixels) => `url("data:image/svg+xml,${drawing(px).replace(/%/g, '%25').replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E')}")`;
+
+/** The side of the vellum's square, in its own pixels. */
+export const VELLUM = 48;
+const SKIN = [241, 233, 214];
+
+/** A square of mottled vellum that meets itself on every side. */
+export function vellum(): string {
+	// (smooth blotches whose lattice comes round at the square's edge)
+	const blot = (x: number, y: number, cell: number, seed: number) => {
+		const n = VELLUM / cell, xi = Math.floor(x / cell), yi = Math.floor(y / cell), sm = (t: number) => t * t * (3 - 2 * t);
+		const fx = sm(x / cell - xi), fy = sm(y / cell - yi);
+		const r = (a: number, b: number) => luck((a % n) + seed * 97, (b % n) + seed);
+		const top = r(xi, yi) + (r(xi + 1, yi) - r(xi, yi)) * fx, foot = r(xi, yi + 1) + (r(xi + 1, yi + 1) - r(xi, yi + 1)) * fx;
+		return top + (foot - top) * fy;
+	};
+	const px = blank(VELLUM, VELLUM);
+	for (let y = 0; y < VELLUM; y++) for (let x = 0; x < VELLUM; x++) {
+		const fine = luck(x * 5 + 1, y * 9 + 2);
+		const v = (blot(x, y, 12, 1) - 0.5) * 1.1 + (blot(x, y, 4, 2) - 0.5) * 0.55 + (fine - 0.5) * 0.35;
+		const tone = v < -0.42 ? [-5, -7, -10] : v < -0.18 ? [-2, -3, -5] : v < 0.24 ? [0, 0, 0] : v < 0.46 ? [2, 2, 2] : [4, 4, 4];
+		px[y][x] = hex(SKIN.map((c, k) => c + (luck(x + 71, y + 13) < 0.003 ? [-22, -32, -44][k] : tone[k])));
+	}
+	return laid(px);
+}
+
+/** The margin's vine: its width and the length after which it comes round, in its own pixels. */
+export const VINE = { w: 7, h: 48 };
+
+/** A length of the margin's vine, swaying, in leaf, a flower to each half; `side` 1 turns it for a right-hand margin. */
+export function vine(side: 0 | 1): string {
+	const px = blank(VINE.w, VINE.h), inward = side ? -1 : 1;
+	const set = (x: number, y: number, ink: string) => { const row = px[(y + VINE.h) % VINE.h]; if (x >= 0 && x < VINE.w) row[x] = ink; };
+	const FLOWERS = ['#b23428', '#46609a'];
+	for (let y = 0; y < VINE.h; y++) {
+		const x = 3 + Math.round(Math.sin((y / 24) * Math.PI * 2 + side * 2));
+		set(x, y, '#5a6e3c');
+		if (y % 6 === 0) { set(x + inward, y - 1, '#6e8c46'); set(x + inward * 2, y - 2, '#6e8c46'); }
+		if (y % 6 === 3) set(x - inward, y - 1, '#6e8c46');
+		if (y % 24 === 13) {
+			const ink = FLOWERS[Math.floor(y / 24)];
+			for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) set(x + dx, y + dy, dx || dy ? ink : '#d4aa46');
+		}
+	}
+	return laid(px);
+}
+
+/** The line-filler after a heading: lozenges of red and blue by turns, a point of gold between. */
+export function filler(): string {
+	const px = blank(24, 5);
+	for (const [x0, ink] of [[0, '#a23028'], [12, '#2f5288']] as const) {
+		['..#..', '.###.', '#####', '.###.', '..#..'].forEach((r, y) => [...r].forEach((p, x) => { if (p === '#') px[y][x0 + x] = ink; }));
+		for (const x of [7, 8, 9]) px[2][x0 + x] = '#bc923e';
+	}
+	return laid(px);
+}
+
+const BLUE = ['#161e4e', '#243670', '#344f93', '#462a74', '#145270', '#5678b2'];
+const RED = ['#641218', '#841e1c', '#a62c1e', '#a44818', '#721642', '#be503a'];
+
+/**
+ * A heading's painted initial: the black-letter capital in gold on a square of blue (or red), ruled round
+ * inside in a paler line, a bead of gold at each corner. '' if the face has no such letter.
+ */
+export function initial(letter: string, colour: 'blue' | 'red' = 'blue'): string {
+	const cap = /[a-z]/i.test(letter) ? texturaGlyph(letter, true) : undefined;
+	if (!cap) return '';
+	const w = cap[0].length + 4, h = cap.length + 4, ink = colour === 'red' ? RED : BLUE, seed = letter.charCodeAt(0);
+	const px = blank(w, h);
+	for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+		const edgeX = i === 0 || i === w - 1, edgeY = j === 0 || j === h - 1;
+		const light = luck(i + seed, j * 3) * 0.6 + (1 - (i / w + j / h) / 2) * 0.4, turn = luck(i * 7, j + seed);
+		px[j][i] = edgeX && edgeY ? '#bc923e' : edgeX || edgeY ? ink[light < 0.42 ? 2 : 5] : ink[light < 0.3 ? 0 : turn > 0.84 ? 3 : turn < 0.16 ? 4 : light > 0.7 ? 2 : 1];
+	}
+	cap.forEach((r, j) => [...r].forEach((p, i) => { if (p === '#') px[j + 2][i + 2] = '#f6d680'; }));
+	return drawing(px, 'initial');
+}

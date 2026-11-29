@@ -12,6 +12,7 @@
 
 import { CLOCK_INKS, CLOCK_SIDE, clockPixels } from './clock.ts';
 import { STONE } from './emblem.ts';
+import { texturaGlyph } from './textura.ts';
 import { bookKey, themeOfKey } from './theme.ts';
 import type { Theme } from './theme.ts';
 import { SIGHT } from '../town/map.ts';
@@ -739,65 +740,6 @@ export const letteringWidth = (word: string, face = LETTERS) => [...word.toUpper
  * cell, one-pixel strokes. Lower case on twelve rows (ascenders 0-2, the body 3-9, descenders 10-11),
  * capitals on ten, a stem doubled where the pen pressed, and rubricated. Rows are joined with '/'.
  */
-const TEXTURA_LOWER: Record<string, string> = {
-	a: '..../..../..../.##./#..#/...#/.###/#..#/#..#/.###/..../....',
-	b: '#.../#.../#.../#.#./##.#/#..#/#..#/#..#/#..#/###./..../....',
-	c: '..../..../..../.###/#.../#.../#.../#.../#.../.###/..../....',
-	d: '...#/...#/...#/.#.#/#.##/#..#/#..#/#..#/#..#/.###/..../....',
-	e: '..../..../..../.##./#..#/#..#/###./#.../#..#/.##./..../....',
-	f: '.##/#../#../###/#../#../#../#../#../#../.../...',
-	g: '..../..../..../.###/#..#/#..#/#..#/#..#/#..#/.###/...#/###.',
-	h: '#.../#.../#.../#.#./##.#/#..#/#..#/#..#/#..#/#..#/..../....',
-	i: '../#./../#./#./#./#./#./#./##/../..',
-	j: '../.#/../.#/.#/.#/.#/.#/.#/.#/.#/#.',
-	k: '#.../#.../#.../#..#/#.#./##../##../#.#./#..#/#..#/..../....',
-	l: '#./#./#./#./#./#./#./#./#./##/../..',
-	m: '...../...../...../#.#.#/#####/#.#.#/#.#.#/#.#.#/#.#.#/#.#.#/...../.....',
-	n: '..../..../..../#.#./##.#/#..#/#..#/#..#/#..#/#..#/..../....',
-	o: '..../..../..../.##./#..#/#..#/#..#/#..#/#..#/.##./..../....',
-	p: '..../..../..../#.#./##.#/#..#/#..#/#..#/#..#/###./#.../#...',
-	q: '..../..../..../.#.#/#.##/#..#/#..#/#..#/#..#/.###/...#/...#',
-	r: '.../.../.../#.#/###/#../#../#../#../#../.../...',
-	s: '..../..../..../.###/#.../#.../.##./...#/...#/###./..../....',
-	t: '.../#../#../###/#../#../#../#../#../.##/.../...',
-	u: '..../..../..../#..#/#..#/#..#/#..#/#..#/#.##/.#.#/..../....',
-	v: '..../..../..../#..#/#..#/#..#/#..#/#..#/.#.#/..#./..../....',
-	w: '...../...../...../#.#.#/#.#.#/#.#.#/#.#.#/#.#.#/#####/.#.#./...../.....',
-	x: '..../..../..../#..#/#..#/.##./.##./.##./#..#/#..#/..../....',
-	y: '..../..../..../#..#/#..#/#..#/#..#/#..#/#..#/.###/...#/###.',
-	z: '..../..../..../####/...#/..#./.##./.#../#.../####/..../....',
-	"-": '../../../../../../##/../../../../..',
-	"'": '#/#/./././././././././.'
-};
-const TEXTURA_UPPER: Record<string, string> = {
-	A: '..##../.#.##./.#..#./#...##/#...##/######/#...##/#...##/#...##/##..##',
-	B: '#####./.##..#/.##..#/.##..#/.####./.##..#/.##..#/.##..#/.##..#/#####.',
-	C: '..###/.##.#/##.../##.../##.../##.../##.../##.../.##.#/..###',
-	D: '####../.##.#./.##..#/.##..#/.##..#/.##..#/.##..#/.##..#/.##.#./####..',
-	E: '#####/.##.#/.##../.##../.####/.##../.##../.##../.##.#/#####',
-	F: '#####/.##.#/.##../.##../.####/.##../.##../.##../.##../####.',
-	G: '..###/.##.#/##.../##.../##.../##.##/##..#/##..#/.##.#/..###',
-	H: '##..##/##..#./##..#./##..#./######/##..#./##..#./##..#./##..#./##..##',
-	I: '####/.##./.##./.##./.##./.##./.##./.##./.##./####',
-	J: '..####/...##./...##./...##./...##./...##./...##./#..##./#.##../.##...',
-	K: '##..#/##.#./##.#./###../###../##.#./##.#./##..#/##..#/##..#',
-	L: '####./.##../.##../.##../.##../.##../.##../.##../.##.#/#####',
-	M: '##...##/###.###/##.#.##/##.#.##/##...##/##...##/##...##/##...##/##...##/##...##',
-	N: '##...#/###..#/##.#.#/##.#.#/##..##/##..##/##...#/##...#/##...#/##...#',
-	O: '..##../.##.#./##...#/##...#/##...#/##...#/##...#/##...#/.##.#./..##..',
-	P: '#####./.##..#/.##..#/.##..#/.####./.##.../.##.../.##.../.##.../####..',
-	Q: '..##../.##.#./##...#/##...#/##...#/##...#/##.#.#/##..##/.##.#./..##.#',
-	R: '#####./.##..#/.##..#/.##..#/.####./.##.#./.##..#/.##..#/.##..#/###..#',
-	S: '.####/##..#/##.../.##../..##./...##/...##/...##/#..##/####.',
-	T: '######/#.##.#/..##../..##../..##../..##../..##../..##../..##../.####.',
-	U: '##..##/##..#./##..#./##..#./##..#./##..#./##..#./##..#./.##.#./..##..',
-	V: '##..##/##..#./##..#./##..#./##..#./##..#./.##.#./.##.#./..##../..##..',
-	W: '##...##/##...#./##...#./##.#.#./##.#.#./##.#.#./##.#.#./##.#.#./.##.##./.#..#..',
-	X: '##..##/##..#./.##.#./.##.#./..##../..##../.#.##./.#.##./#..##./##..##',
-	Y: '##..##/##..#./##..#./.##.#./..###./...##./...##./...##./...##./..####',
-	Z: '######/#...##/...##./...##./..##../..##../.##.../.##.../##...#/######'
-};
-const texturaGlyph = (ch: string, cap: boolean) => (cap ? TEXTURA_UPPER[ch.toUpperCase()] : TEXTURA_LOWER[ch.toLowerCase()])?.split('/');
 
 /** The glyphs of a name in the textura, each word's first letter a capital; null if one is missing. */
 function texturaGlyphs(word: string, capFirst = true): { px: string[]; cap: boolean }[] | null {
@@ -901,19 +843,27 @@ const rings = new Map<string, { tw: number; th: number; rx: number; ry: number; 
  * space under the circle for what the Storyteller does next; on a short screen with a full table, smaller ones,
  * and the shortest circle in which none meet.
  */
-export function bigRing(n: number, width: number, rows: number) {
-	const key = `${n}|${width}|${rows}`;
+export const bigRing = (n: number, width: number, rows: number) => fitRing(n, width, rows - 24, RING_SHAPES);
+
+/** The name plates of the circle the table is set by: three rows tall, the roomiest first. */
+const PLATE_SHAPES: [number, number][] = [[14, 3], [12, 3], [10, 3], [9, 3], [8, 3]];
+/** The circle the table is set by: smaller, leaving the page room for the ways of changing it. */
+export const plateRing = (n: number, width: number, rows: number) => fitRing(n, width, rows - 28, PLATE_SHAPES, 1);
+
+/** A ring of `n` tokens of the first of `shapes` that goes in `room` rows (else the shortest in which none meet),
+ * `apart` columns at least between two side by side. */
+function fitRing(n: number, width: number, room: number, shapes: [number, number][], apart = 0) {
+	const key = `${n}|${width}|${room}|${shapes[0]}`;
 	const known = rings.get(key);
 	if (known) return known;
-	const room = rows - 24;
 	const lay = (tw: number, th: number, ry: number) => {
 		const rx = Math.floor((width - tw) / 2), h = 2 * ry + th + 1;
 		const places = ringPlaces(n, rx, ry).map((p) => ({ x: Math.max(0, Math.min(width - tw, Math.round(width / 2 + p.x - tw / 2))), y: Math.round(ry + p.y) }));
-		const clear = places.every((a, i) => a.y + th <= h && places.slice(i + 1).every((b) => !(a.x < b.x + tw && b.x < a.x + tw && a.y < b.y + th && b.y < a.y + th)));
+		const clear = places.every((a, i) => a.y + th <= h && places.slice(i + 1).every((b) => !(a.x < b.x + tw + apart && b.x < a.x + tw + apart && a.y < b.y + th && b.y < a.y + th)));
 		return { tw, th, rx, ry, h, places, clear };
 	};
 	let best: ReturnType<typeof lay> | undefined;
-	for (const [tw, th] of RING_SHAPES) {
+	for (const [tw, th] of shapes) {
 		let least = lay(tw, th, 5);
 		while (!least.clear && least.ry < 30) least = lay(tw, th, least.ry + 1);
 		if (least.h <= room) {
@@ -1906,6 +1856,25 @@ export function tickGrid(items: { label: string; on: boolean; tone?: Tone; act: 
 		}));
 	}
 	return rows;
+}
+
+/**
+ * The circle the table is set by: a plate for each player, clockwise from the top, tapped to pick them up or
+ * to seat the one picked there. `centre` is written in the middle.
+ */
+export function seatingRow(seats: { name: string; dim?: boolean }[], picked: number, centre: string[], tap: (i: number) => void, width = INNER): Row {
+	const ring = () => plateRing(seats.length, width, screenRows());
+	const made = blockRow(ring().h, (c) => {
+		const { tw, h, places } = ring(), left = c.x + Math.floor((c.w - width) / 2);
+		centre.forEach((l, i) => c.g.text(c.x + Math.floor((c.w - [...l].length) / 2), c.y + Math.floor((h - centre.length) / 2) + i, l, c.ink('dim')));
+		seats.forEach((s, i) => {
+			const long = [...s.name].length, name = long > tw - 1 ? [...s.name].slice(0, tw - 2).join('') + '.' : s.name;
+			drawButton(c, left + places[i].x, c.y + places[i].y, tw, btn(name, () => tap(i), { style: i === picked ? 'on' : s.dim ? 'quiet' : undefined }));
+		});
+	});
+	// (the height is asked for as the page is laid out: by then the screen has been fitted)
+	Object.defineProperty(made.block!, 'h', { get: () => ring().h, enumerable: true });
+	return made;
 }
 
 /** A line of text on the middle of a 3-high row, with buttons at its right end. */
