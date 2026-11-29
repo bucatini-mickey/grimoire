@@ -10,6 +10,7 @@
  * Nothing here knows about the game.
  */
 
+import { CLOCK_INKS, CLOCK_SIDE, clockPixels } from './clock.ts';
 import { STONE } from './emblem.ts';
 import { bookKey, themeOfKey } from './theme.ts';
 import type { Theme } from './theme.ts';
@@ -861,6 +862,11 @@ function stampPixels(g: Grid, x: number, y: number, px: number[][]) {
 		else g.set(x + i, y + j / 2, '▀', ti, bi);
 	}
 }
+
+/** The turning clock (clock.ts) as a row of the page, its long hand in its place number `step`. */
+export const clockRow = (step: number): Row => blockRow(Math.ceil(CLOCK_SIDE / 2), (c) => {
+	stampPixels(c.g, c.x + Math.max(0, Math.floor((c.w - CLOCK_SIDE) / 2)), c.y, clockPixels(step).map((r) => [...r].map((ink) => (ink === '.' ? -1 : quant(CLOCK_INKS[ink])))));
+});
 
 /**
  * The miniature at the head of a player's page, if the character's portrait has been drawn: a pointed

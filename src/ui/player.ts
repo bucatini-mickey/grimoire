@@ -8,7 +8,9 @@
  * Storyteller. Nothing is decided here, and nothing secret arrives here
  * except what views.ts says is yours.
  */
-import { navRow } from './ascii.ts';
+import { clockRow, navRow } from './ascii.ts';
+import { CLOCK_PLACES } from './clock.ts';
+import { reload } from './loading.ts';
 import { bookKey, themeOf } from './theme.ts';
 import { entryRow, footButtons, tickGrid, personInk, COLS, INNER, illuminatedRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, setDynamic, setPalette, txt, wrap } from './ascii.ts';
 import type { Row } from './ascii.ts';
@@ -238,7 +240,7 @@ function receive(msg: HostMsg) {
 			P.link?.close();
 			try { localStorage.setItem(ROOM_KEY, msg.room); } catch { /* fine */ }
 			location.hash = '#join=' + msg.room;
-			location.reload();
+			reload();
 			return;
 		case 'script':
 			P.chars = msg.chars;
@@ -316,7 +318,7 @@ function leave() {
 	P.link?.close();
 	try { localStorage.removeItem(ROOM_KEY); } catch { /* fine */ }
 	location.hash = '';
-	location.reload();
+	reload();
 }
 
 /** A page's head: back home (or out of the room), and its name. */
@@ -337,7 +339,7 @@ function joinScreen(): Row[] {
 	};
 	// Only a code from the link is filled in: never an old room from before.
 	return [
-		...head('Join a game', ['< Home', () => { location.hash = ''; location.reload(); }]),
+		...head('Join a game', ['< Home', () => { location.hash = ''; reload(); }]),
 		field('code', 'Room code', P.code, (v) => { P.code = v.trim().toUpperCase(); render(); }, 4, 'four letters'),
 		field('pname', 'Your name', P.name, (v) => { P.name = v.trim(); render(); }, 14, 'tap to type'),
 		...(P.message ? [row(txt(P.message, 'rubric'))] : []),
@@ -570,12 +572,18 @@ function menuRows(): Row[] {
 	return rows;
 }
 
+/** Looking for the Storyteller's phone, with nothing of the game yet to show. */
+const linking = () => !!P.code && P.status !== 'closed' && P.status !== 'open' && !P.view;
+/** Where the waiting clock's long hand stands now: a place on at each of the page's ticks. */
+const clockStep = () => Math.floor(Date.now() / 250) % CLOCK_PLACES;
+let stepDrawn = -1;
+
 function screen(): Row[] {
 	const rows = header();
 	if (!P.code || P.status === 'closed') return [...rows, ...joinScreen()];
 	if (P.message) rows.push(...wrap(P.message, INNER).map((l) => row(txt(l, 'evil'))), blank());
-	if (P.status !== 'open' && !P.view) {
-		return [...rows, rubric('Linking'), ...wrap(P.status === 'error' ? P.detail || 'Could not reach the Storyteller’s phone. Still trying.' : 'Finding the Storyteller’s phone...', INNER).map((l) => row(txt(l, 'dim'))),
+	if (linking()) {
+		return [...rows, rubric('Linking'), clockRow(clockStep()), blank(), ...wrap(P.status === 'error' ? P.detail || 'Could not reach the Storyteller’s phone. Still trying.' : 'Finding the Storyteller’s phone...', INNER).map((l) => row(txt(l, 'dim'))),
 			...buttonRows([btn('Different code', leave, { style: 'quiet' })]), endPanel()];
 	}
 	// Before the first night: the lobby (seated or not); a seat to pick only if the deal missed you.
@@ -655,6 +663,8 @@ const faces = T.faceWatch();
 function tick() {
 	// (the clock's face changes once a second: redraw only then)
 	if (P.clock && faces.changed('clock', clockText())) redraw();
+	// (while the line is sought the clock turns, so the wait is seen to be one)
+	if (linking() && clockStep() !== stepDrawn) { stepDrawn = clockStep(); render(); }
 	// (the night pages' Talk or Mute and its line follow the village's voice)
 	if (P.wake && !P.announce && voiceKey(nightVoice()) !== voiceDrawn) render();
 }

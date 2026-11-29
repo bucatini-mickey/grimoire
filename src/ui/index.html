@@ -10,9 +10,28 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-
+<style>
+/* The veil with the turning clock (src/ui/loading.ts), there before any script has run. After a long wait
+   it offers to try again. */
+html,body{margin:0;background:#16110c}
+#loading{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#16110c;color:#e8dcbc;font:16px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;text-align:center;cursor:default;-webkit-tap-highlight-color:transparent}
+#loading.over{background:rgba(22,17,12,.88)}
+#loading.done{display:none}
+#loading p{margin:0;padding:0 16px}
+#loading .late{color:#f0d58a;opacity:0;animation:veil 0s 12s forwards}
+.clock{position:relative;width:90px;height:90px}
+.clock svg{position:absolute;left:0;top:0;width:90px;height:90px}
+.clock svg+svg{opacity:0;animation:hand 1.2s steps(1,end) infinite}
+@keyframes veil{to{opacity:1}}
+@keyframes hand{0%{opacity:1}12.5%{opacity:0}100%{opacity:0}}
+</style>
 </head>
 <body>
+<div id="loading" role="status"><div class="clock" aria-hidden="true"><!--CLOCK--></div><p>One moment...</p><p class="late">Slow going. Tap to try again.</p></div>
+<script>
+// (this runs even if the rest never arrives)
+(function (v) { v.dataset.since = Date.now(); v.onclick = function () { if (Date.now() - v.dataset.since > 12000) location.reload(); }; })(document.getElementById('loading'));
+</script>
 <main id="app"></main>
 <script>/*JS*/</script>
 <script>

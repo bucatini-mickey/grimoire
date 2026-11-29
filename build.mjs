@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readdirSync } from 'node:fs';
 import { decodePng } from './tools/art.mjs';
 import { DEFAULT_ICON, renderIcon } from './src/ui/appicon.ts';
+import { CLOCK_INKS, CLOCK_PLACES, CLOCK_SIDE, clockCase, clockHands } from './src/ui/clock.ts';
 
 process.chdir(dirname(fileURLToPath(import.meta.url)));
 
@@ -26,6 +27,7 @@ const inline = {
 			if (result.errors.length) return;
 			const js = result.outputFiles.find((f) => f.path.endsWith('.js')).text;
 			const html = readFileSync('src/ui/index.html', 'utf8')
+				.replace('<!--CLOCK-->', clockMarkup)
 				.replace('/*JS*/', () => js.replace(/<\/script/gi, '<\/script'));
 			writeFileSync('dist/grimoire.html', html);
 			writeFileSync('dist/index.html', html);
@@ -34,6 +36,18 @@ const inline = {
 		});
 	}
 };
+
+/**
+ * The loading veil's clock as pictures laid on one another: its case, then the hands in each of their places
+ * in turn (index.html shows them one at a time, each a moment after the last).
+ */
+function clockMarkup() {
+	const hex = (ink) => '#' + CLOCK_INKS[ink].map((v) => v.toString(16).padStart(2, '0')).join('');
+	const dot = ({ x, y, ink }) => `<rect x="${x}" y="${y}" width="1" height="1" fill="${hex(ink)}"/>`;
+	const svg = (dots, wait) => `<svg viewBox="0 0 ${CLOCK_SIDE} ${CLOCK_SIDE}" shape-rendering="crispEdges"${wait === undefined ? '' : ` style="animation-delay:${wait}s"`}>${dots.map(dot).join('')}</svg>`;
+	const face = clockCase().flatMap((r, y) => [...r].flatMap((ink, x) => (ink === '.' ? [] : [{ x, y, ink }])));
+	return svg(face) + Array.from({ length: CLOCK_PLACES }, (_, k) => svg(clockHands(k), +((k * 1.2) / CLOCK_PLACES).toFixed(2))).join('');
+}
 
 // ---- the installable app ------------------------------------------------------------
 
@@ -102,10 +116,12 @@ function writeAppFiles() {
 			{ src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
 		]
 	}, null, 2));
-	// The offline cache: the page itself first from the network (so new versions
-	// arrive), falling back to the cached copy; fonts kept once fetched.
+	// The offline cache: the page itself first from the network (so new versions arrive), falling back to the
+	// kept copy when there is no network, or when it has not all come in a few seconds (a weak signal; the
+	// download carries on and is kept for next time); fonts kept once fetched.
 	writeFileSync('dist/sw.js', `const CACHE = 'grimoire-${Date.now()}';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const PATIENCE_MS = 3500;
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
 	e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
@@ -120,7 +136,16 @@ self.addEventListener('fetch', (e) => {
 		return;
 	}
 	if (url.origin !== location.origin) return;
-	e.respondWith(fetch(req).then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); return res; }).catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html'))));
+	const net = fetch(req).then((res) => {
+		const copy = res.ok ? res.clone() : null;
+		return { res, stored: copy ? caches.open(CACHE).then((c) => c.put(req, copy)) : Promise.resolve() };
+	});
+	e.waitUntil(net.then((n) => n.stored).catch(() => {}));
+	e.respondWith(caches.match(req).then((hit) => {
+		if (!hit) return net.then((n) => n.res).catch(() => caches.match('./index.html'));
+		const whole = net.then((n) => n.stored.then(() => (n.res.ok ? n.res : hit)));
+		return Promise.race([whole, new Promise((done) => setTimeout(done, PATIENCE_MS, hit))]).catch(() => hit);
+	}));
 });
 `);
 }

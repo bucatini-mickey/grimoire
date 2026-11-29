@@ -49,6 +49,7 @@ import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, ne
 import { recallRows, startRecall } from './recallflow.ts';
 import { SECTION_EMBLEMS, scriptEmblem } from './emblem.ts';
 import { openSheet, scriptOfLink, sheetFileName, sheetHtml, sheetLink } from './sheet.ts';
+import { loaded, reload, waiting } from './loading.ts';
 import type { Recall } from './recallflow.ts';
 import type { Page } from './wakepages.ts';
 
@@ -712,7 +713,7 @@ const keptHead = (title: string, back: string, act: () => void): Row[] => [{ ...
 /** Go to a page of the app (a fresh start of it, so nothing old lingers). */
 function go(hash: string) {
 	location.hash = hash;
-	location.reload();
+	reload();
 }
 
 /** A page's head: back to the home page, and the page's name. */
@@ -789,6 +790,7 @@ function hostTable() {
 	state = G.replay([]);
 	save();
 	// A moment for the word to reach the phones before the page reloads.
+	waiting();
 	setTimeout(() => go('#grimoire'), told ? 700 : 0);
 }
 
@@ -798,6 +800,7 @@ function hostNew() {
 	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: moveRoom(), claims: {}, village: true, lobby: [] } };
 	state = G.replay([]);
 	save();
+	waiting();
 	setTimeout(() => go('#host'), told ? 700 : 0);
 }
 
@@ -4007,7 +4010,11 @@ if (shared) {
 }
 
 // A different page in the address (typed, a link, back or forward): open that page afresh.
-window.addEventListener('hashchange', () => location.reload());
+window.addEventListener('hashchange', () => reload());
+// (a page brought back as it was left, by the browser's back button, is not still loading)
+window.addEventListener('pageshow', (e) => { if (e.persisted) loaded(); });
+// The loading clock comes off once the first page is drawn: this frame is asked for after the page's own.
+requestAnimationFrame(() => loaded());
 
 // For trying things from the browser's console: __grim.act({ type: 'create', names: [...] }), __grim.hostTable().
 (globalThis as { __grim?: unknown }).__grim = { act, actAll, hostTable, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };

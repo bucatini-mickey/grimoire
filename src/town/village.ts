@@ -80,6 +80,7 @@ import { animated, beamAt, fall, firefly, flash, GLOWS, grazer, sparks, weatherO
 import type { Weather } from './weather.ts';
 import { bookKey, THEMES, TOWN_LIST, themeOf } from '../ui/theme.ts';
 import type { Theme } from '../ui/theme.ts';
+import { reload } from '../ui/loading.ts';
 
 /** Each town's blueprint, by its key in TOWN_LIST (src/ui/theme.ts). */
 const TOWN_TEXT: Record<string, string> = { talmberg: TALMBERG, hamlet: ASHCOMBE, abbey: ABBEY, grimm: WOLFSGRUND, whitechapel: WHITECHAPEL, victorian: SALTGRAVE, liner: CARCOSA };
@@ -2520,8 +2521,8 @@ function act(a: string, id = '') {
 			joinVillage(code, lobbyName);
 			break;
 		}
-		case 'back': location.hash = ''; location.reload(); break;
-		case 'leave': if (S.leave && !S.host) S.leave(); else { location.hash = ''; location.reload(); } break;
+		case 'back': location.hash = ''; reload(); break;
+		case 'leave': if (S.leave && !S.host) S.leave(); else { location.hash = ''; reload(); } break;
 		case 'ears': { const m = me(); if (m?.st) { m.ears = !m.ears; S.dirty = true; drawChrome(); } break; }
 		case 'voice-mic': void voiceOn('mic'); break;
 		case 'voice-listen': void voiceOn('listen'); break;
