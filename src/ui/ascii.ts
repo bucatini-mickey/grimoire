@@ -891,17 +891,44 @@ export function ringPlaces(n: number, rx: number, ry: number): { x: number; y: n
 	});
 }
 
+/** The token shapes of the grimoire's circle, the roomiest first: columns wide, rows tall. */
+const RING_SHAPES: [number, number][] = [[13, 4], [11, 4], [10, 3]];
+const rings = new Map<string, { tw: number; th: number; rx: number; ry: number; h: number; places: { x: number; y: number }[] }>();
+
 /**
  * The grimoire's circle for `n` players on a page `width` columns wide and a screen `rows` tall: how big each
- * token is, how tall the whole, and each token's top left corner. As tall as the screen can spare above what the
- * Storyteller does next, but never so short that a full table's tokens meet.
+ * token is, how tall the whole, and each token's top left corner. The roomiest tokens that leave the screen
+ * space under the circle for what the Storyteller does next; on a short screen with a full table, smaller ones,
+ * and the shortest circle in which none meet.
  */
 export function bigRing(n: number, width: number, rows: number) {
-	const [tw, more] = n <= 10 ? [13, 0] : n === 11 ? [13, 1] : n === 12 ? [13, 2] : n === 13 ? [13, 3] : n === 14 ? [12, 0] : [11, 0], th = 4;
-	const ry = Math.max(8, Math.ceil(n * 0.95) + more, Math.min(15, Math.floor((rows - 34) / 2), 5 + n));
-	const rx = Math.floor((width - tw) / 2), h = 2 * ry + th + 1;
-	const places = ringPlaces(n, rx, ry).map((p) => ({ x: Math.max(0, Math.min(width - tw, Math.round(width / 2 + p.x - tw / 2))), y: Math.round(ry + p.y) }));
-	return { tw, th, rx, ry, h, places };
+	const key = `${n}|${width}|${rows}`;
+	const known = rings.get(key);
+	if (known) return known;
+	const room = rows - 24;
+	const lay = (tw: number, th: number, ry: number) => {
+		const rx = Math.floor((width - tw) / 2), h = 2 * ry + th + 1;
+		const places = ringPlaces(n, rx, ry).map((p) => ({ x: Math.max(0, Math.min(width - tw, Math.round(width / 2 + p.x - tw / 2))), y: Math.round(ry + p.y) }));
+		const clear = places.every((a, i) => a.y + th <= h && places.slice(i + 1).every((b) => !(a.x < b.x + tw && b.x < a.x + tw && a.y < b.y + th && b.y < a.y + th)));
+		return { tw, th, rx, ry, h, places, clear };
+	};
+	let best: ReturnType<typeof lay> | undefined;
+	for (const [tw, th] of RING_SHAPES) {
+		let least = lay(tw, th, 5);
+		while (!least.clear && least.ry < 30) least = lay(tw, th, least.ry + 1);
+		if (least.h <= room) {
+			// (as tall as the room allows, up to a good round)
+			let ry = Math.max(least.ry, Math.min(Math.floor((room - th - 1) / 2), 15, 5 + n));
+			let fit = lay(tw, th, ry);
+			while (!fit.clear && ry > least.ry) fit = lay(tw, th, --ry);
+			best = fit;
+			break;
+		}
+		if (!best || least.h < best.h) best = least;
+	}
+	const { clear: _, ...ring } = best!;
+	rings.set(key, ring);
+	return ring;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLS, bigRing } from '../src/ui/ascii.ts';
+import { INNER as COLS, bigRing } from '../src/ui/ascii.ts';
 
 test('no two tokens of the grimoire’s circle meet, and none leaves the page, from five players to fifteen', () => {
 	for (const rows of [48, 56, 67, 90]) {
@@ -15,6 +15,15 @@ test('no two tokens of the grimoire’s circle meet, and none leaves the page, f
 			});
 		}
 	}
+});
+
+test('on a small phone the circle leaves room under it, and shrinks its tokens for a full table', () => {
+	for (let n = 5; n <= 15; n++) {
+		const ring = bigRing(n, COLS, 55);
+		assert.ok(ring.h <= 32, `${n} players: ${ring.h} rows`);
+	}
+	assert.ok(bigRing(15, COLS, 55).tw < 13, 'a full table takes smaller tokens');
+	assert.equal(bigRing(8, COLS, 67).tw, 13, 'a tall phone keeps the big tokens');
 });
 
 test('the circle runs clockwise from the top', () => {

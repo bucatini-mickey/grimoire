@@ -126,7 +126,7 @@ function saveNotes() {
 	if (!v?.script) return;
 	const sc = getScript(v.script), mine = notes(), seats = v.order.map(nameOf);
 	const kept = JSON.stringify({
-		at: Date.now(), now: Math.max(0, (v.n - 1) * 2 + (v.phase === 'day' ? 1 : 0)), cards: {},
+		at: Date.now(), now: Math.max(0, (v.n - 1) * 2 + (v.phase === 'day' ? 1 : 0)),
 		players: v.order.map((id) => ({ n: nameOf(id), claim: mine[id]?.claim ?? '', guess: mine[id]?.guess ?? '', marks: mine[id]?.marks ?? [], words: (mine[id]?.lines ?? []).map(lineText).join('\n') }))
 	});
 	saveSheet(sheetFileName(sc).replace(/-script\.html$/, '-notes.html'), sheetHtml(sc, portraitOf, { seats, kept, you: P.seat === null ? -1 : v.order.indexOf(P.seat) }));

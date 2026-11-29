@@ -247,6 +247,8 @@ const ui = {
 	draftOverride: false,
 	/** Composing an answer by hand rather than from the suggestions. */
 	compose: false,
+	/** The page for choosing what the one waking learns is open. */
+	telling: false,
 	composeChar: null as string | null,
 	/** A character the woken player chose (the Gambler's guess, the Courtier's pick). */
 	charPick: null as CharacterId | null,
@@ -318,6 +320,7 @@ function clearPicks() {
 	ui.draftOverride = false;
 	ui.composeChar = null;
 	ui.charPick = null;
+	ui.telling = false;
 }
 
 type Banner = Announcement;
@@ -510,17 +513,17 @@ function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = ''
 	// The grimoire's own circle has no heading: it takes the width of the page, and as much height as the screen
 	// can spare above what the Storyteller does next. The circle for setting the seats (titled) stays smaller.
 	const big = !title;
-	const TH = big ? 4 : 3;
-	const rows = screenRows();
-	const ry = big ? bigRing(n, COLS, rows).ry : Math.max(6, Math.min(10, 3 + n / 2));
-	const h = big ? bigRing(n, COLS, rows).h : Math.ceil(2 * ry) + 4;
-	return [
-		...(title ? frameTop(title) : []),
-		{ ...blockRow(h, (c) => {
-			const large = big ? bigRing(n, c.w, rows) : null;
+	const ring = () => bigRing(n, INNER, screenRows());
+	const ry = Math.max(6, Math.min(10, 3 + n / 2));
+	const h = big ? ring().h : Math.ceil(2 * ry) + 4;
+	const circle = [
+		blockRow(h, (c) => {
+			const large = big ? ring() : null;
+			const tall = large?.h ?? h, left = c.x + Math.floor((c.w - INNER) / 2);
+			const TH = large?.th ?? 3;
 			const tw = large?.tw ?? Math.max(6, Math.min(10, Math.floor((32 * Math.sin(Math.PI / Math.max(n, 2))) - 0.5)));
 			const rx = large?.rx ?? 16;
-			const cx = c.x + Math.floor(c.w / 2), cy = c.y + Math.floor(h / 2);
+			const cx = c.x + Math.floor(c.w / 2), cy = c.y + Math.floor(tall / 2);
 			// The round table the tokens sit about: a ring of gilt dots.
 			const tx = rx - tw / 2 - 2.5, ty = ry - (big ? 3.5 : 2.5);
 			for (let k = 0; k < 96; k++) {
@@ -536,7 +539,7 @@ function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = ''
 				const s = state.seats[id];
 				const l = look(id);
 				const a = (2 * Math.PI * i) / n;
-				const x = large ? c.x + large.places[i].x : Math.round(cx + rx * Math.sin(a) - tw / 2);
+				const x = large ? left + large.places[i].x : Math.round(cx + rx * Math.sin(a) - tw / 2);
 				const y = large ? c.y + large.places[i].y : Math.round(cy - ry * Math.cos(a) - 1);
 				const on = l.style === 'on', lit = l.style === 'primary';
 				// A token: the name over it, the character in a ring of the team's ink, the reminders under it.
@@ -553,10 +556,15 @@ function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = ''
 				const words = big && [...l.role].length > tw - 2 ? nameLines(l.role).slice(0, 2) : [l.role];
 				words.forEach((w, k) => {
 					c.g.fill({ x, y: y + 1 + k, w: tw, h: 1 }, ' ', 4, disc);
-					c.g.set(x, y + 1 + k, lit ? '»' : '(', rim, disc);
-					c.g.set(x + tw - 1, y + 1 + k, lit ? '«' : ')', rim, disc);
-					const role = cut(w, tw - 2);
-					c.g.text(x + 1 + Math.floor((tw - 2 - [...role].length) / 2), y + 1 + k, role, on ? 0 : c.ink(l.roleTone), disc);
+					// (a name too long to sit inside the brackets, Investigator, goes without them; one too long for
+					// the token itself is cut short with a stop: the whole name is a tap away)
+					const long = [...w].length, bare = big && long > tw - 2 && long <= tw;
+					if (!bare) {
+						c.g.set(x, y + 1 + k, lit ? '»' : '(', rim, disc);
+						c.g.set(x + tw - 1, y + 1 + k, lit ? '«' : ')', rim, disc);
+					}
+					const room = bare ? tw : tw - 2, role = long > room ? cut(w, room - 1) + '.' : w;
+					c.g.text(x + (bare ? 0 : 1) + Math.floor((room - [...role].length) / 2), y + 1 + k, role, on ? 0 : c.ink(l.roleTone), disc);
 				});
 				let at = y + 1 + words.length;
 				const flags = l.flags.filter((f) => 't' in f) as { t: string; tone?: Tone }[];
@@ -575,9 +583,12 @@ function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = ''
 				for (const [t, tone] of room ? shown : []) { const r = cut(t, tw); c.g.text(mid(r, tw), at++, r, tone); }
 				c.hit({ x, y, w: tw, h: TH }, () => tapSeat(id));
 			});
-		}), cls: 'frame-mid' },
-		...(title ? [frameBottom()] : [])
+		})
 	];
+	// (the height is asked for as the page is laid out: by then the screen has been fitted)
+	const body: Row = { ...circle[0], cls: 'frame-mid' };
+	if (big) Object.defineProperty(body.block!, 'h', { get: () => ring().h, enumerable: true });
+	return [...(title ? frameTop(title) : []), body, ...(title ? [frameBottom()] : [])];
 }
 
 /** A seat as the grimoire shows it: flags beside the name, the character beneath. */
@@ -693,7 +704,7 @@ function header(): Row[] {
 		p.kind === 'night' ? `Night ${p.n}` :
 		p.kind === 'day' ? `Day ${p.n}` : 'Game over';
 	const inSettings = ui.tab === 'settings' || ui.tab === 'options' || ui.tab === 'phones';
-	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.sharing = false; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
+	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.sharing = false; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
 	return [
 		listRow(phase, 'rubric', [...(p.kind === 'setup' ? [] : [bluffButton(), showButton()]), btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' })], COLS),
 		tabStrip([
@@ -2045,9 +2056,13 @@ function nightPanel(): Row[] {
 	const who = step.seat === null ? null : state.seats[step.seat];
 	rows.push(rubric('Next to wake'), progress);
 rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${WAKE_NOTE[kind] ?? ''}` : groupLabel(kind), 'gold'));
+	// (what is said about the one waking: for a role that is told something it goes under the buttons, which
+	// must be on the page's first leaf however full the table)
+	const top = rows.length;
 	if (who) {
 		for (const f of flagsText(who.id)) rows.push(...prose(f, 'evil'));
-		rows.push(...prose(G.charDef(script(), stepRole(kind, who.id)).ability, 'dim'));
+		// (the ability is no longer needed once the answer is chosen, and its lines are wanted for the buttons)
+		if (!(G.stepAction(kind) === 'tell' && ui.draftInfo)) rows.push(...prose(G.charDef(script(), stepRole(kind, who.id)).ability, 'dim'));
 		const news = newsText(step);
 		if (news) rows.push(...prose(news.trim(), 'gold'));
 		if (news && V.wakeFor(state, step).twin) rows.push(...twinChoiceRows());
@@ -2063,7 +2078,8 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 	} else {
 		rows.push(...prose(kind === G.MINION_INFO ? 'They wake together and learn who their Demon is.' : 'They learn their Minions, and three characters not in play.', 'dim'));
 	}
-	rows.push(blank());
+	const about = G.stepAction(kind) === 'tell' ? rows.splice(top) : [];
+	if (!about.length) rows.push(blank());
 
 	const hand = (page: Show['page'], label = 'Hand them the phone') =>
 		btn(label, () => { ui.show = { step: step.id, page, picks: [], turn: 0 }; render(); }, { style: 'primary' });
@@ -2101,14 +2117,17 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 		// A falsehood to a hale player waits until the Storyteller insists.
 		const told = info ? afterPicks(kind, step.seat!, info) : state;
 		const allowed = info && (G.judgeInfo(told, step.seat!, kind, info).truthful || G.isDroisoned(told, step.seat!) || ui.draftOverride);
+		const change = btn('Change', () => { ui.telling = true; render(); }, { style: 'quiet' });
 		if (info && allowed) {
 			if (phone) rows.push(...buttonRows([sendWake(true)]));
 			rows.push(...buttonRows([
 				btn(need ? 'Show them the answer' : 'Hand them the phone', () => { ui.show = { step: step.id, page: need ? 'info' : 'who', picks: [...ui.picks], turn: 0 }; render(); }, { style: 'primary' }),
-				btn('Confirm without showing', () => act({ type: 'tell', info, override: ui.draftOverride }), { style: 'quiet' })
+				btn('Done unshown', () => act({ type: 'tell', info, override: ui.draftOverride }), { style: 'quiet' }),
+				change
 			]));
-		}
+		} else if (info) rows.push(...buttonRows([btn('Override: tell it', () => { ui.draftOverride = true; render(); }, { style: 'danger' }), change]));
 	}
+	rows.push(...about);
 	const later = steps.filter((s) => !s.done && s.id !== step.id).map((s) => (s.seat === null ? groupLabel(s.kind).split(':')[0] : `${name(s.seat)} (${charName(stepRole(s.kind, s.seat))})`));
 	const quiet: Button[] = [btn('Skip', () => act({ type: 'skip', reason: 'Storyteller skipped' }), { style: 'quiet' })];
 	if (who && !phone) quiet.push(btn(`Remind ${who.name}`, () => openRecall(who.id), { style: 'quiet' }));
@@ -2265,7 +2284,10 @@ function afterPicks(kind: string, to: SeatId, info?: Info | null): GameState {
 	return G.afterGoon(state, kind, to, info ? G.tellChoices(kind, info) : ui.picks);
 }
 
-/** The Storyteller choosing what an information role learns. */
+/**
+ * What an information role learns, as the night's panel shows it: what has been chosen (or the way to choose it,
+ * on a page of its own, so every choice is seen together), and whether it is true.
+ */
 function tellRows(kind: string, to: SeatId): Row[] {
 	const rows: Row[] = [];
 	const need = playerPicks(kind, state, to);
@@ -2282,39 +2304,68 @@ function tellRows(kind: string, to: SeatId): Row[] {
 	const caught = afterPicks(kind, to);
 	const goon = need ? ui.picks.find((p) => caught !== state && caught.seats[p].character === 'goon') : undefined;
 	if (goon !== undefined) rows.push(...prose(`The Goon: ${name(goon)} is the first to be chosen tonight, so ${name(to)} is drunk until dusk and ${name(goon)} is now ${caught.seats[goon].alignment}.`, 'evil'), blank());
-	const droisoned = G.isDroisoned(caught, to);
-	const vortox = G.vortoxForces(caught, to, kind);
-	rows.push(...prose(vortox ? 'The Vortox: they must be told something false.'
-		: droisoned ? 'Drunk or poisoned: you may tell them anything, true or false.'
-		: 'Sober and healthy: they must be told the truth.', vortox || droisoned ? 'evil' : 'dim'));
-
-	if (!ui.compose) {
-		for (const c of G.infoCandidates(state, kind, to, ui.picks)) {
-			const on = ui.draftInfo !== null && JSON.stringify(ui.draftInfo) === JSON.stringify(c.info);
-			rows.push(blank());
-			rows.push({ segs: [
-				btn(`${LEAN_LABEL[c.lean]}${c.truthful ? '' : ', false'}`, () => { ui.draftInfo = c.info; ui.draftOverride = false; render(); }, { style: on ? 'on' : c.truthful ? undefined : 'danger' }),
-				txt(' '), txt(c.truthful ? 'true' : 'FALSE', c.truthful ? 'good' : 'evil')
-			] });
-			rows.push(...prose(infoText(c.info, kind), 'gold'));
-			rows.push(...prose(c.why, 'dim'));
-		}
-		rows.push(blank(), ...buttonRows([btn('Write my own', () => { ui.compose = true; if (!need) ui.picks = []; ui.draftInfo = null; render(); }, { style: 'quiet' })]));
-	} else {
-		rows.push(blank(), ...composeRows(kind, to));
-		rows.push(...buttonRows([btn('Back to suggestions', () => { ui.compose = false; ui.draftInfo = null; render(); }, { style: 'quiet' })]));
-	}
-
 	const info = ui.draftInfo;
-	if (info) {
-		const v = G.judgeInfo(afterPicks(kind, to, info), to, kind, info);
-		rows.push(blank(), rubric('To tell'), ...prose(infoText(info, kind), 'gold'));
-		rows.push(...prose(v.truthful ? 'This is true.' : `This is FALSE. ${v.reason}`, v.truthful ? 'good' : 'evil'));
-		if (!v.truthful && !droisoned && !ui.draftOverride) {
-			rows.push(...prose('They are healthy, so false information needs an override.', 'dim'));
-			rows.push(...buttonRows([btn('Override: tell it', () => { ui.draftOverride = true; render(); }, { style: 'danger' })]));
-		}
+	if (!info) return [...rows, ...mustTell(kind, to), ...buttonRows([btn('Choose what they learn', () => { ui.telling = true; render(); }, { style: 'primary' })])];
+	// (once chosen, only the answer: the way on must stay on this page, on the smallest phone)
+	const v = G.judgeInfo(afterPicks(kind, to, info), to, kind, info);
+	rows.push(...prose('To tell: ' + infoText(info, kind) + (v.truthful ? ' (true)' : ' (FALSE)'), v.truthful ? 'gold' : 'evil'));
+	if (!v.truthful && !G.isDroisoned(caught, to) && !ui.draftOverride) rows.push(...prose(`${v.reason} They are healthy: telling it needs an override.`, 'dim'));
+	return rows;
+}
+
+/** Whether the one waking must be told the truth. */
+function mustTell(kind: string, to: SeatId): Row[] {
+	const caught = afterPicks(kind, to);
+	const droisoned = G.isDroisoned(caught, to), vortox = G.vortoxForces(caught, to, kind);
+	return prose(vortox ? 'The Vortox: they must be told something false.'
+		: droisoned ? 'Drunk or poisoned: you may tell them anything, true or false.'
+		: 'Sober and healthy: they must be told the truth.', vortox || droisoned ? 'evil' : 'dim');
+}
+
+/** One ready answer, all of it a thing to tap: how it leans and whether it is true, the answer, and why. */
+function candidateRow(c: G.Candidate, kind: string): Row {
+	const answer = wrap(infoText(c.info, kind), INNER - 3), why = wrap(c.why, INNER - 3);
+	const on = ui.draftInfo !== null && JSON.stringify(ui.draftInfo) === JSON.stringify(c.info);
+	const h = 1 + answer.length + why.length;
+	return blockRow(h, (cx) => {
+		const lean = cx.ink(c.lean === 'good' ? 'good' : c.lean === 'evil' ? 'evil' : 'plain');
+		for (let k = 0; k < h; k++) cx.g.set(cx.x, cx.y + k, on ? '\u2588' : '\u258c', on ? cx.ink('gold') : lean);
+		const head = LEAN_LABEL[c.lean];
+		cx.g.text(cx.x + 3, cx.y, head, lean);
+		for (let k = 0; k < head.length; k++) cx.g.bold(cx.x + 3 + k, cx.y);
+		cx.g.text(cx.x + 5 + head.length, cx.y, c.truthful ? 'true' : 'FALSE', cx.ink(c.truthful ? 'good' : 'evil'));
+		answer.forEach((l, k) => cx.g.text(cx.x + 3, cx.y + 1 + k, l, cx.ink('gold')));
+		why.forEach((l, k) => cx.g.text(cx.x + 3, cx.y + 1 + answer.length + k, l, cx.ink('dim')));
+		cx.hit({ x: cx.x, y: cx.y, w: cx.w, h }, () => { ui.draftInfo = c.info; ui.draftOverride = false; ui.telling = false; render(); });
+	});
+}
+
+/** The step whose answer is being chosen, if that page may still be open. */
+function tellingStep(): { kind: string; to: SeatId } | null {
+	if (!ui.telling || state.phase.kind !== 'night' || ui.decision) return null;
+	const step = G.nextStep(state);
+	return step && step.seat !== null && G.stepAction(step.kind) === 'tell' ? { kind: step.kind, to: step.seat } : null;
+}
+
+/** Choosing what they learn: every ready answer on one page, or one made by hand. */
+function tellPage(kind: string, to: SeatId): Row[] {
+	const close = () => { ui.telling = false; render(); };
+	const rows: Row[] = [...keptHead(`What ${name(to)} learns`, 'Back', close), ...mustTell(kind, to)];
+	if (!ui.compose) {
+		for (const c of G.infoCandidates(state, kind, to, ui.picks)) rows.push(blank(), candidateRow(c, kind));
+		rows.push(blank(), ...buttonRows([btn('Write my own', () => { ui.compose = true; if (!playerPicks(kind, state, to)) ui.picks = []; ui.draftInfo = null; render(); }, { style: 'quiet' })]));
+		rows.push(footButtons(backWay(close)));
+		return rows;
 	}
+	// (the circle is on the page behind, so the players are picked here by name)
+	if (!playerPicks(kind, state, to) && pickLimit()) {
+		rows.push(blank(), buttonBlock(state.order.map((id) => btn(name(id), () => tapSeat(id), { style: ui.picks.includes(id) ? 'on' : undefined }))));
+	}
+	rows.push(blank(), ...composeRows(kind, to));
+	rows.push(...buttonRows([btn('Back to suggestions', () => { ui.compose = false; ui.draftInfo = null; render(); }, { style: 'quiet' })]));
+	const info = ui.draftInfo;
+	if (info) rows.push(blank(), rubric('To tell'), ...prose(infoText(info, kind), 'gold'));
+	rows.push(footButtons(backWay(close), info ? btn('Done', close, { style: 'primary' }) : undefined));
 	return rows;
 }
 
@@ -2328,7 +2379,7 @@ function composeRows(kind: string, to: SeatId): Row[] {
 
 	if (kind === 'noble') {
 		const p = ui.picks;
-		rows.push(...prose(p.length < 3 ? `Tap three players on the table, one of them evil: ${p.length} of 3.` : `Showing ${p.map(name).join(', ')}.`, 'dim'));
+		rows.push(...prose(p.length < 3 ? `Tap three players, one of them evil: ${p.length} of 3.` : `Showing ${p.map(name).join(', ')}.`, 'dim'));
 		if (p.length === 3) rows.push(...buttonRows([pick(G.trio(p[0], p[1], p[2]), 'Show these three')]));
 		return rows;
 	}
@@ -2380,7 +2431,7 @@ function composeRows(kind: string, to: SeatId): Row[] {
 	const team = G.PAIR_ROLE_TEAM[kind];
 	if (team) {
 		const [a, b] = ui.picks;
-		rows.push(...prose(a === undefined || b === undefined ? 'Tap the two players to show on the table.' : `Showing ${name(a)} and ${name(b)}. Now the ${team}:`, 'dim'));
+		rows.push(...prose(a === undefined || b === undefined ? 'First tap the two players to show.' : `Showing ${name(a)} and ${name(b)}. Now the ${team}:`, 'dim'));
 		const opts = G.charactersOfTeam(script(), team).map((c) =>
 			a !== undefined && b !== undefined ? pick({ kind: 'pair', players: [a, b], character: c.id }, c.name) : btn(c.name, () => {}, { disabled: true }));
 		if (kind === 'librarian') opts.push(pick({ kind: 'none' }, 'No Outsiders'));
@@ -3915,6 +3966,8 @@ function phonesScreen(): Row[] {
 // ---- assembling the screen ----------------------------------------------------------------------
 
 function screen(): Row[] {
+	const telling = tellingStep();
+	if (telling) return tellPage(telling.kind, telling.to);
 	if (ui.bluffing) return bluffsPage();
 	if (ui.showing?.stage === 'pick') return showPickPage();
 	if (ui.reading) return readingPage();
@@ -4003,6 +4056,8 @@ let villageShown = false;
 let lastKind = state.phase.kind;
 
 function drawerScreen(): Row[] {
+	const telling = tellingStep();
+	if (telling) return tellPage(telling.kind, telling.to);
 	if (ui.bluffing) return bluffsPage();
 	if (ui.showing?.stage === 'pick') return showPickPage();
 	if (ui.reading) return readingPage();

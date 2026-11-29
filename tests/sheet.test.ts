@@ -22,6 +22,10 @@ test('the sheet names every character with its ability and the night order, and 
 	assert.match(html, /<rect x="0" y="0" width="2" height="1" fill="#ff0000"\/>/);
 	assert.match(html, /First night/);
 	assert.match(html, /class="hint-tap"/);
+	// (hints are asked for one character at a time, and marks are made round the circle only)
+	assert.ok(!/Show hints|data-mark="|class="mark"/.test(html));
+	for (const team of ['townsfolk', 'outsider', 'minion', 'demon']) assert.ok(html.includes(`<button type="button" class="${team}" data-team="${team}"`), team);
+	assert.ok(!html.includes('data-team="traveller"'), 'no tab for a team the script has none of');
 	assert.ok(!/\b(src|href)=|url\(|fetch\(|XMLHttpRequest/.test(html), 'it reaches outside itself');
 	assert.equal(sheetFileName(sc), 'trouble-brewing-script.html');
 });

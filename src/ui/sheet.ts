@@ -1,8 +1,8 @@
 /**
- * sheet.ts - a script as a web page of its own, to send to the players: every character with its portrait
- * and ability, a hint behind a tap (the codex's first thoughts), the order of the night, the team counts,
- * and a reader's own notes: round the circle of players (what each claims, what the reader thinks, marks and
- * what happened), and a mark beside a character. One self-contained document, set in the book's inks on a
+ * sheet.ts - a script as a web page of its own, to send to the players: its characters by team, each a tile
+ * that opens on its ability and (behind another tap) the codex's first thoughts, the order of the night, the
+ * team counts, and a reader's own notes round the circle of players (what each claims, what the reader
+ * thinks, marks and what happened). One self-contained document, set in the book's inks on a
  * character grid's monospace: it asks for nothing from anywhere. It is built from the script and, if given,
  * the players' names in seating order (and a player's own notes), so it can hold nothing secret of a game.
  */
@@ -73,11 +73,10 @@ function picture(c: CharacterDef, px: Pixels | null): string {
 function card(c: CharacterDef, px: Pixels | null): string {
 	const side = c.team === 'minion' || c.team === 'demon' ? 'evil' : c.team === 'traveller' ? 'other' : 'good';
 	const tips = TIPS[c.id] ?? [];
+	// (shut, a tile: portrait and name. The rest is read in the panel that a tap opens, and on paper)
 	return `<article class="card ${side}" data-id="${esc(c.id)}" data-name="${esc(c.name)}" data-words="${esc((c.name + ' ' + c.ability).toLowerCase())}">
-${picture(c, px)}
-<div class="what"><h3>${esc(c.name)}</h3><p>${esc(c.ability)}</p><p class="said" hidden></p>
-<div class="acts">${tips.length ? '<button type="button" class="hint-tap" aria-expanded="false">Hint</button>' : ''}<button type="button" class="mark" data-mark="">Mark</button></div>
-${tips.length ? `<div class="hint"><strong>If sober and healthy:</strong><ul>${tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}</div>
+<button type="button" class="head">${picture(c, px)}<span class="title"><span class="name">${esc(c.name)}</span><i class="said" hidden></i></span></button>
+<div class="body"><p>${esc(c.ability)}</p>${tips.length ? `<div class="hint"><strong>If sober and healthy:</strong><ul>${tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}</div>
 </article>`;
 }
 
@@ -95,10 +94,10 @@ function badge(id: string): string {
 
 export function sheetHtml(script: Script, portrait: (id: string) => Pixels | null, table: Table = {}): string {
 	const chars = script.characters as CharacterDef[];
-	const teams = TEAMS.map(([team, label]) => {
-		const of = chars.filter((c) => c.team === team);
-		return of.length ? `<section class="team"><h2>${label}</h2><div class="cards">${of.map((c) => card(c, portrait(c.id))).join('\n')}</div></section>` : '';
-	}).join('\n');
+	const present = TEAMS.filter(([team]) => chars.some((c) => c.team === team));
+	const tabs = present.map(([team, label], i) => `<button type="button" class="${team}" data-team="${team}" aria-pressed="${i === 0}">${label}</button>`).join('');
+	const teams = present.map(([team, label], i) =>
+		`<section class="team${i ? '' : ' on'}" data-team="${team}"><h2>${label}</h2><div class="cards">${chars.filter((c) => c.team === team).map((c) => card(c, portrait(c.id))).join('\n')}</div></section>`).join('\n');
 	const counts = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => {
 		const n = MIN_PLAYERS + i, c = baseComposition(n);
 		return `<tr><th>${n}</th><td>${c.townsfolk}</td><td>${c.outsider}</td><td>${c.minion}</td><td>${c.demon}</td></tr>`;
@@ -124,40 +123,45 @@ main{max-width:58rem;margin:0 auto;padding:0 16px 96px}
 header{text-align:center;padding:24px 0 12px}
 .badge{flex:none;width:50px;height:50px;image-rendering:pixelated}
 h1{display:flex;align-items:center;justify-content:center;gap:14px;margin:0;background:#84201c;color:#f6e2b4;border-top:4px double var(--rule);border-bottom:4px double var(--rule);padding:14px 8px;font-size:1.5rem}
-h2{color:var(--red);font-size:1.1rem;border-bottom:2px solid var(--rule);padding-bottom:4px;margin:28px 0 12px}
-nav{position:sticky;top:0;background:var(--page);padding:10px 0;border-bottom:2px solid var(--rule);display:flex;flex-wrap:wrap;gap:8px;z-index:2}
+h2{color:var(--red);font-size:1.1rem;border-bottom:2px solid var(--rule);padding-bottom:4px;margin:24px 0 12px}
+nav{position:sticky;top:0;background:var(--page);padding:8px 0;border-bottom:2px solid var(--rule);display:flex;flex-wrap:wrap;gap:6px;z-index:2}
+nav button{flex:1 1 auto;padding:4px 8px;font-size:.8rem}
 button,input,select,textarea{font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--rule);border-radius:0;padding:8px 12px;min-height:44px}
 button{cursor:pointer}
 button[aria-pressed="true"],button[aria-expanded="true"]{background:#84201c;color:#f6e2b4}
 button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:1px}
-input{flex:1 1 12rem;min-width:0}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(19rem,1fr));gap:12px}
-@media (max-width:360px){.cards{grid-template-columns:1fr}}
-.card{display:flex;gap:12px;border:2px solid var(--rule);padding:10px;align-items:flex-start}
-.pic{flex:none;width:64px;height:64px;border:3px solid var(--rule);background:#141822;image-rendering:pixelated}
+nav input{flex:1 1 55%;min-width:0}
+.tabs{display:flex;flex-wrap:wrap;gap:0 4px;margin:8px 0 10px}
+.tabs button{flex:1 1 auto;background:none;border:0;border-bottom:4px solid transparent;padding:4px;font-size:.8rem;color:var(--blue)}
+.tabs button.minion,.tabs button.demon{color:var(--red)}
+.tabs button[aria-pressed="true"]{background:var(--panel);color:var(--ink);border-bottom-color:var(--red);font-weight:bold}
+.team{display:none}.team.on,.searching .team{display:block}
+.team h2{display:none}.searching .team h2{display:block;margin:12px 0 8px}
+.searching .tabs{display:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:6px}
+.card{display:flex;border:2px solid var(--rule);min-width:0}
+.card.on{background:var(--panel);outline:3px solid var(--red);outline-offset:-3px}
+.head{display:flex;gap:8px;align-items:center;width:100%;min-width:0;min-height:52px;padding:5px;border:0;background:none;text-align:left}
+.pic{flex:none;width:38px;height:38px;border:2px solid var(--rule);background:#141822;image-rendering:pixelated}
 .evil .pic{background:#1c1111}
-.pic.none{display:flex;align-items:center;justify-content:center;color:#f6e2b4;font-weight:bold;font-size:1.3rem}
-.what{min-width:0;flex:1}
-h3{margin:0 0 4px;font-size:1rem;color:var(--blue)}
-.evil h3,li.evil{color:var(--red)}
-.what p{margin:0 0 8px}
-.acts{display:flex;gap:8px;flex-wrap:wrap}
-.acts button{font-size:.85rem;min-height:36px;padding:4px 10px}
+.pic.none{display:flex;align-items:center;justify-content:center;color:#f6e2b4;font-weight:bold}
+.title{display:block;min-width:0}
+.title .name{display:block;font-size:.85rem;line-height:1.2;color:var(--blue)}
+.evil .title .name,li.evil{color:var(--red)}
+.said{display:block;font-style:normal;color:var(--gold);font-size:.72rem;line-height:1.2;overflow-wrap:anywhere}
+.body{display:none}
 .hint{display:none;margin:8px 0 0;color:var(--dim)}
 .hint strong{color:var(--gold)}
 .hint ul{margin:4px 0 0;padding-left:18px}
-.sober{margin:16px 0 0;padding:10px 12px;border:2px dashed var(--rule);font-size:.9rem}
-.card.open .hint,body.hints .hint{display:block}
-.card[data-mark="claimed"]{border-color:var(--blue);border-width:4px}
-.card[data-mark="suspect"]{border-color:var(--red);border-width:4px}
-.card[data-mark="out"]{opacity:.5}
 .nights{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:12px}
-table{border-collapse:collapse;width:100%;max-width:30rem}
-th,td{border:1px solid var(--rule);padding:4px 8px;text-align:center}
+table{border-collapse:collapse;table-layout:fixed;width:100%;max-width:30rem;margin:0 auto}
+th,td{border:1px solid var(--rule);padding:5px 1px;text-align:center}
+thead th{font-size:clamp(.65rem,3.1vw,.9rem);color:var(--blue)}
+thead th:first-child{color:var(--ink)}thead th:nth-child(n+4){color:var(--red)}
 .view{display:none}.view.on{display:block}
 .close{position:fixed;right:16px;bottom:16px;z-index:3;background:#84201c;color:#f6e2b4}
-@media (max-width:600px){nav{position:static;display:grid;grid-template-columns:1fr 1fr}nav button{padding:6px 4px;font-size:.9rem}nav input{grid-column:1/-1}}
-.said{color:var(--gold);font-size:.85rem}
+@media (max-width:600px){nav{position:static}}
+@media (max-width:360px){nav button{padding:4px 2px;font-size:.72rem}.head{gap:5px;padding:4px}.pic{width:32px;height:32px}.title .name{font-size:.76rem}}
 .when{display:flex;gap:12px;align-items:center;justify-content:center;margin:12px 0 0}
 .when strong{min-width:7rem;text-align:center;color:var(--red)}
 #ring{position:relative;max-width:36rem;margin:8px auto}
@@ -175,8 +179,18 @@ th,td{border:1px solid var(--rule);padding:4px 8px;text-align:center}
 .row>*{flex:1 1 0;min-width:0}
 .small{color:var(--dim);font-size:.85rem;text-align:center}
 #key span{display:inline-block;margin:0 6px;white-space:nowrap}
-#editor{position:fixed;left:0;right:0;bottom:0;max-height:82vh;overflow:auto;z-index:5;background:var(--page);border-top:6px double var(--rule);padding:8px 16px 16px;box-shadow:0 -8px 24px rgba(0,0,0,.35)}
-#editor>*{max-width:36rem;margin-left:auto;margin-right:auto}
+#editor,#reader{position:fixed;left:0;right:0;bottom:0;max-height:82vh;overflow:auto;z-index:5;background:var(--page);border-top:6px double var(--rule);padding:8px 16px 16px;box-shadow:0 -8px 24px rgba(0,0,0,.35)}
+#editor>*,#reader>*{max-width:36rem;margin-left:auto;margin-right:auto}
+#reader .card{display:block;border:0}
+#reader .head{pointer-events:none;gap:12px;padding:0}
+#reader .pic{width:64px;height:64px;border-width:3px}
+#reader .title .name{font-size:1.05rem}
+#reader .said{font-size:.85rem}
+#reader .body{display:block}
+#reader .body p{margin:10px 0 0}
+#reader.hinting .hint{display:block}
+#reader .row{margin-bottom:0}
+#reader button:disabled{opacity:.35;cursor:default}
 #editor h2{margin-top:0}
 #marks{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 #marks button{text-align:left;min-height:40px;padding:4px 10px}
@@ -186,7 +200,7 @@ textarea{resize:vertical;min-height:6.5rem}
 summary{cursor:pointer;color:var(--dim);padding:8px 0}
 [hidden]{display:none!important}
 footer{color:var(--dim);font-size:.8rem;margin-top:32px;text-align:center}
-@media print{nav,.acts,.close,#editor,.when,.row{display:none!important}.view{display:block}.card{break-inside:avoid}body{background:#fff;color:#000}}
+@media print{nav,.tabs,.close,#editor,#reader,.when,.row{display:none!important}.view,.team,.team h2,.body,.hint{display:block!important}.card{display:block;break-inside:avoid}body{background:#fff;color:#000}}
 </style>
 </head>
 <body>
@@ -197,9 +211,8 @@ footer{color:var(--dim);font-size:.8rem;margin-top:32px;text-align:center}
 <button type="button" data-view="who" aria-pressed="true">Characters</button>
 <button type="button" data-view="night" aria-pressed="false">Night order</button>
 <button type="button" data-view="count" aria-pressed="false">Setup</button>
-<button type="button" id="hints" aria-pressed="false">Show hints</button>
-<button type="button" id="copy">Save a copy</button>
 <input id="find" type="search" placeholder="Find a character" aria-label="Find a character or a word">
+<button type="button" id="copy">Save a copy</button>
 </nav>
 <button type="button" id="close" class="close" hidden>Close</button>
 <div class="view" id="circle">
@@ -221,16 +234,21 @@ footer{color:var(--dim);font-size:.8rem;margin-top:32px;text-align:center}
 <details><summary>Change this seat</summary><label>Name<input id="rename" maxlength="14"></label><div class="row"><button type="button" id="earlier">Move back</button><button type="button" id="later">Move on</button><button type="button" id="remove">Remove</button></div></details>
 </div>
 <div class="view on" id="who">
-<p class="sober"><strong>About the hints.</strong> ${esc(HINTS_SOBER)}</p>
+<div class="tabs">${tabs}</div>
 ${teams}
 <p id="none" hidden>No character matches.</p>
+<p class="small"><strong>About the hints.</strong> ${esc(HINTS_SOBER)}</p>
+</div>
+<div id="reader" hidden>
+<div id="entry"></div>
+<div class="row"><button type="button" id="shut">Close</button><button type="button" id="tip" class="hint-tap" aria-expanded="false">Hint</button><button type="button" id="before" aria-label="Character before">&#9668;</button><button type="button" id="after" aria-label="Character after">&#9658;</button></div>
 </div>
 <div class="view" id="night">
 <div class="nights"><section><h2>First night</h2>${nightList(chars, 'firstNight')}</section><section><h2>Other nights</h2>${nightList(chars, 'otherNight')}</section></div>
 </div>
 <div class="view" id="count">
 <h2>Teams by number of players</h2>
-<table><tr><th>Players</th><th>Town</th><th>Outsider</th><th>Minion</th><th>Demon</th></tr>${counts}</table>
+<table><thead><tr><th>Players</th><th>Town</th><th>Outsider</th><th>Minion</th><th>Demon</th></tr></thead><tbody>${counts}</tbody></table>
 ${mods.length ? `<h2>These change the counts, if in play</h2><ul>${mods.map((m) => `<li>${esc(m.name)}: ${esc(m.change)}</li>`).join('')}</ul>` : ''}
 </div>
 <footer>An unofficial fan sheet. Blood on the Clocktower belongs to The Pandemonium Institute; the ability text is paraphrased.</footer>
@@ -244,16 +262,16 @@ KEPT=/*kept*/${js(readKept(table.kept))}/*end*/;
 var $=function(id){return document.getElementById(id)};
 var all=function(q){return Array.prototype.slice.call(document.querySelectorAll(q))};
 var make=function(tag,cls,words){var e=document.createElement(tag);if(cls)e.className=cls;if(words!==undefined)e.textContent=words;return e};
-var framed=window.parent!==window,CARD=['','claimed','suspect','out'],SAID={'':'Mark',claimed:'Claimed',suspect:'Suspect',out:'Ruled out'};
+var framed=window.parent!==window;
 function blank(n){return{n:n,claim:'',guess:'',marks:[],words:''}}
 // Notes as kept, from the file or from this device: whatever is not of the shape is dropped.
 function read(x){
 	if(!x||!Array.isArray(x.players))return null;
-	return{at:+x.at||0,now:Math.min(40,Math.max(0,x.now|0)),cards:x.cards&&typeof x.cards==='object'?x.cards:{},players:x.players.slice(0,20).map(function(p){p=p||{};
+	return{at:+x.at||0,now:Math.min(40,Math.max(0,x.now|0)),players:x.players.slice(0,20).map(function(p){p=p||{};
 		return{n:String(p.n||'').slice(0,14),claim:String(p.claim||'').slice(0,30),guess:String(p.guess||'').slice(0,30),marks:Array.isArray(p.marks)?p.marks.map(String):[],words:String(p.words||'').slice(0,1500)}})};
 }
 var mine=null;try{mine=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
-var a=read(KEPT),b=read(mine),S=(a&&b?(b.at>a.at?b:a):a||b)||{at:0,now:0,cards:{},players:SEATS.map(blank)};
+var a=read(KEPT),b=read(mine),S=(a&&b?(b.at>a.at?b:a):a||b)||{at:0,now:0,players:SEATS.map(blank)};
 function keep(){
 	S.at=Date.now();var s=JSON.stringify(S);
 	try{localStorage.setItem(KEY,s)}catch(e){}
@@ -268,7 +286,7 @@ function draw(){
 	var ring=$('ring'),n=S.players.length;
 	ring.textContent='';ring.hidden=!n;$('empty').hidden=!!n;$('key').hidden=!n;
 	$('now').textContent=(S.now%2?'Day ':'Night ')+(Math.floor(S.now/2)+1);
-	all('.card').forEach(function(card){
+	all('#who .card').forEach(function(card){
 		var name=card.dataset.name,said=card.querySelector('.said'),by=function(k){return S.players.filter(function(p){return p[k]===name}).map(function(p){return p.n}).join(', ')};
 		var c=by('claim'),g=by('guess');
 		said.textContent=[c?'Claimed by '+c:'',g?'You think: '+g:''].filter(Boolean).join('. ');said.hidden=!c&&!g;
@@ -339,7 +357,7 @@ var armed=null;
 function disarm(){if(armed){armed.b.textContent=armed.was;armed=null}}
 function twice(b,act){b.onclick=function(){if(armed&&armed.b===b){disarm();act()}else{disarm();armed={b:b,was:b.textContent};b.textContent='Tap again to '+b.textContent.toLowerCase()}}}
 twice($('remove'),function(){S.players.splice(open,1);if(YOU===open)YOU=-1;else if(YOU>open)YOU--;open=-1;ed.hidden=true;keep()});
-twice($('wipe'),function(){S.players=S.players.map(function(p){return blank(p.n)});S.cards={};S.now=0;cards();shut();keep()});
+twice($('wipe'),function(){S.players=S.players.map(function(p){return blank(p.n)});S.now=0;shut();keep()});
 $('back').onclick=function(){if(S.now>0){S.now--;keep()}};
 $('on').onclick=function(){S.now++;keep()};
 function add(){var v=$('newname').value.trim().slice(0,14);if(!v||S.players.length>=20)return;S.players.push(blank(v));$('newname').value='';keep()}
@@ -354,34 +372,48 @@ $('copy').onclick=function(){
 };
 
 // ---- the characters ----
-function cards(){
-	all('.card').forEach(function(card){
-		var mark=card.querySelector('.mark'),id=card.dataset.id;
-		function tell(m){card.setAttribute('data-mark',m);mark.textContent=SAID[m]}
-		tell(CARD.indexOf(S.cards[id])>0?S.cards[id]:'');
-		mark.onclick=function(){var m=CARD[(CARD.indexOf(card.getAttribute('data-mark'))+1)%CARD.length];tell(m);S.cards[id]=m;keep()};
-	});
+// A tap on a tile reads it in a panel over the foot of the page; the arrows go through the tiles in sight.
+var reading=null,reader=$('reader');
+function inSight(){return all('#who .card').filter(function(c){return c.offsetParent!==null})}
+function look(card){
+	if(reading)reading.classList.remove('on');
+	reading=card;reader.hidden=!card;reader.classList.remove('hinting');$('tip').setAttribute('aria-expanded','false');
+	$('entry').textContent='';
+	if(!card)return;
+	var copy=card.cloneNode(true);copy.querySelector('.head').tabIndex=-1;
+	$('entry').appendChild(copy);card.classList.add('on');reader.scrollTop=0;
+	$('tip').disabled=!card.querySelector('.hint');
+	$('before').disabled=$('after').disabled=inSight().length<2;
 }
-cards();
-all('.card').forEach(function(card){
-	var tap=card.querySelector('.hint-tap');
-	if(tap)tap.onclick=function(){tap.setAttribute('aria-expanded',card.classList.toggle('open'))};
-});
+function step(d){var seen=inSight();look(seen[(seen.indexOf(reading)+d+seen.length)%seen.length])}
+all('#who .head').forEach(function(b){b.onclick=function(){var c=b.parentNode;look(c===reading?null:c)}});
+$('shut').onclick=function(){look(null)};
+$('before').onclick=function(){step(-1)};
+$('after').onclick=function(){step(1)};
+$('tip').onclick=function(){this.setAttribute('aria-expanded',reader.classList.toggle('hinting'))};
+all('.tabs button').forEach(function(b){b.onclick=function(){
+	look(null);
+	all('.tabs button').forEach(function(o){o.setAttribute('aria-pressed',o===b)});
+	all('.team').forEach(function(t){t.classList.toggle('on',t.dataset.team===b.dataset.team)});
+}});
+document.onkeydown=function(e){if(e.key==='Escape'){look(null);if(open>=0)shut()}};
 function turn(view){
 	all('nav [data-view]').forEach(function(o){o.setAttribute('aria-pressed',o.dataset.view===view)});
 	all('.view').forEach(function(v){v.classList.toggle('on',v.id===view)});
 	if(view!=='circle'){open=-1;ed.hidden=true}
+	look(null);
 	draw();window.scrollTo(0,0);
 }
 all('nav [data-view]').forEach(function(b){b.onclick=function(){turn(b.dataset.view)}});
-var hints=document.getElementById('hints');
-hints.onclick=function(){var on=document.body.classList.toggle('hints');hints.setAttribute('aria-pressed',on);hints.textContent=on?'Hide hints':'Show hints'};
-document.getElementById('find').oninput=function(){
+// (while looking for a word, every team is searched, each under its own name)
+$('find').oninput=function(){
 	var words=this.value.toLowerCase().split(/\\s+/).filter(Boolean),any=false;
-	all('.card').forEach(function(c){var hit=words.every(function(w){return c.dataset.words.indexOf(w)>=0});c.hidden=!hit;any=any||hit});
+	if(words.length&&!$('who').classList.contains('on'))turn('who');
+	look(null);
+	$('who').classList.toggle('searching',words.length>0);
+	all('#who .card').forEach(function(c){var hit=words.every(function(w){return c.dataset.words.indexOf(w)>=0});c.hidden=!hit;any=any||hit});
 	all('.team').forEach(function(t){t.hidden=!t.querySelector('.card:not([hidden])')});
-	document.getElementById('none').hidden=any;
-	if(words.length){var who=document.querySelector('nav [data-view="who"]');if(who.getAttribute('aria-pressed')!=='true')who.click()}
+	$('none').hidden=any;
 };
 window.onresize=draw;
 turn(S.players.length?'circle':'who');
