@@ -487,7 +487,8 @@ const ART_HEX: string[] = (() => {
 		if (P) for (const f of Object.values(P.figures)) for (const r of f) for (const ch of r) if (P.ink[ch]) seen.add(P.ink[ch].toLowerCase());
 	}
 	// (a cell's colours are keyed fg * 256 + bg in pterm: the palette stays under 256 entries)
-	return [...seen].slice(0, 256 - INKS - 16);
+	// (after them come the paper's ten tones and the initials' twelve)
+	return [...seen].slice(0, 256 - INKS - 22);
 })();
 const ART_AT = new Map(ART_HEX.map((h, i) => [h, INKS + i]));
 
@@ -496,13 +497,24 @@ const ART_AT = new Map(ART_HEX.map((h, i) => [h, INKS + i]));
  * to one another to read as one sheet, mottled. They follow the pictures' colours in a book's palette.
  */
 const PAPER: Record<'light' | 'pale' | 'base' | 'soft' | 'shade' | 'warm' | 'deep' | 'fox' | 'edge' | 'worn', [number[], number[]]> = {
-	light: [[9, 9, 8], [8, 6, 4]], pale: [[4, 4, 4], [4, 3, 2]], base: [[0, 0, 0], [0, 0, 0]], soft: [[-4, -5, -7], [-3, -3, -2]],
-	shade: [[-8, -11, -15], [-6, -5, -4]], warm: [[0, -6, -17], [6, 2, -2]], deep: [[-7, -17, -31], [11, 4, -1]],
-	fox: [[-40, -60, -78], [26, 14, 3]], edge: [[-22, -32, -46], [-11, -10, -8]], worn: [[-42, -55, -72], [-19, -17, -13]]
+	light: [[4, 4, 4], [4, 3, 2]], pale: [[2, 2, 2], [2, 2, 1]], base: [[0, 0, 0], [0, 0, 0]], soft: [[-2, -3, -4], [-2, -1, -1]],
+	shade: [[-4, -6, -8], [-3, -3, -2]], warm: [[0, -3, -8], [3, 1, -1]], deep: [[-4, -9, -17], [6, 2, 0]],
+	fox: [[-24, -36, -48], [15, 8, 2]], edge: [[-15, -22, -31], [-8, -7, -6]], worn: [[-28, -37, -50], [-13, -12, -10]]
 };
 type Tint = keyof typeof PAPER;
 const PAPER_AT = INKS + ART_HEX.length;
 const paperAt = (t: Tint) => PAPER_AT + Object.keys(PAPER).indexOf(t);
+
+/**
+ * The pigments of a painted initial's ground, laid unevenly as a brush would: for each colour its deep,
+ * its body and its bright, a warmer and a cooler turn of it, and the paler line it is ruled with.
+ */
+const PIGMENT = {
+	red: [[100, 18, 24], [132, 30, 28], [166, 44, 30], [164, 72, 24], [114, 22, 68], [190, 80, 58]],
+	blue: [[22, 30, 78], [36, 54, 112], [52, 84, 150], [70, 42, 116], [20, 82, 112], [86, 120, 178]]
+};
+const PIGMENT_AT = PAPER_AT + Object.keys(PAPER).length;
+const pigmentAt = (colour: keyof typeof PIGMENT, k: number) => PIGMENT_AT + (colour === 'red' ? 0 : PIGMENT.red.length) + k;
 
 /**
  * A picture's colour as the page paints it: a little less bright than a screen's (pigment, not light),
@@ -534,7 +546,8 @@ function bookPalette(key: string): Palette {
 		const far = (h: string) => rgb(h).reduce((k, v, i) => k + [2, 4, 3][i] * (v - vellum[i]) ** 2, 0);
 		const skin = rgb(inks.slice(0, INKS).reduce((a, b) => (far(b) < far(a) ? b : a)));
 		const paper = Object.values(PAPER).map((d) => hex2(skin.map((v, i) => Math.max(0, Math.min(255, v + d[night ? 1 : 0][i])))));
-		withArt.set(key, [...inks, ...ART_HEX.map((h) => hex2(paintedOn(rgb(h), theme, night))), ...paper]);
+		const pigment = [...PIGMENT.red, ...PIGMENT.blue].map((c) => hex2(paintedOn(c, theme, night)));
+		withArt.set(key, [...inks, ...ART_HEX.map((h) => hex2(paintedOn(rgb(h), theme, night))), ...paper, ...pigment]);
 	}
 	return withArt.get(key)!;
 }
@@ -1218,16 +1231,25 @@ function initialOf(title: string): { cap: string[]; w: number; rest: string } | 
 
 /**
  * An initial painted at (x, y): the capital in gold on a square of red or blue, ruled round inside in a
- * paler line of the same, a bead of gold at each corner.
+ * paler line of the same, a bead of gold at each corner. The ground is mottled, lighter toward the upper
+ * left, with patches turned warm or cool; `seed` (the title) gives each square its own.
  */
-function paintInitial(g: Grid, x: number, y: number, cap: string[], colour: 'red' | 'blue') {
+function paintInitial(g: Grid, x: number, y: number, cap: string[], colour: 'red' | 'blue', seed: string) {
 	const gold = quant([188, 146, 62]), letter = quant([246, 214, 128]);
-	const field = quant(colour === 'red' ? [132, 30, 28] : [36, 54, 112]);
-	const rule = quant(colour === 'red' ? [178, 66, 50] : [70, 100, 160]);
 	const w = cap[0].length + 4, h = INITIAL_H * 2;
+	const mark = hashOf(seed);
+	const ox = mark % 211, oy = (mark >>> 8) % 223;
+	// (some squares lean warm, some cool)
+	const lean = (((mark >>> 16) % 100) / 100) * 0.24 - 0.12;
 	const px = Array.from({ length: h }, (_, j) => Array.from({ length: w }, (_, i) => {
 		const edgeX = i === 0 || i === w - 1, edgeY = j === 0 || j === h - 1;
-		return edgeX && edgeY ? gold : edgeX || edgeY ? rule : field;
+		if (edgeX && edgeY) return gold;
+		const fine = cellHash(i * 3 + ox, j * 7 + oy) / 1023 - 0.5;
+		const light = vnoise(i / 3.5 + ox, j / 3.5 + oy, 41) + fine * 0.35 + (0.5 - (i / w + j / h) / 2) * 0.45;
+		const turn = vnoise(i / 4.5 + oy, j / 4.5 + ox, 53) + fine * 0.2 + lean;
+		if (edgeX || edgeY) return pigmentAt(colour, light < 0.42 ? 2 : 5);
+		const tone = light < 0.36 ? 0 : turn > 0.66 ? 3 : turn < 0.34 ? 4 : light > 0.64 ? 2 : 1;
+		return pigmentAt(colour, tone);
 	}));
 	cap.forEach((r, j) => [...r].forEach((p, i) => { if (p === '#') px[j + 2][i + 2] = letter; }));
 	stampPixels(g, x, y, px);
@@ -1263,7 +1285,7 @@ export function headingForm(title: string, indent: number, width = COLS, size: 1
 		h: INITIAL_H + 1,
 		draw: (c) => {
 			const x = c.x + indent, tx = x + t.w + 1, first = c.y + Math.floor((INITIAL_H - lines.length * size) / 2);
-			paintInitial(c.g, x, c.y, t.cap, 'blue');
+			paintInitial(c.g, x, c.y, t.cap, 'blue', title);
 			lines.forEach((l, k) => {
 				if (size === 1) boldText(c.g, tx, first + k, l, c.ink('rubric'));
 				else [...l].forEach((ch, i) => c.g.big(tx + i * size, first + k * size, ch, c.ink('rubric')));
@@ -1351,7 +1373,7 @@ export function choiceRows(title: string, sub: string, act: () => void, n = 0, e
 			h,
 			draw: (c) => {
 				const tx = c.x + t.w + 1;
-				paintInitial(c.g, c.x, c.y, t.cap, n % 2 ? 'blue' : 'red');
+				paintInitial(c.g, c.x, c.y, t.cap, n % 2 ? 'blue' : 'red', name);
 				lines.forEach((l, k) => [...l].forEach((ch, i) => c.g.big(tx + i * 2, c.y + k * 2, ch, c.ink('plain'))));
 				beside.forEach((l, k) => c.g.text(tx, c.y + under2 + k, l, c.ink('dim')));
 				c.g.text(c.x + c.w - [...mark].length, c.y + under2 + beside.length - 1 + own, mark, c.ink('rubric'));
@@ -1913,6 +1935,8 @@ const cellHash = (x: number, y: number) => {
 	h ^= h >>> 13;
 	return (Math.imul(h, 1103515245) >>> 16) & 1023;
 };
+/** A number from a string, the same each time. */
+const hashOf = (s: string) => [...s].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619), 2166136261) >>> 0;
 
 /**
  * The ground under every page: soot-dark (or bone, by day) with a little grain, small
@@ -1923,7 +1947,7 @@ const cellHash = (x: number, y: number) => {
 function ground(g: Grid, width: number, used = g.rows, reserve = 0, seed = '', leaves?: Leaf[]) {
 	if (paletteKey() === 'cover') return; // the cover paints itself, every pixel (coverRow)
 	if (paletteKey() === 'leather') return cover(g);
-	if (isBook()) return folio(g, width, leaves ?? [{ x: 0, w: g.cols, mirror: false, used, reserve, seed }]);
+	if (isBook()) return folio(g, width, leaves ?? [{ x: 0, w: g.cols, mirror: false, used, reserve, seed, page: 0 }]);
 	const night = !paletteKey().endsWith('-day');
 	for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++) {
 		const h = cellHash(x, y);
@@ -1984,7 +2008,9 @@ let folioMemo: { key: string; px: Int16Array } | null = null;
 let pageIllum = '';
 
 /** A leaf of the book on the screen: where it stands, whether it is a left-hand one, how much of it is written on. */
-interface Leaf { x: number; w: number; mirror: boolean; used: number; reserve: number; seed: string }
+interface Leaf { x: number; w: number; mirror: boolean; used: number; reserve: number; seed: string; page: number }
+/** The number a leaf's own skin is drawn from: its screen's and its page's, so each page has its own. */
+const skinOf = (l: Leaf) => hashOf(l.seed + '#' + l.page + (l.mirror ? '<' : ''));
 /** Where the writing starts on a leaf. */
 const leafText = (l: { x: number; w: number; mirror: boolean }, width: number) => l.x + (l.mirror ? Math.ceil : Math.floor)((l.w - width) / 2);
 /** On a wide screen the book lies open, two leaves side by side: the width of each, or 0 for one leaf alone. */
@@ -2016,33 +2042,40 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 			// (a left-hand leaf is a right-hand one mirrored: its sewn edge on the right, by the spine)
 			const paint = (x: number, y: number, ink: number) => { if (x >= 0 && y >= 0 && x < W && y < H) px[(leaf.mirror ? leaf.x + W - 1 - x : leaf.x + x) + y * GW] = ink; };
 			const set = (x: number, y: number, rgb: number[]) => paint(x, y, quant(rgb));
-			// A ring left on the skin, somewhere under the writing: each leaf its own.
-			let mark = 0;
-			for (const ch of seed) mark = (mark * 31 + ch.charCodeAt(0)) | 0;
-			const ringX = x0 + 6 + (cellHash(mark, 3) % Math.max(1, width - 12)), ringY = 8 + (cellHash(mark, 11) % Math.max(1, (H >> 1) - 16)), ringR = 7 + (cellHash(mark, 19) % 5);
+			// This page's own skin: where its blotches fall and how broad they are, how light and how warm it is,
+			// and whether a ring or a stain was left on it, and where.
+			const mark = skinOf(leaf);
+			const roll = (k: number) => cellHash(mark % 9973, ((mark >>> 13) % 977) + k * 61) / 1023;
+			const ox = Math.floor(roll(1) * 700), oy = Math.floor(roll(2) * 700);
+			const broad = 9 + roll(3) * 10, cast = (roll(4) - 0.5) * 0.4, warmAt = 0.64 + roll(5) * 0.2;
+			const ringed = roll(6) < 0.45;
+			const ringX = x0 + 6 + Math.floor(roll(7) * Math.max(1, width - 12)), ringY = 8 + Math.floor(roll(8) * Math.max(1, (H >> 1) - 16)), ringR = 6 + Math.floor(roll(9) * 7);
+			const stained = roll(10) < 0.6;
+			const stainX = W * (roll(11) < 0.7 ? 0.74 + roll(12) * 0.22 : 0.04 + roll(12) * 0.18), stainY = H * (0.08 + roll(13) * 0.84), stainR = 6 + roll(14) * 7;
+			const foxed = 4 + roll(15) * 12;
 			for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
 				const inText = x >= x0 - 1 && x <= x1 + 1 && y > yTop && y < yBot;
 				// (under the writing a tone to a whole cell, so no letter stands on two; the margins are finer)
 				const j = inText ? y >> 1 : y >> 0, tall = inText ? 1 : 2;
-				const blot = vnoise(x / 13, j / (6 * tall), 11), mid = vnoise(x / 5, j / (2.5 * tall), 23);
-				const fine = cellHash(x * 5 + 1, j * 9 + 2) / 1023, warm = vnoise(x / 19, j / (8 * tall), 37);
+				const blot = vnoise(x / broad + ox, j / (broad * 0.46 * tall) + oy, 11), mid = vnoise(x / 5 + ox, j / (2.5 * tall) + oy, 23);
+				const fine = cellHash(x * 5 + 1 + ox, j * 9 + 2 + oy) / 1023, warm = vnoise(x / 19 + ox, j / (8 * tall) + oy, 37);
 				let tint: Tint;
 				if (inText) {
-					const v = (blot - 0.5) * 1.5 + (mid - 0.5) * 0.9 + (fine - 0.5) * 0.5;
+					const v = (blot - 0.5) * 1.2 + (mid - 0.5) * 0.6 + (fine - 0.5) * 0.35 + cast;
 					const tones: Tint[] = ['shade', 'soft', 'base', 'pale', 'light'];
-					let k = v < -0.4 ? 0 : v < -0.14 ? 1 : v < 0.24 ? 2 : v < 0.5 ? 3 : 4;
+					let k = v < -0.46 ? 0 : v < -0.18 ? 1 : v < 0.26 ? 2 : v < 0.54 ? 3 : 4;
 					const ring = Math.hypot(x - ringX, (j - ringY) * 2);
-					if (Math.abs(ring - ringR) < 0.9 + (fine - 0.5)) k = Math.max(0, k - 2);
-					tint = warm + (fine - 0.5) * 0.14 > 0.68 && k < 4 ? (k < 2 ? 'deep' : 'warm') : tones[k];
+					if (ringed && Math.abs(ring - ringR) < 0.9 + (fine - 0.5)) k = Math.max(0, k - 1);
+					tint = warm + (fine - 0.5) * 0.14 > warmAt && k < 4 ? (k < 2 ? 'deep' : 'warm') : tones[k];
 				} else {
-					// Worn and browned toward the edges and into the gutter, an old stain by the fore-edge.
+					// Worn and browned toward the edges and into the gutter.
 					const rim = Math.min(x / 6, (W - 1 - x) / 4, y / 6, (H - 1 - y) / 6, 1);
 					const gutter = x < 6 ? (6 - x) / 6 : 0;
-					const worn = (1 - rim) * 0.8 + gutter * 0.8 + (blot - 0.5) * 0.9 + (mid - 0.5) * 0.5 + (fine - 0.5) * 0.5;
+					const worn = (1 - rim) * 0.8 + gutter * 0.8 + (blot - 0.5) * 0.8 + (mid - 0.5) * 0.4 + (fine - 0.5) * 0.4 + cast * 0.3;
 					tint = worn > 1 ? 'worn' : worn > 0.55 ? 'edge' : worn > 0.2 ? 'deep' : worn > -0.15 ? 'shade' : warm > 0.55 ? 'warm' : 'soft';
-					const sd = Math.hypot(x - W * 0.78, (y - H * 0.18) * 1.2);
-					if (Math.abs(sd - 9) < 0.9) tint = 'edge'; else if (sd < 9 && (tint === 'soft' || tint === 'shade')) tint = 'deep';
-					if (cellHash(x * 3, y * 5) < 12) tint = 'fox';
+					const sd = Math.hypot(x - stainX, (y - stainY) * 1.2);
+					if (stained) { if (Math.abs(sd - stainR) < 0.9) tint = 'edge'; else if (sd < stainR && (tint === 'soft' || tint === 'shade')) tint = 'deep'; }
+					if (cellHash(x * 3 + ox, y * 5 + oy) < foxed) tint = 'fox';
 				}
 				paint(x, y, paperAt(tint));
 			}
@@ -2187,13 +2220,13 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 	// The grain of the skin under the writing: specks a shade off the page, thicker in soft patches.
 	const GRAIN = ['.', ',', "'", '`'];
 	// (each leaf's writing)
-	const texts = leaves.map((l) => { const x0 = leafText(l, width); return { l, x0, x1: x0 + width - 1 }; });
+	const texts = leaves.map((l) => { const x0 = leafText(l, width); return { l, x0, x1: x0 + width - 1, own: skinOf(l) % 997 }; });
 	for (let cy = 0; cy < g.rows; cy++) for (let x = 0; x < GW; x++) {
 		const t = px[x + cy * 2 * GW], b = px[x + (cy * 2 + 1) * GW];
 		if (t !== b) { g.set(x, cy, '▀', t, b); continue; }
-		const h = cellHash(x * 7 + 3, cy * 5 + 1);
-		const lt = texts.find((k) => x >= k.l.x && x < k.l.x + k.l.w);
-		const grain = !!lt && t >= PAPER_AT && x >= lt.x0 && x <= lt.x1 && cy * 2 > yTop && cy * 2 < yBot && h < 16 + vnoise(x / 6, cy / 3, 7) * 70;
+		const lt = texts.find((k) => x >= k.l.x && x < k.l.x + k.l.w), own = lt?.own ?? 0;
+		const h = cellHash(x * 7 + 3 + own, cy * 5 + 1);
+		const grain = !!lt && t >= PAPER_AT && x >= lt.x0 && x <= lt.x1 && cy * 2 > yTop && cy * 2 < yBot && h < 12 + vnoise(x / 6 + own, cy / 3, 7) * 52;
 		g.set(x, cy, grain ? GRAIN[h & 3] : ' ', paperAt('deep'), t);
 	}
 }
@@ -2417,9 +2450,11 @@ function frame(g: Grid) {
 		const off = isBook() ? 1 : 0, total = rows.reduce((k, r) => k + lineH(r), 0);
 		const pin = footH(rows);
 		let used = Math.min(g.rows, total - pin + off + illumPad(g, rows)), reserve = pin ? pin + (isBook() ? 2 : 0) : 0;
+		let at = 0;
 		if (total > g.rows - off) {
 			const pages = paginate(rows, g.rows - off - 3 - (isBook() ? 2 : 0));
-			const p = pages[Math.max(0, Math.min(top.page, pages.length - 1))];
+			at = Math.max(0, Math.min(top.page, pages.length - 1));
+			const p = pages[at];
 			used = off + (inFrame(rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(rows) : 0);
 			for (let i = p.from; i < p.to; i++) used += lineH(rows[i]);
 			reserve = 3 + (isBook() ? 2 : 0);
@@ -2433,10 +2468,10 @@ function frame(g: Grid) {
 			const usedOf = (p?: { from: number; to: number }) => { if (!p) return 0; let u = off + (inFrame(rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(rows) : 0); for (let i = p.from; i < p.to; i++) u += lineH(rows[i]); return u; };
 			const r = pages ? 5 : 0;
 			ground(g, top.width, used, reserve, top.sig, [
-				{ x: 0, w: half, mirror: true, used: pages ? usedOf(pages[pl]) : used, reserve: pages ? r : reserve, seed: top.sig + '<' },
-				{ x: half, w: g.cols - half, mirror: false, used: pages ? usedOf(pages[pl + 1]) : 0, reserve: r, seed: top.sig }
+				{ x: 0, w: half, mirror: true, used: pages ? usedOf(pages[pl]) : used, reserve: pages ? r : reserve, seed: top.sig + '<', page: pages ? pl : 0 },
+				{ x: half, w: g.cols - half, mirror: false, used: pages ? usedOf(pages[pl + 1]) : 0, reserve: r, seed: top.sig, page: pages ? pl + 1 : 1 }
 			]);
-		} else ground(g, top.width, used, reserve, top.sig);
+		} else ground(g, top.width, used, reserve, top.sig, [{ x: 0, w: g.cols, mirror: false, used, reserve, seed: top.sig, page: at }]);
 	}
 	// (by day gold writing is a shade under the gold of the pictures, to be read on the light page)
 	const dayBook = isBook() && !paletteKey().endsWith('-night');
