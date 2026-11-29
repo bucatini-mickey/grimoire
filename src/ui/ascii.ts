@@ -69,6 +69,8 @@ export interface Row {
 	title?: string;
 	/** A row that draws itself (the seating circle, a field, a picture). */
 	block?: Block;
+	/** Set on a pinned last row: its ways back and on, which a long screen puts on its page-turns. */
+	foot?: { back?: Button; on?: Button };
 	/** Set on the heading of a page itself (see mainRubric). */
 	main?: boolean;
 	/** A title's illuminated form: in the book, taken where the page has room (see enlarge). */
@@ -98,9 +100,11 @@ const SYMBOLS: [RegExp, string][] = [
 /** A button's lines as written on it: its symbol before the first, an arrow after a way onward. */
 export function faceOf(b: Button): string[] {
 	const lines = b.label.split('\n');
-	const bare = lines[0].replace(/^[‹<]\s*/, '').replace(/\s*>$/, '');
-	const back = bare !== lines[0] && /^[‹<]/.test(lines[0]);
-	if (/^Next\b/.test(bare)) lines[0] = bare + ' ►';
+	const words = lines[0].replace(/^[‹<]\s*/, '').replace(/\s*>$/, '');
+	const bare = words.replace(/\s*›$/, '');
+	const back = words !== lines[0] && /^[‹<]/.test(lines[0]);
+	// (an arrow after a way onward: "Next", or a label that ends pointing on)
+	if (/^Next\b/.test(bare) || bare !== words) lines[0] = bare + ' ►';
 	else {
 		const sym = b.icon ?? (bare === 'Close' ? 'x' : back ? '◄' : SYMBOLS.find(([re]) => re.test(bare))?.[1]);
 		lines[0] = sym ? sym + ' ' + bare : lines[0];
@@ -302,7 +306,7 @@ export function paneled(rows: Row[], width = COLS): Row[] {
 			opener = r;
 		} else if (r.cls === 'end-panel') {
 			close();
-		} else if (body && (r.cls?.includes('wide') || r.cls === 'frame-top' || r.cls === 'frame-bot')) {
+		} else if (body && (r.cls?.includes('wide') || r.cls === 'foot' || r.cls === 'frame-top' || r.cls === 'frame-bot')) {
 			close();
 			out.push(r);
 		} else if (body) {
@@ -370,7 +374,7 @@ export const PALETTES: Record<string, Palette> = {
 	// (In the books, slots 7, 11, 13 and 15 are the colours of the hares in its margins: vermilion,
 	// flesh, a hare's brown and fawn.)
 	// The same leaf read by candlelight: the vellum in shadow, the ink pale, the gold and colours kept.
-	'folio-night': ['#322820', '#3e3126', '#685640', '#ab9b83', '#ebddc0', '#f9eed8', '#d0a44c', '#d4603f', '#cf4a3e', '#86302a', '#8f9c6c', '#d3ae8d', '#7f99b8', '#a58260', '#9a7aa0', '#d6bf9c'],
+	'folio-night': ['#46382a', '#524232', '#7e6a50', '#c8b89c', '#f3e8d0', '#fff7e4', '#e8be60', '#f28058', '#ff8c72', '#a8392c', '#abbd84', '#dcb896', '#a6c3e2', '#b08c68', '#c4a2cc', '#dcc6a2'],
 	cover: ['#341f14', '#452a1c', '#6c4630', '#b6936d', '#ecd9b2', '#fbedca', '#d4a64c', '#bd7439', '#c83f32', '#75201a', '#8f9c6c', '#45442d', '#7f99b8', '#2d3d56', '#9c7aa2', '#5c4432'],
 	leather: ['#341f14', '#452a1c', '#6c4630', '#b6936d', '#ecd9b2', '#fbedca', '#d4a64c', '#bd7439', '#c83f32', '#75201a', '#8f9c6c', '#45442d', '#7f99b8', '#2d3d56', '#9c7aa2', '#5c4432'],
 	'manuscript-day': ['#ece5d4', '#ddd4c0', '#a89b84', '#64594c', '#241c17', '#100b08', '#8f7035', '#a25a2e', '#9a2e24', '#74201a', '#5f6b42', '#bcc0a2', '#3f6288', '#c8d0da', '#75527d', '#b8a98f'],
@@ -380,13 +384,13 @@ export const PALETTES: Record<string, Palette> = {
 	// 10 green, 11 flesh, 12 lapis, 13 a hare's brown, 14 violet, 15 fawn.
 	// Laissez un Faire, Lovecraftian: sea-damp leaves, verdigris for rubric, tarnished brass.
 	'folio-lovecraft': ['#dde0cf', '#cdd2bd', '#939a86', '#52594f', '#1b2421', '#0b1210', '#b59d3f', '#b55a3c', '#2f6a62', '#24504b', '#52734f', '#d6b891', '#33587a', '#917b5a', '#644f7a', '#c6b592'],
-	'folio-lovecraft-night': ['#121b1a', '#1b2826', '#36504a', '#7a968b', '#d2dfd0', '#eef6e6', '#c4a752', '#c76a44', '#6ab5a0', '#336a5e', '#7a9c6e', '#bda285', '#6a96b6', '#9a825f', '#9780b2', '#c6b592'],
+	'folio-lovecraft-night': ['#263a39', '#304746', '#52766e', '#a9c5b9', '#e2eedf', '#f5fcee', '#dcbe68', '#ea906a', '#8fe2c8', '#3a7c70', '#9abe8e', '#cfae8e', '#95bfde', '#b29870', '#bea4d4', '#dccaa6'],
 	// Sects & Violets, clockwork London: soot-stained paper, blood for rubric, brass; gaslight at night.
 	'folio-clockwork': ['#e6dccb', '#d7ccb4', '#9a8b74', '#5e5447', '#1f1a16', '#0c0907', '#c29a40', '#b84c30', '#8c2420', '#5a1814', '#566249', '#d8b892', '#3a5170', '#9a7a55', '#644c70', '#cdb48e'],
-	'folio-clockwork-night': ['#211e1a', '#2c2823', '#50483b', '#9b907b', '#e5dac4', '#f8eeda', '#d8ae52', '#d46440', '#c4443a', '#78231d', '#96a874', '#cdad8c', '#8aa1b8', '#a5845c', '#9d84aa', '#d6bf9c'],
+	'folio-clockwork-night': ['#3c372f', '#48433a', '#706758', '#c2b6a0', '#f0e6d1', '#fef5e1', '#eac266', '#f0845a', '#ff8a7c', '#a0362d', '#acbe8a', '#dcba98', '#a9c1d9', '#b8946a', '#c0a6cc', '#e2caa6'],
 	// Bad Moon Rising, a grim German fairy tale: birch-white leaves, pine green, blood red; the dark wood at night.
 	'folio-grimm': ['#e8e6dc', '#d9d7ca', '#969a8a', '#5a5d55', '#1a1d1a', '#0a0c0a', '#b8953f', '#bc4a32', '#962020', '#641616', '#44653f', '#e0bf9e', '#3f5a78', '#947450', '#644d72', '#d1bd97'],
-	'folio-grimm-night': ['#19201b', '#232b25', '#46514a', '#8b9788', '#e0e4d8', '#f6f8f0', '#c8a24f', '#cc5a42', '#d0443a', '#7c201b', '#7fad70', '#cdad8c', '#8aa3c4', '#a5845c', '#9a7fae', '#d6bf9c'],
+	'folio-grimm-night': ['#2f3e35', '#3a4b41', '#5e7064', '#b2bfb0', '#eaeee1', '#fbfdf4', '#deb862', '#f08866', '#ff8e7e', '#a0362d', '#9aca86', '#dcba98', '#abc5e4', '#b8946a', '#bca2ce', '#e2caa6'],
 	// The village's own inks, one set per theme, chosen for what a town is made of (grass and pine, stone,
 	// water, wood, brick, flame and gaslight, snow) so it is drawn true and moody rather than tinted by the
 	// book's. The same slots stay dark (0-1), light (4-5), gold (6), red (8) and tan (15), for the
@@ -487,8 +491,8 @@ const ART_HEX: string[] = (() => {
 		if (P) for (const f of Object.values(P.figures)) for (const r of f) for (const ch of r) if (P.ink[ch]) seen.add(P.ink[ch].toLowerCase());
 	}
 	// (a cell's colours are keyed fg * 256 + bg in pterm: the palette stays under 256 entries)
-	// (after them come the paper's ten tones and the initials' twelve)
-	return [...seen].slice(0, 256 - INKS - 22);
+	// (after them come the paper's twelve tones and the initials' twelve)
+	return [...seen].slice(0, 256 - INKS - 24);
 })();
 const ART_AT = new Map(ART_HEX.map((h, i) => [h, INKS + i]));
 
@@ -496,10 +500,12 @@ const ART_AT = new Map(ART_HEX.map((h, i) => [h, INKS + i]));
  * The tones of a leaf's skin, each so far from the page's own ink by day and by candlelight: close enough
  * to one another to read as one sheet, mottled. They follow the pictures' colours in a book's palette.
  */
-const PAPER: Record<'light' | 'pale' | 'base' | 'soft' | 'shade' | 'warm' | 'deep' | 'fox' | 'edge' | 'worn', [number[], number[]]> = {
+const PAPER: Record<'light' | 'pale' | 'base' | 'soft' | 'shade' | 'warm' | 'deep' | 'fox' | 'edge' | 'worn' | 'glow' | 'halo', [number[], number[]]> = {
 	light: [[4, 4, 4], [4, 3, 2]], pale: [[2, 2, 2], [2, 2, 1]], base: [[0, 0, 0], [0, 0, 0]], soft: [[-2, -3, -4], [-2, -1, -1]],
 	shade: [[-4, -6, -8], [-3, -3, -2]], warm: [[0, -3, -8], [3, 1, -1]], deep: [[-4, -9, -17], [6, 2, 0]],
-	fox: [[-24, -36, -48], [15, 8, 2]], edge: [[-15, -22, -31], [-8, -7, -6]], worn: [[-28, -37, -50], [-13, -12, -10]]
+	fox: [[-24, -36, -48], [15, 8, 2]], edge: [[-15, -22, -31], [-8, -7, -6]], worn: [[-28, -37, -50], [-13, -12, -10]],
+	// (by candlelight only: the light that lies round a painted figure, so its dark lines show against it)
+	glow: [[0, 0, 0], [78, 66, 46]], halo: [[0, 0, 0], [34, 29, 20]]
 };
 type Tint = keyof typeof PAPER;
 const PAPER_AT = INKS + ART_HEX.length;
@@ -528,8 +534,8 @@ export function paintedOn(rgb: number[], theme: string, night: boolean): number[
 	const AIR: Record<string, number[]> = { grimm: [150, 162, 154], clockwork: [160, 132, 96], lovecraft: [118, 150, 136] };
 	if (AIR[theme]) c = c.map((v, k) => v + (AIR[theme][k] - v) * 0.08);
 	if (night) {
-		c = [c[0] * 0.84, c[1] * 0.8, c[2] * 0.76];
-		if (lum < 60) c = c.map((v, k) => v + ([92, 76, 58][k] - v) * (1 - lum / 60) * 0.85);
+		c = [c[0] * 0.98, c[1] * 0.94, c[2] * 0.89];
+		if (lum < 60) c = c.map((v, k) => v + ([92, 76, 58][k] - v) * (1 - lum / 60) * 0.7);
 	} else c = [c[0] * 0.97, c[1] * 0.95, c[2] * 0.9];
 	return c.map((v) => Math.max(0, Math.min(255, Math.round(v))));
 }
@@ -541,10 +547,10 @@ function bookPalette(key: string): Palette {
 		const night = key.endsWith('-night'), theme = themeOfKey(key);
 		const inks = expand(PALETTES[key]);
 		const rgb = (h: string) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
-		// (the skin's own tone: the ink nearest the vellum, as the page was painted when it was one flat colour)
-		const vellum = night ? [46, 37, 28] : [230, 219, 196];
+		// (the skin's own tone: by day the ink nearest the vellum, by candlelight the page's own)
+		const vellum = [230, 219, 196];
 		const far = (h: string) => rgb(h).reduce((k, v, i) => k + [2, 4, 3][i] * (v - vellum[i]) ** 2, 0);
-		const skin = rgb(inks.slice(0, INKS).reduce((a, b) => (far(b) < far(a) ? b : a)));
+		const skin = rgb(night ? inks[0] : inks.slice(0, INKS).reduce((a, b) => (far(b) < far(a) ? b : a)));
 		const paper = Object.values(PAPER).map((d) => hex2(skin.map((v, i) => Math.max(0, Math.min(255, v + d[night ? 1 : 0][i])))));
 		const pigment = [...PIGMENT.red, ...PIGMENT.blue].map((c) => hex2(paintedOn(c, theme, night)));
 		withArt.set(key, [...inks, ...ART_HEX.map((h) => hex2(paintedOn(rgb(h), theme, night))), ...paper, ...pigment]);
@@ -604,10 +610,11 @@ function buttonInks(st: NonNullable<Button['style']> | 'off' | 'normal'): [numbe
 		const night = paletteKey().endsWith('-night');
 		const q = (r: number, g: number, b: number) => quant([r, g, b]);
 		const red = q(132, 30, 28), gold = q(204, 160, 66), dark = q(38, 26, 16), cream = q(240, 226, 192);
-		const plate = night ? q(92, 72, 50) : q(196, 176, 134), faint = night ? q(66, 52, 38) : q(212, 197, 160);
+		const plate = night ? q(122, 98, 70) : q(196, 176, 134), faint = night ? q(98, 80, 60) : q(212, 197, 160);
 		return pick({
 			normal: [night ? cream : dark, plate], primary: [cream, red], on: [dark, gold], target: [cream, red],
-			danger: [red, plate], quiet: [3, faint], off: [2, -1]
+			// (red words on a brown plate are lost by candlelight: there the plate is the red)
+			danger: night ? [cream, red] : [red, plate], quiet: [night ? cream : 3, faint], off: [night ? 3 : 2, -1]
 		});
 	}
 	// (over the town in a game kept in the book, plates of parchment laid on the map)
@@ -830,7 +837,7 @@ function ornamentArt(name: string): (string | null)[][] | null {
 }
 
 /** A character's portrait (art/portraits.json) as its colours by pixel, null where the ground shows; null if none is drawn yet. */
-function portraitOf(id: string | undefined): (string | null)[][] | null {
+export function portraitOf(id: string | undefined): (string | null)[][] | null {
 	const P = typeof __PORTRAITS__ !== 'undefined' ? __PORTRAITS__ : null;
 	const f = id ? P?.figures[id] : undefined;
 	if (!P || !f) return null;
@@ -1163,20 +1170,29 @@ export function roleEntry(role: string, name: string, team: 'good' | 'evil' | 'o
  * leaf), each in the same place whatever it says: one at the left of the writing, one at the right.
  */
 export function footButtons(back?: Button, on?: Button): Row {
-	return blockRow(3, (c) => {
-		const w = Math.min(24, Math.floor((c.w - 2) / 2));
-		const fit = (b: Button): Button => ({ ...b, label: [...b.label].length > w - 4 ? [...b.label].slice(0, w - 5).join('') + '…' : b.label });
-		const wide = (b: Button) => Math.min(w, segWidth(b) + 2);
-		if (back) drawButton(c, c.x, c.y, wide(fit(back)), fit(back));
-		if (on) drawButton(c, c.x + c.w - wide(fit(on)), c.y, wide(fit(on)), fit(on));
-	}, 'foot');
+	return { ...blockRow(3, (c) => drawWays(c, c.x, c.y, c.w, back, on), 'foot'), foot: { back, on } };
 }
 /** One small quiet button in the foot's left-hand corner (the Credits mark on the first page). */
 export function cornerButton(b: Button): Row {
-	return blockRow(3, (c) => {
-		const w = Math.min(c.w, segWidth(b) + 2);
-		drawButton(c, c.x, c.y, w, { ...b, style: 'quiet' });
-	}, 'foot');
+	return { ...blockRow(3, (c) => drawButton(c, c.x, c.y, Math.min(c.w, segWidth(b) + 2), { ...b, style: 'quiet' }), 'foot'), foot: { back: { ...b, style: 'quiet' } } };
+}
+/**
+ * The way back in the left-hand corner of a line `w` wide and the way on in the right, each as wide as its
+ * words ask; where both will not go whole, the longer is cut short.
+ */
+function drawWays(c: Ctx, x: number, y: number, w: number, back?: Button, on?: Button) {
+	const want = (b?: Button) => (b ? Math.max(12, segWidth(b) + 2) : 0);
+	const room = w - 2;
+	let l = want(back), r = want(on);
+	if (l + r > room) {
+		const half = Math.floor(room / 2);
+		if (l <= half) r = room - l;
+		else if (r <= half) l = room - r;
+		else l = r = half;
+	}
+	const fit = (b: Button, to: number): Button => ([...b.label].length > to - 4 ? { ...b, label: [...b.label].slice(0, to - 5).join('') + '\u2026' } : b);
+	if (back) drawButton(c, x, y, l, fit(back, l));
+	if (on) drawButton(c, x + w - r, y, r, fit(on, r));
 }
 /** A pinned row's place: at the foot of the page, if the writing above leaves room. */
 const pinned = (r: Row, y: number, bottom: number) => (r.cls === 'foot' ? Math.max(y, bottom - lineH(r)) : y);
@@ -1615,12 +1631,28 @@ export function paginate(rows: Row[], avail: number, leaves = false): { from: nu
 	return pages;
 }
 
-/** The pages of a screen `high` lines tall: whole if it fits (or lies on two leaves), else with room for the page-turns. */
-function pagesFor(rows: Row[], high: number, top: number, foot: number, leaves: boolean): { pages: { from: number; to: number }[]; turns: boolean } {
+/** A line with nothing on it. */
+const isGap = (r: Row) => !r.block && !r.cls && r.segs.every((s) => !isButton(s) && !s.t.trim());
+/**
+ * The pages of a screen `high` lines tall: whole if it fits (or lies on two leaves), else with room for the
+ * page-turns. A long screen whose last row is its way back and on (`ways`) turns through what stands above
+ * that row, and the ways go on the page-turns: the first page's left corner goes back, the last one's right
+ * corner goes on, so the two corners are always the way back and the way on.
+ */
+export function pagesFor(rows: Row[], high: number, top: number, foot: number, leaves: boolean): { pages: { from: number; to: number }[]; turns: boolean; ways?: { back?: Button; on?: Button } } {
 	const total = rows.reduce((a, r) => a + lineH(r), 0);
 	const pages = paginate(rows, high - top, leaves);
 	if (total <= high - top && pages.length <= 2) return { pages, turns: false };
-	return { pages: paginate(rows, high - top - 3 - foot, leaves), turns: true };
+	const avail = high - top - 3 - foot;
+	const ways = rows[rows.length - 1]?.foot;
+	if (ways) {
+		let n = rows.length - 1;
+		while (n > 0 && isGap(rows[n - 1])) n--;
+		const body = paginate(rows.slice(0, n), avail, leaves);
+		// (an open book with only its two leaves has no page-turns: its ways stay where they are written)
+		if (!leaves || body.length > 2) return { pages: body, turns: true, ways };
+	}
+	return { pages: paginate(rows, avail, leaves), turns: true };
 }
 
 /** The lines kept clear at the foot of a leaf for the animals painted there (the tallest, and its ground). */
@@ -1695,9 +1727,9 @@ function drawLayer(g: Grid, key: unknown, ink: (t: Tone | undefined) => number, 
 	// ...and its page-turns stand clear of the rule at the foot.
 	const foot = isBook() && !sheet ? 2 : 0;
 	const half = sheet ? 0 : spreadOf(g, L.width);
-	const { pages } = pagesFor(rows, g.rows, top, foot, !!half);
+	const { pages, ways } = pagesFor(rows, g.rows, top, foot, !!half);
 	L.page = Math.max(0, Math.min(L.page, pages.length - 1));
-	if (half) return drawSpread(g, key, L, rows, pages, half, top, foot, ink);
+	if (half) return drawSpread(g, key, L, rows, pages, half, top, foot, ink, ways);
 	const x0 = Math.max(0, Math.floor((g.cols - L.width) / 2));
 	let y = top + (sheet ? 0 : illumPad(g, rows));
 	const p = pages[L.page];
@@ -1705,8 +1737,10 @@ function drawLayer(g: Grid, key: unknown, ink: (t: Tone | undefined) => number, 
 		let h = 0;
 		for (let i = p.from; i < p.to; i++) h += lineH(rows[i]);
 		if (p.from > 0) h += keepH(rows);
+		// (a sheet with ways at its foot takes the whole screen, so they stand where the thumbs are)
+		if (rows[rows.length - 1]?.foot) h = g.rows;
 		g.fill({ x: Math.max(0, x0 - 1), y: 0, w: Math.min(g.cols, L.width + 2), h: Math.min(g.rows, h + 2) }, ' ', 4, 0);
-		if (pages.length > 1) g.fill({ x: 0, y: g.rows - barH, w: g.cols, h: barH }, ' ', 4, 0);
+		if (pages.length > 1 || ways) g.fill({ x: 0, y: g.rows - barH, w: g.cols, h: barH }, ' ', 4, 0);
 	}
 	if (p.from > 0 && keepH(rows)) { drawRow(g, rows[0], x0, y, L.width, keepH(rows), ink); y += keepH(rows); }
 	// A panel carried over from the page before: its rule again, its title marked as continued.
@@ -1718,20 +1752,25 @@ function drawLayer(g: Grid, key: unknown, ink: (t: Tone | undefined) => number, 
 	}
 	for (let i = p.from; i < p.to; i++) {
 		const h = lineH(rows[i]);
-		if (pages.length === 1 && !sheet) y = pinned(rows[i], y, g.rows - foot);
+		if (pages.length === 1 && (!sheet || rows[i].foot)) y = pinned(rows[i], y, g.rows - foot);
 		drawRow(g, rows[i], x0, y, L.width, h, ink);
 		y += h;
 	}
 	if (inFrame(rows[p.to - 1])) drawRow(g, { segs: [], cls: 'frame-bot' }, x0, y, L.width, 1, ink);
-	if (pages.length > 1) {
+	if (pages.length > 1 || ways) {
 		const by = g.rows - barH - foot;
 		const w = Math.min(g.cols, Math.max(L.width, 30));
 		const bx = Math.floor((g.cols - w) / 2);
 		const ctx: Ctx = { g, x: bx, y: by, w, ink, hit: (r, fn) => g.hit(r, fn) };
-		drawButton(ctx, bx, by, 12, { label: '< Back', act: () => { L.page--; term?.draw(); }, disabled: L.page === 0, style: 'quiet' });
-		drawButton(ctx, bx + w - 12, by, 12, { label: 'Next >', act: () => { L.page++; term?.draw(); }, disabled: L.page === pages.length - 1, style: L.page === pages.length - 1 ? 'quiet' : 'primary' });
-		const mid = `page ${L.page + 1}/${pages.length}`;
-		g.text(bx + Math.floor((w - mid.length) / 2), by + 1, mid, 3);
+		const first = L.page === 0, last = L.page === pages.length - 1;
+		const back: Button | undefined = !first ? { label: '< Back', act: () => { L.page--; term?.draw(); }, style: 'quiet' }
+			: ways ? ways.back : { label: '< Back', act: () => {}, disabled: true };
+		const on: Button | undefined = !last ? { label: 'Next >', act: () => { L.page++; term?.draw(); }, style: 'primary' }
+			: ways ? ways.on : { label: 'Next >', act: () => {}, disabled: true };
+		drawWays(ctx, bx, by, w, back, on);
+		// (the page's number between them, where they leave it room)
+		const mid = `${L.page + 1}/${pages.length}`, mx = bx + Math.floor((w - mid.length) / 2);
+		if (pages.length > 1 && Array.from({ length: mid.length + 2 }, (_, i) => g.get(mx - 1 + i, by + 1)).every((cl) => cl?.ch === ' ' || (cl && '.,\'`'.includes(cl.ch)))) g.text(mx, by + 1, mid, 3);
 		pagesOf.set(key, pages.length);
 	} else pagesOf.set(key, 1);
 }
@@ -1752,7 +1791,7 @@ function illumPad(g: Grid, rows: Row[]): number {
  * page-turns at the foot of each; a short page on the left-hand leaf, so the writing never jumps
  * from one leaf to the other as a page grows or shrinks.
  */
-function drawSpread(g: Grid, key: unknown, L: Layer, rows: Row[], pages: { from: number; to: number }[], half: number, top: number, foot: number, ink: (t: Tone | undefined) => number) {
+function drawSpread(g: Grid, key: unknown, L: Layer, rows: Row[], pages: { from: number; to: number }[], half: number, top: number, foot: number, ink: (t: Tone | undefined) => number, ways?: { back?: Button; on?: Button }) {
 	const multi = pages.length > 1;
 	// Two pages are the two leaves at once: no page-turns, and each leaf's foot row stays at its foot.
 	const turns = pages.length > 2;
@@ -1777,9 +1816,11 @@ function drawSpread(g: Grid, key: unknown, L: Layer, rows: Row[], pages: { from:
 	const by = g.rows - 3 - foot;
 	const ctx: Ctx = { g, x: 0, y: by, w: g.cols, ink, hit: (r, fn) => g.hit(r, fn) };
 	const lx = leafText({ x: 0, w: half, mirror: true }, L.width), rx = leafText({ x: half, w: g.cols - half, mirror: false }, L.width);
-	drawButton(ctx, lx, by, 12, { label: '< Back', act: () => { L.page -= 2; term?.draw(); }, disabled: L.page === 0, style: 'quiet' });
-	const last = L.page + 2 >= pages.length;
-	drawButton(ctx, rx + L.width - 12, by, 12, { label: 'Next >', act: () => { L.page += 2; term?.draw(); }, disabled: last, style: last ? 'quiet' : 'primary' });
+	const first = L.page === 0, last = L.page + 2 >= pages.length;
+	const back: Button | undefined = first && ways ? ways.back : { label: '< Back', act: () => { L.page -= 2; term?.draw(); }, disabled: first, style: 'quiet' };
+	const on: Button | undefined = last && ways ? ways.on : { label: 'Next >', act: () => { L.page += 2; term?.draw(); }, disabled: last, style: last ? 'quiet' : 'primary' };
+	if (back) drawButton(ctx, lx, by, Math.max(12, segWidth(back) + 2), back);
+	if (on) drawButton(ctx, rx + L.width - Math.max(12, segWidth(on) + 2), by, Math.max(12, segWidth(on) + 2), on);
 	g.text(lx + L.width - 4, by + 1, String(L.page + 1), 3);
 	if (pages[L.page + 1]) g.text(rx + 2, by + 1, String(L.page + 2), 3);
 }
@@ -1902,6 +1943,33 @@ export function menuRow(label: string, act: () => void): Row {
 		for (let x = c.x + [...text].length + 1; x < c.x + c.w - 2; x += 2) c.g.set(x, c.y + 1, '·', c.ink('dim'));
 		c.g.text(c.x + c.w - 1, c.y + 1, '►', c.ink('rubric'));
 		c.hit({ x: c.x, y: c.y, w: c.w, h: 3 }, act);
+	});
+}
+
+/**
+ * An entry of a menu or a list, three lines tall and tapped anywhere: its symbol on a plate at the left,
+ * its name, a line or two on what it is, and a pointer. `on` marks the one chosen; `danger` one to think
+ * twice about.
+ */
+export function entryRow(glyph: string, label: string, sub: string, act: () => void, style?: 'on' | 'primary' | 'danger'): Row {
+	// (with words under the name, a line more: both lie across the middle of the plate)
+	const h = sub ? 4 : 3;
+	return blockRow(h, (c) => {
+		const g = c.g, [fg, bg] = buttonInks(style ?? 'normal');
+		for (let i = 0; i < 5; i++) {
+			g.set(c.x + i, c.y, '▄', bg, g.get(c.x + i, c.y)?.bg ?? 0);
+			for (let j = 1; j < h - 1; j++) g.set(c.x + i, c.y + j, ' ', fg, bg);
+			g.set(c.x + i, c.y + h - 1, '▀', bg, g.get(c.x + i, c.y + h - 1)?.bg ?? 0);
+		}
+		g.set(c.x + 2, c.y + 1, glyph, fg, bg);
+		g.bold(c.x + 2, c.y + 1);
+		const room = c.w - 9, cut = (t: string) => [...t].slice(0, room).join('');
+		const name = cut(label);
+		g.text(c.x + 7, c.y + 1, name, c.ink(style === 'on' ? 'gold' : style === 'danger' ? 'rubric' : 'plain'));
+		for (let i = 0; i < [...name].length; i++) g.bold(c.x + 7 + i, c.y + 1);
+		if (sub) wrap(sub, room).slice(0, 2).forEach((l, k) => g.text(c.x + 7, c.y + 2 + k, cut(l), c.ink('dim')));
+		g.text(c.x + c.w - 1, c.y + 1, '►', c.ink('rubric'));
+		c.hit({ x: c.x, y: c.y, w: c.w, h }, act);
 	});
 }
 
@@ -2032,7 +2100,7 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 	// By candlelight the edges go to shadow; the gold, the vine and its flowers keep their colour. (The
 	// skin's own tones are the palette's: see PAPER.)
 	const C = paletteKey().endsWith('-night')
-		? { stitch: [18, 12, 8], edge: [70, 58, 44], edge2: [58, 48, 36] }
+		? { stitch: [34, 24, 14], edge: [128, 108, 82], edge2: [106, 90, 70] }
 		: { stitch: [70, 48, 30], edge: [180, 160, 128], edge2: [205, 190, 160] };
 	if (!folioMemo || folioMemo.key !== key) {
 		const px = new Int16Array(GW * H).fill(-1);
@@ -2199,8 +2267,17 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 				}
 				const span = pick.reduce((k, m) => k + m.w, 0);
 				let x = x0 + Math.max(0, Math.floor((width - span - (pick.length - 1) * 4) / 2));
+				const lit = paletteKey().endsWith('-night');
 				for (const m of pick) {
 					const top = foot - 2 - m.h;
+					// By candlelight the light lies round the figure, so its colours and dark lines stand out of the
+					// page: a rim of it a pixel wide, and a second, fainter, to fade into the dark.
+					if (lit) for (let j = -2; j <= m.h + 1; j++) for (let i = -2; i <= m.w + 1; i++) {
+						if (m.px[j]?.[i]) continue;
+						const near = (d: number) => { for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) if (Math.abs(dx) + Math.abs(dy) <= d && m.px[j + dy]?.[i + dx]) return true; return false; };
+						const ring = near(1) ? 'glow' : near(2) ? 'halo' : null;
+						if (ring) paint(x + (leaf.mirror ? m.w - 1 - i : i), top + j, paperAt(ring));
+					}
 					// By candlelight the black ink lines would sink into the dark page: they are drawn in a lighter brown.
 					// In its own colours, as the page paints them (paintedOn).
 					m.px.forEach((row, j) => row.forEach((c, i) => {
@@ -2452,7 +2529,7 @@ function frame(g: Grid) {
 		let used = Math.min(g.rows, total - pin + off + illumPad(g, rows)), reserve = pin ? pin + (isBook() ? 2 : 0) : 0;
 		let at = 0;
 		if (total > g.rows - off) {
-			const pages = paginate(rows, g.rows - off - 3 - (isBook() ? 2 : 0));
+			const { pages } = pagesFor(rows, g.rows, off, isBook() ? 2 : 0, false);
 			at = Math.max(0, Math.min(top.page, pages.length - 1));
 			const p = pages[at];
 			used = off + (inFrame(rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(rows) : 0);
@@ -2463,7 +2540,7 @@ function frame(g: Grid) {
 		if (half) {
 			// The book open: a long page runs on from the left leaf to the right; a short one is written on
 			// the left, and the right faces it with its pictures alone.
-			const pages = total > g.rows - off ? paginate(rows, g.rows - off - 5) : null;
+			const pages = total > g.rows - off ? pagesFor(rows, g.rows, off, 2, true).pages : null;
 			const pl = pages ? Math.max(0, Math.min(top.page, pages.length - 1)) & ~1 : 0;
 			const usedOf = (p?: { from: number; to: number }) => { if (!p) return 0; let u = off + (inFrame(rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(rows) : 0); for (let i = p.from; i < p.to; i++) u += lineH(rows[i]); return u; };
 			const r = pages ? 5 : 0;

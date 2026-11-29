@@ -43,6 +43,16 @@ export function extend(t: Timer, deltaMs: number, now: number): Timer {
 	return { ...t, durationMs: Math.max(used(t, now), t.durationMs + deltaMs) };
 }
 
+/**
+ * A day's clock fitted to the table as it thins: the whole length with everyone alive, down towards two
+ * fifths of it as the living go, to the quarter minute, and never under a minute (nor over what was set).
+ */
+export function forTheLiving(ms: number, alive: number, seats: number): number {
+	if (!seats || alive >= seats) return ms;
+	const fitted = Math.round((ms * (0.4 + (0.6 * Math.max(0, alive)) / seats)) / 15_000) * 15_000;
+	return Math.min(ms, Math.max(60_000, fitted));
+}
+
 export function clock(ms: number): string {
 	const s = Math.ceil(ms / 1000);
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

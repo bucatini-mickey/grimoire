@@ -66,7 +66,9 @@ export function footPair(buttons: Button[]): Row[] {
 	const used = buttons.reduce((k, b) => k + segWidth(b) + 1, 0);
 	if (used > CARD_COLS) return cardButtons(buttons);
 	const spread = (bs: Button[]) => bs.flatMap((b, i) => (i ? [txt(' '), b] : [b]));
-	return [{ segs: [...spread(left), txt(' '.repeat(CARD_COLS - used + 1)), ...spread(right)], cls: 'foot' }];
+	// (one each side: on a card too long for the screen they ride its page-turns, in the same two corners)
+	const ways = left.length < 2 && right.length < 2 ? { foot: { back: left[0], on: right[0] } } : {};
+	return [{ segs: [...spread(left), txt(' '.repeat(CARD_COLS - used + 1)), ...spread(right)], cls: 'foot', ...ways }];
 }
 
 /** A heading, in red. */
@@ -172,7 +174,7 @@ export function recallIndexRows(who: string, role: string | undefined, lines: Re
 		}
 		rows.push(...cardButtons([btn(l.label, l.open)]));
 	}
-	rows.push(endPanel(), blank(), ...footPair([btn('Hand the phone back', handBack, { style: 'primary' })]));
+	rows.push(endPanel(), blank(), mid('When you are ready, with nothing left to read:', 'gold'), ...footPair([btn('Hand the phone back', handBack, { style: 'primary' })]));
 	return rows;
 }
 
@@ -234,10 +236,14 @@ export function nextPage(w: Wake, from: Page): Page {
 
 export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers): Row[] {
 	const rows: Row[] = [illumined(w.role)];
-	const next = (from: Page) => (h.recall ? btn('Back to my pages', h.recall, { style: 'primary' }) : btn('Next', () => h.go(nextPage(w, from)), { style: 'primary' }));
+	// (on the Storyteller's phone, the page-turn that gives it back says so, and asks the player to be ready)
+	const live = h.ending === 'hand-back' && !!h.trail && !h.recall;
+	const handing = (from: Page) => live && nextPage(w, from) === 'done';
+	const next = (from: Page) => (h.recall ? btn('Back to my pages', h.recall, { style: 'primary' }) : btn(handing(from) ? 'I am ready' : 'Next', () => h.go(nextPage(w, from)), { style: 'primary' }));
 	const before = h.trail?.back;
 	const back: Button[] = before ? [btn('Back', before, { style: 'quiet' })] : [];
-	const onward = (from: Page) => footPair([...back, next(from)]);
+	const ready: Row[] = [blank(), line('If you are ready to hand the phone back:', 'gold'), line('your pages will be put away.', 'dim')];
+	const onward = (from: Page) => [...(handing(from) ? ready : []), ...footPair([...back, next(from)])];
 	switch (page) {
 		case 'who':
 			rows.push(...sectionRows(w.sections.filter((s) => s !== bluffsOf(w)), w.role), endPanel(), ...onward('who'));
@@ -261,6 +267,8 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 			const foot = h.recall ? footPair([btn('Back to my pages', h.recall, { style: 'primary' })])
 				: made ? onward('pick')
 				: footPair([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
+			// (a choice that goes straight to the hand-back: say so before it is made)
+			if (!made && live && !w.info && !w.followUp && nextPage(w, 'pick') === 'done') rows.push(blank(), line('Confirm only when you are ready: it cannot', 'gold'), line('be changed, and the phone goes back.', 'dim'));
 			rows.push(endPanel(), blank(), ...foot);
 			break;
 		}

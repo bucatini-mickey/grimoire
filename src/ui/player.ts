@@ -10,7 +10,7 @@
  */
 import { navRow } from './ascii.ts';
 import { bookKey, themeOf } from './theme.ts';
-import { tickGrid, personInk, COLS, INNER, illuminatedRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, setDynamic, setPalette, txt, wrap } from './ascii.ts';
+import { entryRow, footButtons, tickGrid, personInk, COLS, INNER, illuminatedRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, setDynamic, setPalette, txt, wrap } from './ascii.ts';
 import type { Row } from './ascii.ts';
 import { joinRoom } from '../net/link.ts';
 import type { LinkStatus, PlayerLink } from '../net/link.ts';
@@ -49,7 +49,7 @@ function clientId(): string {
 	}
 }
 
-type Menu = null | 'home' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note';
+type Menu = null | 'home' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'leave';
 
 const P = {
 	code: '',
@@ -263,7 +263,7 @@ function receive(msg: HostMsg) {
 		case 'village':
 			if (!village && P.link) {
 				const link = P.link;
-				village = villageOnPhone({ peer: link.peer, send: (m) => link.send({ t: 'village', m }) }, villageButtons);
+				village = villageOnPhone({ peer: link.peer, send: (m) => link.send({ t: 'village', m }) }, villageButtons, leave);
 				const LABEL: Record<string, string> = { day: 'Talk', nom: 'Nominate', speech: 'Speak' };
 				village.clock({
 					get: () => {
@@ -545,6 +545,9 @@ function menuRows(): Row[] {
 			if (!P.chars.length) rows.push(...dim('The script comes once the Storyteller has chosen it.'));
 			return rows;
 		}
+		case 'leave':
+			return [back('Menu', 'home'), rubric('Leave the game?', CARD_COLS), ...dim('You leave it on this phone. To come back, join again with the code ' + P.code + ' and the same name; your notes stay here.'), endPanel(),
+				footButtons(btn('\u2039 Stay', go('home'), { style: 'quiet' }), btn('Leave', leave, { style: 'danger' }))];
 		case 'me':
 			return characterRows(P.card, btn('Back', go('home'), { style: 'primary' }));
 		case 'log': {
@@ -554,13 +557,16 @@ function menuRows(): Row[] {
 			return rows;
 		}
 	}
-	const rows: Row[] = [navRow('Close', () => { P.menu = null; render(); }), rubric('Menu', CARD_COLS)];
-	const entry = (label: string, sub: string, m: Menu) => rows.push(buttonBlock([btn(label, go(m), { width: INNER })]), ...dim(sub), blank());
-	if (v) entry('The notebook', 'A page for each player: your own guess, mark and words. You write it all; the Storyteller can read it.', 'notebook');
-	if (v) entry('The circle', 'The notebook laid out round the circle.', 'circle');
-	entry('The characters', 'This script’s characters and what they do.', 'chars');
-	entry('My character', 'Your character, its picture and ability.', 'me');
-	if (P.log) entry('What I have been told', 'Everything the Storyteller has shown you at night, to read back.', 'log');
+	const close = () => { P.menu = null; render(); };
+	const rows: Row[] = [navRow('Close', close), rubric('Menu', CARD_COLS)];
+	const entry = (glyph: string, label: string, sub: string, m: Menu) => rows.push(entryRow(glyph, label, sub, go(m)));
+	if (v) entry('\u263a', 'The notebook', 'Your guess, mark and words on each player', 'notebook');
+	if (v) entry('\u25cb', 'The circle', 'The notebook laid round the circle', 'circle');
+	entry('\u2663', 'The characters', 'This script\u2019s characters and what they do', 'chars');
+	entry('\u2666', 'My character', 'Its picture and your ability', 'me');
+	if (P.log) entry('\u00a7', 'What I have been told', 'What the Storyteller showed you at night', 'log');
+	rows.push(endPanel(), blank(), entryRow('\u25c4', 'Leave the game', 'Go back to the title page', go('leave'), 'danger'),
+		footButtons(btn('\u2039 Close', close, { style: 'quiet' })));
 	return rows;
 }
 

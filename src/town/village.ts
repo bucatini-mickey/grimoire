@@ -27,7 +27,7 @@ import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
-import { setTownBig, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, menuRow } from '../ui/ascii.ts';
+import { setTownBig, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, footButtons, blank } from '../ui/ascii.ts';
 import type { Button, Row } from '../ui/ascii.ts';
 import type { CardVoice } from '../ui/cardvoice.ts';
 import type { Grid } from '../term/pterm.ts';
@@ -214,6 +214,8 @@ const S = {
 	/** A list to choose from (whom to nominate). */
 	choice: null as null | { title: string; options: { id: string; label: string }[]; pick: (id: string) => void },
 	onBack: null as null | (() => void),
+	/** A player's way out of the game they are in (the player's page gives it). */
+	leave: null as null | (() => void),
 	/** The game's clock, if any is running the day (a speech, the discussion, nominations). */
 	clock: null as ClockSource | null,
 	status: 'connecting' as LinkStatus,
@@ -231,7 +233,7 @@ const S = {
 	cell: 20,
 	dirty: true,
 	stOpen: false,
-	sheet: null as null | 'people' | 'menu' | 'faces' | 'cams' | 'figure',
+	sheet: null as null | 'people' | 'menu' | 'faces' | 'cams' | 'figure' | 'leave',
 	/** The sheet open was reached through the menu: closing it goes back there. */
 	nested: false,
 	/**
@@ -1192,7 +1194,6 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[] } {
 	else if (!S.voice && !S.voiceBusy) menu.push(btn('Listen only', () => act('voice-listen')));
 	if (p && !p.st) menu.push(btn('My face', () => act('figure')));
 	if (FACES) menu.push(btn('Faces', () => act('faces')));
-	if (!S.game && !S.host) menu.push(btn('Leave', () => act('back')));
 	return { voice: voiceButton(), context, menu };
 }
 
@@ -2276,25 +2277,60 @@ function drawChromeIfChanged() {
 	if (key !== chromeKey) drawChrome();
 }
 
+/** Each entry of the village's menu: its symbol, and what it is for. */
+const MENU_ABOUT: Record<string, [string, string]> = {
+	People: ['\u263a', 'Who is near; ask for a word'],
+	Grimoire: ['\u00a7', 'Back to the book'],
+	'Storyteller tools': ['\u2660', 'The hour, your hearing, the town'],
+	'My game': ['\u2663', 'Your character, notes, what you were told'],
+	'My character': ['\u2666', 'Look at who you are'],
+	'My face': ['\u263b', 'How you look in the village'],
+	'Listen only': ['\u266b', 'Hear others without your microphone'],
+	'Stop listening': ['\u266b', 'Turn the sound off'],
+	Faces: ['\u263b', 'Faces in letters, from each camera']
+};
 /** The sheet over the map (people, a choice, the Storyteller's menu, the lobby): a page of its own, or nothing. */
 function sheetRows(): Row[] {
 	const p = me();
 	if (inLobby) return lobbyRows();
 	if (!shown) return [];
 	const close = (a: string) => (S.nested && (a === 'sheet-close' || a === 'st-toggle') ? navRow('Menu', () => act('menu-back')) : navRow('Close', () => act(a)));
+	/** A sheet's foot: the same ways at the thumbs, back to the menu at the left and closed at the right. */
+	const ways = (a: string): Row => (S.nested && (a === 'sheet-close' || a === 'st-toggle')
+		? footButtons(btn('\u2039 Menu', () => act('menu-back'), { style: 'quiet' }), btn('Close', () => act('sheet-close'), { style: 'primary' }))
+		: footButtons(btn('\u2039 Close', () => act(a), { style: 'quiet' })));
+	/** A whole sheet: its head, what is on it, its foot. */
+	const framed = (a: string, rows: Row[]): Row[] => [close(a), ...rows, endPanel(), ways(a)];
 	if (S.choice) {
-		return [close('choice-close'), rubric(S.choice.title), ...S.choice.options.map((o) => buttonBlock([btn(o.label, () => act('choice', o.id), { width: INNER })])), endPanel()];
+		return framed('choice-close', [rubric(S.choice.title), ...S.choice.options.map((o) => buttonBlock([btn(o.label, () => act('choice', o.id), { width: INNER })]))]);
 	}
-	if (S.sheet === 'figure' && p) return [close('sheet-close'), ...figureRows(p.name, p.ink, (look) => { up({ t: 'look', look }); if (S.host) p.look = look; drawChrome(); })];
+	if (S.sheet === 'figure' && p) return framed('sheet-close', figureRows(p.name, p.ink, (look) => { up({ t: 'look', look }); if (S.host) p.look = look; drawChrome(); }));
+	// A player may go for good and come back by the code; a Storyteller alone closes the village as they go.
+	const playerInGame = !!S.leave && !S.host;
+	if (S.sheet === 'leave') {
+		const said = playerInGame ? 'You leave the game on this phone. To come back, join again' + (S.room ? ' with the code ' + S.room : '') + ' and the same name.'
+			: S.host ? 'The village closes for everyone in it.' : 'You can come back by its code.';
+		return [navRow('Menu', () => act('menu-back')), rubric('Leave the village?'), ...prose(said, 'dim'), endPanel(),
+			footButtons(btn('\u2039 Stay', () => act('menu-back'), { style: 'quiet' }), btn('Leave', () => act('leave'), { style: 'danger' }))];
+	}
 	if (S.sheet === 'menu') {
 		// Each entry closes the menu as it is chosen, and a sheet it opens leads back here.
-		return [navRow('Close', () => act('sheet-close')), rubric('Menu'), ...(S.room ? prose('Village ' + S.room, 'dim') : []), ...toolButtons().menu.map((b) => menuRow(b.label, () => { S.sheet = null; S.nested = true; b.act(); drawChrome(); })), endPanel()];
+		const tools = toolButtons().menu;
+		const toGrimoire = S.game && S.host;
+		const entries = tools.filter((b) => !(toGrimoire && b.label === 'Grimoire')).map((b) => {
+			const [glyph, about] = MENU_ABOUT[b.label] ?? ['\u2666', ''];
+			return entryRow(glyph, b.label, about, () => { S.sheet = null; S.nested = true; b.act(); drawChrome(); });
+		});
+		const out = toGrimoire
+			? entryRow('\u00a7', 'Back to the grimoire', 'The village stays open for the players', () => act('back-game'), 'primary')
+			: entryRow('\u25c4', 'Leave the village', playerInGame ? 'Go back to the title page' : 'Close it and go home', () => { S.sheet = 'leave'; S.nested = false; drawChrome(); }, 'danger');
+		return [navRow('Close', () => act('sheet-close')), rubric('Menu'), ...(S.room ? prose('Village ' + S.room, 'dim') : []), ...entries, endPanel(), blank(), out, footButtons(btn('\u2039 Close', () => act('sheet-close'), { style: 'quiet' }))];
 	}
 	if (S.sheet === 'faces') {
 		const rows: Row[] = [rubric('Faces'), ...wrap('Faces in ASCII, from each phone’s camera: you see those you can hear, and everyone in the circle. Only small frames of letters are sent, never video.', INNER).map((l) => row(txt(l, 'dim')))];
 		rows.push(buttonBlock([btn(faceCam.on ? 'My camera: on' : 'My camera: off', () => { void faceCamToggle(); }, { style: faceCam.on ? 'on' : undefined, width: INNER })]));
 		rows.push(buttonBlock([btn(S.showFaces ? 'Show faces: on' : 'Show faces: off', () => act('faces-show'), { style: S.showFaces ? 'on' : undefined, width: INNER })]));
-		return [close('sheet-close'), ...rows, endPanel()];
+		return framed('sheet-close', rows);
 	}
 	if (S.sheet === 'cams') {
 		// Short and grouped: your camera, then the window. Only numbers about your face are ever sent.
@@ -2314,7 +2350,7 @@ function sheetRows(): Row[] {
 			b('Place: ' + PLACE_SHORT[S.cams.place], 'cams-corner'),
 			...(S.host ? [b(S.cams.places === 'talk' ? 'Show: talking' : 'Show: earshot', 'cams-places', S.cams.places === 'talk')] : [])
 		]));
-		return [close('sheet-close'), ...rows, endPanel()];
+		return framed('sheet-close', rows);
 	}
 	if (S.sheet === 'people') {
 		const others = (p ? seen(p) : []).filter((q) => q.id !== S.me).sort((a, b) => Number(!!b.st) - Number(!!a.st) || a.name.localeCompare(b.name));
@@ -2331,24 +2367,24 @@ function sheetRows(): Row[] {
 			if (allowed && p && !p.secret && !q.secret && (p.st || q.st || !p.with)) bs.push(btn('Ask', () => act('ask', q.id), { width: 7 }));
 			rows.push(listRow((q.st ? 'Storyteller' : q.name) + (q.dead ? ' (dead)' : '') + (q.secret ? ' (talking)' : ''), q.dead ? 'dim' : undefined, bs));
 		}
-		return [close('sheet-close'), ...rows, endPanel()];
+		return framed('sheet-close', rows);
 	}
 	if (S.host && S.stOpen) {
 		const ph = (k: Phase, label: string) => btn(label, () => act('phase-' + k), { style: S.phase === k ? 'on' : undefined });
 		const rows: Row[] = [rubric('Storyteller')];
 		if (!S.game) rows.push(buttonBlock([ph('day', 'Day'), ph('dusk', 'Dusk'), ph('circle', 'The circle'), ph('night', 'Night')]));
-		rows.push(buttonBlock([
-			btn('All ears: ' + (me()?.ears ? 'on' : 'off'), () => act('ears'), { style: me()?.ears ? 'on' : undefined }),
-			btn('+ Test villager', () => act('bot')),
-			...(S.game ? [] : [btn('Leave', () => act('back'), { style: 'quiet' })])
-		]));
-		if (S.game) rows.push(buttonBlock([btn('Open the grimoire', () => act('back-game'), { style: 'primary', width: INNER })]));
+		const ears = !!me()?.ears;
+		rows.push(entryRow('\u266b', 'All ears: ' + (ears ? 'on' : 'off'), 'Hear everyone, wherever they are', () => act('ears'), ears ? 'on' : undefined));
+		rows.push(entryRow('\u263a', 'Add a test villager', 'A stand-in who walks the town', () => act('bot')));
+		if (S.game) rows.push(entryRow('\u00a7', 'Open the grimoire', 'The village stays open for the players', () => act('back-game'), 'primary'));
 		else rows.push(...prose('Players open ' + location.origin + location.pathname + '#village=' + S.room, 'dim'));
 		// Another town of the same look: the game moves there, everyone with it.
 		const th = themeOfTown(S.townText), ts = TOWN_LIST.filter((t) => t.theme === th);
 		if (ts.length > 1 && !store.get('grimoire.town')) rows.push(buttonBlock(ts.map((t) => btn(t.name, () => act('town-' + t.key), { style: TOWN_TEXT[t.key] === S.townText ? 'on' : undefined }))));
 		if (store.get('grimoire.town')) rows.push(buttonBlock([btn('Use the demo village', () => act('town-reset'))]));
-		return [close('st-toggle'), ...rows, endPanel()];
+		// The way out stands last, apart from the rest.
+		if (!S.game) rows.push(blank(), entryRow('\u25c4', 'Leave the village', 'Close it for everyone', () => { S.sheet = 'leave'; S.stOpen = false; drawChrome(); }, 'danger'));
+		return framed('st-toggle', rows);
 	}
 	return [];
 }
@@ -2485,6 +2521,7 @@ function act(a: string, id = '') {
 			break;
 		}
 		case 'back': location.hash = ''; location.reload(); break;
+		case 'leave': if (S.leave && !S.host) S.leave(); else { location.hash = ''; location.reload(); } break;
 		case 'ears': { const m = me(); if (m?.st) { m.ears = !m.ears; S.dirty = true; drawChrome(); } break; }
 		case 'voice-mic': void voiceOn('mic'); break;
 		case 'voice-listen': void voiceOn('listen'); break;
@@ -2775,8 +2812,9 @@ function syncSeats(list: GameSeat[]) {
 }
 
 /** A player's side, on the grimoire's room. `extra` adds buttons to their bar. */
-export function villageOnPhone(wire: PlayerWire, extra: () => Extra[]) {
+export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: () => void) {
 	gameRoot();
+	S.leave = leave ?? null;
 	S.game = true;
 	S.playerWire = wire;
 	S.extra = extra;

@@ -314,14 +314,21 @@ test('the setup export is built from the script and the player count alone, so n
 	assert.equal(typeof summaryFileName(sc), 'string');
 });
 
-test('nothing but setupSummary reaches the clipboard or file of the share page, and the share code never reads the saved game', () => {
+test('only what is built from the script reaches the clipboard or a file from the share page, and the share code never reads the saved game', () => {
 	const code = src('src/ui/main.ts');
 	const share = bodyOf(code, 'sharePage') + bodyOf(code, 'shareSource');
+	// Three things can leave it: the setup summary, the script sheet, and the link to that sheet.
 	assert.match(share, /const text = G\.setupSummary\(sc, players\)/);
-	assert.ok(!/saved\b|history|\blog\b|events/i.test(share.replace('Share the setup', '')), 'the share page reads the saved game');
-	assert.match(share, /new Blob\(\[text\]/);
-	assert.match(share, /writeText\(text\)/);
-	assert.equal([...code.matchAll(/new Blob\(/g)].length, 1, 'the only file the app makes is the setup summary');
+	assert.match(share, /const html = \(\) => sheetHtml\(sc, portraitOf\)/);
+	assert.match(share, /const url = sheetLink\(location\.origin \+ location\.pathname, sc\.id\)/);
+	assert.ok(!/saved\b|history|\blog\b|events/i.test(share), 'the share page reads the saved game');
+	assert.deepEqual([...share.matchAll(/writeText\(([^)]*)\)/g)].map((m) => m[1]).sort(), ['text', 'url']);
+	assert.deepEqual([...code.matchAll(/(?<!function )\bdownload\([^,]+(?:\([^)]*\))?, ([^,]+), '/g)].map((m) => m[1]).sort(), ['html()', 'text']);
+	assert.equal([...code.matchAll(/new Blob\(/g)].length, 1, 'the only files the app makes are those two');
+	// The sheet is made of the script and the codex alone.
+	const sheet = src('src/ui/sheet.ts');
+	assert.deepEqual([...sheet.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../core/codex.ts', '../core/script.ts', '../core/share.ts', '../core/types.ts']);
+	assert.ok(!/GameState|localStorage\.getItem\('grimoire\.v2/.test(sheet));
 	// share.ts itself imports no state and no net code.
 	const shareTs = src('src/core/share.ts');
 	assert.ok(!/from '\.\.\/net|history|state\.ts|GameState/.test(shareTs));
