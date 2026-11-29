@@ -52,7 +52,7 @@ test('the spaces between choices open only once the titles are lettered and ther
 	}
 });
 
-test('a page’s own heading is written double size in the same height; the others are not', () => {
+test('a page’s own heading is a banner with the whole title double size, in the height of any heading; the others are not', () => {
 	const big = (r: Row) => {
 		const g = new Grid();
 		g.resize(60, 12);
@@ -61,12 +61,20 @@ test('a page’s own heading is written double size in the same height; the othe
 	};
 	const [main] = paneled([mainRubric('For the Storyteller'), row(txt('words'))]);
 	const [other] = paneled([rubric('For the Storyteller'), row(txt('words'))]);
-	assert.equal(big(main).replace(/ /g, ''), 'ortheStoryteller');
+	assert.equal(big(main).replace(/ /g, ''), 'FortheStoryteller');
 	assert.equal(big(other), '');
 	assert.equal(main.larger!.h, other.larger!.h);
 });
 
-test('a page’s own heading with no room for its initial is still written double size where two lines will go', () => {
+test('a menu’s entry is named double size where the page has room', () => {
+	const [entry] = choiceRows('II. Phones at the table', 'In person.', () => {});
+	const g = new Grid();
+	g.resize(52, entry.larger!.h);
+	entry.larger!.draw({ g, x: 0, y: 0, w: 48, ink: () => 4, hit: () => {} });
+	assert.equal(g.cells.filter((c) => c.big).map((c) => c.ch).join('').replace(/ /g, ''), 'honesatthetable');
+});
+
+test('a page’s own heading with no room for its banner takes a short one where that will go', () => {
 	const screen = paneled([navRow('Play', () => {}), mainRubric('For the Storyteller'), headingGap(),
 		...choiceRows('I. The Grimoire', 'One phone, in person.', () => {}), choiceGap(),
 		...choiceRows('II. Phones at the table', 'In person.', () => {}), choiceGap(),

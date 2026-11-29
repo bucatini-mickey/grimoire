@@ -248,11 +248,9 @@ export const mainRubric = (title: string): Row => ({ ...rubric(title), main: tru
 
 /** The top of a frame: `+-= Title =---+`, drawn by paint (class frame-top). */
 export function frameTop(title: string, width = COLS, main = false): Row[] {
-	// (illuminated, it starts where the writing under it does, two columns in)
-	const larger = (main ? headingForm(title, 2, width, 2) : undefined) ?? headingForm(title, 2, width);
-	const compact: Block | undefined = main && 2 + [...title].length * 2 <= width
-		? { h: 2, draw: (c) => [...title].forEach((ch, i) => c.g.big(c.x + 2 + i * 2, c.y, ch, c.ink('rubric'))) }
-		: undefined;
+	// (illuminated, it starts where the writing under it does, two columns in; a page's own heading is a banner)
+	const larger = (main ? bannerForm(title, width) : undefined) ?? headingForm(title, 2, width, main ? 2 : 1) ?? headingForm(title, 2, width);
+	const compact = main ? bannerForm(title, width, true) : undefined;
 	return [{ segs: [txt(title)], cls: 'frame-top', larger, compact }];
 }
 
@@ -489,9 +487,22 @@ const ART_HEX: string[] = (() => {
 		if (P) for (const f of Object.values(P.figures)) for (const r of f) for (const ch of r) if (P.ink[ch]) seen.add(P.ink[ch].toLowerCase());
 	}
 	// (a cell's colours are keyed fg * 256 + bg in pterm: the palette stays under 256 entries)
-	return [...seen].slice(0, 256 - INKS - 4);
+	return [...seen].slice(0, 256 - INKS - 16);
 })();
 const ART_AT = new Map(ART_HEX.map((h, i) => [h, INKS + i]));
+
+/**
+ * The tones of a leaf's skin, each so far from the page's own ink by day and by candlelight: close enough
+ * to one another to read as one sheet, mottled. They follow the pictures' colours in a book's palette.
+ */
+const PAPER: Record<'light' | 'pale' | 'base' | 'soft' | 'shade' | 'warm' | 'deep' | 'fox' | 'edge' | 'worn', [number[], number[]]> = {
+	light: [[9, 9, 8], [8, 6, 4]], pale: [[4, 4, 4], [4, 3, 2]], base: [[0, 0, 0], [0, 0, 0]], soft: [[-4, -5, -7], [-3, -3, -2]],
+	shade: [[-8, -11, -15], [-6, -5, -4]], warm: [[0, -6, -17], [6, 2, -2]], deep: [[-7, -17, -31], [11, 4, -1]],
+	fox: [[-40, -60, -78], [26, 14, 3]], edge: [[-22, -32, -46], [-11, -10, -8]], worn: [[-42, -55, -72], [-19, -17, -13]]
+};
+type Tint = keyof typeof PAPER;
+const PAPER_AT = INKS + ART_HEX.length;
+const paperAt = (t: Tint) => PAPER_AT + Object.keys(PAPER).indexOf(t);
 
 /**
  * A picture's colour as the page paints it: a little less bright than a screen's (pigment, not light),
@@ -516,7 +527,14 @@ const withArt = new Map<string, Palette>();
 function bookPalette(key: string): Palette {
 	if (!withArt.has(key)) {
 		const night = key.endsWith('-night'), theme = themeOfKey(key);
-		withArt.set(key, [...expand(PALETTES[key]), ...ART_HEX.map((h) => hex2(paintedOn([1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)), theme, night)))]);
+		const inks = expand(PALETTES[key]);
+		const rgb = (h: string) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
+		// (the skin's own tone: the ink nearest the vellum, as the page was painted when it was one flat colour)
+		const vellum = night ? [46, 37, 28] : [230, 219, 196];
+		const far = (h: string) => rgb(h).reduce((k, v, i) => k + [2, 4, 3][i] * (v - vellum[i]) ** 2, 0);
+		const skin = rgb(inks.slice(0, INKS).reduce((a, b) => (far(b) < far(a) ? b : a)));
+		const paper = Object.values(PAPER).map((d) => hex2(skin.map((v, i) => Math.max(0, Math.min(255, v + d[night ? 1 : 0][i])))));
+		withArt.set(key, [...inks, ...ART_HEX.map((h) => hex2(paintedOn(rgb(h), theme, night))), ...paper]);
 	}
 	return withArt.get(key)!;
 }
@@ -1260,11 +1278,53 @@ export function headingForm(title: string, indent: number, width = COLS, size: 1
 /** A heading that is not a panel's title (a night page's, a codex page's), written `indent` columns in. */
 export const headingRow = (plain: Row, title: string, indent = 0): Row => ({ ...plain, larger: headingForm(title, indent, INNER) });
 
+/** Whether a page's banner has a field of red (else the vellum shows, and its title is written in red). */
+const BANNER_FIELD = true;
+
+/**
+ * A page's own heading: a banner across the leaf, ruled in gold above and below with a fleuron on each
+ * rule, a jewel on a square of blue at either end, and the whole title double size between them. `short`
+ * is the field alone, two lines with a smaller jewel and no rules, for a leaf short of room. Undefined
+ * if the title is too long for it.
+ */
+export function bannerForm(title: string, width = COLS, short = false): Block | undefined {
+	const END = 4, bw = width - 2, tw = [...title].length * 2;
+	if (tw > bw - 2 * END - 2) return undefined;
+	const h = short ? 2 : 8;
+	return {
+		h,
+		draw: (c) => {
+			const g = c.g, x = c.x + 1;
+			const gold = quant([204, 160, 66]), red = quant([132, 30, 28]), blue = quant([36, 54, 112]), cream = quant([246, 226, 180]), pale = quant([178, 66, 50]);
+			// (the rows between the two rules: the field)
+			const top = c.y + (short ? 0 : 2), tall = short ? 2 : 4, mid = bw >> 1;
+			if (BANNER_FIELD) {
+				g.fill({ x, y: top, w: bw, h: tall }, ' ', cream, red);
+				if (!short) for (let i = END + 2; i < bw - END - 1; i += 4) { g.set(x + i, top, '·', pale, red); g.set(x + i, top + tall - 1, '·', pale, red); }
+			}
+			// The jewels: a lozenge of gold with a red heart on blue.
+			const gem = short ? ['....', '.gg.', '.gg.', '....'] : ['....', '.gg.', 'gggg', 'grrg', 'grrg', 'gggg', '.gg.', '....'];
+			for (const ex of [x, x + bw - END]) stampPixels(g, ex, top, gem.map((r) => [...r].map((p) => (p === 'g' ? gold : p === 'r' ? red : blue))));
+			// The rules, and a fleuron rising from the upper and hanging from the lower, dots running out from it.
+			const rule = (y: number, upper: boolean) => {
+				const art = ['..............g..............', '.......gg....grg....gg.......', '..gg..g..g..ggggg..g..g..gg..'];
+				const px = Array.from({ length: 4 }, () => Array<number>(bw).fill(-1));
+				px[upper ? 3 : 0].fill(gold);
+				const left = mid - (art[0].length >> 1);
+				art.forEach((r, j) => [...r].forEach((p, i) => { if (p !== '.') px[upper ? j : 3 - j][left + i] = p === 'g' ? gold : red; }));
+				stampPixels(g, x, y, px);
+			};
+			if (!short) { rule(c.y, true); rule(top + tall, false); }
+			const tx = x + Math.floor((bw - tw) / 2), ty = top + (tall - 2) / 2;
+			[...title].forEach((ch, i) => g.big(tx + i * 2, ty, ch, BANNER_FIELD ? cream : c.ink('rubric'), BANNER_FIELD ? red : undefined));
+		}
+	};
+}
+
 /**
  * A choice on one of the book's leaves: a button with a line on what it does; where the page has room, a
- * painted initial (red or blue by turns, `n`) with the rest of its name written beside it, a line-filler,
- * its numeral ("II.") and a pointer at the end of the line, the words on what it does under the name, and
- * the whole of it tapped.
+ * painted initial (red or blue by turns, `n`) with the rest of its name double size beside it, the words
+ * on what it does under the name, its numeral ("II.") and a pointer at the foot, and the whole of it tapped.
  */
 export function choiceRows(title: string, sub: string, act: () => void, n = 0, extra: Partial<Button> = {}): Row[] {
 	const [, numeral, name] = /^(?:([IVX]+)\.\s+)?(.*)$/.exec(title)!;
@@ -1275,21 +1335,26 @@ export function choiceRows(title: string, sub: string, act: () => void, n = 0, e
 		under.forEach((l, k) => c.g.text(c.x, c.y + button.h + k, l, c.ink('dim')));
 	});
 	const t = initialOf(name);
+	if (!t) return [plain];
+	const room = INNER - t.w - 1, half = Math.floor(room / 2);
+	const lines = wrap(t.rest, half);
+	if (lines.length > 2 || t.rest.split(' ').some((word) => [...word].length > half)) return [plain];
 	const mark = (numeral ? numeral + ' ' : '') + '\u25ba';
-	if (!t || t.w + 1 + [...t.rest].length > INNER - [...mark].length - 1) return [plain];
-	const beside = wrap(sub, INNER - t.w - 1);
-	const h = Math.max(INITIAL_H, 2 + beside.length);
+	const beside = wrap(sub, room);
+	// (the name, a line, then what it does, ending in the numeral and pointer: on a line of their own if need be)
+	const under2 = lines.length * 2 + 1;
+	const own = [...beside[beside.length - 1]].length + 1 + [...mark].length > room ? 1 : 0;
+	const h = Math.max(INITIAL_H, under2 + beside.length + own);
 	return [{
 		...plain,
 		larger: {
 			h,
 			draw: (c) => {
-				const tx = c.x + t.w + 1, end = c.x + c.w - [...mark].length;
+				const tx = c.x + t.w + 1;
 				paintInitial(c.g, c.x, c.y, t.cap, n % 2 ? 'blue' : 'red');
-				boldText(c.g, tx, c.y, t.rest, c.ink('plain'));
-				lineFiller(c.g, tx + [...t.rest].length + 1, end - 1, c.y);
-				c.g.text(end, c.y, mark, c.ink('rubric'));
-				beside.forEach((l, k) => c.g.text(tx, c.y + 2 + k, l, c.ink('dim')));
+				lines.forEach((l, k) => [...l].forEach((ch, i) => c.g.big(tx + i * 2, c.y + k * 2, ch, c.ink('plain'))));
+				beside.forEach((l, k) => c.g.text(tx, c.y + under2 + k, l, c.ink('dim')));
+				c.g.text(c.x + c.w - [...mark].length, c.y + under2 + beside.length - 1 + own, mark, c.ink('rubric'));
 				c.hit({ x: c.x, y: c.y, w: c.w, h }, act);
 			}
 		}
@@ -1938,33 +2003,48 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 	const GW = g.cols, H = g.rows * 2;
 	const yTop = 1, yBot = H - 3;
 	const key = `${GW}x${H}:${width}:${JSON.stringify(leaves)}:${paletteKey()}:${pageIllum}`;
-	// By candlelight the vellum and its edges go to shadow; the gold, the vine and its flowers keep their colour.
+	// By candlelight the edges go to shadow; the gold, the vine and its flowers keep their colour. (The
+	// skin's own tones are the palette's: see PAPER.)
 	const C = paletteKey().endsWith('-night')
-		? { vellum: [46, 37, 28], fox: [70, 52, 36], stitch: [18, 12, 8], edge: [70, 58, 44], edge2: [58, 48, 36] }
-		: { vellum: [232, 221, 198], fox: [176, 140, 100], stitch: [70, 48, 30], edge: [180, 160, 128], edge2: [205, 190, 160] };
+		? { stitch: [18, 12, 8], edge: [70, 58, 44], edge2: [58, 48, 36] }
+		: { stitch: [70, 48, 30], edge: [180, 160, 128], edge2: [205, 190, 160] };
 	if (!folioMemo || folioMemo.key !== key) {
 		const px = new Int16Array(GW * H).fill(-1);
 		for (const leaf of leaves) {
 			const { w: W, used, reserve, seed } = leaf;
 			const x0 = Math.floor((W - width) / 2), x1 = x0 + width - 1;
 			// (a left-hand leaf is a right-hand one mirrored: its sewn edge on the right, by the spine)
-			const set = (x: number, y: number, rgb: number[]) => { if (x >= 0 && y >= 0 && x < W && y < H) px[(leaf.mirror ? leaf.x + W - 1 - x : leaf.x + x) + y * GW] = quant(rgb); };
-			const VELLUM = C.vellum;
+			const paint = (x: number, y: number, ink: number) => { if (x >= 0 && y >= 0 && x < W && y < H) px[(leaf.mirror ? leaf.x + W - 1 - x : leaf.x + x) + y * GW] = ink; };
+			const set = (x: number, y: number, rgb: number[]) => paint(x, y, quant(rgb));
+			// A ring left on the skin, somewhere under the writing: each leaf its own.
+			let mark = 0;
+			for (const ch of seed) mark = (mark * 31 + ch.charCodeAt(0)) | 0;
+			const ringX = x0 + 6 + (cellHash(mark, 3) % Math.max(1, width - 12)), ringY = 8 + (cellHash(mark, 11) % Math.max(1, (H >> 1) - 16)), ringR = 7 + (cellHash(mark, 19) % 5);
 			for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-				// Mottling, foxing, a darker rim; the gutter's shadow; the stain.
-				const m = vnoise(x / 9, y / 7, 1) * 0.6 + vnoise(x / 3, y / 3, 2) * 0.4;
-				const rim = Math.min(x / 6, (W - 1 - x) / 4, y / 6, (H - 1 - y) / 6, 1);
-				const gutter = x < 6 ? (6 - x) / 6 : 0;
-				// Inside the gold rule the vellum is kept clean for the writing; outside it is worn.
 				const inText = x >= x0 - 1 && x <= x1 + 1 && y > yTop && y < yBot;
-				// (one even tone under the writing: a mottle finer than an ink step only stripes the rows)
-				let k = inText ? 0.99 : 0.95 + (m - 0.5) * 0.1 - (1 - rim) * 0.18 - gutter * 0.35;
-				const sx = x - W * 0.78, sy = (y - H * 0.18) * 1.2, sd = Math.hypot(sx, sy);
-				// The stain stays in the margin: the writing was kept clear of it.
-				if (!inText) { if (Math.abs(sd - 9) < 0.9) k -= 0.1; else if (sd < 9) k -= 0.03; }
-				let rgb = VELLUM.map((v, i) => v * k - (i === 2 ? (1 - k) * 30 : 0));
-				if ((cellHash(x * 3, y * 5) & 1023) < (inText ? 0 : 6)) rgb = C.fox; // foxing, never on the writing
-				set(x, y, rgb);
+				// (under the writing a tone to a whole cell, so no letter stands on two; the margins are finer)
+				const j = inText ? y >> 1 : y >> 0, tall = inText ? 1 : 2;
+				const blot = vnoise(x / 13, j / (6 * tall), 11), mid = vnoise(x / 5, j / (2.5 * tall), 23);
+				const fine = cellHash(x * 5 + 1, j * 9 + 2) / 1023, warm = vnoise(x / 19, j / (8 * tall), 37);
+				let tint: Tint;
+				if (inText) {
+					const v = (blot - 0.5) * 1.5 + (mid - 0.5) * 0.9 + (fine - 0.5) * 0.5;
+					const tones: Tint[] = ['shade', 'soft', 'base', 'pale', 'light'];
+					let k = v < -0.4 ? 0 : v < -0.14 ? 1 : v < 0.24 ? 2 : v < 0.5 ? 3 : 4;
+					const ring = Math.hypot(x - ringX, (j - ringY) * 2);
+					if (Math.abs(ring - ringR) < 0.9 + (fine - 0.5)) k = Math.max(0, k - 2);
+					tint = warm + (fine - 0.5) * 0.14 > 0.68 && k < 4 ? (k < 2 ? 'deep' : 'warm') : tones[k];
+				} else {
+					// Worn and browned toward the edges and into the gutter, an old stain by the fore-edge.
+					const rim = Math.min(x / 6, (W - 1 - x) / 4, y / 6, (H - 1 - y) / 6, 1);
+					const gutter = x < 6 ? (6 - x) / 6 : 0;
+					const worn = (1 - rim) * 0.8 + gutter * 0.8 + (blot - 0.5) * 0.9 + (mid - 0.5) * 0.5 + (fine - 0.5) * 0.5;
+					tint = worn > 1 ? 'worn' : worn > 0.55 ? 'edge' : worn > 0.2 ? 'deep' : worn > -0.15 ? 'shade' : warm > 0.55 ? 'warm' : 'soft';
+					const sd = Math.hypot(x - W * 0.78, (y - H * 0.18) * 1.2);
+					if (Math.abs(sd - 9) < 0.9) tint = 'edge'; else if (sd < 9 && (tint === 'soft' || tint === 'shade')) tint = 'deep';
+					if (cellHash(x * 3, y * 5) < 12) tint = 'fox';
+				}
+				paint(x, y, paperAt(tint));
 			}
 			// Sewing: stitches down the gutter; the edges of the leaves beneath at the fore-edge and foot.
 			for (let y = 6; y < H - 6; y += 7) set(1, y, C.stitch);
@@ -2105,17 +2185,16 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 	}
 	const px = folioMemo.px;
 	// The grain of the skin under the writing: specks a shade off the page, thicker in soft patches.
-	// (Specks, not a mottle of the page's own colour, which striped the rows.)
 	const GRAIN = ['.', ',', "'", '`'];
-	// (each leaf's writing, and the vellum under it where nothing is painted)
-	const texts = leaves.map((l) => { const x0 = leafText(l, width); return { l, x0, x1: x0 + width - 1, bare: px[x0 + (yTop + 2) * GW] }; });
+	// (each leaf's writing)
+	const texts = leaves.map((l) => { const x0 = leafText(l, width); return { l, x0, x1: x0 + width - 1 }; });
 	for (let cy = 0; cy < g.rows; cy++) for (let x = 0; x < GW; x++) {
 		const t = px[x + cy * 2 * GW], b = px[x + (cy * 2 + 1) * GW];
 		if (t !== b) { g.set(x, cy, '▀', t, b); continue; }
 		const h = cellHash(x * 7 + 3, cy * 5 + 1);
 		const lt = texts.find((k) => x >= k.l.x && x < k.l.x + k.l.w);
-		const grain = !!lt && t === lt.bare && x >= lt.x0 && x <= lt.x1 && cy * 2 > yTop && cy * 2 < yBot && h < 30 + vnoise(x / 6, cy / 3, 7) * 110;
-		g.set(x, cy, grain ? GRAIN[h & 3] : ' ', 1, t);
+		const grain = !!lt && t >= PAPER_AT && x >= lt.x0 && x <= lt.x1 && cy * 2 > yTop && cy * 2 < yBot && h < 16 + vnoise(x / 6, cy / 3, 7) * 70;
+		g.set(x, cy, grain ? GRAIN[h & 3] : ' ', paperAt('deep'), t);
 	}
 }
 
