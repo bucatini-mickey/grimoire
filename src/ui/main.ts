@@ -48,7 +48,7 @@ import type { Extra, StActions, VillageHost } from '../town/village.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, nextPage, note, revealRows, wakeRows } from './wakepages.ts';
 import { recallRows, startRecall } from './recallflow.ts';
 import { SECTION_EMBLEMS, scriptEmblem } from './emblem.ts';
-import { openSheet, scriptOfLink, sheetFileName, sheetHtml, sheetLink } from './sheet.ts';
+import { openSheet, scriptOfLink, seatsOfLink, sheetFileName, sheetHtml, sheetLink, showSheet } from './sheet.ts';
 import { loaded, reload, waiting } from './loading.ts';
 import type { Recall } from './recallflow.ts';
 import type { Page } from './wakepages.ts';
@@ -261,6 +261,7 @@ const ui = {
 	sharing: false,
 	/** The share page just copied the summary, or the link. */
 	shareCopied: false,
+	shareCircle: true,
 	linkCopied: false,
 	/** A script being looked at or shared that is not the one chosen (its id), or ''. */
 	lookAt: '',
@@ -1706,21 +1707,32 @@ function download(name: string, text: string, type: string) {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** The names round the table in seating order, to go with a sheet: names, and nothing else of the game. */
+function circleNames(): string[] {
+	if (ui.lookAt) return [];
+	if (state.seats.length) return state.order.map((id) => state.seats[id].name);
+	const waiting = lobby().map((e) => e.name);
+	return waiting.length ? waiting : ui.names.split('\n').map((l) => l.trim()).filter(Boolean);
+}
+
 /**
  * Sharing a script: a link to its sheet (every character with its picture and ability, a hint behind a tap,
  * the night order), the same sheet as a web page to send or print, and for other tools its text and JSON.
- * Built from the script and the player count alone, so it can hold nothing secret.
+ * Built from the script, the player count and, if asked, the names round the table (so each player can keep notes
+ * round the circle), so it can hold nothing secret.
  */
 function sharePage(): Row[] {
 	const { sc, players } = shareSource();
 	const text = G.setupSummary(sc, players);
 	const close = () => { ui.sharing = false; ui.lookAt = ''; render(); };
-	const html = () => sheetHtml(sc, portraitOf);
+	const names = circleNames(), seats = ui.shareCircle ? names : [];
+	const html = () => sheetHtml(sc, portraitOf, { seats });
 	const said = (k: 'shareCopied' | 'linkCopied') => { ui[k] = true; render(); setTimeout(() => { ui[k] = false; render(); }, 2000); };
 	const rows: Row[] = [...keptHead('Share the script', 'Back', close)];
-	rows.push(row(txt(sc.name, 'gold', 'heading')), ...prose('Each character with its picture and ability, a hint behind a tap, and the night order. Nothing secret: no seats, no characters in play, no bluffs.', 'dim'), blank());
+	rows.push(row(txt(sc.name, 'gold', 'heading')), ...prose('The characters, hints and night order, with a page where each player keeps notes round the circle. Nothing secret: no characters in play, no bluffs.', 'dim'), blank());
+	if (names.length) rows.push(...tickGrid([{ label: 'Include the circle (' + names.length + ' names)', on: ui.shareCircle, act: () => { ui.shareCircle = !ui.shareCircle; render(); } }], 1, INNER), blank());
 	rows.push(entryRow('\u2192', ui.linkCopied ? 'Link copied' : 'Send a link', 'Opens the sheet on any phone', () => {
-		const url = sheetLink(location.origin + location.pathname, sc.id);
+		const url = sheetLink(location.origin + location.pathname, sc.id, seats);
 		const copy = () => { void navigator.clipboard?.writeText(url).then(() => said('linkCopied')); };
 		if (navigator.share) navigator.share({ title: sc.name, text: 'The script: ' + sc.name, url }).catch((e) => { if (e?.name !== 'AbortError') copy(); });
 		else copy();
@@ -3980,7 +3992,7 @@ const villageDemo = location.hash.match(/^#village(?:=([A-Za-z]{4}))?(?::(\w+))?
 // A script sent as a link (#sheet=<script>): its sheet, and nothing of any game.
 const shared = location.hash.startsWith('#sheet=') ? scriptOf(scriptOfLink(location.hash)) : null;
 if (shared) {
-	openSheet(sheetHtml(shared, portraitOf), () => go(''));
+	showSheet(shared, portraitOf, seatsOfLink(location.hash), () => go(''));
 } else if (villageDemo) {
 	startVillage(root, (villageDemo[1] ?? '').toUpperCase(), villageDemo[2], villageDemo[3]);
 } else if (joining) {

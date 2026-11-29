@@ -1,9 +1,11 @@
 /**
  * notebook.ts - a player's notebook, and how the Storyteller keeps it.
  *
- * A player writes down what they suspect of every other player: a guess at
- * their character, a mark (alive, dead, suspected, cleared) and a line of
- * words. NOTHING here is filled in from the game: not a death, not a
+ * A player keeps notes on every other player, round the circle: what that
+ * player claims to be, what this one thinks they are, any of a few marks
+ * (suspect, trusted, lying, drunk, poisoned, ability used, dead, vote spent)
+ * and short lines of what happened, each stamped with the night or day it was
+ * written. NOTHING here is filled in from the game: not a death, not a
  * character, not what the player was told. The player writes all of it.
  *
  * The notebook lives on the player's phone. Each time it changes the phone
@@ -18,15 +20,24 @@
  */
 import type { SeatId } from '../core/index.ts';
 
-export const STATUSES = ['alive', 'dead', 'suspected', 'cleared'] as const;
-export type Status = (typeof STATUSES)[number];
+/** What may be ticked against a player: any of them together, save that nobody is both suspected and trusted. */
+export const MARKS = ['suspect', 'trust', 'lying', 'drunk', 'poisoned', 'used', 'dead', 'spent'] as const;
+export type Mark = (typeof MARKS)[number];
+
+/** One thing that happened, and when ("N2", "D1"; empty if written before the game). */
+export interface NoteLine {
+	when: string;
+	text: string;
+}
 
 /** What a player's notebook holds for one other player. */
 export interface SeatNote {
-	/** The character they guess (a name on the script). */
+	/** The character they say they are (a name on the script). */
+	claim?: string;
+	/** The character this player thinks they are. */
 	guess?: string;
-	status?: Status;
-	text?: string;
+	marks?: Mark[];
+	lines?: NoteLine[];
 }
 
 /** A player's notebook: a note per other player they have written on, by seat. */
@@ -34,12 +45,38 @@ export type Notebook = Record<number, SeatNote>;
 
 export const MAX_TEXT = 60;
 export const MAX_GUESS = 30;
+export const MAX_LINES = 12;
+const MAX_WHEN = 4;
 
-/** The glyph and wording for each mark, as the player's page and the Storyteller's log both show them. */
-export const STATUS_LABEL: Record<Status, string> = { alive: 'Alive', dead: 'Dead', suspected: 'Suspected', cleared: 'Cleared' };
-export const STATUS_GLYPH: Record<Status, string> = { alive: '☺', dead: '†', suspected: '?', cleared: '■' };
+/** The wording for each mark, and the one sign it shows on a token in the circle. */
+export const MARK_LABEL: Record<Mark, string> = { suspect: 'Suspect', trust: 'Trusted', lying: 'Lying?', drunk: 'Drunk?', poisoned: 'Poisoned?', used: 'Ability used', dead: 'Dead', spent: 'Vote spent' };
+export const MARK_SIGN: Record<Mark, string> = { suspect: '?', trust: '+', lying: 'L', drunk: 'D', poisoned: 'P', used: '*', dead: '†', spent: 'x' };
 
-const isStatus = (x: unknown): x is Status => typeof x === 'string' && (STATUSES as readonly string[]).includes(x);
+const isMark = (x: unknown): x is Mark => typeof x === 'string' && (MARKS as readonly string[]).includes(x);
+/** The one mark and the loose tags of earlier versions, as the marks they are nearest. */
+const OLD_MARKS = new Map<unknown, Mark>([['suspected', 'suspect'], ['cleared', 'trust'], ['dead', 'dead'], ['Evil?', 'suspect'], ['Lying', 'lying'], ['Trusted', 'trust'], ['Drunk?', 'drunk']]);
+
+/** A mark ticked or unticked (ticking Suspect unticks Trusted, and the other way about). */
+export function toggleMark(n: SeatNote, m: Mark): SeatNote {
+	const has = new Set(n.marks ?? []);
+	if (!has.delete(m)) {
+		has.add(m);
+		if (m === 'suspect') has.delete('trust');
+		if (m === 'trust') has.delete('suspect');
+	}
+	const { marks: _, ...rest } = n;
+	return has.size ? { ...rest, marks: MARKS.filter((x) => has.has(x)) } : rest;
+}
+
+/** A line added at the end (`i` null), or line `i` rewritten; no words take it away. */
+export function writeLine(n: SeatNote, i: number | null, words: string, when = ''): SeatNote {
+	const lines = [...(n.lines ?? [])], text = cleanText(words);
+	if (i === null) { if (text && lines.length < MAX_LINES) lines.push({ when, text }); }
+	else if (!text) lines.splice(i, 1);
+	else if (lines[i]) lines[i] = { ...lines[i], text };
+	const { lines: _, ...rest } = n;
+	return lines.length ? { ...rest, lines } : rest;
+}
 
 /** One line of plain words: no control characters, runs of space made one, cut to length. */
 export function cleanText(x: unknown, max = MAX_TEXT): string {
@@ -49,11 +86,10 @@ export function cleanText(x: unknown, max = MAX_TEXT): string {
 }
 
 /**
- * Make a notebook safe to keep: only other players' seats that exist, a guess
- * only if it names a character on the script, a mark only from the four, words
- * cut short (`seats` or `characters` null: not known yet, so not checked). Anything else is dropped; a note with nothing left is dropped.
- * Notes from an earlier version (marks like "Evil?", "Trusted") are read as the
- * nearest mark if no mark was set.
+ * Make a notebook safe to keep: only other players' seats that exist, characters
+ * only if they are named on the script, marks only from the list, words cut
+ * short (`seats` or `characters` null: not known yet, so not checked). Anything else is dropped; a note with nothing left is dropped.
+ * A note from an earlier version (one mark, loose tags, a single line of words) is read as the nearest of these.
  */
 export function cleanNotebook(raw: unknown, seats: readonly SeatId[] | null, own: SeatId | null, characters: readonly string[] | null): Notebook {
 	const out: Notebook = {};
@@ -63,25 +99,34 @@ export function cleanNotebook(raw: unknown, seats: readonly SeatId[] | null, own
 		if (!Number.isInteger(seat) || (seats && !seats.includes(seat)) || seat < 0 || seat === own || !v || typeof v !== 'object') continue;
 		const r = v as Record<string, unknown>;
 		const note: SeatNote = {};
-		if (typeof r.guess === 'string' && r.guess.length <= MAX_GUESS && (!characters || characters.includes(r.guess))) note.guess = r.guess;
-		if (isStatus(r.status)) note.status = r.status;
-		else if (Array.isArray(r.tags)) {
-			if (r.tags.some((t) => t === 'Evil?' || t === 'Lying')) note.status = 'suspected';
-			else if (r.tags.includes('Trusted')) note.status = 'cleared';
+		for (const key of ['claim', 'guess'] as const) {
+			const x = r[key];
+			if (typeof x === 'string' && x.length <= MAX_GUESS && (!characters || characters.includes(x))) note[key] = x;
 		}
-		const text = cleanText(r.text);
-		if (text) note.text = text;
-		if (note.guess || note.status || note.text) out[seat] = note;
+		const old = [r.status, ...(Array.isArray(r.tags) ? r.tags : [])].map((x) => OLD_MARKS.get(x));
+		const has = new Set([...(Array.isArray(r.marks) ? r.marks : []), ...old].filter(isMark));
+		if (has.has('suspect')) has.delete('trust');
+		if (has.size) note.marks = MARKS.filter((m) => has.has(m));
+		const said: unknown[] = Array.isArray(r.lines) ? r.lines : [{ text: r.text }];
+		const lines = said.map((l) => { const x = (l ?? {}) as Record<string, unknown>; return { when: cleanText(x.when, MAX_WHEN), text: cleanText(x.text) }; }).filter((l) => l.text).slice(0, MAX_LINES);
+		if (lines.length) note.lines = lines;
+		if (hasNote(note)) out[seat] = note;
 	}
 	return out;
 }
 
 /** Is there anything written in this note? */
-export const hasNote = (n: SeatNote | undefined): n is SeatNote => !!n && !!(n.guess || n.status || n.text);
+export const hasNote = (n: SeatNote | undefined): n is SeatNote => !!n && !!(n.claim || n.guess || n.marks?.length || n.lines?.length);
 
-/** A note as one line: "suspected · Poisoner · "words"". */
+/** A line as it reads: its night or day, then its words. */
+export const lineText = (l: NoteLine) => (l.when ? l.when + ' ' : '') + l.text;
+
+/** A note as one line: "suspect, lying? · claims Chef · maybe Poisoner · D1 "words"". */
 export function describeNote(n: SeatNote): string {
-	return [n.status ? STATUS_LABEL[n.status].toLowerCase() : '', n.guess ?? '', n.text ? `"${n.text}"` : ''].filter(Boolean).join(' · ');
+	return [
+		(n.marks ?? []).map((m) => MARK_LABEL[m].toLowerCase()).join(', '), n.claim ? 'claims ' + n.claim : '', n.guess ? 'maybe ' + n.guess : '',
+		...(n.lines ?? []).map((l) => (l.when ? l.when + ' ' : '') + `"${l.text}"`)
+	].filter(Boolean).join(' · ');
 }
 
 /** What changed between two notebooks, one line per player written on: "Bram: suspected · Poisoner" (or "Bram: note rubbed out"). */
@@ -92,7 +137,10 @@ export function diffNotebook(prev: Notebook, next: Notebook, nameOf: (seat: Seat
 		const a = hasNote(prev[seat]) ? describeNote(prev[seat]) : '';
 		const b = hasNote(next[seat]) ? describeNote(next[seat]) : '';
 		if (a === b) continue;
-		out.push(`${nameOf(seat)}: ${b || 'note rubbed out'}`);
+		// (of what happened, only the lines that are new since the last time)
+		const had = new Set((prev[seat]?.lines ?? []).map(lineText));
+		const news = b && describeNote({ ...next[seat], lines: next[seat].lines?.filter((l) => !had.has(lineText(l))) });
+		out.push(`${nameOf(seat)}: ${news || b || 'note rubbed out'}`);
 	}
 	return out;
 }

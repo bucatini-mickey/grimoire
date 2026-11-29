@@ -8,7 +8,7 @@
  * Storyteller. Nothing is decided here, and nothing secret arrives here
  * except what views.ts says is yours.
  */
-import { clockRow, navRow } from './ascii.ts';
+import { clockRow, navRow, portraitOf } from './ascii.ts';
 import { CLOCK_PLACES } from './clock.ts';
 import { reload } from './loading.ts';
 import { bookKey, themeOf } from './theme.ts';
@@ -17,10 +17,12 @@ import type { Row } from './ascii.ts';
 import { joinRoom } from '../net/link.ts';
 import type { LinkStatus, PlayerLink } from '../net/link.ts';
 import type { Announcement, ClockView, HostMsg, VoteView } from '../net/protocol.ts';
-import { STATUSES, STATUS_GLYPH, STATUS_LABEL, cleanNotebook, cleanText, hasNote, MAX_TEXT } from '../net/notebook.ts';
+import { MARKS, MARK_LABEL, MARK_SIGN, MAX_LINES, MAX_TEXT, cleanNotebook, hasNote, lineText, toggleMark, writeLine } from '../net/notebook.ts';
 import type { Notebook, SeatNote } from '../net/notebook.ts';
 import type { CharacterCard, LogEntry, PublicView, SheetEntry, Wake } from '../net/views.ts';
+import { getScript } from '../core/index.ts';
 import type { SeatId } from '../core/index.ts';
+import { saveSheet, sheetFileName, sheetHtml } from './sheet.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, characterRows, note, revealRows, wakeRows } from './wakepages.ts';
 import { answered, arrive, canGoBack, confirmPick, here, openTrail, tickSeat, turnBack, turnOn } from './wakeflow.ts';
 import type { Trail } from './wakeflow.ts';
@@ -51,7 +53,7 @@ function clientId(): string {
 	}
 }
 
-type Menu = null | 'home' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'leave';
+type Menu = null | 'home' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'leave';
 
 const P = {
 	code: '',
@@ -90,16 +92,17 @@ const P = {
 	log: null as LogEntry[] | null,
 	/** The player's menu, and which page of it is open (null: shut). */
 	menu: null as Menu,
-	/** The seat I am writing a note on. */
+	/** The seat I am writing a note on, and the page it was opened from. */
 	noteSeat: null as SeatId | null,
+	noteFrom: 'circle' as 'circle' | 'notebook',
 	/** What the notebook page last told me about asking for a chat. */
 	chatNote: ''
 };
 
 /**
- * The player's notebook (notebook.ts): their own guesses at each other player's character, a mark (alive, dead,
- * suspected, cleared) and a line of words. Kept on this phone, and sent to the Storyteller to keep in the log,
- * and to nobody else. Nothing is filled in from the game: the player writes every word of it.
+ * The player's notebook (notebook.ts): for each other player what they claim, what this player thinks they are,
+ * marks and lines of what happened. Kept on this phone, and sent to the Storyteller to keep in the log, and to
+ * nobody else. Nothing is filled in from the game: the player writes every word of it.
  */
 const notesKey = () => 'grimoire.notes.' + P.code;
 function notes(): Notebook {
@@ -109,6 +112,24 @@ function notes(): Notebook {
 function sendNotes() {
 	const mine = notes();
 	if (Object.keys(mine).length) P.link?.send({ t: 'notes', notes: mine });
+}
+/** Open the notes on one player. */
+function openNote(id: SeatId, from: 'circle' | 'notebook') {
+	P.noteSeat = id; P.noteFrom = from; P.chatNote = ''; P.menu = 'note';
+	render();
+}
+/** Now, as a line of the notebook is stamped: N2 in the second night, D1 in the first day. */
+const stampNow = () => (P.view?.phase === 'night' ? 'N' + P.view.n : P.view?.phase === 'day' ? 'D' + P.view.n : '');
+/** The circle, the script and these notes as a web page of the player's own, to keep (sheet.ts). */
+function saveNotes() {
+	const v = P.view;
+	if (!v?.script) return;
+	const sc = getScript(v.script), mine = notes(), seats = v.order.map(nameOf);
+	const kept = JSON.stringify({
+		at: Date.now(), now: Math.max(0, (v.n - 1) * 2 + (v.phase === 'day' ? 1 : 0)), cards: {},
+		players: v.order.map((id) => ({ n: nameOf(id), claim: mine[id]?.claim ?? '', guess: mine[id]?.guess ?? '', marks: mine[id]?.marks ?? [], words: (mine[id]?.lines ?? []).map(lineText).join('\n') }))
+	});
+	saveSheet(sheetFileName(sc).replace(/-script\.html$/, '-notes.html'), sheetHtml(sc, portraitOf, { seats, kept, you: P.seat === null ? -1 : v.order.indexOf(P.seat) }));
 }
 function setNote(seat: SeatId, f: (n: SeatNote) => SeatNote) {
 	const all = notes();
@@ -428,11 +449,16 @@ function ring(noting = false): Row[] {
 			c.g.text(x, y + 1, cut(role), reveal ? (P.card!.team === 'evil' ? 8 : 12) : fg, bg);
 			if (!s.alive && !s.ghostVote) c.g.text(x, y + 2, cut('no vote'), 3, bg);
 			if (noting && !mine) {
+				// What they claim (or what is thought of them), then the marks' signs, a dot for what is written.
 				const n = mine0[id];
-				if (n?.guess) c.g.text(x, y + 1, cut('?' + n.guess), 6, bg);
-				const marks = (n?.status ? STATUS_GLYPH[n.status] : '') + (n?.text ? '*' : '');
-				if (marks) c.g.text(x + Math.max(0, tw - marks.length), y + 2, marks, n?.status === 'suspected' ? 8 : 12, bg);
-				c.hit({ x, y, w: tw, h: 3 }, () => { P.noteSeat = id; P.menu = 'note'; render(); });
+				if (n?.claim) c.g.text(x, y + 1, cut(n.claim), 12, bg);
+				else if (n?.guess) c.g.text(x, y + 1, cut('?' + n.guess), 6, bg);
+				const signs = (n?.marks ?? []).map((m) => MARK_SIGN[m]).join('') + (n?.lines?.length ? '\u00b7' : '');
+				if (signs) {
+					c.g.fill({ x, y: y + 2, w: tw, h: 1 }, ' ', fg, bg);
+					c.g.text(x, y + 2, cut(signs), n?.marks?.includes('trust') ? 12 : 8, bg);
+				}
+				c.hit({ x, y, w: tw, h: 3 }, () => openNote(id, 'circle'));
 			}
 		});
 	}), cls: 'frame-mid' }, frameBottom()];
@@ -467,9 +493,12 @@ function mainScreen(): Row[] {
 			rows.push(endPanel());
 		}
 	}
-	rows.push(blank(), ...buttonRows([btn('Menu', () => { P.menu = 'home'; render(); }, { style: 'primary' }), btn('Not me: change seat', () => { P.link?.send({ t: 'leave-seat' }); P.seat = null; P.card = null; render(); }, { style: 'quiet' })]));
+	rows.push(blank(), ...buttonRows([btn('My notes', () => { P.menu = P.view ? 'circle' : 'home'; render(); }, { style: 'primary' }), btn('Menu', () => { P.menu = 'home'; render(); }), btn('Not me: change seat', () => { P.link?.send({ t: 'leave-seat' }); P.seat = null; P.card = null; render(); }, { style: 'quiet' })]));
 	return rows;
 }
+
+/** The script's teams as the player's pages head them. */
+const TEAM: Record<string, string> = { townsfolk: 'Townsfolk', outsider: 'Outsiders', minion: 'Minions', demon: 'Demons', traveller: 'Travellers', fabled: 'Fabled' };
 
 /** Ask the Storyteller for a word (perhaps about one player). They decide what, if anything, to tell you. */
 function askForChat(about?: SeatId) {
@@ -485,7 +514,7 @@ function askForChat(about?: SeatId) {
 function notebookRows(): Row[] {
 	const v = P.view, mine = notes();
 	const rows: Row[] = [navRow('Menu', () => { P.menu = 'home'; P.chatNote = ''; render(); }), rubric('Your notebook', CARD_COLS)];
-	rows.push(...wrap('Write what you think of each player. Nothing is filled in for you, and the Storyteller can read what you write. To be told anything true, ask for a chat.', CARD_INNER).map((l) => row(txt(l, 'dim'))), blank());
+	rows.push(...wrap('Tap a player to write on them. Nothing is filled in for you, and the Storyteller can read what you write. To be told anything true, ask for a chat.', CARD_INNER).map((l) => row(txt(l, 'dim'))), blank());
 	for (const id of v?.order ?? []) {
 		if (id === P.seat) continue;
 		const n = mine[id] ?? {};
@@ -493,13 +522,16 @@ function notebookRows(): Row[] {
 		rows.push(blockRow(3, (c) => {
 			const w = Math.min(c.w, CARD_INNER);
 			c.g.fill({ x: c.x, y: c.y, w, h: 3 }, ' ', 4, 0);
-			c.g.text(c.x, c.y, [...nameOf(id)].slice(0, w - 12).join(''), pf, pb || 0);
-			const mark = n.status ? STATUS_GLYPH[n.status] + ' ' + STATUS_LABEL[n.status] : '';
-			c.g.text(c.x + w - [...mark].length, c.y, mark, n.status === 'suspected' ? 8 : n.status ? 12 : 3, 0);
-			const line2 = n.guess ? '? ' + n.guess : hasNote(n) ? '' : 'tap to write';
-			c.g.text(c.x + 1, c.y + 1, [...line2].slice(0, w - 2).join(''), n.guess ? 6 : 3, 0);
-			if (n.text) c.g.text(c.x + 1, c.y + 2, [...n.text].slice(0, w - 2).join(''), 4, 0);
-			c.hit({ x: c.x, y: c.y, w, h: 3 }, () => { P.noteSeat = id; P.menu = 'note'; render(); });
+			const name = [...nameOf(id)].slice(0, 14).join('');
+			c.g.text(c.x, c.y, name, pf, pb || 0);
+			const marks = (n.marks ?? []).map((m) => MARK_LABEL[m]).join(', ');
+			const room = w - [...name].length - 2, shown = [...marks].length > room ? (n.marks ?? []).map((m) => MARK_SIGN[m]).join(' ') : marks;
+			c.g.text(c.x + w - [...shown].length, c.y, shown, n.marks?.includes('trust') ? 12 : 8, 0);
+			const said = [n.claim ? 'claims ' + n.claim : '', n.guess ? 'maybe ' + n.guess : ''].filter(Boolean).join(', ');
+			c.g.text(c.x + 1, c.y + 1, [...(said || (hasNote(n) ? '' : 'tap to write'))].slice(0, w - 2).join(''), said ? 6 : 3, 0);
+			const last = n.lines?.at(-1);
+			if (last) c.g.text(c.x + 1, c.y + 2, [...lineText(last)].slice(0, w - 2).join(''), 4, 0);
+			c.hit({ x: c.x, y: c.y, w, h: 3 }, () => openNote(id, 'notebook'));
 		}));
 	}
 	rows.push(blank(), rubric('A word with the Storyteller', CARD_COLS), ...buttonRows([btn('Ask for a chat', () => askForChat(), { style: 'primary' })]));
@@ -519,30 +551,67 @@ function menuRows(): Row[] {
 	switch (P.menu) {
 		case 'circle':
 			if (!v) break;
-			return [back('Menu', 'home'), ...ring(true), ...dim('Tap a player to note your guess, mark and words about them. You write all of it; the Storyteller can read it.')];
+			return [back('Menu', 'home'), ...ring(true), ...dim('Tap a player to note what they claim, what you think, and what happens. You write all of it; the Storyteller can read it.'),
+				// (the signs, two to a line)
+				...MARKS.flatMap((m, i) => (i % 2 ? [] : [row(txt(pad(MARK_SIGN[m] + ' ' + MARK_LABEL[m].toLowerCase(), 20) + MARK_SIGN[MARKS[i + 1]] + ' ' + MARK_LABEL[MARKS[i + 1]].toLowerCase(), 'dim'))]))];
 		case 'notebook':
 			return notebookRows();
 		case 'note': {
 			const id = P.noteSeat;
-			if (id === null) break;
+			if (id === null || !v) break;
 			const n = notes()[id] ?? {};
-			const rows: Row[] = [back('The notebook', 'notebook'), rubric(nameOf(id), CARD_COLS), row(txt('Mark', 'dim'))];
-			rows.push(...tickGrid(STATUSES.map((st) => ({ label: STATUS_LABEL[st], on: n.status === st, tone: st === 'suspected' ? ('evil' as const) : undefined, act: () => setNote(id, (x) => ({ ...x, status: x.status === st ? undefined : st })) })), 2, CARD_INNER));
-			rows.push(field('note-' + id, 'Words', n.text ?? '', (val) => setNote(id, (x) => ({ ...x, text: cleanText(val) || undefined })), MAX_TEXT, 'tap to write'));
-			rows.push(row(txt('Your guess at their character', 'dim')));
-			rows.push(...tickGrid(P.chars.filter((c) => c.team !== 'fabled').map((c) => ({ label: c.name, on: n.guess === c.name, tone: c.team === 'minion' || c.team === 'demon' ? ('evil' as const) : undefined, act: () => setNote(id, (x) => ({ ...x, guess: x.guess === c.name ? undefined : c.name })) })), 3, CARD_INNER));
+			const rows: Row[] = [back(P.noteFrom === 'circle' ? 'The circle' : 'The notebook', P.noteFrom), rubric(nameOf(id), CARD_COLS)];
+			rows.push(...tickGrid(MARKS.map((m) => ({ label: MARK_LABEL[m], on: !!n.marks?.includes(m), tone: m === 'suspect' || m === 'lying' ? ('evil' as const) : undefined, act: () => setNote(id, (x) => toggleMark(x, m)) })), 2, CARD_INNER));
+			rows.push(blank(), ...buttonRows([btn('Claims: ' + (n.claim ?? 'nothing yet'), go('claim'), { width: CARD_INNER })], CARD_INNER),
+				...buttonRows([btn('You think: ' + (n.guess ?? 'not sure'), go('guess'), { width: CARD_INNER })], CARD_INNER), blank());
+			rows.push(row(txt('What happened (empty a line to remove it)', 'dim')));
+			(n.lines ?? []).forEach((l, i) => rows.push(field('line-' + id + '-' + i, l.when || 'Note', l.text, (val) => setNote(id, (x) => writeLine(x, i, val)), MAX_TEXT, 'tap to write')));
+			const when = stampNow();
+			if ((n.lines?.length ?? 0) < MAX_LINES) rows.push(field('line-' + id + '-new', when ? 'Add, ' + when : 'Add', '', (val) => setNote(id, (x) => writeLine(x, null, val, when)), MAX_TEXT, 'a claim, a lie, an ability used...'));
 			rows.push(blank(), ...buttonRows([btn('Ask for a chat about ' + nameOf(id).slice(0, 10), () => askForChat(id), { style: 'quiet' })]));
 			if (P.chatNote) rows.push(...dim(P.chatNote));
+			// Round the circle, one neighbour at a time.
+			const others = v.order.filter((s) => s !== P.seat), at = others.indexOf(id);
+			const step = (d: number) => { const to = others[(at + d + others.length) % others.length]; return btn((d < 0 ? '\u2039 ' : '') + nameOf(to).slice(0, 12) + (d > 0 ? ' \u203a' : ''), () => openNote(to, P.noteFrom), { style: 'quiet' }); };
+			if (others.length > 1) rows.push(footButtons(step(-1), step(1)));
 			return rows;
 		}
+		case 'claim':
+		case 'guess': {
+			const id = P.noteSeat, key = P.menu;
+			if (id === null) break;
+			const n = notes()[id] ?? {};
+			const rows: Row[] = [back(nameOf(id), 'note'), rubric(key === 'claim' ? 'They claim' : 'You think', CARD_COLS)];
+			for (const [team, label] of Object.entries(TEAM)) {
+				const cs = P.chars.filter((c) => c.team === team && team !== 'fabled');
+				if (!cs.length) continue;
+				rows.push(row(txt(label, 'rubric')), ...tickGrid(cs.map((c) => ({
+					label: c.name, on: n[key] === c.name, tone: team === 'minion' || team === 'demon' ? ('evil' as const) : undefined,
+					act: () => { P.menu = 'note'; setNote(id, (x) => { const { [key]: was, ...rest } = x; return was === c.name ? rest : { ...rest, [key]: c.name }; }); }
+				})), 2, CARD_INNER));
+			}
+			if (!P.chars.length) rows.push(...dim('The script comes once the Storyteller has chosen it.'));
+			return rows;
+		}
+		case 'wipe':
+			return [back('Menu', 'home'), rubric('Clear your notes?', CARD_COLS), ...dim('Everything you have written about every player in room ' + P.code + ' is rubbed out.'), endPanel(),
+				footButtons(btn('\u2039 Keep', go('home'), { style: 'quiet' }), btn('Clear', () => {
+					try { localStorage.removeItem(notesKey()); } catch { /* fine */ }
+					P.link?.send({ t: 'notes', notes: {} });
+					P.menu = 'home'; render();
+				}, { style: 'danger' }))];
 		case 'chars': {
 			const rows: Row[] = [back('Menu', 'home')];
-			const TEAM: Record<string, string> = { townsfolk: 'Townsfolk', outsider: 'Outsiders', minion: 'Minions', demon: 'Demons', traveller: 'Travellers', fabled: 'Fabled' };
+			const mine = Object.entries(notes());
+			const who = (key: 'claim' | 'guess', name: string) => mine.filter(([, n]) => n[key] === name).map(([s]) => nameOf(Number(s))).join(', ');
 			for (const team of Object.keys(TEAM)) {
 				const cs = P.chars.filter((c) => c.team === team);
 				if (!cs.length) continue;
 				rows.push(rubric(TEAM[team], CARD_COLS));
-				for (const c of cs) rows.push(row(txt(c.name, team === 'minion' || team === 'demon' ? 'evil' : 'good', 'heading')), ...dim(c.ability));
+				for (const c of cs) {
+					const said = [who('claim', c.name) && 'Claimed: ' + who('claim', c.name), who('guess', c.name) && 'You think: ' + who('guess', c.name)].filter(Boolean);
+					rows.push(row(txt(c.name, team === 'minion' || team === 'demon' ? 'evil' : 'good', 'heading')), ...dim(c.ability), ...said.flatMap((s) => wrap(s, CARD_INNER).map((l) => row(txt(l, 'gold')))));
+				}
 			}
 			if (!P.chars.length) rows.push(...dim('The script comes once the Storyteller has chosen it.'));
 			return rows;
@@ -562,15 +631,20 @@ function menuRows(): Row[] {
 	const close = () => { P.menu = null; render(); };
 	const rows: Row[] = [navRow('Close', close), rubric('Menu', CARD_COLS)];
 	const entry = (glyph: string, label: string, sub: string, m: Menu) => rows.push(entryRow(glyph, label, sub, go(m)));
-	if (v) entry('\u263a', 'The notebook', 'Your guess, mark and words on each player', 'notebook');
-	if (v) entry('\u25cb', 'The circle', 'The notebook laid round the circle', 'circle');
+	if (v) entry('\u25cb', 'The circle', 'Your notes, round the table', 'circle');
+	if (v) entry('\u263a', 'The notebook', 'The same notes as a list', 'notebook');
 	entry('\u2663', 'The characters', 'This script\u2019s characters and what they do', 'chars');
 	entry('\u2666', 'My character', 'Its picture and your ability', 'me');
 	if (P.log) entry('\u00a7', 'What I have been told', 'What the Storyteller showed you at night', 'log');
+	if (v?.script) rows.push(entryRow('\u25a0', 'Save my notes', 'The circle and script as a web page', saveNotes));
+	if (Object.keys(notes()).length) entry('x', 'Clear my notes', 'Start a clean notebook', 'wipe');
 	rows.push(endPanel(), blank(), entryRow('\u25c4', 'Leave the game', 'Go back to the title page', go('leave'), 'danger'),
 		footButtons(btn('\u2039 Close', close, { style: 'quiet' })));
 	return rows;
 }
+
+// For looking at the player's pages from the browser's console (as __grim for the Storyteller's).
+(globalThis as { __player?: unknown }).__player = { P, render: () => render() };
 
 /** Looking for the Storyteller's phone, with nothing of the game yet to show. */
 const linking = () => !!P.code && P.status !== 'closed' && P.status !== 'open' && !P.view;

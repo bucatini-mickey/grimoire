@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cleanNotebook, cleanText, chronicleLines, diffNotebook, notebooksNow, recordChat, recordNotebook, MAX_TEXT } from '../src/net/notebook.ts';
+import { cleanNotebook, cleanText, chronicleLines, diffNotebook, notebooksNow, recordChat, recordNotebook, toggleMark, writeLine, MAX_LINES, MAX_TEXT } from '../src/net/notebook.ts';
 import type { Notebook, StoredNotebook } from '../src/net/notebook.ts';
 import { publicView, cardFor, scriptSheet, wakeFor } from '../src/net/views.ts';
 import { nextStep } from '../src/core/index.ts';
@@ -15,53 +15,71 @@ const ctx = (at: number, when = 'Day 1') => ({ at, when, nameOf });
 
 test('a notebook is cleaned: only other players, real marks, real characters, short plain words', () => {
 	const raw = {
-		0: { status: 'cleared', text: 'my own seat' },
-		1: { status: 'suspected', guess: 'Poisoner', text: '  lied\n\tabout   the Monk  ' },
-		2: { status: 'zombie', guess: 'Not a character', text: 'x'.repeat(500) },
-		9: { status: 'dead' },
-		3: { text: '   ' },
+		0: { marks: ['trust'], lines: [{ when: 'D1', text: 'my own seat' }] },
+		1: { marks: ['lying', 'suspect', 'trust', 'zombie'], claim: 'Monk', guess: 'Poisoner', lines: [{ when: 'D1', text: '  lied\n\tabout   the Monk  ' }, { text: '   ' }] },
+		2: { claim: 'Not a character', guess: 'Nor this', lines: Array.from({ length: 40 }, () => ({ when: 'N123456', text: 'x'.repeat(500) })) },
+		9: { marks: ['dead'] },
+		3: { lines: [{ text: '   ' }], marks: [] },
 		4: 'nonsense'
 	};
 	const book = cleanNotebook(raw, SEATS, 0, CHARS);
 	assert.deepEqual(Object.keys(book), ['1', '2']);
-	assert.deepEqual(book[1], { status: 'suspected', guess: 'Poisoner', text: 'lied about the Monk' });
-	assert.equal(book[2].status, undefined);
+	assert.deepEqual(book[1], { claim: 'Monk', guess: 'Poisoner', marks: ['suspect', 'lying'], lines: [{ when: 'D1', text: 'lied about the Monk' }] });
+	assert.equal(book[2].claim, undefined);
 	assert.equal(book[2].guess, undefined);
-	assert.equal([...book[2].text!].length, MAX_TEXT);
+	assert.equal(book[2].lines!.length, MAX_LINES);
+	assert.equal([...book[2].lines![0].text].length, MAX_TEXT);
+	assert.equal(book[2].lines![0].when, 'N123');
 	assert.deepEqual(cleanNotebook(null, SEATS, 0, CHARS), {});
 	assert.deepEqual(cleanNotebook([1, 2], SEATS, 0, CHARS), {});
 	assert.equal(cleanText(42), '');
 });
 
-test('an older notebook (marks like Evil?) is read as the nearest of the four marks', () => {
-	const book = cleanNotebook({ 1: { tags: ['Drunk?', 'Evil?'] }, 2: { tags: ['Trusted'] }, 3: { tags: ['Drunk?'] } }, null, null, null);
-	assert.equal(book[1].status, 'suspected');
-	assert.equal(book[2].status, 'cleared');
+test('an older notebook (one mark, loose tags, a line of words) is read as the marks and lines nearest', () => {
+	const book = cleanNotebook({ 1: { tags: ['Drunk?', 'Evil?'] }, 2: { status: 'cleared', text: 'odd' }, 3: { status: 'alive' }, 4: { status: 'dead', guess: 'Imp' } }, null, null, null);
+	assert.deepEqual(book[1], { marks: ['suspect', 'drunk'] });
+	assert.deepEqual(book[2], { marks: ['trust'], lines: [{ when: '', text: 'odd' }] });
 	assert.equal(book[3], undefined);
+	assert.deepEqual(book[4], { guess: 'Imp', marks: ['dead'] });
 });
 
-test('what changed is told one line per player', () => {
-	const a: Notebook = { 1: { status: 'suspected' } };
-	const b: Notebook = { 1: { status: 'suspected', guess: 'Poisoner' }, 2: { text: 'quiet' } };
-	assert.deepEqual(diffNotebook({}, a, nameOf), ['Bram: suspected']);
-	assert.deepEqual(diffNotebook(a, b, nameOf), ['Bram: suspected · Poisoner', 'Cael: "quiet"']);
-	assert.deepEqual(diffNotebook(b, { 2: { text: 'quiet' } }, nameOf), ['Bram: note rubbed out']);
+test('marks tick and untick, and nobody is both suspected and trusted', () => {
+	const a = toggleMark(toggleMark({}, 'used'), 'suspect');
+	assert.deepEqual(a, { marks: ['suspect', 'used'] });
+	assert.deepEqual(toggleMark(a, 'trust'), { marks: ['trust', 'used'] });
+	assert.deepEqual(toggleMark(toggleMark(a, 'suspect'), 'used'), {});
+});
+
+test('lines are added with their night or day, rewritten, and removed by emptying them', () => {
+	const a = writeLine(writeLine({}, null, 'says Chef', 'D1'), null, 'woke', 'N2');
+	assert.deepEqual(a.lines, [{ when: 'D1', text: 'says Chef' }, { when: 'N2', text: 'woke' }]);
+	assert.deepEqual(writeLine(a, 0, 'says Empath').lines![0], { when: 'D1', text: 'says Empath' });
+	assert.deepEqual(writeLine(writeLine(a, 0, ' '), 0, ''), {});
+	assert.deepEqual(writeLine({}, null, '  '), {});
+});
+
+test('what changed is told one line per player, with only the new things that happened', () => {
+	const a: Notebook = { 1: { marks: ['suspect'], lines: [{ when: 'D1', text: 'quiet' }] } };
+	const b: Notebook = { 1: { marks: ['suspect'], guess: 'Poisoner', lines: [{ when: 'D1', text: 'quiet' }, { when: 'N2', text: 'woke' }] }, 2: { claim: 'Monk' } };
+	assert.deepEqual(diffNotebook({}, a, nameOf), ['Bram: suspect · D1 "quiet"']);
+	assert.deepEqual(diffNotebook(a, b, nameOf), ['Bram: suspect · maybe Poisoner · N2 "woke"', 'Cael: claims Monk']);
+	assert.deepEqual(diffNotebook(b, { 2: { claim: 'Monk' } }, nameOf), ['Bram: note rubbed out']);
 	assert.deepEqual(diffNotebook(b, b, nameOf), []);
 });
 
 test('the Storyteller keeps each change once, stamped, and nothing when nothing changed', () => {
 	let kept: StoredNotebook | undefined;
-	kept = recordNotebook(kept, { 1: { status: 'suspected' } }, ctx(10, 'Day 1'));
-	const same = recordNotebook(kept, { 1: { status: 'suspected' } }, ctx(11, 'Day 1'));
+	kept = recordNotebook(kept, { 1: { marks: ['suspect'] } }, ctx(10, 'Day 1'));
+	const same = recordNotebook(kept, { 1: { marks: ['suspect'] } }, ctx(11, 'Day 1'));
 	assert.equal(same, kept, 'the same notebook again adds nothing');
-	kept = recordNotebook(kept, { 1: { status: 'cleared' } }, ctx(20, 'Day 2'));
-	assert.deepEqual(kept.history.map((e) => [e.at, e.when, e.line]), [[10, 'Day 1', 'Bram: suspected'], [20, 'Day 2', 'Bram: cleared']]);
-	assert.deepEqual(kept.now, { 1: { status: 'cleared' } });
+	kept = recordNotebook(kept, { 1: { marks: ['trust'] } }, ctx(20, 'Day 2'));
+	assert.deepEqual(kept.history.map((e) => [e.at, e.when, e.line]), [[10, 'Day 1', 'Bram: suspect'], [20, 'Day 2', 'Bram: trusted']]);
+	assert.deepEqual(kept.now, { 1: { marks: ['trust'] } });
 });
 
 test('the history is capped, keeping the newest', () => {
 	let kept: StoredNotebook | undefined;
-	for (let i = 0; i < 400; i++) kept = recordNotebook(kept, { 1: { text: 'note ' + i } }, ctx(i));
+	for (let i = 0; i < 400; i++) kept = recordNotebook(kept, { 1: { lines: [{ when: '', text: 'note ' + i }] } }, ctx(i));
 	assert.equal(kept!.history.length, 300);
 	assert.match(kept!.history.at(-1)!.line, /note 399/);
 });
@@ -74,20 +92,20 @@ test('a chat request is noted, with who it is about only if that is a real playe
 });
 
 test('the Chronicle gets each entry after the event it followed; entries beyond an Undo join the end', () => {
-	const ada = recordNotebook(undefined, { 1: { status: 'suspected' } }, ctx(0, 'before the game'));
-	const adaMore = recordChat(recordNotebook(ada, { 1: { status: 'cleared' } }, ctx(3, 'Day 1')), 2, { ...ctx(3, 'Day 1'), valid: true });
+	const ada = recordNotebook(undefined, { 1: { marks: ['suspect'] } }, ctx(0, 'before the game'));
+	const adaMore = recordChat(recordNotebook(ada, { 1: { marks: ['trust'] } }, ctx(3, 'Day 1')), 2, { ...ctx(3, 'Day 1'), valid: true });
 	const bram = recordNotebook(undefined, { 0: { guess: 'Imp' } }, ctx(9, 'Night 2'));
 	const lines = chronicleLines({ 0: adaMore, 1: bram }, 5, nameOf);
-	assert.deepEqual(lines.get(0), ["Ada's notebook (before the game). Bram: suspected"]);
-	assert.deepEqual(lines.get(3), ["Ada's notebook (Day 1). Bram: cleared", 'Ada asks for a chat, about Cael (Day 1)']);
-	assert.deepEqual(lines.get(5), ["Bram's notebook (Night 2). Ada: Imp"], 'event 9 was undone: it joins the end (5 events now)');
+	assert.deepEqual(lines.get(0), ["Ada's notebook (before the game). Bram: suspect"]);
+	assert.deepEqual(lines.get(3), ["Ada's notebook (Day 1). Bram: trusted", 'Ada asks for a chat, about Cael (Day 1)']);
+	assert.deepEqual(lines.get(5), ["Bram's notebook (Night 2). Ada: maybe Imp"], 'event 9 was undone: it joins the end (5 events now)');
 	assert.equal(chronicleLines(undefined, 5, nameOf).size, 0);
 });
 
 test('the Storyteller can read every notebook as it stands', () => {
-	const ada = recordNotebook(undefined, { 1: { status: 'suspected', guess: 'Poisoner', text: 'odd' } }, ctx(1));
+	const ada = recordNotebook(undefined, { 1: { marks: ['suspect'], guess: 'Poisoner', lines: [{ when: 'D1', text: 'odd' }] } }, ctx(1));
 	const bram = recordNotebook(undefined, {}, ctx(1));
-	assert.deepEqual(notebooksNow({ 0: ada, 1: bram }, nameOf), [{ who: 'Ada', lines: ['Bram: suspected · Poisoner · "odd"'] }]);
+	assert.deepEqual(notebooksNow({ 0: ada, 1: bram }, nameOf), [{ who: 'Ada', lines: ['Bram: suspect · maybe Poisoner · D1 "odd"'] }]);
 });
 
 // ---- nothing about the game goes in, and nothing about a notebook goes out ----------------------
@@ -103,7 +121,7 @@ test('a notebook is never in anything a player is sent', () => {
 	const s = game(['imp', 'poisoner', 'drunk', 'empath', 'monk', 'soldier', 'fortune-teller'], { drunkBelieves: 'washerwoman', redHerring: 4 });
 	// Whatever Ada writes, no other player's view carries it (the views are built from the game alone).
 	const secret = 'ZEBRA-GUESS-ONLY-ADA-WROTE';
-	recordNotebook(undefined, { 1: { text: secret, status: 'suspected' } }, { at: 0, when: 'Day 1', nameOf: (i) => s.seats[i].name });
+	recordNotebook(undefined, { 1: { lines: [{ when: '', text: secret }], marks: ['suspect'] } }, { at: 0, when: 'Day 1', nameOf: (i) => s.seats[i].name });
 	const sent = JSON.stringify([publicView(s), scriptSheet(s), cardFor(s, 1), wakeFor(s, nextStep(s)!)]);
 	assert.ok(!sent.includes(secret));
 	assert.ok(!sent.toLowerCase().includes('notebook'));

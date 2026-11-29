@@ -319,15 +319,20 @@ test('only what is built from the script reaches the clipboard or a file from th
 	const share = bodyOf(code, 'sharePage') + bodyOf(code, 'shareSource');
 	// Three things can leave it: the setup summary, the script sheet, and the link to that sheet.
 	assert.match(share, /const text = G\.setupSummary\(sc, players\)/);
-	assert.match(share, /const html = \(\) => sheetHtml\(sc, portraitOf\)/);
-	assert.match(share, /const url = sheetLink\(location\.origin \+ location\.pathname, sc\.id\)/);
+	assert.match(share, /const html = \(\) => sheetHtml\(sc, portraitOf, \{ seats \}\)/);
+	assert.match(share, /const url = sheetLink\(location\.origin \+ location\.pathname, sc\.id, seats\)/);
+	// The circle that may go with them is names alone, in seating order.
+	assert.match(share, /seats = ui\.shareCircle \? names : \[\]/);
+	const circle = bodyOf(code, 'circleNames');
+	assert.ok(!/character|claims|history|\blog\b|events|alive|drunk|align/i.test(circle), 'more than names goes round the circle');
+	assert.match(circle, /state\.order\.map\(\(id\) => state\.seats\[id\]\.name\)/);
 	assert.ok(!/saved\b|history|\blog\b|events/i.test(share), 'the share page reads the saved game');
 	assert.deepEqual([...share.matchAll(/writeText\(([^)]*)\)/g)].map((m) => m[1]).sort(), ['text', 'url']);
 	assert.deepEqual([...code.matchAll(/(?<!function )\bdownload\([^,]+(?:\([^)]*\))?, ([^,]+), '/g)].map((m) => m[1]).sort(), ['html()', 'text']);
 	assert.equal([...code.matchAll(/new Blob\(/g)].length, 1, 'the only files the app makes are those two');
-	// The sheet is made of the script and the codex alone.
+	// The sheet is made of the script, the codex and the names and notes handed to it.
 	const sheet = src('src/ui/sheet.ts');
-	assert.deepEqual([...sheet.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../core/codex.ts', '../core/script.ts', '../core/share.ts', '../core/types.ts', './emblem.ts']);
+	assert.deepEqual([...sheet.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../core/codex.ts', '../core/script.ts', '../core/share.ts', '../core/types.ts', '../net/notebook.ts', './emblem.ts']);
 	assert.ok(!/^import /m.test(src('src/ui/emblem.ts')), 'the badges are plain data');
 	assert.ok(!/GameState|localStorage\.getItem\('grimoire\.v2/.test(sheet));
 	// share.ts itself imports no state and no net code.

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../src/core/index.ts';
 import { SECTION_EMBLEMS, scriptEmblem } from '../src/ui/emblem.ts';
-import { scriptOfLink, sheetFileName, sheetHtml, sheetLink } from '../src/ui/sheet.ts';
+import { scriptOfLink, seatsOfLink, sheetFileName, sheetHtml, sheetLink } from '../src/ui/sheet.ts';
 import { forTheLiving } from '../src/ui/timer.ts';
 
 test('a script link holds the script, and gives it back', () => {
@@ -31,6 +31,27 @@ test('a script’s name cannot write into the sheet', () => {
 	const html = sheetHtml(G.getScript(id), () => null);
 	assert.ok(!html.includes('<img'));
 	assert.equal(html.match(/<\/script>/g)!.length, 1);
+});
+
+test('a link can carry the circle’s names, in order, and gives them back', () => {
+	const names = ['Ada', 'Bram, the “tall”', 'Cæl & Co', 'D#rn'];
+	const url = sheetLink('https://example.test/grimoire/', 'trouble-brewing', names);
+	const hash = url.slice(url.indexOf('#'));
+	assert.equal(scriptOfLink(hash), 'trouble-brewing');
+	assert.deepEqual(seatsOfLink(hash), ['Ada', 'Bram, the “tal', 'Cæl & Co', 'D#rn']);
+	assert.deepEqual(seatsOfLink('#sheet=trouble-brewing'), []);
+	assert.deepEqual(seatsOfLink('#sheet=x&seats=%'), []);
+});
+
+test('names and notes cannot write into the sheet, and its script is sound', () => {
+	const bad = '</script><b>';
+	const kept = JSON.stringify({ at: 1, now: 0, cards: {}, players: [{ n: bad, claim: bad, guess: '', marks: [], words: bad + ' /*end*/' }] });
+	const html = sheetHtml(G.getScript('trouble-brewing'), () => null, { seats: [bad, 'Bram'], kept, you: 1 });
+	assert.equal(html.match(/<\/script>/g)!.length, 1);
+	assert.ok(!html.includes('<b>'));
+	assert.ok(!/\b(src|href)=|url\(|fetch\(|XMLHttpRequest/.test(html), 'it reaches outside itself');
+	assert.doesNotThrow(() => new Function(html.slice(html.indexOf('<script>') + 8, html.indexOf('</script>'))));
+	assert.doesNotThrow(() => sheetHtml(G.getScript('trouble-brewing'), () => null, { kept: 'not notes' }));
 });
 
 test('the day’s clocks shorten as the table thins, between what was set and a minute', () => {
