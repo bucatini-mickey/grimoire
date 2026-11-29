@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../src/core/index.ts';
+import { SECTION_EMBLEMS, scriptEmblem } from '../src/ui/emblem.ts';
 import { scriptOfLink, sheetFileName, sheetHtml, sheetLink } from '../src/ui/sheet.ts';
 import { forTheLiving } from '../src/ui/timer.ts';
 
@@ -39,4 +40,18 @@ test('the day’s clocks shorten as the table thins, between what was set and a 
 	assert.equal(forTheLiving(90_000, 2, 12), 60_000);
 	assert.equal(forTheLiving(45_000, 3, 12), 45_000);
 	assert.equal(forTheLiving(300_000, 5, 0), 300_000);
+});
+
+test('every script of the book has a badge of its own, in one ink', () => {
+	const ids = [...new Set([...Object.keys(G.SCRIPTS), ...G.LIBRARY.map((e) => e.id)])];
+	const seen = new Map<string, string>();
+	for (const id of ids) {
+		const art = scriptEmblem(id);
+		assert.ok(art.length === 8 && art.every((r) => /^[#.]{12}$/.test(r)), id);
+		const key = art.join('');
+		assert.equal(seen.get(key), undefined, `${id} wears the badge of ${seen.get(key)}`);
+		seen.set(key, id);
+	}
+	for (const art of Object.values(SECTION_EMBLEMS)) assert.ok(art.length === 8 && art.every((r) => /^[#.]{12}$/.test(r)));
+	assert.deepEqual(scriptEmblem(G.customScriptId(['imp'], 'Ours')), scriptEmblem(G.customScriptId(['imp', 'chef'], 'Ours')), 'a custom script keeps its badge while its name stays');
 });

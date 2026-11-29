@@ -10,7 +10,6 @@
  * Nothing here knows about the game.
  */
 
-import { EMBLEM_INKS } from './emblem.ts';
 import { bookKey, themeOfKey } from './theme.ts';
 import type { Theme } from './theme.ts';
 import { SIGHT } from '../town/map.ts';
@@ -1955,14 +1954,13 @@ export function menuRow(label: string, act: () => void): Row {
 export function entryRow(icon: string | string[], label: string, sub: string, act: () => void, style?: 'on' | 'primary' | 'danger'): Row {
 	// (with words under the name, a line more: both lie across the middle of the plate)
 	const badge = typeof icon === 'string' ? null : icon;
-	const h = sub || badge ? 4 : 3;
+	// (a badge stands four lines tall, and a line of page parts it from the next)
+	const h = badge ? 5 : sub ? 4 : 3;
 	return blockRow(h, (c) => {
 		const g = c.g, [fg, bg] = buttonInks(style ?? 'normal');
 		const left = badge ? badge[0].length + 2 : 7;
-		if (badge) {
-			// (half a line down, so one badge never touches the next)
-			stampPixels(g, c.x, c.y, [Array(badge[0].length).fill(-1), ...emblemPixels(badge)]);
-		} else {
+		if (badge) stampPixels(g, c.x, c.y, emblemPixels(badge, c.ink(style === 'on' ? 'gold' : 'plain')));
+		else {
 			for (let i = 0; i < 5; i++) {
 				g.set(c.x + i, c.y, '▄', bg, g.get(c.x + i, c.y)?.bg ?? 0);
 				for (let j = 1; j < h - 1; j++) g.set(c.x + i, c.y + j, ' ', fg, bg);
@@ -1981,14 +1979,14 @@ export function entryRow(icon: string | string[], label: string, sub: string, ac
 	});
 }
 
-/** A badge's pixels in the page's inks. */
-const emblemPixels = (rows: string[]): number[][] => rows.map((r) => [...r].map((ch) => quant(EMBLEM_INKS[ch] ?? [0, 0, 0])));
+/** A badge's pixels: its one ink where it is cut, the page showing elsewhere. */
+const emblemPixels = (rows: string[], ink: number): number[][] => rows.map((r) => [...r].map((ch) => (ch === '#' ? ink : -1)));
 
-/** A script's logo: its badge drawn large, and its name beside it in letters twice the size where they will go. */
+/** A script's logo: its badge, and its name beside it in letters twice the size where they will go. */
 export function scriptLogo(art: string[], name: string): Row {
 	const w = art[0].length, h = art.length / 2;
 	return blockRow(h + 1, (c) => {
-		stampPixels(c.g, c.x, c.y, emblemPixels(art));
+		stampPixels(c.g, c.x, c.y, emblemPixels(art, c.ink('plain')));
 		const x = c.x + w + 2, room = c.x + c.w - x, half = Math.floor(room / 2);
 		const big = wrap(name, half);
 		const fits = big.length * 2 <= h && !name.split(' ').some((word) => [...word].length > half);

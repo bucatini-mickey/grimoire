@@ -47,7 +47,7 @@ import { AMNESIAC_IDEAS, savantPair, savantStatements } from './helpers.ts';
 import type { Extra, StActions, VillageHost } from '../town/village.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, nextPage, note, revealRows, wakeRows } from './wakepages.ts';
 import { recallRows, startRecall } from './recallflow.ts';
-import { SECTION_EMBLEMS, scriptEmblem, scriptLogoArt } from './emblem.ts';
+import { SECTION_EMBLEMS, scriptEmblem } from './emblem.ts';
 import { openSheet, scriptOfLink, sheetFileName, sheetHtml, sheetLink } from './sheet.ts';
 import type { Recall } from './recallflow.ts';
 import type { Page } from './wakepages.ts';
@@ -1170,7 +1170,7 @@ const shareScript = (id: string) => () => { ui.lookAt = id; ui.sharing = true; u
 function scriptDetail(l: Listed): Row[] {
 	const e = l.entry;
 	const close = () => { ui.scriptDetail = ''; ui.confirmDelete = ''; render(); };
-	const rows: Row[] = [{ ...navRow(VIEW[ui.scriptView].name, close), cls: 'keep' }, scriptLogo(scriptLogoArt(l.id), l.name)];
+	const rows: Row[] = [{ ...navRow(VIEW[ui.scriptView].name, close), cls: 'keep' }, scriptLogo(scriptEmblem(l.id), l.name)];
 	const meta = [l.author && l.author !== 'you' ? 'by ' + l.author : l.mine ? 'your own' : '', l.size === 'teensy' ? 'Teensyville (5-6 players)' : 'Full', LEVEL[l.level ?? '']].filter(Boolean).join(' \u00b7 ');
 	rows.push(...prose(meta, 'dim'), ...prose(`${l.ids.length} characters: ${teamCounts(l.ids)}.`, 'dim'), blank(), ...prose(l.about));
 	const named = (list: string | undefined, of: { id: string; name: string }[]) => (list ?? '').split(' ').filter(Boolean).map((id) => of.find((x) => x.id === id)?.name ?? id).join(', ');
@@ -1213,7 +1213,7 @@ function scriptPage(next: () => void = () => { ui.setup = 'players'; render(); }
 		const sc = chosenScript();
 		const ids = sc?.characters.map((c) => c.id) ?? [];
 		const rows: Row[] = [{ ...navRow(home[0], home[1]), cls: 'keep' }, mainRubric('The script')];
-		rows.push(scriptLogo(scriptLogoArt(sc?.id ?? ''), sc?.name ?? 'No characters yet'));
+		rows.push(scriptLogo(scriptEmblem(sc?.id ?? ''), sc?.name ?? 'No characters yet'));
 		if (sc) rows.push(...prose(`${ids.length} characters: ${teamCounts(ids)}.`, 'dim'));
 		rows.push(buttonBlock(sc ? [
 			btn('Characters', lookAtScript(sc.id), { style: 'quiet' }),

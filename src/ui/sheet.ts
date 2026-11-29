@@ -9,7 +9,7 @@ import type { CharacterDef, Script } from '../core/types.ts';
 import { MAX_PLAYERS, MIN_PLAYERS, baseComposition } from '../core/script.ts';
 import { setupModifiers } from '../core/share.ts';
 import { HINTS_SOBER, TIPS } from '../core/codex.ts';
-import { EMBLEM_INKS, scriptLogoArt } from './emblem.ts';
+import { scriptEmblem } from './emblem.ts';
 
 /** A portrait as drawn: rows of colours, null where nothing is. */
 export type Pixels = (string | null)[][];
@@ -61,8 +61,7 @@ function nightList(chars: CharacterDef[], when: 'firstNight' | 'otherNight'): st
 
 /** The script's badge as a picture. */
 function badge(id: string): string {
-	const hex = (c: number[]) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
-	return picture({ name: '' } as CharacterDef, scriptLogoArt(id).map((r) => [...r].map((ch) => hex(EMBLEM_INKS[ch])))).replace('class="pic"', 'class="badge"');
+	return picture({ name: '' } as CharacterDef, scriptEmblem(id).map((r) => [...r].map((ch) => (ch === '#' ? '#f6e2b4' : null)))).replace('class="pic"', 'class="badge"');
 }
 
 export function sheetHtml(script: Script, portrait: (id: string) => Pixels | null): string {
@@ -90,7 +89,7 @@ export function sheetHtml(script: Script, portrait: (id: string) => Pixels | nul
 body{margin:0;background:var(--page);color:var(--ink);font:16px/1.45 "Cascadia Mono",Consolas,"DejaVu Sans Mono",Menlo,monospace}
 main{max-width:58rem;margin:0 auto;padding:0 16px 96px}
 header{text-align:center;padding:24px 0 12px}
-.badge{flex:none;width:60px;height:42px;image-rendering:pixelated}
+.badge{flex:none;width:60px;height:40px;image-rendering:pixelated}
 h1{display:flex;align-items:center;justify-content:center;gap:14px;margin:0;background:#84201c;color:#f6e2b4;border-top:4px double var(--rule);border-bottom:4px double var(--rule);padding:14px 8px;font-size:1.5rem}
 h2{color:var(--red);font-size:1.1rem;border-bottom:2px solid var(--rule);padding-bottom:4px;margin:28px 0 12px}
 nav{position:sticky;top:0;background:var(--page);padding:10px 0;border-bottom:2px solid var(--rule);display:flex;flex-wrap:wrap;gap:8px;z-index:2}
