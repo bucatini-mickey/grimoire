@@ -116,9 +116,18 @@ test('first night wake order', () => {
 	const s = game(['imp', 'washerwoman', 'poisoner', 'empath', 'monk', 'butler', 'spy', 'chef', 'fortune-teller', 'librarian', 'investigator'],
 		{ strict: false });
 	assert.deepEqual(nightSteps(s).map((x) => x.id), [
-		'demon-info:0', 'poisoner:2', 'washerwoman:1', 'librarian:9', 'investigator:10', 'chef:7',
+		'poisoner:2', 'demon-info:0', 'washerwoman:1', 'librarian:9', 'investigator:10', 'chef:7',
 		'empath:3', 'fortune-teller:8', 'butler:5', 'spy:6', 'reveal:4'
 	]);
+});
+
+test('the Poisoner wakes first of all, before the evil team learn each other', () => {
+	for (const chars of [['imp', 'poisoner', 'chef', 'empath', 'monk'], ['imp', 'washerwoman', 'poisoner', 'empath', 'monk', 'mayor', 'soldier'], ['baron', 'imp', 'saint', 'recluse', 'monk', 'mayor', 'soldier', 'chef', 'empath', 'poisoner']] as const) {
+		const s = game([...chars]);
+		assert.equal(nightSteps(s)[0].kind, 'poisoner', chars.join(' '));
+		const night2 = ok(playNight(s), { type: 'end-day' });
+		if (night2.phase.kind === 'night') assert.equal(nightSteps(night2)[0].kind, 'poisoner');
+	}
 });
 
 test('with fewer than 7 players the evil team does not learn each other', () => {
@@ -128,7 +137,7 @@ test('with fewer than 7 players the evil team does not learn each other', () => 
 
 test('steps must be resolved in order and with the right kind of command', () => {
 	const s = game(['imp', 'washerwoman', 'poisoner', 'empath', 'monk', 'mayor', 'soldier']);
-	refused(s, { type: 'choose', target: 3 }, /needs "acknowledge"/);
+	refused(s, { type: 'acknowledge' }, /needs "choose"/);
 	refused(s, { type: 'end-night' }, /still has to wake/);
 	refused(s, { type: 'skip', reason: '  ' }, /why/);
 	const s2 = ok(s, { type: 'skip', reason: 'demo' });
@@ -152,7 +161,7 @@ test('on night one nobody wakes twice: a Minion with an ability learns the Demon
 	// 0 imp, 1 poisoner, 2 spy, 3 baron, ... ten players, so the evil team learns each other.
 	const s = game(['imp', 'poisoner', 'spy', 'baron', 'chef', 'empath', 'monk', 'saint', 'recluse', 'soldier']);
 	const ids = nightSteps(s).map((x) => x.id);
-	assert.deepEqual(ids, ['minion-info:3', 'demon-info:0', 'poisoner:1', 'chef:4', 'empath:5', 'spy:2', 'reveal:6', 'reveal:7', 'reveal:8', 'reveal:9']);
+	assert.deepEqual(ids, ['poisoner:1', 'minion-info:3', 'demon-info:0', 'chef:4', 'empath:5', 'spy:2', 'reveal:6', 'reveal:7', 'reveal:8', 'reveal:9']);
 	const woken = nightSteps(s).map((x) => x.seat);
 	assert.equal(new Set(woken).size, woken.length, 'each seat appears once');
 	assert.equal(woken.length, 10, 'and every seat appears');

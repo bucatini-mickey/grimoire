@@ -170,6 +170,7 @@ function garbage(s: GameState, r: Rand): Info {
 	if (k === 8) return { kind: 'dream', player: pick(ids, r), characters: [pick(chars, r).id, pick(chars, r).id] };
 	if (k === 9) return { kind: 'players', players: twoDifferent(ids, r) };
 	if (k === 10) return { kind: 'same', players: twoDifferent(ids, r), yes: chance(0.5, r) };
+	if (k === 6 && chars.some((c) => c.id === 'noble')) return { kind: 'trio', players: [pick(ids, r), pick(ids, r), pick(ids, r)] };
 	return { kind: 'character', character: pick(chars, r).id };
 }
 
@@ -571,6 +572,14 @@ function trueInfo(s: GameState, to: SeatId, role: string, info: Info): boolean |
 		const must = gs.filter((g) => [...mayRegister(s, g.target).chars].every((c) => c === g.note)).length;
 		return info.value >= must && info.value <= may;
 	}
+	if (role === 'noble' && info.kind === 'trio') {
+		const p = info.players;
+		if (new Set(p).size !== 3 || p.includes(to)) return null;
+		// Exactly one of the three evil, some way they may register.
+		const may = p.filter((x) => mayRegister(s, x).aligns.has('evil')).length;
+		const must = p.filter((x) => !mayRegister(s, x).aligns.has('good')).length;
+		return must <= 1 && may >= 1;
+	}
 	if (role === 'sage' && info.kind === 'players') {
 		if (info.players[0] === info.players[1]) return null;
 		// The Demon that killed them, or one who is no Demon and may register as one.
@@ -618,6 +627,13 @@ function sheetPlace(kind: string, firstNight: boolean, madeTonight: boolean): nu
 	if (kind === 'exorcised') return firstNight ? -1 : sheet.indexOf('exorcist') + 0.5;
 	return sheet.indexOf(kind);
 }
+
+/**
+ * Grimoire's one departure from the sheet, asked for by its owner: with a Poisoner at the table they wake first on
+ * the first night, and the evil team learn each other straight after, in the sheet's own order among themselves.
+ */
+const EVIL_TEAM = ['minion-info', 'lunatic-info', 'demon-info'];
+const afterPoisoner = (kind: string) => FIRST_SHEET.indexOf('poisoner') + (EVIL_TEAM.indexOf(kind) + 1) / 10;
 
 // ---- the checks -------------------------------------------------------------------------
 
@@ -1513,6 +1529,7 @@ export class Checker {
 					const madeNow = (n.made ?? []).some((m) => m.seat === want.seat);
 					// A Demon made tonight is told straight after whatever made them: no fixed place.
 					let place = want.kind === NEW_DEMON && madeNow ? this.sheetAt : sheetPlace(want.kind, n.n === 1, madeNow);
+					if (n.n === 1 && EVIL_TEAM.includes(want.kind) && this.start!.seats.some((x) => x.believes === 'poisoner')) place = afterPoisoner(want.kind);
 					// Back from the dead with a first-night ability: it acts just after the Professor.
 					const revivedAt = OTHER_SHEET.indexOf('professor') + 0.25;
 					// (but being told they are the new Demon still comes straight after what made them: a Scarlet Woman the Shabaloth brings back as it dies)

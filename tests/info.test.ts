@@ -6,7 +6,7 @@ import { game, ok, refused, next } from './helpers.ts';
 // Seats: 0 Ada imp, 1 Bram washerwoman, 2 Cael poisoner, 3 Dorn empath, 4 Esme monk, 5 Fenn soldier, 6 Gwen chef
 const base = () => game(['imp', 'washerwoman', 'poisoner', 'empath', 'monk', 'soldier', 'chef']);
 const toWasherwoman = (poisonTarget = 4) => ok(base(), [
-	{ type: 'acknowledge' }, { type: 'choose', target: poisonTarget }
+	{ type: 'choose', target: poisonTarget }, { type: 'acknowledge' }
 ]);
 
 test('true information is accepted, false is refused for a healthy player', () => {
@@ -95,7 +95,7 @@ test('the red herring always reads as the Demon', () => {
 
 test('the Drunk wakes as who they think they are, and may be told anything', () => {
 	const s = game(['imp', 'drunk', 'poisoner', 'chef', 'monk', 'soldier', 'empath'], { drunkBelieves: 'washerwoman' });
-	const at = ok(s, [{ type: 'acknowledge' }, { type: 'choose', target: 4 }]);
+	const at = ok(s, [{ type: 'choose', target: 4 }, { type: 'acknowledge' }]);
 	assert.equal(next(at), 'washerwoman:1');
 	const after = ok(at, { type: 'tell', info: { kind: 'pair', players: [5, 6], character: 'chef' } });
 	assert.equal(next(after), 'chef:3');

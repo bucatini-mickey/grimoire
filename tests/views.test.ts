@@ -7,6 +7,8 @@ import { game, ok, playNight } from './helpers.ts';
 
 // 0 Ada imp, 1 Bram poisoner, 2 Cael drunk (thinks washerwoman), 3 Dorn empath, 4 Esme monk, 5 Fenn soldier, 6 Gwen fortune-teller
 const base = () => game(['imp', 'poisoner', 'drunk', 'empath', 'monk', 'soldier', 'fortune-teller'], { drunkBelieves: 'washerwoman', redHerring: 4 });
+/** The Poisoner has chosen (Esme): the Demon wakes next. */
+const atDemon = () => ok(base(), { type: 'choose', target: 4 });
 
 test('the public view never names a character', () => {
 	const json = JSON.stringify(publicView(base()));
@@ -38,7 +40,7 @@ test('a death in the night is not public until dawn', () => {
 });
 
 test('a wake shows only that player’s own role and what they are owed', () => {
-	const s = base();
+	const s = atDemon();
 	// Seven players: the Demon wakes to learn its Minion and bluffs.
 	const demon = nextStep(s)!;
 	assert.equal(demon.id, 'demon-info:0');
@@ -47,8 +49,8 @@ test('a wake shows only that player’s own role and what they are owed', () => 
 	const titles = w.sections.map((x) => x.title);
 	assert.ok(titles.includes('Your Minions') && titles.includes('Not in play'));
 	assert.ok(!JSON.stringify(w).includes('Monk'), 'no other character named except bluffs');
-	// The Poisoner learns its Demon in its own wake and may choose anyone.
-	const p = ok(s, { type: 'acknowledge' });
+	// The Poisoner, woken first, learns its Demon in its own wake and may choose anyone.
+	const p = base();
 	const pw = wakeFor(p, nextStep(p)!);
 	assert.equal(pw.role, 'poisoner');
 	assert.deepEqual(pw.sections.find((x) => x.title === 'Your Demon')?.lines, ['Ada']);
@@ -57,7 +59,7 @@ test('a wake shows only that player’s own role and what they are owed', () => 
 });
 
 test('the Drunk wakes as who they think they are', () => {
-	let s = ok(base(), [{ type: 'acknowledge' }, { type: 'choose', target: 4 }]);
+	let s = ok(base(), [{ type: 'choose', target: 4 }, { type: 'acknowledge' }]);
 	const step = nextStep(s)!;
 	assert.equal(step.kind, 'washerwoman');
 	const w = wakeFor(s, step, { kind: 'pair', players: [3, 4], character: 'empath' });
@@ -97,7 +99,7 @@ test('an evil Traveller’s wake is their own character and the Demon, and does 
 
 test('the Demon’s bluffs have a page of their own, and a named character carries its id for the portrait', async () => {
 	const { nextPage } = await import('../src/ui/wakepages.ts');
-	const s = base();
+	const s = atDemon();
 	const w = wakeFor(s, nextStep(s)!);
 	const b = w.sections.find((x) => x.title === 'Not in play')!;
 	assert.equal(b.roles?.length, b.lines.length);
@@ -105,6 +107,6 @@ test('the Demon’s bluffs have a page of their own, and a named character carri
 	assert.equal(nextPage(w, 'who'), 'bluffs');
 	assert.equal(nextPage(w, 'bluffs'), 'done');
 	// A wake with no bluffs (the Poisoner's) has no such page.
-	const p = ok(s, { type: 'acknowledge' });
+	const p = base();
 	assert.equal(nextPage(wakeFor(p, nextStep(p)!), 'pick'), 'done');
 });

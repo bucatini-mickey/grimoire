@@ -13,7 +13,7 @@ export * from './script.ts';
 export { randomDeal, rng, seatMarionette } from './deal.ts';
 export { interactions } from './graph.ts';
 export type { Edge, EdgeKind } from './graph.ts';
-export { suggestInfo } from './suggest.ts';
+export { suggestInfo, trio } from './suggest.ts';
 export { infoCandidates } from './candidates.ts';
 export type { Candidate, Lean } from './candidates.ts';
 export { ALL_CHARACTERS } from './scripts/night-order.ts';

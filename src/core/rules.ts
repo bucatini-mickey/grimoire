@@ -603,6 +603,16 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			const must = guesses.filter((g) => registrations(state, g.target).characters.every((c) => c === g.note)).length;
 			return verdict(info.value >= must && info.value <= may, `The true count is ${must === may ? must : `${must} to ${may}`}.`);
 		}
+		case 'noble': {
+			if (info.kind !== 'trio') return bad('The Noble learns three players.');
+			const p = info.players;
+			if (p.length !== 3 || !p.every(validSeat) || new Set(p).size !== 3) return bad('Show three different players.');
+			if (p.includes(to)) return bad('Do not show the player themselves.');
+			// Exactly one evil, as some way of registering has it (the Spy may pass as good, the Recluse as evil).
+			const may = p.filter((x) => registrations(state, x).alignments.includes('evil')).length;
+			const must = p.filter((x) => registrations(state, x).alignments.every((a) => a === 'evil')).length;
+			return verdict(must <= 1 && may >= 1, must > 1 ? 'More than one of them is evil.' : 'None of them is evil.');
+		}
 		case 'sage': {
 			if (info.kind !== 'players') return bad('The Sage learns two players.');
 			const [a, b] = info.players;
@@ -640,12 +650,11 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 }
 
 /**
- * The order hands are counted in: the nominee first (the clock hand starts
- * on them), then clockwise round the circle. Every seat is listed, dead or alive; whether
- * each may vote is for the caller (see canVote).
+ * The order hands are counted in: clockwise round the circle from the player after the nominee, the nominee
+ * last. Every seat is listed, dead or alive; whether each may vote is for the caller (see canVote).
  */
 export function voteOrder(state: GameState, nominee: SeatId): SeatId[] {
-	return [nominee, ...clockwiseFrom(state, nominee)];
+	return [...clockwiseFrom(state, nominee), nominee];
 }
 
 export function canVote(state: GameState, id: SeatId): boolean {

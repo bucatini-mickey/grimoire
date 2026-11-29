@@ -191,6 +191,20 @@ export function handBackRows(holding: () => void, back: (() => void) | null = nu
 	];
 }
 
+/**
+ * A character held up to a player, as its token would be: the Storyteller's words over it, its portrait and name
+ * large, and its ability. Nothing else of the game is on the page.
+ */
+export function shownRows(c: { id: string; name: string; ability: string }, words: string, done: Button): Row[] {
+	const arch = miniature(c.id, sideOf(c.id), CARD_COLS);
+	return [
+		illumined(c.id), ...(arch ? [arch] : [blank()]),
+		...(words ? [mid(words, 'rubric'), blank()] : []),
+		namePlates(nameLines(c.name)) ?? namePlate(c.name, IND) ?? mid(c.name, 'gold'), blank(),
+		...para(c.ability), endPanel(), blank(), ...cardButtons([done])
+	];
+}
+
 export function characterRows(card: { id: string; name: string; ability: string; team: 'good' | 'evil' } | null, hide: Button): Row[] {
 	if (!card) return [illumined(), blank(), heading('Your character'), ...para('It will appear here once the Storyteller deals.', 'dim'), endPanel(), blank(), ...cardButtons([hide])];
 	return [

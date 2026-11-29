@@ -39,15 +39,15 @@ export function audio(): AudioContext {
 	return shared;
 }
 
-/** The clocktower bell: a few inharmonic partials, struck and fading. */
-export function bell(times = 3) {
+/** The clocktower bell: a few inharmonic partials, struck and fading (`hz` its strike note). */
+export function bell(times = 3, hz = 196) {
 	const ctx = audio();
 	for (let k = 0; k < times; k++) {
 		const t0 = ctx.currentTime + k * 1.6;
 		for (const [ratio, amp] of [[0.5, 0.25], [1, 0.4], [1.19, 0.2], [1.5, 0.15], [2, 0.12], [2.74, 0.06]]) {
 			const o = ctx.createOscillator();
 			const g = ctx.createGain();
-			o.frequency.value = 196 * ratio;
+			o.frequency.value = hz * ratio;
 			g.gain.setValueAtTime(0, t0);
 			g.gain.linearRampToValueAtTime(amp * 0.5, t0 + 0.01);
 			g.gain.exponentialRampToValueAtTime(0.0001, t0 + 3.5 / ratio);

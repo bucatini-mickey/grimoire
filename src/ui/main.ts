@@ -17,7 +17,7 @@
  */
 import * as G from '../core/index.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
-import { leafBreak, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
+import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
 import { CREDITS, HINTS_SOBER, HOW_TO_PLAY, INTERACTIONS, TIPS } from '../core/codex.ts';
 import type { CodexPage } from '../core/codex.ts';
 import { THEMES, bookKey, themeOf } from './theme.ts';
@@ -45,11 +45,12 @@ import { demoGame, isDemo } from './demo.ts';
 import { INKS, startVillage, villageForGame } from '../town/village.ts';
 import { AMNESIAC_IDEAS, savantPair, savantStatements } from './helpers.ts';
 import type { Extra, StActions, VillageHost } from '../town/village.ts';
-import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, nextPage, note, revealRows, wakeRows } from './wakepages.ts';
+import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, nextPage, note, revealRows, shownRows, wakeRows } from './wakepages.ts';
 import { recallRows, startRecall } from './recallflow.ts';
 import { SECTION_EMBLEMS, scriptEmblem } from './emblem.ts';
 import { openSheet, scriptOfLink, seatsOfLink, sheetFileName, sheetHtml, sheetLink, showSheet } from './sheet.ts';
 import { loaded, reload, waiting } from './loading.ts';
+import { audio, bell } from '../town/voice.ts';
 import type { Recall } from './recallflow.ts';
 import type { Page } from './wakepages.ts';
 
@@ -62,7 +63,9 @@ interface Settings {
 	nominationsMs: number;
 	accusationMs: number;
 	defenceMs: number;
-	/** Shorten the discussion and nominations as players die (timer.ts forTheLiving); on unless said not. */
+	/** Toll a bell when a clock reaches nothing; off unless asked for. */
+	bell?: boolean;
+	/** Shorten the discussion and nominations as players die (timer.ts forTheLiving); off unless asked for. */
 	autoClock?: boolean;
 	/** Keep, for each player, what they are shown at night, for them to read back on their phone. */
 	infoLog?: boolean;
@@ -119,6 +122,8 @@ interface Saved {
 	log?: Record<number, V.LogEntry[]>;
 	/** What each seat was shown on this phone at night, page by page, to show again (net/history.ts). Storyteller-side only; never sent to a phone. */
 	history?: H.History;
+	/** The Storyteller's own notes on what evil players claim, by seat. Never sent to any phone. */
+	bluffNotes?: Record<number, { claim?: CharacterId; text?: string }>;
 	/** What each player has written in their notebook and asked of the Storyteller, by seat (notebook.ts). The Storyteller's eyes only. */
 	notebooks?: Record<number, NB.StoredNotebook>;
 	/** The night step in hand: the pages out on a player's phone, and a choice of theirs still to be finished (net/nightheld.ts). Neither is lost to a reload. */
@@ -136,7 +141,7 @@ function load(): Saved {
 			const s = JSON.parse(raw) as Saved;
 			G.replay(s.events); // throws if the log is unreadable
 			const settings = { ...DEFAULT_SETTINGS, ...s.settings };
-			return { events: s.events, marks: s.marks ?? [], settings, flow: { ...freshFlow(settings), ...s.flow }, net: s.net, log: s.log, history: H.reviveHistory(s.history), notebooks: s.notebooks, night: s.night };
+			return { events: s.events, marks: s.marks ?? [], settings, flow: { ...freshFlow(settings), ...s.flow }, net: s.net, log: s.log, history: H.reviveHistory(s.history), notebooks: s.notebooks, bluffNotes: s.bluffNotes, night: s.night };
 		}
 	} catch {
 		/* fall through to a fresh game */
@@ -255,6 +260,13 @@ const ui = {
 	exile: null as null | { traveller: SeatId; supporters: SeatId[] },
 	/** Which page of setting the table: the script and the players' names, then the characters and the seats (the Fabled to one side). */
 	setup: 'script' as 'script' | 'players' | 'characters' | 'seats' | 'fabled',
+	/**
+	 * Showing a character to a player: the words to go over it, whose seat it was opened from (to offer their own, or
+	 * to send to their phone), and how far it has got: being picked, held up, or asking for the phone back.
+	 */
+	showing: null as null | { stage: 'pick' | 'card' | 'back'; seat: SeatId | null; words: string; id: CharacterId | null; send: boolean },
+	/** The Storyteller's notes on bluffs, open: the list (`seat` null), or choosing what one player claims. */
+	bluffing: null as null | { seat: SeatId | null; list: boolean },
 	/** Reading the book of characters (over whatever page it was opened from). */
 	reading: false,
 	/** Showing the shareable setup page (settings). */
@@ -397,7 +409,7 @@ function syncFlow() {
 	if (state.phase.kind === 'day') {
 		if (f.dayN !== state.phase.n) {
 			f.dayN = state.phase.n;
-			const fit = (ms: number) => (st.autoClock === false ? ms : T.forTheLiving(ms, G.living(state).length, state.seats.length));
+			const fit = (ms: number) => (st.autoClock ? T.forTheLiving(ms, G.living(state).length, state.seats.length) : ms);
 			f.dayTimer = T.newTimer(fit(st.dayMs));
 			f.nomTimer = T.newTimer(fit(st.nominationsMs));
 			f.speech = null;
@@ -463,6 +475,7 @@ function infoText(i: Info, role = ''): string {
 		case 'yesno': return i.yes ? 'YES' : 'NO';
 		case 'dream': return `${name(i.player)} is the ${charName(i.characters[0])} or the ${charName(i.characters[1])}`;
 		case 'players': return `${name(i.players[0])} or ${name(i.players[1])} is the Demon`;
+		case 'trio': return `one of ${i.players.map(name).join(', ')} is evil`;
 		case 'same': return `${name(i.players[0])} & ${name(i.players[1])}: ${i.yes ? 'same team' : 'different teams'}`;
 	}
 }
@@ -485,24 +498,33 @@ interface SeatLook {
 	style?: Button['style'];
 	/** Little notes under the seat, like reminder tokens in a grimoire. */
 	reminders?: string[];
+	/** What they are heard to claim (the Storyteller's note). */
+	says?: string;
 }
 
 const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
-function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = 'The Grimoire'): Row[] {
+function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = ''): Row[] {
 	const order = state.order.length ? state.order : state.seats.map((s) => s.id);
 	const n = order.length;
-	const rx = 16, ry = Math.max(6, Math.min(10, 3 + n / 2));
-	const h = Math.ceil(2 * ry) + 4;
-	const tw = Math.max(6, Math.min(10, Math.floor((2 * rx * Math.sin(Math.PI / Math.max(n, 2))) - 0.5)));
+	// The grimoire's own circle has no heading: it takes the width of the page, and as much height as the screen
+	// can spare above what the Storyteller does next. The circle for setting the seats (titled) stays smaller.
+	const big = !title;
+	const TH = big ? 4 : 3;
+	const rows = screenRows();
+	const ry = big ? bigRing(n, COLS, rows).ry : Math.max(6, Math.min(10, 3 + n / 2));
+	const h = big ? bigRing(n, COLS, rows).h : Math.ceil(2 * ry) + 4;
 	return [
-		...frameTop(title),
+		...(title ? frameTop(title) : []),
 		{ ...blockRow(h, (c) => {
+			const large = big ? bigRing(n, c.w, rows) : null;
+			const tw = large?.tw ?? Math.max(6, Math.min(10, Math.floor((32 * Math.sin(Math.PI / Math.max(n, 2))) - 0.5)));
+			const rx = large?.rx ?? 16;
 			const cx = c.x + Math.floor(c.w / 2), cy = c.y + Math.floor(h / 2);
 			// The round table the tokens sit about: a ring of gilt dots.
-			const tx = rx - tw / 2 - 2.5, ty = ry - 2.5;
-			for (let k = 0; k < 64; k++) {
-				const a = (2 * Math.PI * k) / 64;
+			const tx = rx - tw / 2 - 2.5, ty = ry - (big ? 3.5 : 2.5);
+			for (let k = 0; k < 96; k++) {
+				const a = (2 * Math.PI * k) / 96;
 				const x = Math.round(cx + tx * Math.sin(a)), y = Math.round(cy - ty * Math.cos(a));
 				if (c.g.get(x, y)?.ch === ' ') c.g.set(x, y, k % 8 ? '·' : '+', shade(6, 1));
 			}
@@ -514,7 +536,8 @@ function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = 'T
 				const s = state.seats[id];
 				const l = look(id);
 				const a = (2 * Math.PI * i) / n;
-				const x = Math.round(cx + rx * Math.sin(a) - tw / 2), y = Math.round(cy - ry * Math.cos(a) - 1);
+				const x = large ? c.x + large.places[i].x : Math.round(cx + rx * Math.sin(a) - tw / 2);
+				const y = large ? c.y + large.places[i].y : Math.round(cy - ry * Math.cos(a) - 1);
 				const on = l.style === 'on', lit = l.style === 'primary';
 				// A token: the name over it, the character in a ring of the team's ink, the reminders under it.
 				const rim = on ? 0 : !s.alive ? 3 : lit ? 6 : c.ink(l.roleTone);
@@ -526,19 +549,34 @@ function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = 'T
 				const [pf, pb] = personInk(i);
 				if (on || lit || !s.alive) c.g.text(mid(nm, tw), y, nm, on ? 6 : s.alive ? 6 : 3);
 				else c.g.text(mid(nm, tw), y, nm, pf, pb);
-				c.g.fill({ x, y: y + 1, w: tw, h: 1 }, ' ', 4, disc);
-				c.g.set(x, y + 1, lit ? '»' : '(', rim, disc);
-				c.g.set(x + tw - 1, y + 1, lit ? '«' : ')', rim, disc);
-				const role = cut(l.role, tw - 2);
-				c.g.text(x + 1 + Math.floor((tw - 2 - [...role].length) / 2), y + 1, role, on ? 0 : c.ink(l.roleTone), disc);
+				// (a long character's name of two words takes two lines of the big token, so it is read whole)
+				const words = big && [...l.role].length > tw - 2 ? nameLines(l.role).slice(0, 2) : [l.role];
+				words.forEach((w, k) => {
+					c.g.fill({ x, y: y + 1 + k, w: tw, h: 1 }, ' ', 4, disc);
+					c.g.set(x, y + 1 + k, lit ? '»' : '(', rim, disc);
+					c.g.set(x + tw - 1, y + 1 + k, lit ? '«' : ')', rim, disc);
+					const role = cut(w, tw - 2);
+					c.g.text(x + 1 + Math.floor((tw - 2 - [...role].length) / 2), y + 1 + k, role, on ? 0 : c.ink(l.roleTone), disc);
+				});
+				let at = y + 1 + words.length;
 				const flags = l.flags.filter((f) => 't' in f) as { t: string; tone?: Tone }[];
-				let fx = x + Math.max(0, Math.floor((tw - flags.reduce((k, f) => k + f.t.length + 1, -1)) / 2));
-				if (flags.length) for (const f of flags) { c.g.text(fx, y + 2, f.t, c.ink(f.tone)); fx += f.t.length + 1; }
-				else if (l.reminders?.[0]) { const r = cut(l.reminders[0], tw); c.g.text(mid(r, tw), y + 2, r, 3); }
-				c.hit({ x, y, w: tw, h: 3 }, () => tapSeat(id));
+				if (flags.length) {
+					let fx = x + Math.max(0, Math.floor((tw - flags.reduce((k, f) => k + f.t.length + 1, -1)) / 2));
+					for (const f of flags) { c.g.text(fx, at, f.t, c.ink(f.tone)); fx += f.t.length + 1; }
+					at++;
+				}
+				// What is left of the token: its reminders in words, then what they are claiming.
+				const notes: [string, number][] = [
+					...(big ? l.reminders ?? [] : flags.length ? [] : (l.reminders ?? []).slice(0, 1)).map((r): [string, number] => [r, 3]),
+					...(big && l.says ? [[`"${l.says}"`, c.ink('gold')] as [string, number]] : [])
+				];
+				// (a claim is kept in sight even when the reminders are many)
+				const room = Math.max(0, y + TH - at), shown = l.says && notes.length > room ? [...notes.slice(0, room - 1), notes[notes.length - 1]] : notes.slice(0, room);
+				for (const [t, tone] of room ? shown : []) { const r = cut(t, tw); c.g.text(mid(r, tw), at++, r, tone); }
+				c.hit({ x, y, w: tw, h: TH }, () => tapSeat(id));
 			});
 		}), cls: 'frame-mid' },
-		frameBottom()
+		...(title ? [frameBottom()] : [])
 	];
 }
 
@@ -561,7 +599,8 @@ function grimoireLook(id: SeatId): SeatLook {
 	if (s.character === 'marionette') reminders.push('marionette');
 	reminders.push(...G.reminders(state, id));
 	if (!s.alive && !s.ghostVote) reminders.push('no vote');
-	return { flags, role: charName(shown), roleTone: !s.alive ? 'dim' : s.character === 'drunk' ? 'drunk' : s.character === 'marionette' ? 'evil' : toneFor(s.character), reminders };
+	const claim = saved.bluffNotes?.[id]?.claim;
+	return { flags, role: charName(shown), roleTone: !s.alive ? 'dim' : s.character === 'drunk' ? 'drunk' : s.character === 'marionette' ? 'evil' : toneFor(s.character), reminders, ...(claim ? { says: charName(claim) } : {}) };
 }
 
 function legend(): Row[] {
@@ -584,6 +623,7 @@ function pickLimit(): number {
 		const k = step.kind;
 		if (k in G.PAIR_ROLE_TEAM) return ui.compose ? 2 : 0;
 		if (k === 'grandmother') return ui.compose ? 1 : 0;
+		if (k === 'noble') return ui.compose ? 3 : 0;
 		return playerPicks(k, state, step.seat);
 	}
 	if (state.phase.kind === 'day') {
@@ -653,9 +693,9 @@ function header(): Row[] {
 		p.kind === 'night' ? `Night ${p.n}` :
 		p.kind === 'day' ? `Day ${p.n}` : 'Game over';
 	const inSettings = ui.tab === 'settings' || ui.tab === 'options' || ui.tab === 'phones';
-	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.sharing = false; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
+	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.sharing = false; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
 	return [
-		listRow(phase, 'rubric', [btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' })], COLS),
+		listRow(phase, 'rubric', [...(p.kind === 'setup' ? [] : [bluffButton(), showButton()]), btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' })], COLS),
 		tabStrip([
 			tab('grimoire', 'Grim'), tab('log', 'Log'), tab('ties', 'Ties'), tab('settings', link ? 'Settings*' : 'Settings', inSettings),
 			...(village ? [{ label: 'Town', on: false, act: () => village?.open() }] : [])
@@ -1687,6 +1727,104 @@ function readingPage(): Row[] {
 	return rows;
 }
 
+// ---- showing a character --------------------------------------------------------------------
+
+/** What may be said over a character held up to a player. */
+const SHOW_WORDS: [string, string][] = [['No words', ''], ['You are', 'You are'], ['In play', 'This character is in play'], ['Not in play', 'This character is not in play'], ['Chose you', 'This character chose you']];
+
+/** The way in from the head of the grimoire's pages. */
+const showButton = (label = 'Show a role') => btn(label, () => openShow(null), { style: 'quiet' });
+
+// ---- the Storyteller's notes on bluffs ------------------------------------------------------
+
+const bluffButton = () => btn('Bluffs', () => { ui.showing = null; ui.bluffing = { seat: null, list: true }; render(); }, { style: 'quiet' });
+
+function setBluff(seat: SeatId, change: { claim?: CharacterId; text?: string }) {
+	const note = { ...saved.bluffNotes?.[seat], ...change };
+	if (!note.claim) delete note.claim;
+	if (!note.text) delete note.text;
+	(saved.bluffNotes ??= {})[seat] = note;
+	save();
+	render();
+}
+
+/** What each evil player (as sides stand now) has been heard to claim, and a line of notes: for the Storyteller alone. */
+function bluffsPage(): Row[] {
+	const b = ui.bluffing!, sc = script();
+	if (b.seat !== null) {
+		// Choosing what one player claims: the Demon's three to hand, then every good character.
+		const id = b.seat, now = saved.bluffNotes?.[id]?.claim;
+		const back = () => { ui.bluffing = b.list ? { seat: null, list: true } : null; render(); };
+		const claim = (c: CharacterId) => btn(nameLines(charName(c)).join('\n'), () => { ui.bluffing = b.list ? { seat: null, list: true } : null; setBluff(id, { claim: now === c ? undefined : c }); }, { aria: charName(c), style: now === c ? 'on' : undefined });
+		const rows: Row[] = [...keptHead(`${name(id)} claims`, 'Back', back)];
+		rows.push(...prose('Tap the character they say they are (again to clear it).', 'dim'));
+		if (state.bluffs.length) rows.push(blank(), ...prose('The Demon’s bluffs', 'gold'), buttonBlock(state.bluffs.map(claim)));
+		for (const [label, team] of [['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider']] as [string, G.Team][]) {
+			const of = G.charactersOfTeam(sc, team);
+			if (of.length) rows.push(blank(), rubric(label), buttonBlock(of.map((c) => claim(c.id))), endPanel());
+		}
+		rows.push(footButtons(backWay(back)));
+		return rows;
+	}
+	const close = () => { ui.bluffing = null; render(); };
+	const rows: Row[] = [...keptHead('Evil bluffs', 'Back', close)];
+	rows.push(...prose('For your eyes only: what the evil players claim. A Cannibal who eats one can be shown that role.', 'dim'));
+	if (state.bluffs.length) rows.push(...prose('The Demon was given: ' + state.bluffs.map(charName).join(', ') + '.', 'gold'));
+	for (const s of state.seats.filter((x) => x.character && x.alignment === 'evil')) {
+		const n = saved.bluffNotes?.[s.id] ?? {};
+		rows.push(blank(), ...prose(`${s.name}, the ${charName(s.character)}${s.alive ? '' : ' (dead)'}`, 'evil'),
+			buttonBlock([btn('Claims: ' + (n.claim ? charName(n.claim) : 'nothing yet'), () => { b.seat = s.id; render(); }, { width: INNER, style: n.claim ? 'on' : undefined })]),
+			field('bluff-' + s.id, 'Note', n.text ?? '', (v) => setBluff(s.id, { text: v.trim() }), 60, 'tap to write'));
+	}
+	rows.push(endPanel(), footButtons(backWay(close)));
+	return rows;
+}
+
+function openShow(seat: SeatId | null) {
+	ui.showing = { stage: 'pick', seat, words: '', id: null, send: false };
+	render();
+}
+
+/** The Storyteller's page: what to say, then which character (the tapped player's own to hand at the top). */
+function showPickPage(): Row[] {
+	const sh = ui.showing!, sc = script();
+	const close = () => { ui.showing = null; render(); };
+	const seat = sh.seat === null ? null : state.seats[sh.seat];
+	const peer = sh.seat === null ? null : peerOfSeat(sh.seat);
+	const hold = (id: CharacterId) => () => {
+		if (sh.send && peer) {
+			const c = G.charDef(sc, id);
+			sendTo(peer, { t: 'announce', items: [{ title: sh.words || 'The Storyteller shows you', lines: [c.ability], big: [{ text: c.name, ink: c.team === 'minion' || c.team === 'demon' ? 8 : 12 }] }] });
+			ui.showing = null;
+			ui.message = `The ${c.name} was sent to ${seat!.name}\u2019s phone.`;
+		} else Object.assign(sh, { stage: 'card', id });
+		render();
+	};
+	const rows: Row[] = [...keptHead('Show a role', 'Back', close)];
+	rows.push(...prose('Pick any words, then a character. It fills the screen, to turn to a player.', 'dim'),
+		...tickGrid(SHOW_WORDS.map(([label, words]) => ({ label, on: sh.words === words, act: () => { sh.words = words; render(); } })), 2, INNER));
+	if (peer) rows.push(...tickGrid([{ label: `Send to ${seat!.name}\u2019s phone`, on: sh.send, act: () => { sh.send = !sh.send; render(); } }], 1, INNER));
+	// (what the player takes themself to be, never what a Drunk or Marionette truly is)
+	const own = seat?.character ? seat.believes : null;
+	if (own) rows.push(blank(), buttonBlock([btn(`${seat!.name}: the ${charName(own)}`, hold(own), { style: 'primary', width: INNER })]));
+	const teams: [string, G.Team][] = [['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider'], ['Minions', 'minion'], ['Demons', 'demon'], ['Travellers', 'traveller']];
+	for (const [label, team] of teams) {
+		const of = sc.characters.filter((c) => c.team === team);
+		if (!of.length) continue;
+		if (team === 'minion' && twoLeaves()) rows.push(leafBreak());
+		rows.push(blank(), rubric(label), buttonBlock(of.map((c) => btn(nameLines(c.name).join('\n'), hold(c.id), { aria: c.name, style: c.id === own ? 'on' : undefined }))), endPanel());
+	}
+	rows.push(footButtons(backWay(close)));
+	return rows;
+}
+
+/** The character held up, and after it the page that asks for the phone back, so the grimoire is never what comes next. */
+function heldRows(): Row[] {
+	const sh = ui.showing!;
+	if (sh.stage === 'back') return handBackRows(() => { ui.showing = null; render(); });
+	return shownRows(G.charDef(script(), sh.id!), sh.words, btn('Done', () => { sh.stage = 'back'; render(); }, { style: 'primary' }));
+}
+
 /** The script and player count of the setup as it stands, whether or not a game has begun. Never reads who is what. */
 function shareSource(): { sc: Script; players: number | null } {
 	const looked = ui.lookAt ? scriptOf(ui.lookAt) : null;
@@ -1755,26 +1893,28 @@ function clockRows(): Row[] {
 	const st = saved.settings;
 	const rows: Row[] = [];
 	const line = (label: string, key: 'dayMs' | 'nominationsMs' | 'accusationMs' | 'defenceMs') => {
-		const step = key === 'dayMs' || key === 'nominationsMs' ? 60_000 : 15_000;
+		const coarse = key === 'dayMs' || key === 'nominationsMs' ? 60_000 : 15_000;
 		rows.push({ segs: [
 			txt(pad(label, 14)),
-			btn('-', () => { st[key] = Math.max(step, st[key] - step); save(); render(); }, { aria: `Less ${label}` }),
+			btn('-', () => { st[key] = T.stepLength(st[key], -1, coarse); save(); render(); }, { aria: `Less ${label}` }),
 			txt(' ' + pad(T.clock(st[key]), 6), 'gold'),
-			btn('+', () => { st[key] += step; save(); render(); }, { aria: `More ${label}` })
+			btn('+', () => { st[key] = T.stepLength(st[key], 1, coarse); save(); render(); }, { aria: `More ${label}` })
 		] });
 	};
 	line('Discussion', 'dayMs');
 	line('Nominations', 'nominationsMs');
 	line('Accusation', 'accusationMs');
 	line('Defence', 'defenceMs');
-	const auto = st.autoClock !== false;
+	const auto = !!st.autoClock;
 	rows.push(blank(), buttonBlock([btn(auto ? 'Shorter as players die: on' : 'Shorter as players die: off', () => { st.autoClock = !auto; save(); render(); }, { style: auto ? 'on' : undefined, width: INNER })]));
 	if (auto) {
 		const seats = state.seats.length || ui.names.split('\n').filter((l) => l.trim()).length || 10;
 		const at = [Math.ceil((seats * 2) / 3), 3].map((alive) => `${T.clock(T.forTheLiving(st.dayMs, alive, seats))} with ${alive} alive`);
 		rows.push(...prose(`With ${seats} players, the discussion is ${T.clock(st.dayMs)} at the start, ${at.join(', ')}. Nominations shorten the same way.`, 'dim'));
-	}
-	rows.push(...prose('New lengths apply from the next day (or the next speech). A running clock can always be paused, restarted or given more time.', 'dim'));
+	} else rows.push(...prose('Every day has the lengths above. Turned on, the discussion and nominations get shorter as players die.', 'dim'));
+	rows.push(blank(), buttonBlock([btn(st.bell ? 'Bell when time is up: on' : 'Bell when time is up: off', () => { st.bell = !st.bell; save(); if (st.bell) toll(2); render(); }, { style: st.bell ? 'on' : undefined, width: INNER })]));
+	if (st.bell) rows.push(...prose('This phone tolls when a clock reaches 0:00. Keep it awake with the app open, and not on silent.', 'dim'));
+	rows.push(blank(), ...prose('New lengths apply from the next day (or the next speech). A running clock can always be paused, restarted or given more time.', 'dim'));
 	return rows;
 }
 
@@ -1787,7 +1927,7 @@ function clocksPage(): Row[] {
 /** The way to the clocks before the game: what they are set to, in a line. */
 function clocksEntry(): Row {
 	const st = saved.settings;
-	return entryRow('\u263c', 'The clocks', `Talk ${T.clock(st.dayMs)}, nominations ${T.clock(st.nominationsMs)}${st.autoClock !== false ? '; shorter as players die' : ''}`, () => { ui.clocks = true; render(); });
+	return entryRow('\u263c', 'The clocks', `Talk ${T.clock(st.dayMs)}, nominations ${T.clock(st.nominationsMs)}${st.autoClock ? '; shorter as players die' : ''}${st.bell ? '; bell' : ''}`, () => { ui.clocks = true; render(); });
 }
 
 /** The grimoire's settings, each thing a page of its own: the clocks, the phones, the characters, starting again, home. */
@@ -2186,6 +2326,12 @@ function composeRows(kind: string, to: SeatId): Row[] {
 	const pick = (info: Info, label: string) =>
 		btn(label, () => choose(info), { style: JSON.stringify(ui.draftInfo) === JSON.stringify(info) ? 'on' : truthful(info) ? 'primary' : undefined });
 
+	if (kind === 'noble') {
+		const p = ui.picks;
+		rows.push(...prose(p.length < 3 ? `Tap three players on the table, one of them evil: ${p.length} of 3.` : `Showing ${p.map(name).join(', ')}.`, 'dim'));
+		if (p.length === 3) rows.push(...buttonRows([pick(G.trio(p[0], p[1], p[2]), 'Show these three')]));
+		return rows;
+	}
 	if (kind === 'chef' || kind === 'empath') {
 		const max = kind === 'empath' ? 2 : state.seats.filter((s) => s.alignment === 'evil').length;
 		const nums: Button[] = [];
@@ -2964,13 +3110,23 @@ function inspectRows(): Row[] {
 			const told = s.eaten.told;
 			rows.push(blank(), ...prose('Ate an evil player: poisoned. Show them a good ability, or nothing:', 'gold'));
 			if (told !== undefined) rows.push(...prose(told ? `Shown: the ${charName(told)}.` : 'Shown: nothing.', 'dim'));
+			// What the evil players have been claiming, the eaten one's first: a ready answer.
+			const meal = s.eaten.character;
+			const claimed = state.seats.filter((x) => x.alignment === 'evil' && saved.bluffNotes?.[x.id]?.claim)
+				.sort((a, b) => Number(b.character === meal) - Number(a.character === meal));
+			if (claimed.length) rows.push(...buttonRows(claimed.map((x) => { const c = saved.bluffNotes![x.id].claim!; return btn(`${charName(c)} (${x.name}’s bluff)`, () => edit({ type: 'cannibal-tell', seat: id, character: c }), { style: told === c ? 'on' : 'primary' }); })));
 			rows.push(...buttonRows([
 				btn('Nothing', () => edit({ type: 'cannibal-tell', seat: id, character: null }), { style: told === null ? 'on' : undefined }),
 				...[...G.charactersOfTeam(script(), 'townsfolk'), ...G.charactersOfTeam(script(), 'outsider')].map((c) => btn(c.name, () => edit({ type: 'cannibal-tell', seat: id, character: c.id }), { style: told === c.id ? 'on' : undefined }))
 			]));
 		}
 		// (a player with their own phone keeps their pages there; this is for the one phone handed round)
-		if (!peerOfSeat(id)) rows.push(...buttonRows([btn('Remind me', () => openRecall(id), { style: 'primary' })]));
+		rows.push(...buttonRows([btn('Show a role', () => openShow(id), { style: 'primary' }), ...(!peerOfSeat(id) ? [btn('Remind me', () => openRecall(id))] : [])]));
+		if (s.alignment === 'evil') {
+			const n = saved.bluffNotes?.[id];
+			rows.push(...buttonRows([btn('Claims: ' + (n?.claim ? charName(n.claim) : 'nothing yet'), () => { ui.bluffing = { seat: id, list: false }; render(); })]));
+			if (n?.text) rows.push(...prose(n.text, 'gold'));
+		}
 		rows.push(blank(), ...prose('By hand (logged):', 'dim'));
 		rows.push(...buttonRows([
 			btn(s.alive ? 'Kill' : 'Revive', () => edit({ type: 'adjust', seat: id, alive: !s.alive }), { style: s.alive ? 'danger' : undefined }),
@@ -3759,6 +3915,8 @@ function phonesScreen(): Row[] {
 // ---- assembling the screen ----------------------------------------------------------------------
 
 function screen(): Row[] {
+	if (ui.bluffing) return bluffsPage();
+	if (ui.showing?.stage === 'pick') return showPickPage();
 	if (ui.reading) return readingPage();
 	if (ui.sharing) return sharePage();
 	if (ui.clocks) return clocksPage();
@@ -3845,6 +4003,8 @@ let villageShown = false;
 let lastKind = state.phase.kind;
 
 function drawerScreen(): Row[] {
+	if (ui.bluffing) return bluffsPage();
+	if (ui.showing?.stage === 'pick') return showPickPage();
 	if (ui.reading) return readingPage();
 	if (ui.sharing) return sharePage();
 	if (ui.clocks) return clocksPage();
@@ -3854,6 +4014,7 @@ function drawerScreen(): Row[] {
 	const inSettings = tab === 'settings' || tab === 'options' || tab === 'phones';
 	const rows: Row[] = [
 		listRow(phase, 'rubric', [
+			...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]),
 			btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' }),
 			btn('To town', () => { ui.drawer = null; render(); }, { style: 'primary' })
 		], COLS),
@@ -3943,14 +4104,18 @@ function render() {
 	// In the town the page layer is empty until the drawer is pulled out.
 	paint(root, vg && !ui.drawer ? [] : paneled(vg ? drawerScreen() : screen()));
 	const voting = state.phase.kind === 'day' && !!flow().vote && !!openNomination() && (villageGame() ? ui.voteBig : !ui.voteSmall);
-	const pages = ui.banner ? bannerRows() : voting ? voteStage() : ui.show ? showRows() : ui.recall ? recallScreen() : ui.watching ? watchRows() : [];
+	const pages = ui.showing && ui.showing.stage !== 'pick' ? heldRows() : ui.banner ? bannerRows() : voting ? voteStage() : ui.show ? showRows() : ui.recall ? recallScreen() : ui.watching ? watchRows() : [];
 	paint(cardRoot, pages.length ? paneled(pages, CARD_COLS) : [], CARD_COLS);
 	updatePhones();
 	syncVillage();
 	tick();
 }
 
-/** Update the clocks in place, without redrawing; buzz once when one runs out. */
+/** The bell at a clock's end (silently nothing where a page may not make a sound). */
+function toll(times = 3) {
+	try { bell(times, 392); } catch { /* no sound here */ }
+}
+/** Update the clocks in place, without redrawing; buzz once when one runs out, and toll if asked to. */
 const buzzed = new Set<string>();
 const faces = T.faceWatch();
 function tick() {
@@ -3964,10 +4129,12 @@ function tick() {
 		const left = T.remaining(t, now);
 		// (a clock's face changes once a second: only then is the page redrawn)
 		if (faces.changed(key, T.clock(left))) moved = true;
-		const id = key + ':' + flow().dayN + ':' + (state.day?.nominations.length ?? 0);
-		if (left === 0 && T.running(t) && !buzzed.has(id)) {
+		// (each run of each clock once: the defence after the accusation, and a clock given more time, ring again)
+		const id = key + ':' + T.runKey(t);
+		if (T.justRanOut(t, now) && !buzzed.has(id)) {
 			buzzed.add(id);
 			try { navigator.vibrate?.([200, 100, 200]); } catch { /* not supported */ }
+			if (saved.settings.bell) toll();
 		}
 	}
 	if (running && moved) redraw();
@@ -4025,6 +4192,8 @@ if (shared) {
 window.addEventListener('hashchange', () => reload());
 // (a page brought back as it was left, by the browser's back button, is not still loading)
 window.addEventListener('pageshow', (e) => { if (e.persisted) loaded(); });
+// A phone lets a page make a sound only once it has been touched: wake the sound on each tap, for the bell later.
+for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if (saved.settings.bell) try { audio(); } catch { /* no sound here */ } }, true);
 // The loading clock comes off once the first page is drawn: this frame is asked for after the page's own.
 requestAnimationFrame(() => loaded());
 

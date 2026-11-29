@@ -18,7 +18,7 @@
  */
 import type { CharacterId, GameState, Info, Seat, SeatId } from './types.ts';
 import { charDef, getScript, charactersOfTeam } from './script.ts';
-import { possibleAnswers, suggestInfo } from './suggest.ts';
+import { possibleAnswers, suggestInfo, trio } from './suggest.ts';
 import {
 	afterGoon, chefNumbers, clockwiseFrom, empathNumbers, fortuneAnswers, isDroisoned, judgeInfo, livingNeighbours, PAIR_ROLE_TEAM, registrations, teamOf, vortoxForces
 } from './rules.ts';
@@ -109,6 +109,28 @@ export function infoCandidates(asNow: GameState, role: string, to: SeatId, chose
 				add('neutral', pair(truth, decoy, wrong), 'False: the right player, the wrong character.');
 			}
 		}
+		return out;
+	}
+
+	if (role === 'noble') {
+		const evils = others.filter(isEvil), goods = others.filter((s) => !isEvil(s) && s.character !== 'recluse');
+		const demon = evils.find((s) => teamOf(state, s.character) === 'demon');
+		const minion = evils.find((s) => s !== demon && s.character !== 'spy');
+		// Two good players from different parts of the circle.
+		const [a, b] = [goods[0], goods[Math.max(1, Math.floor(goods.length / 2))]];
+		const three = (x: Seat | undefined, y: Seat | undefined, z: Seat | undefined) => (x && y && z ? trio(x.id, y.id, z.id) : null);
+		add('evil', three(minion, a, b), 'True. The evil one is a Minion, so the trail leads away from the Demon.');
+		add('good', three(demon, a, b), 'True, and the evil one is the Demon: good start close to the prize.');
+		const recluse = others.find((s) => s.character === 'recluse');
+		add('evil', three(recluse, a, b), 'True if the Recluse registers as evil: then all three are on the good side.');
+		const spy = others.find((s) => s.character === 'spy');
+		add('evil', three(spy, demon ?? minion, a), 'True if the Spy registers as good: two evil players hide among the three.');
+		if (falseOk) {
+			add('evil', three(goods[0], goods[1], goods[2]), 'False: all three are good, so suspicion falls on the innocent.');
+			add('good', three(evils[0], evils[1], a), 'False: two of the three are evil.');
+		}
+		// (whatever the table, one true answer to start from)
+		if (!out.some((c) => c.truthful) && !lying) add('neutral', suggestInfo(state, role, to, chosen), 'True.');
 		return out;
 	}
 

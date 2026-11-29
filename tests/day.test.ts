@@ -144,8 +144,8 @@ test('replaying the log rebuilds the game exactly, and the graph reads it', () =
 		{ type: 'create', names: NAMES.slice(0, 8) },
 		{ type: 'assign', characters: chars, bluffs: ['washerwoman', 'librarian', 'investigator'], allowNonstandard: true },
 		{ type: 'begin' },
-		{ type: 'acknowledge' }, // the Demon learns its Minion and bluffs (the Poisoner learns its Demon in its own wake)
-		{ type: 'choose', target: 5 }, // Poisoner -> Mayor
+		{ type: 'choose', target: 5 }, // Poisoner -> Mayor (woken first, learning its Demon in the same wake)
+		{ type: 'acknowledge' }, // then the Demon learns its Minion and bluffs
 		{ type: 'tell', info: { kind: 'number', value: 1 } }, // Chef: the Imp and Poisoner sit together
 		{ type: 'choose', target: 7 }, // Butler's master: the Chef
 		{ type: 'acknowledge' }, { type: 'acknowledge' }, { type: 'acknowledge' }, { type: 'acknowledge' }, // last: Virgin, Slayer, Saint, Mayor see their characters

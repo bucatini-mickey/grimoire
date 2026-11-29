@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as G from '../src/core/index.ts';
 import { SECTION_EMBLEMS, scriptEmblem } from '../src/ui/emblem.ts';
 import { scriptOfLink, seatsOfLink, sheetFileName, sheetHtml, sheetLink } from '../src/ui/sheet.ts';
-import { forTheLiving } from '../src/ui/timer.ts';
+import { extend, forTheLiving, justRanOut, newTimer, pause, restart, runKey, start, stepLength } from '../src/ui/timer.ts';
 
 test('a script link holds the script, and gives it back', () => {
 	for (const id of ['trouble-brewing', G.customScriptId(['washerwoman', 'imp', 'poisoner'], 'Our Game | #1')]) {
@@ -54,13 +54,35 @@ test('names and notes cannot write into the sheet, and its script is sound', () 
 	assert.doesNotThrow(() => sheetHtml(G.getScript('trouble-brewing'), () => null, { kept: 'not notes' }));
 });
 
-test('the day’s clocks shorten as the table thins, between what was set and a minute', () => {
+test('the day’s clocks, if asked, shorten as the table thins, between what was set and a minute', () => {
 	assert.equal(forTheLiving(300_000, 12, 12), 300_000);
 	assert.equal(forTheLiving(300_000, 6, 12), 210_000);
 	assert.equal(forTheLiving(300_000, 3, 12), 165_000);
 	assert.equal(forTheLiving(90_000, 2, 12), 60_000);
 	assert.equal(forTheLiving(45_000, 3, 12), 45_000);
+	assert.equal(forTheLiving(5_000, 3, 12), 5_000);
 	assert.equal(forTheLiving(300_000, 5, 0), 300_000);
+});
+
+test('a clock is found to have just run out once, and again if given more time or started again', () => {
+	const t = start(newTimer(5_000), 1_000);
+	assert.ok(!justRanOut(t, 5_999));
+	assert.ok(justRanOut(t, 6_000) && justRanOut(t, 12_000));
+	assert.ok(!justRanOut(t, 60_000), 'long over: nothing to ring for');
+	assert.ok(!justRanOut(pause(t, 6_500), 6_600), 'a stopped clock says nothing');
+	assert.equal(runKey(t), runKey(start(t, 7_000)));
+	assert.notEqual(runKey(t), runKey(extend(t, 30_000, 7_000)));
+	assert.notEqual(runKey(t), runKey(restart(t, 7_000)));
+});
+
+test('a length steps down to five seconds and back up the same way', () => {
+	const down: number[] = [180_000];
+	while (down.at(-1)! > 5_000) down.push(stepLength(down.at(-1)!, -1, 60_000));
+	assert.deepEqual(down.map((v) => v / 1000), [180, 120, 60, 45, 30, 15, 10, 5]);
+	assert.equal(stepLength(5_000, -1, 60_000), 5_000);
+	const up = [5_000];
+	while (up.at(-1)! < 180_000) up.push(stepLength(up.at(-1)!, 1, 60_000));
+	assert.deepEqual(up, [...down].reverse());
 });
 
 test('every script of the book has a stone tile of its own, ten pixels square', () => {

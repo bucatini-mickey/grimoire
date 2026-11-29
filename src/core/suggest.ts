@@ -9,6 +9,9 @@ import type { GameState, Info, SeatId } from './types.ts';
 import { charDef, getScript } from './script.ts';
 import { chefNumbers, empathNumbers, fortuneAnswers, judgeInfo, librarianNoneIsTrue, PAIR_ROLE_TEAM, wokeTonight } from './rules.ts';
 
+/** Three seats as the Noble is shown them: in seat order, so the order says nothing. */
+export const trio = (a: SeatId, b: SeatId, c: SeatId): Info => ({ kind: 'trio', players: [a, b, c].sort((x, y) => x - y) as [SeatId, SeatId, SeatId] });
+
 /**
  * `chosen` is what the player picked, for the roles that pick before they
  * learn: the Fortune Teller's two players, the Ravenkeeper's one.
@@ -31,6 +34,12 @@ export function suggestInfo(state: GameState, role: string, to: SeatId, chosen: 
 			const decoy = others.find((s) => s.id !== truth.id)!;
 			const pair: [SeatId, SeatId] = truth.id < decoy.id ? [truth.id, decoy.id] : [decoy.id, truth.id];
 			info = { kind: 'pair', players: pair, character: truth.character };
+			break;
+		}
+		case 'noble': {
+			const evil = others.find((s) => s.alignment === 'evil'), good = others.filter((s) => s.alignment === 'good');
+			if (evil && good.length >= 2) info = trio(evil.id, good[0].id, good[1].id);
+			if (info && !judgeInfo(state, to, role, info).truthful) info = null; // (the Spy or Recluse in the way: try them all)
 			break;
 		}
 		case 'chef':
@@ -108,6 +117,11 @@ export function possibleAnswers(state: GameState, role: string, to: SeatId, chos
 		case 'seamstress': {
 			const [a, b] = chosen.length === 2 ? chosen : others.slice(0, 2);
 			return [{ kind: 'same', players: [a, b], yes: true }, { kind: 'same', players: [a, b], yes: false }];
+		}
+		case 'noble': {
+			const out: Info[] = [];
+			for (const a of others) for (const b of others) for (const c of others) if (a < b && b < c) out.push(trio(a, b, c));
+			return out;
 		}
 		case 'sage': {
 			const out: Info[] = [];

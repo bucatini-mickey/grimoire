@@ -274,6 +274,8 @@ export type Info =
 	| { kind: 'yesno'; yes: boolean }
 	/** Dreamer: the player chosen, and two characters (one good, one evil), one of them theirs. */
 	| { kind: 'dream'; player: SeatId; characters: [CharacterId, CharacterId] }
+	/** Noble: three players, exactly one of them evil. */
+	| { kind: 'trio'; players: [SeatId, SeatId, SeatId] }
 	/** Sage: two players, one of them the Demon that killed them. */
 	| { kind: 'players'; players: [SeatId, SeatId] }
 	/** Seamstress: the two players chosen, and whether they are on the same team. */

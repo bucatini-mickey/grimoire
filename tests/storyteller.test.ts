@@ -5,7 +5,7 @@ import { game, ok, refused, next, playNight } from './helpers.ts';
 
 // 0 Ada imp, 1 Bram washerwoman, 2 Cael poisoner, 3 Dorn empath, 4 Esme monk, 5 Fenn soldier, 6 Gwen investigator
 const base = () => game(['imp', 'washerwoman', 'poisoner', 'empath', 'monk', 'soldier', 'investigator']);
-const atWasherwoman = (poison: number) => ok(base(), [{ type: 'acknowledge' }, { type: 'choose', target: poison }]);
+const atWasherwoman = (poison: number) => ok(base(), [{ type: 'choose', target: poison }, { type: 'acknowledge' }]);
 
 test('a fresh day starts in discussion', () => {
 	let s = base();
@@ -21,10 +21,10 @@ test('a fresh day starts in discussion', () => {
 	ok(s, { type: 'nominate', nominator: 1, nominee: 2 });
 });
 
-test('votes start on the nominee, then go clockwise', () => {
+test('votes go clockwise from the player after the nominee, the nominee last', () => {
 	const s = base();
-	assert.deepEqual(voteOrder(s, 2), [2, 3, 4, 5, 6, 0, 1]);
-	assert.deepEqual(voteOrder(s, 6), [6, 0, 1, 2, 3, 4, 5]);
+	assert.deepEqual(voteOrder(s, 2), [3, 4, 5, 6, 0, 1, 2]);
+	assert.deepEqual(voteOrder(s, 6), [0, 1, 2, 3, 4, 5, 6]);
 	s.seats[4].alive = false;
 	s.seats[4].ghostVote = false;
 	assert.equal(canVote(s, 4), false);
@@ -98,7 +98,7 @@ test('players can be moved round the circle mid-game, and every neighbour rule f
 	assert.deepEqual(s.order, [4, 1, 2, 3, 0, 5, 6]);
 	assert.deepEqual(livingNeighbours(s, 3), [2, 0]);
 	assert.deepEqual(empathNumbers(s, 3), [2]);
-	assert.deepEqual(voteOrder(s, 3), [3, 0, 5, 6, 4, 1, 2]);
+	assert.deepEqual(voteOrder(s, 3), [0, 5, 6, 4, 1, 2, 3]);
 	// Move Cael (Poisoner) next to Ada (Imp): one evil pair.
 	s = ok(s, { type: 'swap-seats', a: 2, b: 5 });
 	assert.deepEqual(chefNumbers(s), [1]);

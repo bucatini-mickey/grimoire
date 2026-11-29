@@ -55,8 +55,10 @@ SCRIPTS['laissez-un-faire'] = officialOrder({
 	travellers: ALL_TRAVELLERS
 });
 
-/** A character modelled by the engine (the three scripts and their Travellers), or only known (resolved by hand). */
-export const isModelled = (id: CharacterId) => [troubleBrewing, badMoonRising, sectsAndViolets].some((sc) => sc.characters.some((c) => c.id === id)) || Object.values(TRAVELLERS).flat().some((c) => c.id === id);
+/** The experimental characters whose abilities the engine does run. */
+const MODELLED_TOO: readonly CharacterId[] = ['noble'];
+/** A character modelled by the engine (the three scripts, their Travellers and a few more), or only known (resolved by hand). */
+export const isModelled = (id: CharacterId) => MODELLED_TOO.includes(id) || [troubleBrewing, badMoonRising, sectsAndViolets].some((sc) => sc.characters.some((c) => c.id === id)) || Object.values(TRAVELLERS).flat().some((c) => c.id === id);
 
 /**
  * A custom script's id: its characters, in order, and its name if it has one

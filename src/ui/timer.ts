@@ -21,6 +21,11 @@ export const remaining = (t: Timer, now: number) => Math.max(0, t.durationMs - u
 export const running = (t: Timer) => t.startedAt !== null;
 export const expired = (t: Timer, now: number) => remaining(t, now) === 0;
 
+/** Whether a running clock has just come to its end (not one found long run out, as on opening the app again). */
+export const justRanOut = (t: Timer, now: number) => running(t) && expired(t, now) && used(t, now) - t.durationMs < 15_000;
+/** One run of a clock to its end: the same until it is started again or given more time. */
+export const runKey = (t: Timer) => `${t.startedAt}:${t.usedMs}:${t.durationMs}`;
+
 export function start(t: Timer, now: number): Timer {
 	return t.startedAt === null && !expired(t, now) ? { ...t, startedAt: now } : t;
 }
@@ -51,6 +56,16 @@ export function forTheLiving(ms: number, alive: number, seats: number): number {
 	if (!seats || alive >= seats) return ms;
 	const fitted = Math.round((ms * (0.4 + (0.6 * Math.max(0, alive)) / seats)) / 15_000) * 15_000;
 	return Math.min(ms, Math.max(60_000, fitted));
+}
+
+/**
+ * A length one tap shorter or longer: by five seconds up to a quarter minute, by a quarter minute up to one, and
+ * by `coarse` above that; never under five seconds.
+ */
+export function stepLength(ms: number, dir: 1 | -1, coarse: number): number {
+	const under = (limit: number) => (dir < 0 ? ms <= limit : ms < limit);
+	const step = under(15_000) ? 5_000 : under(60_000) ? 15_000 : coarse;
+	return Math.max(5_000, ms + dir * step);
 }
 
 export function clock(ms: number): string {

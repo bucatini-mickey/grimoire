@@ -44,6 +44,7 @@ export function interactions(events: GameEvent[]): Edge[] {
 			case 'info-given': {
 				const i = e.info;
 				if (i.kind === 'pair' || i.kind === 'fortune') for (const p of i.players) add(e.to, p, i.kind === 'fortune' ? 'read' : 'shown');
+				if (i.kind === 'trio') for (const p of i.players) add(e.to, p, 'shown');
 				if (i.kind === 'reveal') add(e.to, i.player, 'read');
 				break;
 			}

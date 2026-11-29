@@ -20,7 +20,7 @@ export type StepKind = string; // a character id, or one of the specials below
  * First night: a player who would not otherwise wake is woken just to see
  * their character. Everyone who does wake sees it as part of their own turn.
  * These extra wakes come at the END of the night, after the Spy, so the real
- * night order is untouched: the Poisoner is still the first to act.
+ * night order is untouched.
  */
 export const REVEAL = 'reveal';
 /** After every first-night ability (the Spy is 27). */
@@ -44,6 +44,8 @@ export const LUNATIC_INFO = 'lunatic-info';
 export const LUNATIC = 'lunatic';
 /** An evil Traveller, woken to learn the Demon. */
 export const TRAVELLER_INFO = 'traveller-info';
+/** The first night's wakes where the evil team (or the Lunatic, who thinks they are of it) learn who is who, in their order. */
+const EVIL_TEAM_STEPS = [MINION_INFO, 'lunatic-info', DEMON_INFO];
 /** A wake only to tell a player their news (a changed character, a new twin), when no other wake of theirs is still to come tonight. */
 export const TOLD = 'told';
 /** Steps the player named in them is not woken for: the Storyteller acts, or (the Barber) the Demon wakes. */
@@ -105,6 +107,7 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'bone-collector':
 		case 'apprentice':
 			return 'choose';
+		case 'noble':
 		case 'clockmaker':
 		case 'dreamer':
 		case 'mathematician':
@@ -304,6 +307,14 @@ export function nightSteps(state: GameState): NightStep[] {
 		if (steps.some((st) => !st.done && st.seat === x.seat && wakesPlayer(st.kind))) continue;
 		const before = (night.told ?? []).filter((d) => Number(d.id.split(':')[1]) === x.seat).length;
 		steps.push({ id: before ? `${TOLD}:${x.seat}:${before + 1}` : `${TOLD}:${x.seat}`, kind: TOLD, seat: x.seat, order: x.at === undefined ? TOLD_AT_DUSK : x.at + 0.02, done: false });
+	}
+
+	// The Poisoner wakes first of all: with one at the table, the evil team learn each other straight after, not
+	// before as the official sheet has it (nothing shown in those wakes is an ability that poison could touch).
+	const poisoner = n === 1 ? steps.find((x) => x.kind === 'poisoner') : undefined;
+	if (poisoner) for (const st of steps) {
+		const at = EVIL_TEAM_STEPS.indexOf(st.kind);
+		if (at >= 0) st.order = poisoner.order + (at + 1) / 10;
 	}
 
 	// Woken by a death (the Sage, the Sweetheart, the Barber): a death after their place is dealt with straight away.

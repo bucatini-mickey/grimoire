@@ -13,6 +13,8 @@ import { game, ok } from './helpers.ts';
 
 // 0 Ada imp, 1 Bram poisoner, 2 Cael drunk (thinks washerwoman), 3 Dorn empath, 4 Esme monk, 5 Fenn soldier, 6 Gwen fortune-teller
 const base = () => game(['imp', 'poisoner', 'drunk', 'empath', 'monk', 'soldier', 'fortune-teller'], { drunkBelieves: 'washerwoman', redHerring: 4 });
+/** The Poisoner has chosen (Esme): the Demon wakes next. */
+const atDemon = () => ok(base(), { type: 'choose', target: 4 });
 
 const seating = (s: GameState) => ({ name: (id: SeatId) => s.seats[id].name, dead: (id: SeatId) => !s.seats[id].alive });
 
@@ -47,7 +49,7 @@ const plain = (h: History, seat: SeatId) => JSON.stringify(h[seat]);
 const handlers = (names: Record<number, string>): PageHandlers => ({ go() {}, toggle() {}, confirm() {}, finish() {}, ending: 'hand-back', name: (id) => names[id], deadAtDusk: () => false });
 
 test('a seat has each page it was shown, in order, with its kind and the night', () => {
-	const s = base();
+	const s = atDemon();
 	const h: History = {};
 	// The Demon: its role page (with its Minions), then its bluffs.
 	const step = nextStep(s)!;
@@ -66,7 +68,7 @@ test('a seat has each page it was shown, in order, with its kind and the night',
 });
 
 test('a Minion first page names the Demon; a plain Townsfolk gets their role, then the result', () => {
-	let s = ok(base(), { type: 'acknowledge' });
+	let s = base();
 	const h: History = {};
 	showPages(h, s, wakeFor(s, nextStep(s)!, null));
 	const [m] = pagesFor(h, 1);
@@ -78,7 +80,7 @@ test('a Minion first page names the Demon; a plain Townsfolk gets their role, th
 });
 
 test('a choosing wake is kept as a choice page with whom they could pick and whom they chose', () => {
-	const s = ok(base(), { type: 'acknowledge' });
+	const s = base();
 	const h: History = {};
 	const w = wakeFor(s, nextStep(s)!);
 	assert.deepEqual(showPages(h, s, w, [4]), ['who', 'pick']);
@@ -99,7 +101,7 @@ test('the Spy look at the grimoire is kept as shown', () => {
 });
 
 test('a page shown twice unchanged is kept once; shown again with another answer it is a second showing', () => {
-	const s = until(ok(base(), { type: 'acknowledge' }), 'washerwoman', { poisoner: { type: 'choose', target: 4 } });
+	const s = until(base(), 'washerwoman', { poisoner: { type: 'choose', target: 4 } });
 	const h: History = {};
 	const a: Info = { kind: 'pair', players: [5, 6], character: 'butler' };
 	const b: Info = { kind: 'pair', players: [4, 6], character: 'butler' };
@@ -114,7 +116,7 @@ test('a page shown twice unchanged is kept once; shown again with another answer
 });
 
 test('the Drunk history holds the false information they were given and their pretend role, never the truth', () => {
-	const s = until(ok(base(), { type: 'acknowledge' }), 'washerwoman', { poisoner: { type: 'choose', target: 4 } });
+	const s = until(base(), 'washerwoman', { poisoner: { type: 'choose', target: 4 } });
 	const step = nextStep(s)!;
 	assert.equal(step.seat, 2);
 	// Cael is the Drunk: neither Esme nor Gwen is the Soldier, but a Drunk may be told so.
@@ -136,7 +138,7 @@ test('the Drunk history holds the false information they were given and their pr
 
 test('a poisoned player history holds the false number they were given', () => {
 	// Bram poisons Dorn (the Empath, between Cael and Esme: both good, so the truth is 0).
-	const s = until(ok(base(), { type: 'acknowledge' }), 'empath', { poisoner: { type: 'choose', target: 3 } });
+	const s = until(base(), 'empath', { poisoner: { type: 'choose', target: 3 } });
 	const step = nextStep(s)!;
 	assert.equal(step.seat, 3);
 	assert.deepEqual(suggestInfo(s, 'empath', 3, []), { kind: 'number', value: 0 });
@@ -151,11 +153,11 @@ test('a poisoned player history holds the false number they were given', () => {
 });
 
 test('a kept page draws exactly as it was drawn', () => {
-	const s = ok(base(), { type: 'acknowledge' });
+	const s = base(), demon = atDemon();
 	const names = Object.fromEntries(s.seats.map((x) => [x.id, x.name]));
 	const emp = until(s, 'empath');
 	const cases: [GameState, Wake, SeatId[]][] = [
-		[base(), wakeFor(base(), nextStep(base())!), []],
+		[demon, wakeFor(demon, nextStep(demon)!), []],
 		[s, wakeFor(s, nextStep(s)!), [4]],
 		[emp, wakeFor(emp, nextStep(emp)!, { kind: 'number', value: 1 }), []]
 	];
@@ -173,7 +175,7 @@ test('a kept page draws exactly as it was drawn', () => {
 });
 
 test('saved games: history survives a save and load, and an older save loads with none', () => {
-	const s = base();
+	const s = atDemon();
 	const h: History = {};
 	showPages(h, s, wakeFor(s, nextStep(s)!));
 	const saved = JSON.parse(JSON.stringify({ events: [], marks: [], history: h })) as { history: unknown };

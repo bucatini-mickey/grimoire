@@ -4,7 +4,7 @@ import type { CharacterDef } from '../types.ts';
  * The experimental characters (the "carousel") and the Loric, in our own
  * words: reference text for the Storyteller and for custom scripts later.
  * They are not on any script the engine plays yet, so their night order is
- * left to the official sheet and their abilities are not modelled.
+ * left to the official sheet and their abilities are not modelled (the Noble's is: script.ts says which).
  * Rulings: docs/rules/INTERACTIONS.md.
  */
 const t = (id: string, name: string, ability: string): CharacterDef => ({ id, name, team: 'townsfolk', firstNight: null, otherNight: null, ability });

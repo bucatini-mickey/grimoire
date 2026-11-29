@@ -283,6 +283,7 @@ export function infoSections(state: GameState, kind: string, info: Info): Sectio
 		case 'yesno': return [{ title: 'You learn', lines: [YESNO_QUESTION[kind] ?? ''], style: 'note' }, { title: '', lines: [info.yes ? 'Yes' : 'No'], style: 'big' }];
 		case 'dream': return [{ title: 'You learn', lines: [nm(info.player)], style: 'big' }, { title: '', lines: ['is one of'], style: 'note' }, { title: '', lines: info.characters.map(cn), style: 'big', roles: [...info.characters] }];
 		case 'players': return [{ title: 'One of these is the Demon', lines: info.players.map(nm), style: 'big' }];
+		case 'trio': return [{ title: 'One of these is evil', lines: info.players.map(nm), style: 'big' }];
 		case 'same': return [{ title: 'You learn', lines: [`Are ${nm(info.players[0])} and ${nm(info.players[1])} on the same team?`], style: 'note' }, { title: '', lines: [info.yes ? 'Yes' : 'No'], style: 'big' }];
 	}
 }

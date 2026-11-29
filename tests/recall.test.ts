@@ -16,6 +16,8 @@ import { game, ok, playNight } from './helpers.ts';
 
 // 0 Ada imp, 1 Bram poisoner, 2 Cael drunk (thinks washerwoman), 3 Dorn empath, 4 Esme monk, 5 Fenn soldier, 6 Gwen fortune-teller
 const base = () => game(['imp', 'poisoner', 'drunk', 'empath', 'monk', 'soldier', 'fortune-teller'], { drunkBelieves: 'washerwoman', redHerring: 4 });
+/** The Poisoner has chosen (Esme): the Demon wakes next. */
+const atDemon = () => ok(base(), { type: 'choose', target: 4 });
 const seating = (s: GameState) => ({ name: (id: SeatId) => s.seats[id].name, dead: (id: SeatId) => !s.seats[id].alive });
 
 /** What main.ts does when the Storyteller hands the phone over: each page is recorded as it comes up. */
@@ -50,7 +52,7 @@ const handlers = (over: Partial<PageHandlers> = {}): PageHandlers => ({ go() {},
 
 /** The Demon on night 1: shown who they are (with their Minions), then their bluffs. */
 function demonShown(): { s: GameState; h: History } {
-	const s = base();
+	const s = atDemon();
 	const h: History = {};
 	showPages(h, s, wakeFor(s, nextStep(s)!));
 	assert.equal(nextStep(s)!.seat, 0);
@@ -68,7 +70,7 @@ test('the Demon index: who I am, my Minions, my bluffs', () => {
 });
 
 test('a Minion index: who I am, my Demon, then the choice made that night', () => {
-	let s = ok(base(), { type: 'acknowledge' });
+	let s = base();
 	const h: History = {};
 	showPages(h, s, wakeFor(s, nextStep(s)!), [4]);
 	assert.equal(nextStep(s)!.seat, 1);
@@ -78,7 +80,7 @@ test('a Minion index: who I am, my Demon, then the choice made that night', () =
 });
 
 test('a Washerwoman index: who I am, and what I learned on night 1', () => {
-	const s = until(ok(base(), { type: 'acknowledge' }), 'washerwoman', { poisoner: { type: 'choose', target: 4 } });
+	const s = until(base(), 'washerwoman', { poisoner: { type: 'choose', target: 4 } });
 	// (the Drunk is woken as the Washerwoman: what they are shown is what they get back)
 	const info: Info = { kind: 'pair', players: [4, 6], character: 'soldier' };
 	const h: History = {};
@@ -105,7 +107,7 @@ test('a seat shown nothing yet has an empty index, and says so', () => {
 });
 
 test('the bluffs stay reachable on later nights, with the nights after them in order', () => {
-	let s = base();
+	let s = atDemon();
 	const h: History = {};
 	showPages(h, s, wakeFor(s, nextStep(s)!));
 	// Night 1 through, then day 1, then night 2: the Imp is woken and chooses.
@@ -127,7 +129,7 @@ test('the bluffs stay reachable on later nights, with the nights after them in o
 });
 
 test('a recalled page is drawn exactly as it was shown, with the way on back to the index', () => {
-	let s = ok(base(), { type: 'acknowledge' });
+	let s = base();
 	const h: History = {};
 	const w = wakeFor(s, nextStep(s)!);
 	showPages(h, s, w, [4]);
@@ -155,7 +157,7 @@ test('a recalled page is drawn exactly as it was shown, with the way on back to 
 
 test('the page that hands the phone back shows nothing of any seat', () => {
 	const { s, h } = demonShown();
-	showPages(h, s, wakeFor(s, nextStep(ok(s, { type: 'acknowledge' }))!), [4]);
+	showPages(h, base(), wakeFor(base(), nextStep(base())!), [4]);
 	const names = s.seats.map((x) => x.name);
 	const secrets = ['Poisoner', 'Imp', 'Drunk', 'Washerwoman', 'Empath', 'Monk', 'Soldier', 'Fortune', 'Demon', 'Minion', 'bluff', ...s.bluffs.map((b) => b.replace(/-/g, ' '))];
 	const back = textOf(handBackRows(() => {}));
@@ -170,7 +172,7 @@ test('the page that hands the phone back shows nothing of any seat', () => {
 
 test('one seat’s index holds only that seat’s pages', () => {
 	const { s, h } = demonShown();
-	const s1 = ok(s, { type: 'acknowledge' });
+	const s1 = base();
 	showPages(h, s1, wakeFor(s1, nextStep(s1)!), [4]);
 	const adaPages = JSON.stringify(recallIndex(h, 0));
 	const bramPages = JSON.stringify(recallIndex(h, 1));
@@ -182,7 +184,7 @@ test('one seat’s index holds only that seat’s pages', () => {
 });
 
 test('a page shown twice (backed out and shown again differently) is listed once per showing', () => {
-	const s = until(ok(base(), { type: 'acknowledge' }), 'washerwoman', { poisoner: { type: 'choose', target: 4 } });
+	const s = until(base(), 'washerwoman', { poisoner: { type: 'choose', target: 4 } });
 	const step = nextStep(s)!;
 	const h: History = {};
 	showPages(h, s, wakeFor(s, step, { kind: 'pair', players: [5, 6], character: 'butler' }), [], 'info');

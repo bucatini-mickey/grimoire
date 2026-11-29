@@ -868,6 +868,41 @@ export const clockRow = (step: number): Row => blockRow(Math.ceil(CLOCK_SIDE / 2
 	stampPixels(c.g, c.x + Math.max(0, Math.floor((c.w - CLOCK_SIDE) / 2)), c.y, clockPixels(step).map((r) => [...r].map((ink) => (ink === '.' ? -1 : quant(CLOCK_INKS[ink])))));
 });
 
+/** How many rows the screen has (0 before there is one). */
+export const screenRows = () => term?.rows ?? 0;
+
+/**
+ * Where `n` tokens sit round an oval `rx` columns by `ry` rows from its middle, clockwise from the top, spaced
+ * evenly by the distance round it as the eye sees it (a row is about two columns tall). The oval is a little
+ * square at the shoulders, so the tokens at its top and foot have room side by side. Each place is a middle.
+ */
+export function ringPlaces(n: number, rx: number, ry: number): { x: number; y: number }[] {
+	const STEPS = 1440;
+	const swell = (v: number) => Math.sign(v) * Math.abs(v) ** 0.55;
+	const at = (k: number) => { const a = (2 * Math.PI * k) / STEPS; return { x: rx * swell(Math.sin(a)), y: -ry * swell(Math.cos(a)) }; };
+	const along = [0];
+	for (let k = 1; k <= STEPS; k++) { const p = at(k - 1), q = at(k); along.push(along[k - 1] + Math.hypot(q.x - p.x, 2 * (q.y - p.y))); }
+	return Array.from({ length: n }, (_, i) => {
+		const want = (along[STEPS] * i) / n;
+		let k = 0;
+		while (k < STEPS && along[k] < want - 1e-6) k++;
+		return at(k);
+	});
+}
+
+/**
+ * The grimoire's circle for `n` players on a page `width` columns wide and a screen `rows` tall: how big each
+ * token is, how tall the whole, and each token's top left corner. As tall as the screen can spare above what the
+ * Storyteller does next, but never so short that a full table's tokens meet.
+ */
+export function bigRing(n: number, width: number, rows: number) {
+	const [tw, more] = n <= 10 ? [13, 0] : n === 11 ? [13, 1] : n === 12 ? [13, 2] : n === 13 ? [13, 3] : n === 14 ? [12, 0] : [11, 0], th = 4;
+	const ry = Math.max(8, Math.ceil(n * 0.95) + more, Math.min(15, Math.floor((rows - 34) / 2), 5 + n));
+	const rx = Math.floor((width - tw) / 2), h = 2 * ry + th + 1;
+	const places = ringPlaces(n, rx, ry).map((p) => ({ x: Math.max(0, Math.min(width - tw, Math.round(width / 2 + p.x - tw / 2))), y: Math.round(ry + p.y) }));
+	return { tw, th, rx, ry, h, places };
+}
+
 /**
  * The miniature at the head of a player's page, if the character's portrait has been drawn: a pointed
  * arch edged in gold, its ground a diaper of the side's colours (blue for the good, red for the evil,
@@ -1007,37 +1042,22 @@ export function wordBox(word: string, act: () => void, w = 24, h = 11): Row {
 }
 
 /**
- * A hand-inked arrow, pointing up, as pixels (1 = wet ink, 2 = dry, thin ink): a pen stroke for the
- * shaft that wavers a little and thins towards the tail, two barbs drawn as quick tapering strokes,
- * and a small blot where the pen first touched. The wobble comes from a fixed hash, so it never shimmers.
+ * A fletched arrow pointing up, fifteen pixels by eighteen, the same on both sides: a broad head and its two
+ * fletchings in the colour of the answer (L lit, S shaded), gilt along its spine and edges (P, G, D).
  */
-function inkedArrow(): number[][] {
-	const W = 15, H = 18, px: number[][] = Array.from({ length: H }, () => Array(W).fill(0));
-	const wob = (k: number) => (cellHash(k, 7) % 100) / 100 - 0.5;
-	// A stroke from (x0,y0) to (x1,y1), its half-width running from r0 to r1; edges are ragged, the thin end dry.
-	const stroke = (x0: number, y0: number, x1: number, y1: number, r0: number, r1: number, seed: number) => {
-		const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2);
-		for (let s = 0; s <= n; s++) {
-			const t = s / n, r = r0 + (r1 - r0) * t + wob(seed + s) * 0.5;
-			const cx = x0 + (x1 - x0) * t + wob(seed * 3 + s) * 0.9, cy = y0 + (y1 - y0) * t;
-			for (let y = Math.floor(cy - r - 1); y <= Math.ceil(cy + r + 1); y++) for (let x = Math.floor(cx - r - 1); x <= Math.ceil(cx + r + 1); x++) {
-				if (x < 0 || y < 0 || x >= W || y >= H || Math.hypot(x - cx, y - cy) > r + 0.35) continue;
-				const v = r < 0.8 && cellHash(x + seed, y) % 3 === 0 ? 2 : 1;
-				if (px[y][x] === 0 || v === 1) px[y][x] = v;
-			}
-		}
-	};
-	stroke(7, 3, 7.6, 16.5, 1.3, 0.35, 11);   // the shaft: heavy at the head, a hair at the tail
-	stroke(7, 1.5, 2.2, 7, 1.1, 0.3, 23);   // the left barb
-	stroke(7, 1.5, 11.8, 6.6, 1.2, 0.3, 37); // the right barb, a touch shorter and heavier
-	stroke(7, 1.4, 7, 1.8, 1.7, 1.5, 41);   // the blot at the point
-	stroke(6.6, 16, 9.2, 17, 0.5, 0.4, 53); // a flick of the pen at the tail
-	return px;
-}
+const ARROW = [
+	'.......P.......', '......PGD......', '.....PLGSD.....', '....PLLGSSD....', '...PLLLGSSSD...', '..PLLLLGSSSSD..', '.PLLLLLGSSSSSD.', 'PLLLLLLGSSSSSSD', 'PDD..PGGGD..PDD',
+	'......LGS......', '......LGS......', '......LGS......', '......LGS......', '.....PLGSD.....', '....PLLGSSD....', '...PLLPGDSSD...', '...LL.LGS.SS...', '...D..PGD..D...'
+];
+const GILT: Record<string, [number, number, number]> = { P: [236, 214, 150], G: [214, 172, 74], D: [150, 112, 44] };
+const ARROW_TONES: Record<'up' | 'down', Record<string, [number, number, number]>> = {
+	up: { ...GILT, L: [186, 58, 42], S: [126, 30, 26] },
+	down: { ...GILT, L: [70, 104, 160], S: [40, 62, 108] }
+};
 
 /**
  * An answer tapped from across the table (the vote's hand up, hand down), in a square box: a double
- * rule of red set with gold lozenges, an arrow hand-inked in the page's ink pointing up or down, and
+ * rule with a gold lozenge at each corner, a fletched arrow pointing up (vermilion) or down (azure), and
  * under it what it means.
  */
 export function arrowBox(dir: 'up' | 'down', label: string, act: () => void, w = 24, h = 12): Row {
@@ -1046,14 +1066,10 @@ export function arrowBox(dir: 'up' | 'down', label: string, act: () => void, w =
 		const at = (x: number, y: number, ch: string, fg: number) => { const cl = c.g.get(x, y); c.g.set(x, y, ch, fg, cl ? cl.bg : 0); };
 		for (let i = 1; i < w - 1; i++) { at(x0 + i, y0, '═', 8); at(x0 + i, y0 + h - 1, '═', 8); }
 		for (let j = 1; j < h - 1; j++) { at(x0, y0 + j, '║', 8); at(x0 + w - 1, y0 + j, '║', 8); }
-		for (const [x, y] of [[x0, y0], [x0 + w - 1, y0], [x0, y0 + h - 1], [x0 + w - 1, y0 + h - 1], [x0 + (w >> 1), y0], [x0 + (w >> 1), y0 + h - 1], [x0, y0 + (h >> 1)], [x0 + w - 1, y0 + (h >> 1)]]) at(x, y, '♦', 6);
-		for (const [x, y] of [[x0 + 2, y0 + 1], [x0 + w - 3, y0 + 1], [x0 + 2, y0 + h - 2], [x0 + w - 3, y0 + h - 2]]) at(x, y, '·', 6);
-		// The arrow: hand-inked in the page's own ink (dry strokes in the dimmer ink), no gilding.
-		const art = inkedArrow();
-		if (dir === 'down') art.reverse();
-		const aw = art[0].length;
-		const wet = c.ink('plain'), dry = c.ink('dim');
-		const px: number[][] = art.map((r) => r.map((p) => (p === 1 ? wet : p === 2 ? dry : -1)));
+		for (const [x, y] of [[x0, y0], [x0 + w - 1, y0], [x0, y0 + h - 1], [x0 + w - 1, y0 + h - 1]]) at(x, y, '♦', 6);
+		const art = dir === 'down' ? [...ARROW].reverse() : ARROW;
+		const aw = art[0].length, tone = ARROW_TONES[dir];
+		const px: number[][] = art.map((r) => [...r].map((ch) => (ch in tone ? quant(tone[ch]) : -1)));
 		const ay = y0 + 1 + Math.max(0, Math.floor((h - 3 - px.length / 2) / 2));
 		stampPixels(c.g, c.x + Math.floor((c.w - aw) / 2), ay, px);
 		c.g.text(c.x + Math.floor((c.w - label.length) / 2), ay + px.length / 2, label, 8);
