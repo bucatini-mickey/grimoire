@@ -10,6 +10,7 @@
  * Nothing here knows about the game.
  */
 
+import { EMBLEM_INKS } from './emblem.ts';
 import { bookKey, themeOfKey } from './theme.ts';
 import type { Theme } from './theme.ts';
 import { SIGHT } from '../town/map.ts';
@@ -500,12 +501,12 @@ const ART_AT = new Map(ART_HEX.map((h, i) => [h, INKS + i]));
  * The tones of a leaf's skin, each so far from the page's own ink by day and by candlelight: close enough
  * to one another to read as one sheet, mottled. They follow the pictures' colours in a book's palette.
  */
-const PAPER: Record<'light' | 'pale' | 'base' | 'soft' | 'shade' | 'warm' | 'deep' | 'fox' | 'edge' | 'worn' | 'glow' | 'halo', [number[], number[]]> = {
+const PAPER: Record<'light' | 'pale' | 'base' | 'soft' | 'shade' | 'warm' | 'deep' | 'fox' | 'edge' | 'worn' | 'glow' | 'rim', [number[], number[]]> = {
 	light: [[4, 4, 4], [4, 3, 2]], pale: [[2, 2, 2], [2, 2, 1]], base: [[0, 0, 0], [0, 0, 0]], soft: [[-2, -3, -4], [-2, -1, -1]],
 	shade: [[-4, -6, -8], [-3, -3, -2]], warm: [[0, -3, -8], [3, 1, -1]], deep: [[-4, -9, -17], [6, 2, 0]],
 	fox: [[-24, -36, -48], [15, 8, 2]], edge: [[-15, -22, -31], [-8, -7, -6]], worn: [[-28, -37, -50], [-13, -12, -10]],
-	// (by candlelight only: the light that lies round a painted figure, so its dark lines show against it)
-	glow: [[0, 0, 0], [78, 66, 46]], halo: [[0, 0, 0], [34, 29, 20]]
+	// (by candlelight only: the faintest light round a painted figure, and the tone its darkest edge is drawn in)
+	glow: [[0, 0, 0], [9, 7, 5]], rim: [[0, 0, 0], [46, 38, 28]]
 };
 type Tint = keyof typeof PAPER;
 const PAPER_AT = INKS + ART_HEX.length;
@@ -1951,25 +1952,52 @@ export function menuRow(label: string, act: () => void): Row {
  * its name, a line or two on what it is, and a pointer. `on` marks the one chosen; `danger` one to think
  * twice about.
  */
-export function entryRow(glyph: string, label: string, sub: string, act: () => void, style?: 'on' | 'primary' | 'danger'): Row {
+export function entryRow(icon: string | string[], label: string, sub: string, act: () => void, style?: 'on' | 'primary' | 'danger'): Row {
 	// (with words under the name, a line more: both lie across the middle of the plate)
-	const h = sub ? 4 : 3;
+	const badge = typeof icon === 'string' ? null : icon;
+	const h = sub || badge ? 4 : 3;
 	return blockRow(h, (c) => {
 		const g = c.g, [fg, bg] = buttonInks(style ?? 'normal');
-		for (let i = 0; i < 5; i++) {
-			g.set(c.x + i, c.y, '▄', bg, g.get(c.x + i, c.y)?.bg ?? 0);
-			for (let j = 1; j < h - 1; j++) g.set(c.x + i, c.y + j, ' ', fg, bg);
-			g.set(c.x + i, c.y + h - 1, '▀', bg, g.get(c.x + i, c.y + h - 1)?.bg ?? 0);
+		const left = badge ? badge[0].length + 2 : 7;
+		if (badge) {
+			// (half a line down, so one badge never touches the next)
+			stampPixels(g, c.x, c.y, [Array(badge[0].length).fill(-1), ...emblemPixels(badge)]);
+		} else {
+			for (let i = 0; i < 5; i++) {
+				g.set(c.x + i, c.y, '▄', bg, g.get(c.x + i, c.y)?.bg ?? 0);
+				for (let j = 1; j < h - 1; j++) g.set(c.x + i, c.y + j, ' ', fg, bg);
+				g.set(c.x + i, c.y + h - 1, '▀', bg, g.get(c.x + i, c.y + h - 1)?.bg ?? 0);
+			}
+			g.set(c.x + 2, c.y + 1, icon as string, fg, bg);
+			g.bold(c.x + 2, c.y + 1);
 		}
-		g.set(c.x + 2, c.y + 1, glyph, fg, bg);
-		g.bold(c.x + 2, c.y + 1);
-		const room = c.w - 9, cut = (t: string) => [...t].slice(0, room).join('');
+		const room = c.w - left - 2, cut = (t: string) => [...t].slice(0, room).join('');
 		const name = cut(label);
-		g.text(c.x + 7, c.y + 1, name, c.ink(style === 'on' ? 'gold' : style === 'danger' ? 'rubric' : 'plain'));
-		for (let i = 0; i < [...name].length; i++) g.bold(c.x + 7 + i, c.y + 1);
-		if (sub) wrap(sub, room).slice(0, 2).forEach((l, k) => g.text(c.x + 7, c.y + 2 + k, cut(l), c.ink('dim')));
+		g.text(c.x + left, c.y + 1, name, c.ink(style === 'on' ? 'gold' : style === 'danger' ? 'rubric' : 'plain'));
+		for (let i = 0; i < [...name].length; i++) g.bold(c.x + left + i, c.y + 1);
+		if (sub) wrap(sub, room).slice(0, 2).forEach((l, k) => g.text(c.x + left, c.y + 2 + k, cut(l), c.ink('dim')));
 		g.text(c.x + c.w - 1, c.y + 1, '►', c.ink('rubric'));
 		c.hit({ x: c.x, y: c.y, w: c.w, h }, act);
+	});
+}
+
+/** A badge's pixels in the page's inks. */
+const emblemPixels = (rows: string[]): number[][] => rows.map((r) => [...r].map((ch) => quant(EMBLEM_INKS[ch] ?? [0, 0, 0])));
+
+/** A script's logo: its badge drawn large, and its name beside it in letters twice the size where they will go. */
+export function scriptLogo(art: string[], name: string): Row {
+	const w = art[0].length, h = art.length / 2;
+	return blockRow(h + 1, (c) => {
+		stampPixels(c.g, c.x, c.y, emblemPixels(art));
+		const x = c.x + w + 2, room = c.x + c.w - x, half = Math.floor(room / 2);
+		const big = wrap(name, half);
+		const fits = big.length * 2 <= h && !name.split(' ').some((word) => [...word].length > half);
+		const lines = fits ? big : wrap(name, room).slice(0, h);
+		const top = c.y + Math.floor((h - lines.length * (fits ? 2 : 1)) / 2);
+		lines.forEach((l, k) => [...l].slice(0, fits ? half : room).forEach((ch, i) => {
+			if (fits) c.g.big(x + i * 2, top + k * 2, ch, c.ink('gold'));
+			else { c.g.set(x + i, top + k, ch, c.ink('gold')); c.g.bold(x + i, top + k); }
+		}));
 	});
 }
 
@@ -2060,6 +2088,9 @@ function cover(g: Grid) {
 /** A page of the opened book: vellum, a fine grain, and nothing else behind the words. */
 declare const __MARGINS__: Record<string, { w: number; h: number; px: (string | null)[][] }> | undefined;
 declare const __MARGIN_THEMES__: Record<string, string[]> | undefined;
+
+/** How light a colour (#rrggbb) is, 0-255. */
+const darkness = (hex: string) => [0.299, 0.587, 0.114].reduce((k, f, i) => k + f * parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16), 0);
 
 /** A smooth value noise, 0-1, for the vellum's mottling. */
 function vnoise(x: number, y: number, seed: number): number {
@@ -2270,20 +2301,19 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 				const lit = paletteKey().endsWith('-night');
 				for (const m of pick) {
 					const top = foot - 2 - m.h;
-					// By candlelight the light lies round the figure, so its colours and dark lines stand out of the
-					// page: a rim of it a pixel wide, and a second, fainter, to fade into the dark.
-					if (lit) for (let j = -2; j <= m.h + 1; j++) for (let i = -2; i <= m.w + 1; i++) {
-						if (m.px[j]?.[i]) continue;
-						const near = (d: number) => { for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) if (Math.abs(dx) + Math.abs(dy) <= d && m.px[j + dy]?.[i + dx]) return true; return false; };
-						const ring = near(1) ? 'glow' : near(2) ? 'halo' : null;
-						if (ring) paint(x + (leaf.mirror ? m.w - 1 - i : i), top + j, paperAt(ring));
+					// By candlelight the faintest light lies round the figure, a pixel wide: enough to part it from the page.
+					if (lit) for (let j = -1; j <= m.h; j++) for (let i = -1; i <= m.w; i++) {
+						if (m.px[j]?.[i] || ![[0, 1], [1, 0], [0, -1], [-1, 0]].some(([dx, dy]) => m.px[j + dy]?.[i + dx])) continue;
+						paint(x + (leaf.mirror ? m.w - 1 - i : i), top + j, paperAt('glow'));
 					}
 					// By candlelight the black ink lines would sink into the dark page: they are drawn in a lighter brown.
 					// In its own colours, as the page paints them (paintedOn).
 					m.px.forEach((row, j) => row.forEach((c, i) => {
 						if (!c) return;
 						const xx = x + (leaf.mirror ? m.w - 1 - i : i), yy = top + j;
-						if (xx >= 0 && yy >= 0 && xx < W && yy < H) px[(leaf.mirror ? leaf.x + W - 1 - xx : leaf.x + xx) + yy * GW] = artInk(c);
+						// (and where its outline is near black, by candlelight, that edge is drawn in a warm brown)
+						const edge = lit && darkness(c) < 60 && [[0, 1], [1, 0], [0, -1], [-1, 0]].some(([dx, dy]) => !m.px[j + dy]?.[i + dx]);
+						if (xx >= 0 && yy >= 0 && xx < W && yy < H) px[(leaf.mirror ? leaf.x + W - 1 - xx : leaf.x + xx) + yy * GW] = edge ? paperAt('rim') : artInk(c);
 					}));
 					x += m.w + 4;
 				}

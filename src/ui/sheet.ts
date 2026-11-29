@@ -8,7 +8,8 @@
 import type { CharacterDef, Script } from '../core/types.ts';
 import { MAX_PLAYERS, MIN_PLAYERS, baseComposition } from '../core/script.ts';
 import { setupModifiers } from '../core/share.ts';
-import { TIPS } from '../core/codex.ts';
+import { HINTS_SOBER, TIPS } from '../core/codex.ts';
+import { EMBLEM_INKS, scriptLogoArt } from './emblem.ts';
 
 /** A portrait as drawn: rows of colours, null where nothing is. */
 export type Pixels = (string | null)[][];
@@ -48,7 +49,7 @@ function card(c: CharacterDef, px: Pixels | null): string {
 ${picture(c, px)}
 <div class="what"><h3>${esc(c.name)}</h3><p>${esc(c.ability)}</p>
 <div class="acts">${tips.length ? '<button type="button" class="hint-tap" aria-expanded="false">Hint</button>' : ''}<button type="button" class="mark" data-mark="">Mark</button></div>
-${tips.length ? `<ul class="hint">${tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</div>
+${tips.length ? `<div class="hint"><strong>If sober and healthy:</strong><ul>${tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}</div>
 </article>`;
 }
 
@@ -56,6 +57,12 @@ ${tips.length ? `<ul class="hint">${tips.map((t) => `<li>${esc(t)}</li>`).join('
 function nightList(chars: CharacterDef[], when: 'firstNight' | 'otherNight'): string {
 	const woken = chars.filter((c) => c[when] !== null && c[when] !== undefined).sort((a, b) => a[when]! - b[when]!);
 	return woken.length ? `<ol>${woken.map((c) => `<li class="${c.team === 'minion' || c.team === 'demon' ? 'evil' : 'good'}">${esc(c.name)}</li>`).join('')}</ol>` : '<p>Nobody wakes by their own ability.</p>';
+}
+
+/** The script's badge as a picture. */
+function badge(id: string): string {
+	const hex = (c: number[]) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+	return picture({ name: '' } as CharacterDef, scriptLogoArt(id).map((r) => [...r].map((ch) => hex(EMBLEM_INKS[ch])))).replace('class="pic"', 'class="badge"');
 }
 
 export function sheetHtml(script: Script, portrait: (id: string) => Pixels | null): string {
@@ -83,7 +90,8 @@ export function sheetHtml(script: Script, portrait: (id: string) => Pixels | nul
 body{margin:0;background:var(--page);color:var(--ink);font:16px/1.45 "Cascadia Mono",Consolas,"DejaVu Sans Mono",Menlo,monospace}
 main{max-width:58rem;margin:0 auto;padding:0 16px 96px}
 header{text-align:center;padding:24px 0 12px}
-h1{margin:0;background:#84201c;color:#f6e2b4;border-top:4px double var(--rule);border-bottom:4px double var(--rule);padding:14px 8px;font-size:1.5rem}
+.badge{flex:none;width:60px;height:42px;image-rendering:pixelated}
+h1{display:flex;align-items:center;justify-content:center;gap:14px;margin:0;background:#84201c;color:#f6e2b4;border-top:4px double var(--rule);border-bottom:4px double var(--rule);padding:14px 8px;font-size:1.5rem}
 h2{color:var(--red);font-size:1.1rem;border-bottom:2px solid var(--rule);padding-bottom:4px;margin:28px 0 12px}
 nav{position:sticky;top:0;background:var(--page);padding:10px 0;border-bottom:2px solid var(--rule);display:flex;flex-wrap:wrap;gap:8px;z-index:2}
 button,input{font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--rule);border-radius:0;padding:8px 12px;min-height:44px}
@@ -103,7 +111,10 @@ h3{margin:0 0 4px;font-size:1rem;color:var(--blue)}
 .what p{margin:0 0 8px}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
 .acts button{font-size:.85rem;min-height:36px;padding:4px 10px}
-.hint{display:none;margin:8px 0 0;padding-left:18px;color:var(--dim)}
+.hint{display:none;margin:8px 0 0;color:var(--dim)}
+.hint strong{color:var(--gold)}
+.hint ul{margin:4px 0 0;padding-left:18px}
+.sober{margin:16px 0 0;padding:10px 12px;border:2px dashed var(--rule);font-size:.9rem}
 .card.open .hint,body.hints .hint{display:block}
 .card[data-mark="claimed"]{border-color:var(--blue);border-width:4px}
 .card[data-mark="suspect"]{border-color:var(--red);border-width:4px}
@@ -121,7 +132,7 @@ footer{color:var(--dim);font-size:.8rem;margin-top:32px;text-align:center}
 </head>
 <body>
 <main>
-<header><h1>${esc(script.name)}</h1></header>
+<header><h1>${badge(script.id)}<span>${esc(script.name)}</span></h1></header>
 <nav>
 <button type="button" data-view="who" aria-pressed="true">Characters</button>
 <button type="button" data-view="night" aria-pressed="false">Night order</button>
@@ -131,6 +142,7 @@ footer{color:var(--dim);font-size:.8rem;margin-top:32px;text-align:center}
 </nav>
 <button type="button" id="close" class="close" hidden>Close</button>
 <div class="view on" id="who">
+<p class="sober"><strong>About the hints.</strong> ${esc(HINTS_SOBER)}</p>
 ${teams}
 <p id="none" hidden>No character matches.</p>
 </div>

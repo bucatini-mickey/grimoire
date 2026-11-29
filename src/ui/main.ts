@@ -17,8 +17,8 @@
  */
 import * as G from '../core/index.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
-import { leafBreak, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
-import { CREDITS, HOW_TO_PLAY, INTERACTIONS, TIPS } from '../core/codex.ts';
+import { leafBreak, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
+import { CREDITS, HINTS_SOBER, HOW_TO_PLAY, INTERACTIONS, TIPS } from '../core/codex.ts';
 import type { CodexPage } from '../core/codex.ts';
 import { THEMES, bookKey, themeOf } from './theme.ts';
 import type { Theme } from './theme.ts';
@@ -47,6 +47,7 @@ import { AMNESIAC_IDEAS, savantPair, savantStatements } from './helpers.ts';
 import type { Extra, StActions, VillageHost } from '../town/village.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, nextPage, note, revealRows, wakeRows } from './wakepages.ts';
 import { recallRows, startRecall } from './recallflow.ts';
+import { SECTION_EMBLEMS, scriptEmblem, scriptLogoArt } from './emblem.ts';
 import { openSheet, scriptOfLink, sheetFileName, sheetHtml, sheetLink } from './sheet.ts';
 import type { Recall } from './recallflow.ts';
 import type { Page } from './wakepages.ts';
@@ -897,7 +898,7 @@ function codexRows(home: () => void): Row[] {
 		if (wide) rows.push(footButtons(back), leafBreak(), blank());
 		rows.push(rubric('Ability'), ...prose(c.ability), endPanel());
 		const tips = TIPS[c.id];
-		if (tips?.length) { rows.push(blank(), rubric('First thoughts')); for (const t of tips) rows.push(...prose(t, 'dim'), blank()); rows.push(endPanel()); }
+		if (tips?.length) { rows.push(blank(), rubric('Hints, if sober and healthy')); for (const t of tips) rows.push(...prose(t, 'dim'), blank()); rows.push(...prose(HINTS_SOBER, 'gold'), endPanel()); }
 		rows.push(blank(), wide ? footButtons(undefined, on) : footButtons(back, on));
 		return rows;
 	}
@@ -1142,9 +1143,9 @@ const seeScripts = (v: ScriptView) => () => { ui.scriptView = v; ui.scriptDetail
 
 /** A script in a list: tapped to open its own page. */
 function scriptRow(l: Listed): Row {
-	const meta = [l.size === 'teensy' ? 'Teensyville' : 'Full', LEVEL[l.level ?? ''], `${l.ids.length} characters`, l.author && l.author !== 'you' ? 'by ' + l.author : ''].filter(Boolean).join(' \u00b7 ');
+	const meta = [l.size === 'teensy' ? 'Teensyville' : 'Full', LEVEL[l.level ?? ''], `${l.ids.length} characters`, l.author && l.author !== 'you' && l.kind !== 'edition' && l.kind !== 'official' ? 'by ' + l.author : ''].filter(Boolean).join(' \u00b7 ');
 	const on = isChosen(l);
-	return entryRow(on ? '\u221a' : l.mine ? '\u2663' : '\u2666', l.name, meta, () => { ui.scriptDetail = l.id; render(); }, on ? 'on' : undefined);
+	return entryRow(scriptEmblem(l.id), on ? '\u221a ' + l.name : l.name, meta, () => { ui.scriptDetail = l.id; render(); }, on ? 'on' : undefined);
 }
 
 /** The chosen script, in short (the lobby shows this). */
@@ -1169,7 +1170,7 @@ const shareScript = (id: string) => () => { ui.lookAt = id; ui.sharing = true; u
 function scriptDetail(l: Listed): Row[] {
 	const e = l.entry;
 	const close = () => { ui.scriptDetail = ''; ui.confirmDelete = ''; render(); };
-	const rows: Row[] = [...keptHead(l.name, VIEW[ui.scriptView].name, close)];
+	const rows: Row[] = [{ ...navRow(VIEW[ui.scriptView].name, close), cls: 'keep' }, scriptLogo(scriptLogoArt(l.id), l.name)];
 	const meta = [l.author && l.author !== 'you' ? 'by ' + l.author : l.mine ? 'your own' : '', l.size === 'teensy' ? 'Teensyville (5-6 players)' : 'Full', LEVEL[l.level ?? '']].filter(Boolean).join(' \u00b7 ');
 	rows.push(...prose(meta, 'dim'), ...prose(`${l.ids.length} characters: ${teamCounts(l.ids)}.`, 'dim'), blank(), ...prose(l.about));
 	const named = (list: string | undefined, of: { id: string; name: string }[]) => (list ?? '').split(' ').filter(Boolean).map((id) => of.find((x) => x.id === id)?.name ?? id).join(', ');
@@ -1211,20 +1212,20 @@ function scriptPage(next: () => void = () => { ui.setup = 'players'; render(); }
 	if (!view) {
 		const sc = chosenScript();
 		const ids = sc?.characters.map((c) => c.id) ?? [];
-		const rows: Row[] = [...keptHead('The script', home[0], home[1])];
-		rows.push(row(txt(sc?.name ?? 'No characters yet', 'gold', 'heading')));
+		const rows: Row[] = [{ ...navRow(home[0], home[1]), cls: 'keep' }, mainRubric('The script')];
+		rows.push(scriptLogo(scriptLogoArt(sc?.id ?? ''), sc?.name ?? 'No characters yet'));
 		if (sc) rows.push(...prose(`${ids.length} characters: ${teamCounts(ids)}.`, 'dim'));
 		rows.push(buttonBlock(sc ? [
 			btn('Characters', lookAtScript(sc.id), { style: 'quiet' }),
 			btn('Share', shareScript(sc.id), { style: 'quiet' }),
 			btn(ui.scriptId === 'custom' ? 'Edit' : 'Copy and edit', () => editScript(ids, sc.name, ui.scriptId === 'custom'), { style: 'quiet' })
 		] : [btn('Edit the custom script', () => { ui.customOpen = true; render(); })]));
-		rows.push(rubric('Choose another'),
-			entryRow('\u2666', 'Official', 'The editions, Teensyville, featured', seeScripts('official')),
-			entryRow('\u263a', 'Popular', 'The community\u2019s favourites', seeScripts('popular')),
-			entryRow('\u2663', `My scripts (${myScripts().length})`, 'Your own: make, change, delete', seeScripts('mine')),
-			entryRow('?', 'At random', 'Let the book choose', seeScripts('random')),
-			entryRow('\u2192', 'Search', 'By name, maker or character', seeScripts('search')),
+		rows.push(row(txt('Choose another', 'dim')),
+			entryRow(SECTION_EMBLEMS.official, 'Official', 'The editions, Teensyville, featured', seeScripts('official')),
+			entryRow(SECTION_EMBLEMS.popular, 'Popular', 'The community\u2019s favourites', seeScripts('popular')),
+			entryRow(SECTION_EMBLEMS.mine, `My scripts (${myScripts().length})`, 'Your own: make, change, delete', seeScripts('mine')),
+			entryRow(SECTION_EMBLEMS.random, 'At random', 'Let the book choose', seeScripts('random')),
+			entryRow(SECTION_EMBLEMS.search, 'Search', 'By name, maker or character', seeScripts('search')),
 			endPanel(), onward(nextLabel, next, !sc));
 		return rows;
 	}
@@ -1234,9 +1235,9 @@ function scriptPage(next: () => void = () => { ui.setup = 'players'; render(); }
 	const listed = (list: Listed[], none: string) => rows.push(...(list.length ? list.map(scriptRow) : prose(none, 'dim')));
 	if (view === 'official') {
 		rows.push(
-			entryRow('I', 'The three editions', 'The game as boxed: start with Trouble Brewing', seeScripts('editions'), official('edition').some(isChosen) ? 'on' : undefined),
-			entryRow('\u2666', `Teensyville (${official('official', 'teensy').length})`, 'Small scripts for five or six players', seeScripts('teensy')),
-			entryRow('\u263c', `Carousel and featured (${official('official', 'full').length})`, 'Full scripts showing off newer characters', seeScripts('featured')));
+			entryRow(SECTION_EMBLEMS.editions, 'The three editions', 'The game as boxed: start with Trouble Brewing', seeScripts('editions'), official('edition').some(isChosen) ? 'on' : undefined),
+			entryRow(SECTION_EMBLEMS.teensy, `Teensyville (${official('official', 'teensy').length})`, 'Small scripts for five or six players', seeScripts('teensy')),
+			entryRow(SECTION_EMBLEMS.featured, `Featured (${official('official', 'full').length})`, 'Full scripts showing off newer characters', seeScripts('featured')));
 	} else if (view === 'editions') listed(official('edition'), 'None.');
 	else if (view === 'teensy') listed(official('official', 'teensy'), 'None.');
 	else if (view === 'featured') listed(official('official', 'full'), 'None.');
@@ -1269,7 +1270,7 @@ function scriptPage(next: () => void = () => { ui.setup = 'players'; render(); }
 			ui.scriptDetail = from[Math.floor(Math.random() * from.length)].id;
 			render();
 		}, { style: 'primary', width: INNER, disabled: !pool.length })]));
-		rows.push(rubric('Or new characters'), ...prose('Dealt from every character the book knows. It may be wild; change it after.', 'dim'),
+		rows.push(blank(), row(txt('Or new characters', 'dim')), ...prose('Dealt from every character the book knows. It may be wild; change it after.', 'dim'),
 			buttonBlock([btn('Random full script', () => randomCustom(false)), btn('Random Teensyville', () => randomCustom(true))]));
 	}
 	rows.push(endPanel(), footButtons(backWay(up)));
@@ -1723,7 +1724,7 @@ function sharePage(): Row[] {
 	}, 'primary'));
 	rows.push(entryRow('\u263c', 'Look at the sheet', 'As your players will see it', () => openSheet(html())));
 	rows.push(entryRow('\u25a0', 'Save as a web page', 'One file to send or print', () => download(sheetFileName(sc), html(), 'text/html')));
-	rows.push(rubric('For other tools'), ...prose('The team counts and the script in the official JSON.', 'dim'),
+	rows.push(blank(), row(txt('For other tools', 'dim')), ...prose('The team counts and the script in the official JSON.', 'dim'),
 		buttonBlock([
 			btn(ui.shareCopied ? 'Copied' : 'Copy as text', () => { void navigator.clipboard?.writeText(text).then(() => said('shareCopied')); }, { style: 'quiet' }),
 			btn('Download text', () => download(G.summaryFileName(sc), text, 'text/plain'), { style: 'quiet' })

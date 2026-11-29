@@ -327,7 +327,8 @@ test('only what is built from the script reaches the clipboard or a file from th
 	assert.equal([...code.matchAll(/new Blob\(/g)].length, 1, 'the only files the app makes are those two');
 	// The sheet is made of the script and the codex alone.
 	const sheet = src('src/ui/sheet.ts');
-	assert.deepEqual([...sheet.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../core/codex.ts', '../core/script.ts', '../core/share.ts', '../core/types.ts']);
+	assert.deepEqual([...sheet.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../core/codex.ts', '../core/script.ts', '../core/share.ts', '../core/types.ts', './emblem.ts']);
+	assert.ok(!/^import /m.test(src('src/ui/emblem.ts')), 'the badges are plain data');
 	assert.ok(!/GameState|localStorage\.getItem\('grimoire\.v2/.test(sheet));
 	// share.ts itself imports no state and no net code.
 	const shareTs = src('src/core/share.ts');
