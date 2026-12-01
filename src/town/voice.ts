@@ -9,6 +9,7 @@
  * 'listen' (hear only). Test villagers hum on every phone, made locally.
  */
 import type { MediaConnection, Peer } from 'peerjs';
+import { isVideoCall } from './videocalls.ts';
 
 export type VoiceMode = 'mic' | 'tone' | 'listen';
 
@@ -156,6 +157,8 @@ export async function startVoice(peer: Peer, mode: VoiceMode): Promise<Voice> {
 		call.on('error', () => drop(call.peer));
 	}
 	const onCall = (call: MediaConnection) => {
+		// (a call that carries a camera is videocalls.ts's, not a voice)
+		if (isVideoCall(call)) return;
 		if (sources.get(call.peer)?.call) drop(call.peer);
 		call.answer(local);
 		wire(call);

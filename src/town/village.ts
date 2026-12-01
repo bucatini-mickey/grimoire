@@ -42,6 +42,8 @@ import { GRADES, Inks, fitPalette, hex, kelvin, lit, litInFog, memoryOf, thin } 
 import type { Grade } from './grade.ts';
 import type { Rgb } from './look.ts';
 import { audio, startVoice } from './voice.ts';
+import { startVideoLinks } from './videocalls.ts';
+import type { VideoLinks } from './videocalls.ts';
 import { FACE_H, FACE_SAMPLES, FACE_W, FaceCam, cellOf, faceOver, hideFace, overAt, resample, testFace, toFrame } from './faces.ts';
 
 /**
@@ -52,10 +54,10 @@ const FACES = false;
 /**
  * The camera window (camwin.ts), an experiment: tiles of the people close to you in a small window over
  * the map. Unlike the parked faces above it sends nothing: your own camera (off until you turn it on)
- * shows on your phone only; test villagers get drawn stand-ins; anyone else shows as their letter.
+ * shows on your phone only (and, if you are seen as video, to those who can hear you).
  */
 const CAMS = true;
-import { AVATAR_TILE, barHeight, camLayout, stripFor, CamOverlay, drawCamWindow, nextPlace, pickTiles, PLACE_SHORT, PLACES, resolvePlace, sideWidth } from './camwin.ts';
+import { AVATAR_TILE, barHeight, camLayout, stripFor, CamOverlay, drawCamWindow, nextPlace, paintCamera, paintVideo, pickTiles, PLACE_SHORT, PLACES, resolvePlace, sideWidth } from './camwin.ts';
 import type { Corner, PictureTile, Place, TileView } from './camwin.ts';
 /**
  * The webcam avatar (src/avatar): your camera, on your phone only, read by a face tracker into nine hex
@@ -120,7 +122,7 @@ export interface Person {
 	secret?: boolean;
 	/** The figure they made; none: one of their own by their colour. */
 	look?: Look;
-	/** How everyone sees them while their camera is on (they choose): their drawn face, or letters. */
+	/** How everyone sees them while their camera is on (they choose): their drawn face, letters, or video. */
 	cam?: CamLook;
 	/** Dead in the game: still walks and talks, faded. */
 	dead?: boolean;
@@ -141,9 +143,13 @@ export interface StActions { text: string; buttons: Extra[]; }
 /** A vote in the circle, by seat number round the circle: who is up, where the count is, whose hands are up. */
 export interface VoteDraw { nominee: number; at: number | null; raised: number[]; counted: number[]; }
 
-/** How a player is seen while their camera is on: a face drawn from their numbers, or their letters picture. */
-export type CamLook = 'avatar' | 'letters';
-const isCamLook = (c: unknown): c is CamLook => c === 'avatar' || c === 'letters';
+/**
+ * How a player is seen while their camera is on: a face drawn from their numbers, their letters picture, or
+ * their camera as video (sent only to those within earshot, directly: see videocalls.ts).
+ */
+export type CamLook = 'avatar' | 'letters' | 'video';
+const CAM_LOOKS: CamLook[] = ['avatar', 'letters', 'video'];
+const isCamLook = (c: unknown): c is CamLook => CAM_LOOKS.includes(c as CamLook);
 
 /** Every seat in the game, for the circle (some may have no phone). */
 export interface RingSeat { seat: number; name: string; dead: boolean; }
@@ -281,7 +287,7 @@ const store = {
 S.showFaces = store.get('grimoire.faces') !== 'off';
 S.cams.open = store.get('grimoire.cams') !== 'off';
 S.cams.place = PLACES.find((c) => c === store.get('grimoire.camsPlace')) ?? 'auto';
-S.cams.look = store.get('grimoire.camsLook') === 'letters' ? 'letters' : 'avatar';
+S.cams.look = CAM_LOOKS.find((l) => l === store.get('grimoire.camsLook')) ?? 'avatar';
 S.cams.places = store.get('grimoire.avatarPlaces') === 'earshot' ? 'earshot' : 'talk';
 // Always the Face Landmarker (17 Nov): the test page compares trackers, the village does not.
 S.cams.tracker = 'landmarker';
@@ -1304,6 +1310,7 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	// A strip of its own only when there are faces enough to fill most of it: with just yours (or a few) the
 	// window is a small one in the corner over the map, not a long empty band (Lavender, 16 Nov).
 	const nCams = CAMS && S.cams.open ? camTileCount(p) : 0;
+	camOnOverlay = !!ui;
 	const strip = stripFor(place, nCams, tileSz, u.cols, fullH);
 	const fullSide = strip.side, fullBar = strip.bar;
 	camPlace = strip.corner;
@@ -1835,7 +1842,22 @@ async function faceCamToggle() {
 
 /** This phone's camera for the window: off until the player turns it on; its picture never leaves the phone. */
 const myCam = new FaceCam();
-const camOverlay = new CamOverlay(() => theTerm());
+/** Whether the camera window is on the finer grid over the town (a phone held upright), not the main one. */
+let camOnOverlay = false;
+const camOverlay = new CamOverlay(() => (camOnOverlay ? theOverlay() : theTerm()));
+/** Other players' video, arriving by calls of its own (made once a phone has a connection to call by). */
+let videoLinks: VideoLinks | null = null, videoPeer: Peer | null = null;
+function videoLinksFor(): VideoLinks | null {
+	const peer = S.hostWire?.peer ?? S.playerWire?.peer ?? null;
+	if (!peer) return null;
+	if (videoLinks && videoPeer !== peer) { videoLinks.stop(); videoLinks = null; }
+	if (!videoLinks) {
+		videoPeer = peer;
+		// (only someone this phone can hear is taken: a call from out of earshot is turned away)
+		videoLinks = startVideoLinks(peer, (id) => { const p = me(), q = S.people.get(id); return !!p && !!q && loudness(lvl(p), p, q, S.phase) > 0; });
+	}
+	return videoLinks;
+}
 /** Whether the window last drew live tiles in letters (the map then redraws often enough to move them). */
 let camLetters = false;
 /** A stand-in's look, the same for a person every time. */
@@ -2062,7 +2084,10 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 	if (!S.cams.open) return;
 	// Only those whose numbers or picture the host passed on (it applies the distance, place and night rules).
 	const faces = facesSeen(p);
-	const others = [...S.people.values()].filter((q) => q.id !== S.me && (S.rigs.has(q.id) || faces.has(q.id)))
+	const video = videoLinks;
+	// (their video counts only while they are still seen as video: they may have chosen another look since)
+	const filming = (q: Person) => q.cam === 'video' && !!video?.picture(q.id);
+	const others = [...S.people.values()].filter((q) => q.id !== S.me && (S.rigs.has(q.id) || faces.has(q.id) || filming(q)))
 		.map((q) => ({ id: q.id, name: q.st ? 'Storyteller' : q.name, loud: Math.max(0.01, loudness(lvl(p), p, q, S.phase)) }));
 	const close = others.length;
 	const tile = AVATAR_TILE;
@@ -2079,6 +2104,7 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 	/** How loud each is to you: the window fades the farther ones. */
 	const loudOf = new Map(others.map((q) => [q.id, q.loud]));
 	const { tw, th } = L.tiles[0] ? { tw: L.tiles[0].w, th: L.tiles[0].h } : { tw: tile.tw, th: tile.th };
+	const pictures: PictureTile[] = [];
 	const tiles: TileView[] = pick.ids.map((id, i) => {
 		const q = S.people.get(id)!;
 		const self = id === S.me;
@@ -2092,6 +2118,13 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 		const style = decodeStyle(q.look?.style);
 		const small = (rig: ReturnType<typeof decodeRig>) => drawRig(withVoice(rig ?? NEUTRAL, talking(q)), 5, 2, style);
 		if (self) {
+			if (myCam.on && S.cams.look === 'video') {
+				// Mine: my own camera, mirrored, on this phone (those near get it by a call of its own).
+				const v = myCam.picture;
+				if (!v || !r) return { ...base, kind: 'blank' as const, glyph: '', note: 'starting' };
+				pictures.push({ key: id + ':cam', rect: r, paint: paintCamera(v) });
+				return { ...base, kind: 'video' as const };
+			}
 			if (myCam.on && S.cams.look === 'letters') {
 				// Mine: from the copy the tracker read (so the face lands on the frame it was found in).
 				const still = avatar.tracker ? myCam.lastSnap : null;
@@ -2107,6 +2140,13 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 			const { w, h } = DETAIL_SIZE[fit as Detail];
 			// My mouth opens with my voice too, as everyone else's phone opens it with the voice it hears.
 			return fit ? { ...base, label: myCam.on ? 'You' : 'You (off)', kind: 'avatar' as const, cells: drawRig(withVoice(rig, talking(q)), w, h, style) } : { ...base, kind: 'blank' as const };
+		}
+		if (q.cam === 'video') {
+			// Their camera, live (they chose to be seen so, and send it only to those who can hear them).
+			const v = video?.picture(id);
+			if (!v || !r) return { ...base, kind: 'blank' as const, note: 'connecting' };
+			pictures.push({ key: id + ':video', rect: r, paint: paintVideo(v, fade === undefined ? 1 : fade >= 3 ? 0.7 : 0.45) });
+			return { ...base, kind: 'video' as const };
 		}
 		const got = S.rigs.get(id);
 		const lf = q.cam === 'letters' ? faces.get(id) : undefined;
@@ -2138,6 +2178,7 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 		}
 	});
 	camLetters = !S.cams.folded && tiles.some((t) => t.kind === 'avatar' || t.kind === 'letters');
+	camOverlay.show(S.cams.folded ? [] : pictures);
 }
 
 /** Wall joins by mask (1 up, 2 right, 4 down, 8 left) as CP437 line glyphs. */
@@ -2338,12 +2379,13 @@ function sheetRows(): Row[] {
 		const b = (label: string, a: string, on = false) => btn(label, () => act(a), { style: on ? 'on' : undefined });
 		const avatarMode = S.cams.look === 'avatar';
 		const said = avatarMode ? 'Everyone near sees your drawn face; only numbers about your face are sent.'
+			: S.cams.look === 'video' ? 'Everyone near sees your camera as it is, live: your real picture is sent, directly, to those who can hear you and no one else.'
 			: 'Everyone near sees you in letters, your face hidden behind a drawn one (hidden here, before anything is sent).';
 		const rows: Row[] = [rubric('My camera'), ...prose(said + (avatar.note ? ' (' + avatar.note + ')' : ''), 'dim')];
 		rows.push(buttonBlock([
 			b(myCam.on ? 'Camera: on' : 'Camera: off', 'cams-cam', myCam.on),
-			b(avatarMode ? 'Seen as: face' : 'Seen as: letters', 'cams-look', avatarMode),
-			...(myCam.on ? [b('Resync', 'cams-resync')] : []),
+			b(avatarMode ? 'Seen as: face' : S.cams.look === 'video' ? 'Seen as: video' : 'Seen as: letters', 'cams-look', avatarMode),
+			...(myCam.on && S.cams.look !== 'video' ? [b('Resync', 'cams-resync')] : []),
 		]));
 		rows.push(endPanel(), rubric('Window'));
 		rows.push(buttonBlock([
@@ -2457,11 +2499,25 @@ function voiceOff() {
 	drawChrome();
 }
 
+/** My camera as video, to those in earshot (while I am seen as video), and whose video I am taking; a few times a second. */
+function tellVideo() {
+	const links = videoLinksFor(), p = me();
+	if (!links || !p) return;
+	const near = [...S.people.values()].filter((q) => q.id !== S.me && !q.hum).map((q) => {
+		const loud = loudness(lvl(p), p, q, S.phase);
+		return { id: q.id, loud, cut: S.phase === 'night' && loud <= 0 };
+	});
+	links.update(myCam.on && S.cams.look === 'video' ? myCam.media : null, near);
+	// A picture that has just arrived (or gone) changes the window.
+	S.dirty = true;
+}
+
 // Voices: who is in earshot, a few times a second.
 setInterval(() => {
 	if (!S.town || !me()) return;
 	const hear = hearList();
 	if (S.voice) S.voice.update(hear.map(({ q, loud }) => ({ id: q.id, loud, hum: q.hum, cut: S.phase === 'night' && loud <= 0 })));
+	tellVideo();
 	tellCam();
 	drawChromeIfChanged();
 	if (S.voice) S.dirty = true;
@@ -2550,10 +2606,12 @@ function act(a: string, id = '') {
 		case 'cams-cam': void myCamToggle(); break;
 		case 'cams-resync': resyncFace(); S.sheet = null; drawChrome(); break;
 		case 'cams-look':
-			S.cams.look = S.cams.look === 'avatar' ? 'letters' : 'avatar';
+			S.cams.look = CAM_LOOKS[(CAM_LOOKS.indexOf(S.cams.look) + 1) % CAM_LOOKS.length];
 			store.set('grimoire.camsLook', S.cams.look);
-			if (S.cams.look === 'avatar') stopLetters();
-			if (myCam.on) void avatarOn();
+			// (video needs no face read, and sends no numbers nor letters)
+			if (S.cams.look === 'video') avatarOff();
+			else if (S.cams.look === 'avatar') stopLetters();
+			if (myCam.on && tracked()) void avatarOn();
 			tellCam();
 			S.dirty = true; drawChrome(); break;
 		case 'cams-places':

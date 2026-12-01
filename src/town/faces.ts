@@ -170,6 +170,8 @@ export class FaceCam {
 	private cv: HTMLCanvasElement | null = null;
 
 	get on() { return !!this.stream; }
+	/** The camera's stream, to send as video to those who may see it (null while off). */
+	get media(): MediaStream | null { return this.stream; }
 	/** The camera's live picture, on this phone only (null while off or starting). */
 	get picture(): HTMLVideoElement | null { return this.video && this.video.readyState >= 2 ? this.video : null; }
 

@@ -326,6 +326,16 @@ export const paintCamera = (v: HTMLVideoElement) => (cx: CanvasRenderingContext2
 	cx.restore();
 };
 
+/** Paint another player's live video into a tile: cropped to the tile's shape, not mirrored; fainter with distance (`fade`, 0..1). */
+export const paintVideo = (v: HTMLVideoElement, alpha = 1) => (cx: CanvasRenderingContext2D, w: number, h: number) => {
+	if (!v.videoWidth || !v.videoHeight) return;
+	const c = crop(v.videoWidth, v.videoHeight, w / h);
+	cx.save();
+	cx.globalAlpha = alpha;
+	cx.drawImage(v, c.sx, c.sy, c.sw, c.sh, 0, 0, w, h);
+	cx.restore();
+};
+
 let small: HTMLCanvasElement | null = null;
 /** Paint a stand-in face into a tile: drawn small, in warm greys, and scaled up soft. */
 export const paintStandIn = (k: number, talk: () => boolean) => (cx: CanvasRenderingContext2D, w: number, h: number) => {
