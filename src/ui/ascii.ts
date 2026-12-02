@@ -2117,6 +2117,36 @@ declare const __MARGIN_THEMES__: Record<string, string[]> | undefined;
 /** How light a colour (#rrggbb) is, 0-255. */
 const darkness = (hex: string) => [0.299, 0.587, 0.114].reduce((k, f, i) => k + f * parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16), 0);
 
+type Figure = { w: number; h: number; px: (string | null)[][] };
+const figureMemo = new Map<string, Figure>();
+/**
+ * A margin figure made smaller (to w by h pixels) and, if `flip`, turned to face the other way. Each new pixel is
+ * the commonest colour among those it stands for (a dark outline counting for more, so it is not lost), or clear
+ * if most of them were: so the figure keeps only the colours its artist chose.
+ */
+function reduceFigure(name: string, m: Figure, w: number, h: number, flip: boolean): Figure {
+	const key = `${name}:${w}x${h}:${flip ? 1 : 0}`;
+	const kept = figureMemo.get(key);
+	if (kept) return kept;
+	const px = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x): string | null => {
+		const sx = flip ? w - 1 - x : x;
+		const x0 = Math.floor((sx * m.w) / w), x1 = Math.max(x0 + 1, Math.ceil(((sx + 1) * m.w) / w));
+		const y0 = Math.floor((y * m.h) / h), y1 = Math.max(y0 + 1, Math.ceil(((y + 1) * m.h) / h));
+		const tally = new Map<string, number>();
+		let clear = 0, all = 0;
+		for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) {
+			const c = m.px[j]?.[i];
+			all++;
+			if (!c) clear++; else tally.set(c, (tally.get(c) ?? 0) + (darkness(c) < 60 ? 1.7 : 1));
+		}
+		if (clear * 2 > all || !tally.size) return null;
+		return [...tally.entries()].sort((a, b) => b[1] - a[1])[0][0];
+	}));
+	const out = { w, h, px };
+	figureMemo.set(key, out);
+	return out;
+}
+
 /** A smooth value noise, 0-1, for the vellum's mottling. */
 function vnoise(x: number, y: number, seed: number): number {
 	const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
@@ -2313,16 +2343,32 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 						if (xx >= 0 && yy >= 0 && xx < W && yy < H) px[(leaf.mirror ? leaf.x + W - 1 - xx : leaf.x + xx) + yy * GW] = artInk(hex);
 					}));
 				}
-			} else if (M.length && free >= 14) {
-				// As many as fit across the text's width.
-				const pick: typeof all[number][1][] = [];
+			} else if (M.length && free >= 9) {
+				// Small figures along the foot, three if three stand across the text, each turned its own way (its page's own
+				// choice). A figure's hand-drawn small version (art/margin-<name>-small) is the one most pages use; one without is
+				// made small here. Where a page has room to spare (LOTS), the large ones stand there instead.
+				const LOTS = 60;
+				const lots = free >= LOTS, tall = Math.min(lots ? 24 : 15, free - 1), cap = Math.floor((width - 6) / 3);
+				const pick: Figure[] = [];
 				let used2 = 0;
 				for (const sizes of M) {
-					const m = sizes.find((v) => v.h <= free && used2 + v.w + (pick.length ? 4 : 0) <= width);
-					if (m) { pick.push(m); used2 += m.w + (pick.length > 1 ? 4 : 0); }
+					if (pick.length === 3) break;
+					const name = [...figures.entries()].find(([, s]) => s === sizes)?.[0] ?? '';
+					const turn = !!(luck(name + 'turn') & 1);
+					const big = sizes[0], drawn = sizes.length > 1 ? sizes[sizes.length - 1] : null;
+					// (the large where there is room; else the drawn small one, else the large made small)
+					const from = lots || !drawn ? big : drawn;
+					const scale = lots ? Math.min(1, tall / from.h) : Math.min(1, cap / from.w, tall / from.h);
+					// (too small and it is only a smudge)
+					if (scale < 0.45) continue;
+					const m = scale === 1 ? (turn ? reduceFigure(name + (from === big ? '' : '-small'), from, from.w, from.h, true) : from)
+						: reduceFigure(name + (from === big ? '' : '-small'), from, Math.max(4, Math.round(from.w * scale)), Math.max(4, Math.round(from.h * scale)), turn);
+					if (used2 + m.w + 2 > width) continue;
+					pick.push(m); used2 += m.w;
 				}
-				const span = pick.reduce((k, m) => k + m.w, 0);
-				let x = x0 + Math.max(0, Math.floor((width - span - (pick.length - 1) * 4) / 2));
+				const gap = Math.min(7, Math.max(2, Math.floor((width - used2) / (pick.length + 1))));
+				const span = used2 + (pick.length - 1) * gap;
+				let x = x0 + Math.max(0, Math.floor((width - span) / 2));
 				const lit = paletteKey().endsWith('-night');
 				for (const m of pick) {
 					const top = foot - 2 - m.h;
@@ -2340,7 +2386,7 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 						const edge = lit && darkness(c) < 60 && [[0, 1], [1, 0], [0, -1], [-1, 0]].some(([dx, dy]) => !m.px[j + dy]?.[i + dx]);
 						if (xx >= 0 && yy >= 0 && xx < W && yy < H) px[(leaf.mirror ? leaf.x + W - 1 - xx : leaf.x + xx) + yy * GW] = edge ? paperAt('rim') : artInk(c);
 					}));
-					x += m.w + 4;
+					x += m.w + gap;
 				}
 				// The ground they stand on: a tendril of the margin's ornament.
 				for (let xx = x0 + 2; xx < x1 - 1; xx++) set(xx, foot - 2 + (theme === 'clockwork' ? 0 : Math.round(Math.sin(xx / 3) * 0.6)), STEM[theme]);
