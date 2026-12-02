@@ -205,6 +205,8 @@ const ui = {
 	/** Put away until asked for: the key to the grimoire's marks, and the rest of tonight's wakings. */
 	showKey: false,
 	showLater: false,
+	/** The night page's character details (ability, poisoned, red herring), folded away unless asked for. */
+	showAbout: false,
 	/** Choosing a new token for the inspected seat: first the character, then (Drunk) what they believe. */
 	retoken: null as null | 'character' | 'believes',
 	retokenTo: null as CharacterId | null,
@@ -2176,10 +2178,12 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 	// (what is said about the one waking: for a role that is told something it goes under the buttons, which
 	// must be on the page's first leaf however full the table)
 	const top = rows.length;
+	// (what the Storyteller needs only now and then, nested under one button, so the page's buttons keep their places)
+	const facts: Row[] = [];
+	const flags = who ? flagsText(who.id) : [];
 	if (who) {
-		for (const f of flagsText(who.id)) rows.push(...prose(f, 'evil'));
-		// (the ability is no longer needed once the answer is chosen, and its lines are wanted for the buttons)
-		if (!(G.stepAction(kind) === 'tell' && ui.draftInfo)) rows.push(...prose(G.charDef(script(), stepRole(kind, who.id)).ability, 'dim'));
+		for (const f of flags) facts.push(...prose(f, 'evil'));
+		facts.push(...prose(G.charDef(script(), stepRole(kind, who.id)).ability, 'dim'));
 		const news = newsText(step);
 		if (news) rows.push(...prose(news.trim(), 'gold'));
 		if (news && V.wakeFor(state, step).twin) rows.push(...twinChoiceRows());
@@ -2248,8 +2252,11 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 	const later = steps.filter((s) => !s.done && s.id !== step.id).map((s) => (s.seat === null ? groupLabel(s.kind).split(':')[0] : `${name(s.seat)} (${charName(stepRole(s.kind, s.seat))})`));
 	const quiet: Button[] = [btn('Skip', () => act({ type: 'skip', reason: 'Storyteller skipped' }), { style: 'quiet' })];
 	if (who && !phone) quiet.push(btn(`Remind ${who.name}`, () => openRecall(who.id), { style: 'quiet' }));
-	if (later.length) quiet.push(btn(ui.showLater ? 'Hide the rest' : `Later tonight (${later.length})`, () => { ui.showLater = !ui.showLater; render(); }, { style: ui.showLater ? 'on' : 'quiet' }));
+	// (a mark on the button when something is wrong with them: poisoned, the red herring)
+	if (facts.length) quiet.push(btn(flags.length ? 'Ability !' : 'Ability', () => { ui.showAbout = !ui.showAbout; render(); }, { style: ui.showAbout ? 'on' : 'quiet' }));
+	if (later.length) quiet.push(btn(ui.showLater ? 'Hide later' : `Later (${later.length})`, () => { ui.showLater = !ui.showLater; render(); }, { style: ui.showLater ? 'on' : 'quiet' }));
 	rows.push(blank(), ...buttonRows(quiet));
+	if (facts.length && ui.showAbout) rows.push(...facts);
 	if (later.length && ui.showLater) rows.push(...prose(`Then: ${later.join(', ')}.`, 'dim'));
 	rows.push(...storytellerTools());
 	return rows;
