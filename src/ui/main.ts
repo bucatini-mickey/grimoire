@@ -198,6 +198,8 @@ const ui = {
 	moving: null as SeatId | null,
 	/** The day whose bell has been rung (the town is walking to the council). */
 	bellRung: -1,
+	/** The bell the Storyteller rang that is still up on the players' phones (put away with Dismiss). */
+	bellCall: null as { id: number; text: string } | null,
 	/** Rearranging the circle: taps pick a player and swap them along; the arrows walk them round. */
 	rearrange: false,
 	/** Put away until asked for: the key to the grimoire's marks, and the rest of tonight's wakings. */
@@ -422,6 +424,7 @@ function newGame() {
 	chatAsks = [];
 	save();
 	ui.confirmNew = false;
+	ui.bellCall = null;
 	ui.recall = null; // (no game's pages are carried into the next)
 	ui.held = null;
 	ui.message = '';
@@ -458,6 +461,8 @@ function syncFlow() {
 	} else {
 		f.speech = null;
 		f.vote = null;
+		// (a call to meet is for the day: the night puts it away)
+		if (ui.bellCall) { toPlayers({ t: 'bell-off', id: ui.bellCall.id }); ui.bellCall = null; }
 	}
 	if (state.phase.kind !== 'setup' || !state.seats.length) f.draft = null;
 	else if (!f.draft || f.draft.placed.length !== state.seats.length) f.draft = emptyDraft();
@@ -936,7 +941,7 @@ function resumeRows(busy: boolean): Row[] {
 /** Play: the Storyteller's leaf and the players'. */
 function contentsRows(rows: Row[], toLeaf: (l: typeof ui.leaf) => () => void): Row[] {
 	rows.push(mainRubric('Play'), headingGap());
-	rows.push(...choiceRows('For the Storyteller', 'Run a game: on your one phone, with every player\u2019s phone, or in the village online.', toLeaf('st')), choiceGap());
+	rows.push(...choiceRows('For the Storyteller', 'Run a game: the Grimoire on one phone, a Party with every player\u2019s phone linked, or the Village online.', toLeaf('st')), choiceGap());
 	rows.push(...choiceRows('For the players', 'Join the Storyteller\u2019s game, or walk the village.', toLeaf('players'), 1));
 	return rows;
 }
@@ -1030,15 +1035,18 @@ function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 			if (busy && !sure) { ui.confirm = key; render(); return; }
 			// Phones in the old room follow into a new one (moveRoom), so the line stays up for that.
 			if (busy) endSaved(start === hostTable || start === hostNew);
+			// An opened room nobody has used yet is not a game going, but it is still saved (and may be the village's):
+			// the one-phone grimoire starts with none, or it would open that room, and the village with it.
+			else if (key === 'grimoire' && saved.net) endSaved();
 			start();
 		};
 		// (the question "sure?" stays a button, in the colour of danger)
 		if (sure) rows.push(buttonBlock([btn('End the game going and start?', choose, { style: 'danger', width: INNER })]), ...prose('Your current game will end. Tap again.', 'dim'), blank());
 		else rows.push(...choiceRows(title, sub, choose, ['grimoire', 'table', 'host'].indexOf(key)), choiceGap());
 	};
-	mode('grimoire', 'I. The Grimoire', 'One phone, in person. You keep it; players come to you at night.', () => go('#grimoire'));
-	mode('table', 'II. Phones at the table', 'In person. Each player is woken on their own phone; no phone is passed round.', hostTable);
-	mode('host', 'III. The village', 'Online. Everyone walks a little town on their phone, talks by voice, and gathers in the castle hall.', hostNew);
+	mode('grimoire', 'I. Grimoire', 'You run the game from this one phone, the grimoire. Everyone else plays in person, and comes to you for what they learn at night.', () => go('#grimoire'));
+	mode('table', 'II. Party', 'In person, with every player’s phone linked. They can walk about, talk and mingle in public events; what they need to know, and the call to regroup, arrives on their phone.', hostTable);
+	mode('host', 'III. Village', 'Fully online. Everyone plays virtually: walk a little town on your phone, talk by voice, and gather in the castle hall.', hostNew);
 	return rows;
 }
 
@@ -2031,8 +2039,8 @@ function clockRows(): Row[] {
 		const at = [Math.ceil((seats * 2) / 3), 3].map((alive) => `${T.clock(T.forTheLiving(st.dayMs, alive, seats))} with ${alive} alive`);
 		rows.push(...prose(`With ${seats} players, the discussion is ${T.clock(st.dayMs)} at the start, ${at.join(', ')}. Nominations shorten the same way.`, 'dim'));
 	} else rows.push(...prose('Every day has the lengths above. Turned on, the discussion and nominations get shorter as players die.', 'dim'));
-	rows.push(blank(), buttonBlock([btn(st.bell ? 'Bell when time is up: on' : 'Bell when time is up: off', () => { st.bell = !st.bell; save(); if (st.bell) toll(2); render(); }, { style: st.bell ? 'on' : undefined, width: INNER })]));
-	if (st.bell) rows.push(...prose('This phone tolls when a clock reaches 0:00. Keep it awake with the app open, and not on silent.', 'dim'));
+	rows.push(blank(), buttonBlock([btn(st.bell ? 'Bell when time is up: on' : 'Bell when time is up: off', () => { st.bell = !st.bell; save();if (st.bell) toll(); render(); }, { style: st.bell ? 'on' : undefined, width: INNER })]));
+	if (st.bell) rows.push(...prose('This phone, and every linked phone, tolls once when a clock reaches 0:00. Keep it awake with the app open; a phone on silent stays silent.', 'dim'));
 	rows.push(blank(), ...prose('New lengths apply from the next day (or the next speech). A running clock can always be paused, restarted or given more time.', 'dim'));
 	return rows;
 }
@@ -2844,12 +2852,15 @@ function dayPanel(): Row[] {
 	rows.push(blank());
 	if (day.stage === 'discussion') {
 		rows.push(rubric('Discussion'), timerRow('day', 'Time left'), ...timerControls('day'));
-		rows.push(blank(), ...buttonRows([
-			btn('Open nominations', openNominations, { style: 'primary' }),
-			...slayerButton()
-		]));
+			rows.push(...bellRows());
+			rows.push(blank(), ...buttonRows([
+				btn('Open nominations', openNominations, { style: 'primary' }),
+				btn('Ring the bell', () => ringBell(village ? 'The bell: all walk to the great hall.' : 'The Storyteller calls you together. Come back to the table.', true), { style: 'quiet' }),
+				...slayerButton()
+			]));
 	} else {
 		rows.push(rubric('Nominations'), timerRow('nom', 'Time left'), ...timerControls('nom'));
+			rows.push(...bellRows());
 		for (const a of validAsks()) {
 			rows.push(blank(), ...prose(`From ${name(a.by)}'s phone: ${name(a.by)} nominates ${name(a.nominee)}.`, 'gold'));
 			rows.push(...buttonRows([btn('Accept', () => acceptNomination(a), { style: 'primary' }), btn('Not now', () => declineNomination(a), { style: 'quiet' })]));
@@ -3646,8 +3657,8 @@ function nextActions(): StActions | null {
 	}
 	// The bell calls the town to the round table in the great hall; nominations open once they are seated.
 	if (day.stage === 'discussion') {
-		const bell: Extra = { label: 'Ring the bell', act: () => { ui.bellRung = state.day?.n ?? 0; village?.phase('dusk'); render(); } };
-		return { text: ui.bellRung === state.day?.n ? 'Bell rung: all walk to the great hall.' : 'Discussion.', buttons: [...(ui.bellRung === state.day?.n ? [] : [bell]), { label: 'Open nominations', primary: true, act: openNominations }, grim] };
+		const bell: Extra = { label: 'Ring the bell', act: () => { ui.bellRung = state.day?.n ?? 0; village?.phase('dusk'); ringBell('The bell: all walk to the great hall.', true); } };
+		return { text: ui.bellRung === state.day?.n ? 'Bell rung: all walk to the great hall.' : 'Discussion.',buttons: [...(ui.bellRung === state.day?.n ? [] : [bell]), ...(ui.bellCall ? [{ label: 'Dismiss the bell', act: bellOff }] : []), { label: 'Open nominations', primary: true, act: openNominations }, grim] };
 	}
 	const ask = validAsks()[0];
 	if (ask) return { text: `${name(ask.by)} nominates ${name(ask.nominee)}.`, buttons: [{ label: 'Accept', primary: true, act: () => acceptNomination(ask) }, { label: 'Not now', act: () => declineNomination(ask) }] };
@@ -4108,7 +4119,7 @@ function phonesScreen(): Row[] {
 	rows.push(rubric('The village'));
 	rows.push(...prose(village
 		? 'On: every seated phone walks the village, with voices by distance. The game sets the day, the night, and dusk at the market cross for nominations and votes; at night you go to whoever wakes.'
-		: 'Play in the village (mode 2): each seated player walks a top-down town on their phone and talks to whoever is near.', 'dim'));
+		: 'Play in the village: each seated player walks a top-down town on their phone and talks to whoever is near.', 'dim'));
 	rows.push(...buttonRows(village
 		? [btn('Open the village', () => village?.open(), { style: 'primary' }), btn('Turn off', villageOff, { style: 'quiet' })]
 		: [btn('Play in the village', villageOn, { style: 'primary' })]), endPanel());
@@ -4361,9 +4372,31 @@ function draw() {
 }
 
 /** The bell at a clock's end (silently nothing where a page may not make a sound). */
-function toll(times = 3) {
-	try { bell(times, 392); } catch { /* no sound here */ }
+function toll(times = 1) {
+	try { bell(times); } catch { /* no sound here */ }
 }
+/**
+ * Ring the bell: one toll here, and on every player's phone (which may keep its own quiet). `hold` is a call to meet,
+ * which stays up on their screens until they have heard it or it is dismissed here; a clock run out is only the sound.
+ */
+function ringBell(text: string, hold: boolean) {
+	const id = Date.now();
+	toll();
+	try { navigator.vibrate?.([250]); } catch { /* not supported */ }
+	rec.add('st', { key: 'bell', value: { text, hold } });
+	toPlayers({ t: 'bell', id, text, hold });
+	ui.bellCall = hold && phones.size ? { id, text } : null; // (no phone linked: nothing is up to dismiss)
+	render();
+}
+/** Put the bell away on every phone it is still up on. */
+function bellOff() {
+	if (!ui.bellCall) return;
+	toPlayers({ t: 'bell-off', id: ui.bellCall.id });
+	ui.bellCall = null;
+	render();
+}
+/** While a bell is up: what it said, and the way to put it away. */
+const bellRows = (): Row[] => (ui.bellCall ? [blank(), ...prose('Their phones: ' + ui.bellCall.text, 'gold'), ...buttonRows([btn('Dismiss the bell', bellOff, { style: 'quiet' })])] : []);
 /** Update the clocks in place, without redrawing; buzz once when one runs out, and toll if asked to. */
 const buzzed = new Set<string>();
 const faces = T.faceWatch();
@@ -4383,7 +4416,7 @@ function tick() {
 		if (T.justRanOut(t, now) && !buzzed.has(id)) {
 			buzzed.add(id);
 			try { navigator.vibrate?.([200, 100, 200]); } catch { /* not supported */ }
-			if (saved.settings.bell) toll();
+			if (saved.settings.bell) { toll(); toPlayers({ t: 'bell', id: Date.now(), text: 'Time is up.', hold: false }); }
 		}
 	}
 	if (running && moved) redraw();
@@ -4447,4 +4480,4 @@ for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if 
 requestAnimationFrame(() => loaded());
 
 // For trying things from the browser's console: __grim.act({ type: 'create', names: [...] }), __grim.hostTable().
-(globalThis as { __grim?: unknown }).__grim = { act, actAll, hostTable, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };
+(globalThis as {__grim?: unknown }).__grim = { act, actAll, hostTable, ringBell, bellOff, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };

@@ -217,14 +217,23 @@ export function nightSteps(state: GameState): NightStep[] {
 			let order = firstForThem ? def.firstNight : def.otherNight;
 			if (firstForThem && n > 1 && order !== null) order = otherNightOrder('philosopher') ?? order;
 			// An eaten first-night ability acts once, the night after the execution, early (as the Philosopher's would).
-			if (eaten) order = def.otherNight ?? (def.firstNight !== null && s.eaten!.day === n - 1 ? otherNightOrder('philosopher') ?? def.firstNight : null);
+			// (An execution at night, by madness, is eaten at that moment: the night after is the next one.)
+			if (eaten) {
+				const meal = s.eaten!;
+				const ready = meal.night === undefined ? meal.day === n - 1 : meal.night === n - 1;
+				order = def.otherNight ?? (def.firstNight !== null && ready ? otherNightOrder('philosopher') ?? def.firstNight : null);
+				// Eaten tonight, after its place has passed, or when they have already woken tonight (as the meal before): it acts from the next night.
+								const woke = night.done.some((d) => d.endsWith(`:${s.id}`) && !/^(told|new-demon|exorcised|traveller-info):/.test(d));
+								if (order !== null && meal.night === n && (order <= (night.reached ?? -Infinity) || woke) && !night.done.includes(`${def.id}:${s.id}`)) continue;
+			}
 			if (order === null) continue;
 			// Back from the dead tonight after their place has passed: they act just after the Professor.
 			const revivedAt = (otherNightOrder('professor') ?? 0) + 0.25;
 			if (night.revived.includes(s.id) && order < revivedAt) order = revivedAt;
 			const alive = s.alive || !!s.undead;
 			// A character the Pit-Hag, Snake Charmer, Barber or Philosopher gave them tonight acts only if its place is still to come.
-			const changedAt = (night.changed ?? []).filter((c) => c.seat === s.id).map((c) => c.at);
+			// (A Demon made tonight, by the Snake Charmer's swap or a starpass, is the same: the old Demon's place has gone.)
+			const changedAt = [...(night.changed ?? []), ...(night.made ?? [])].filter((c) => c.seat === s.id).map((c) => c.at);
 			if (changedAt.length && order <= Math.max(...changedAt) && !night.done.includes(`${def.id}:${s.id}`)) continue;
 			// A Minion the Vigormortis killed keeps their ability, and wakes (from the next night).
 			let applies = s.alive || (state.effects.some((e) => e.kind === 'keeps-ability' && e.target === s.id) && !night.deaths.includes(s.id));

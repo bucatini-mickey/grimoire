@@ -16,9 +16,9 @@ function pageOf(rows: Row[], high: number): number[] {
 }
 const leaf = () => paneled([
 	navRow('Play', () => {}), rubric('For the Storyteller'), headingGap(),
-	...choiceRows('I. The Grimoire', 'One phone, in person.', () => {}), choiceGap(),
-	...choiceRows('II. Phones at the table', 'In person.', () => {}), choiceGap(),
-	...choiceRows('III. The village', 'Online.', () => {})
+	...choiceRows('I. Grimoire', 'One phone, in person.', () => {}), choiceGap(),
+	...choiceRows('II. Party', 'In person.', () => {}), choiceGap(),
+	...choiceRows('III. Village', 'Online.', () => {})
 ]);
 const long = () => paneled([navRow('Back', () => {}), ...['Fabled', 'The red herring', 'Nominations', 'Today'].flatMap((t) => [rubric(t), ...Array.from({ length: 14 }, () => row(txt('words')))])]);
 const lettered = (rows: Row[], from: Row[]) => rows.filter((r, i) => r.larger && r.block !== from[i].block).length;
@@ -69,18 +69,18 @@ test('a page’s own heading is small: a capital in the textura and the rest bol
 });
 
 test('a menu’s entry is named double size where the page has room', () => {
-	const [entry] = choiceRows('II. Phones at the table', 'In person.', () => {});
+	const [entry] = choiceRows('II. Party', 'In person.', () => {});
 	const g = new Grid();
 	g.resize(52, entry.larger!.h);
 	entry.larger!.draw({ g, x: 0, y: 0, w: 48, ink: () => 4, hit: () => {} });
-	assert.equal(g.cells.filter((c) => c.big).map((c) => c.ch).join('').replace(/ /g, ''), 'honesatthetable');
+	assert.equal(g.cells.filter((c) => c.big).map((c) => c.ch).join('').replace(/ /g, ''), 'arty');
 });
 
 test('a page’s own heading with no room for its capital takes a short one where that will go', () => {
 	const screen = paneled([navRow('Play', () => {}), mainRubric('For the Storyteller'), headingGap(),
-		...choiceRows('I. The Grimoire', 'One phone, in person.', () => {}), choiceGap(),
-		...choiceRows('II. Phones at the table', 'In person.', () => {}), choiceGap(),
-		...choiceRows('III. The village', 'Online.', () => {})]);
+		...choiceRows('I. Grimoire', 'One phone, in person.', () => {}), choiceGap(),
+		...choiceRows('II. Party', 'In person.', () => {}), choiceGap(),
+		...choiceRows('III. Village', 'Online.', () => {})]);
 	const head = screen.findIndex((r) => r.main || r.compact);
 	let compact = 0;
 	for (let high = 24; high <= 120; high++) {

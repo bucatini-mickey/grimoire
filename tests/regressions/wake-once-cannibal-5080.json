@@ -1,0 +1,198 @@
+{
+ "rule": "wake-once",
+ "detail": "Isolde(cannibal) woke 2 times on night 5",
+ "seed": 5080,
+ "commands": [
+  {
+   "type": "create",
+   "names": [
+    "Ada",
+    "Bram",
+    "Cael",
+    "Dorn",
+    "Esme",
+    "Fenn",
+    "Gwen",
+    "Hal",
+    "Isolde",
+    "Jory"
+   ],
+   "scriptId": "lib:okay-buthearmeout"
+  },
+  {
+   "type": "assign",
+   "characters": [
+    "mayor",
+    "lil-monsta",
+    "marionette",
+    "balloonist",
+    "amnesiac",
+    "pixie",
+    "cerenovus",
+    "nightwatchman",
+    "cannibal",
+    "fortune-teller"
+   ],
+   "redHerring": 7,
+   "bluffs": [
+    "fisherman",
+    "general",
+    "drunk"
+   ],
+   "marionetteBelieves": "noble"
+  },
+  {
+   "type": "begin"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    8
+   ],
+   "character": "goon"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "fortune",
+    "players": [
+     7,
+     2
+    ],
+    "yes": true
+   }
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "trio",
+    "players": [
+     3,
+     6,
+     7
+    ]
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  },
+  {
+   "type": "open-nominations"
+  },
+  {
+   "type": "nominate",
+   "nominator": 1,
+   "nominee": 4
+  },
+  {
+   "type": "vote",
+   "voters": [
+    0,
+    2,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ]
+  },
+  {
+   "type": "end-day"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    8
+   ],
+   "character": "cannibal"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "fortune",
+    "players": [
+     5,
+     3
+    ],
+    "yes": false
+   }
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  },
+  {
+   "type": "end-day"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    5
+   ],
+   "character": "pixie"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "fortune",
+    "players": [
+     4,
+     6
+    ],
+    "yes": false
+   }
+  },
+  {
+   "type": "madness",
+   "seat": 7
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  }
+ ]
+}

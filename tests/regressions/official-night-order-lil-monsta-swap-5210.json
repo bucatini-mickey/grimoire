@@ -1,0 +1,14 @@
+{
+ "rule": "official-night-order",
+ "detail": "lil-monsta woke out of the sheet's order on night 1 (a Snake Charmer swapped with the Demon after the Lil' Monsta's place had gone)",
+ "seed": 5210,
+ "commands": [
+  { "type": "create", "names": ["Ada", "Bram", "Cael", "Dorn", "Esme", "Fenn", "Gwen"], "scriptId": "lib:no-roles-barred" },
+  { "type": "assign", "characters": ["drunk", "godfather", "noble", "lil-monsta", "artist", "snake-charmer", "bounty-hunter"], "drunkBelieves": "alchemist", "redHerring": null, "bluffs": ["philosopher", "gossip", "empath"] },
+  { "type": "begin" },
+  { "type": "acknowledge" },
+  { "type": "acknowledge" },
+  { "type": "choose", "targets": [3] },
+  { "type": "acknowledge" }
+ ]
+}

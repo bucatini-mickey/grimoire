@@ -40,22 +40,63 @@ export function audio(): AudioContext {
 	return shared;
 }
 
-/** The clocktower bell: a few inharmonic partials, struck and fading (`hz` its strike note). */
-export function bell(times = 3, hz = 196) {
+/**
+ * A church bell's partials, against the note it is struck at (its "prime"): the hum an octave below, the prime, the
+ * minor third that makes a bell sound like a bell, the fifth, the nominal an octave above, and a few higher ones.
+ * Each has its own loudness and how long it rings: the low ones last, the high ones are gone almost at once.
+ */
+export const BELL_PARTIALS: readonly { ratio: number; amp: number; ring: number }[] = [
+	{ ratio: 0.5, amp: 0.55, ring: 1.9 }, { ratio: 1, amp: 1, ring: 1.6 }, { ratio: 1.2, amp: 0.6, ring: 1.1 }, { ratio: 1.5, amp: 0.4, ring: 0.9 },
+	{ ratio: 2, amp: 0.55, ring: 0.8 }, { ratio: 2.5, amp: 0.2, ring: 0.5 }, { ratio: 3, amp: 0.18, ring: 0.4 }, { ratio: 4.1, amp: 0.1, ring: 0.25 }
+];
+/** How long a strike is heard, whatever it is struck at: short, so it never drones on. */
+export const BELL_TAIL = 2;
+
+/**
+ * One bell strike (the default), or a few quickly after one another. `hz` is its note. It is plain page sound, on
+ * the phone's own media volume: nothing here goes round the silent switch, and nothing repeats unless asked.
+ */
+export function bell(times = 1, hz = 330, volume = 0.5) {
 	const ctx = audio();
-	for (let k = 0; k < times; k++) {
-		const t0 = ctx.currentTime + k * 1.6;
-		for (const [ratio, amp] of [[0.5, 0.25], [1, 0.4], [1.19, 0.2], [1.5, 0.15], [2, 0.12], [2.74, 0.06]]) {
-			const o = ctx.createOscillator();
-			const g = ctx.createGain();
-			o.frequency.value = hz * ratio;
-			g.gain.setValueAtTime(0, t0);
-			g.gain.linearRampToValueAtTime(amp * 0.5, t0 + 0.01);
-			g.gain.exponentialRampToValueAtTime(0.0001, t0 + 3.5 / ratio);
-			o.connect(g).connect(ctx.destination);
-			o.start(t0);
-			o.stop(t0 + 4);
+	const out = ctx.createGain();
+	out.gain.value = volume;
+	// A soft ceiling, so the partials added together never crackle; and the top rounded off, as a bell heard across a green is.
+	const squash = ctx.createDynamicsCompressor();
+	const soften = ctx.createBiquadFilter();
+	soften.type = 'lowpass';
+	soften.frequency.value = 5200;
+	out.connect(soften).connect(squash).connect(ctx.destination);
+	for (let k = 0; k < Math.max(1, Math.min(3, times)); k++) {
+		const t0 = ctx.currentTime + 0.02 + k * 0.9;
+		for (const { ratio, amp, ring } of BELL_PARTIALS) {
+			// Each of the lowest two is a pair a hair apart: the slow beating of a real bell's wobble.
+			for (const [cents, share] of ratio <= 1 ? [[0, 0.6], [5, 0.4]] : [[0, 1]]) {
+				const o = ctx.createOscillator();
+				const g = ctx.createGain();
+				o.frequency.value = hz * ratio * 2 ** (cents / 1200);
+				g.gain.setValueAtTime(0.0001, t0);
+				g.gain.exponentialRampToValueAtTime(amp * share * 0.3, t0 + 0.004);
+				g.gain.exponentialRampToValueAtTime(0.0001, t0 + ring);
+				o.connect(g).connect(out);
+				o.start(t0);
+				o.stop(t0 + ring + 0.05);
+			}
 		}
+		// The clapper: a brief knock of noise, there and gone.
+		const len = Math.floor(ctx.sampleRate * 0.04);
+		const knock = ctx.createBuffer(1, len, ctx.sampleRate);
+		const data = knock.getChannelData(0);
+		for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2;
+		const src = ctx.createBufferSource();
+		src.buffer = knock;
+		const band = ctx.createBiquadFilter();
+		band.type = 'bandpass';
+		band.frequency.value = hz * 7;
+		band.Q.value = 0.8;
+		const kg = ctx.createGain();
+		kg.gain.value = 0.35;
+		src.connect(band).connect(kg).connect(out);
+		src.start(t0);
 	}
 }
 

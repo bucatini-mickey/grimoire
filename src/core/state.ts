@@ -110,7 +110,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			if (e.cause === 'execution' && exDay !== null) {
 				s.lastExecution = { day: exDay, seat: e.seat };
 				// Every living Cannibal eats them: their ability, or (evil) poison until a good player is executed.
-				const eaten = { character: seat.character, evil: seat.alignment === 'evil', day: exDay };
+				const eaten = { character: seat.character, evil: seat.alignment === 'evil', day: exDay, ...(s.phase.kind === 'night' && s.night ? { night: s.night.n } : {}) };
 				for (const c of s.seats) if (c.character === 'cannibal' && c.alive && c.id !== e.seat) c.eaten = eaten;
 			}
 			// The dead have no ability: effects that live on their source end (the Poisoner's poison).
@@ -235,8 +235,10 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 
 		case 'adjusted': {
 			const seat = s.seats[e.seat];
-			if (e.alive !== undefined) seat.alive = e.alive;
-			if (e.ghostVote !== undefined) seat.ghostVote = e.ghostVote;
+						// A new token handed out in the night, whose place on the sheet may have passed: it acts tonight only if its place is still to come (as the Pit-Hag's).
+						if (s.night && s.phase.kind === 'night' && ((e.character !== undefined && e.character !== seat.character) || (e.believes !== undefined && e.believes !== seat.believes))) (s.night.changed ??= []).push({ seat: e.seat, at: s.night.reached ?? -Infinity });
+						if (e.alive !== undefined) seat.alive = e.alive;
+						if (e.ghostVote !== undefined) seat.ghostVote = e.ghostVote;
 			if (e.character !== undefined) {
 				// A dead Minion's kept ability (the Vigormortis) was that Minion's: it ends, as when an ability changes them.
 				if (e.character !== seat.character) s.effects = s.effects.filter((x) => !(x.kind === 'keeps-ability' && x.target === e.seat));

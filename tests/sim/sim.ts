@@ -617,6 +617,9 @@ const ourId = (official: string) => {
 };
 const FIRST_SHEET = SHEET.nightSheet.firstNight.map(ourId);
 const OTHER_SHEET = SHEET.nightSheet.otherNight.map(ourId);
+/** The Cannibal also acts as the good player they ate, or (poisoned, having eaten an evil one) as the ability they were shown. */
+const cannibalHolds = (seat: { character: string; eaten?: { character: string; evil: boolean; told?: string | null } }, role: string) =>
+	seat.character === 'cannibal' && !!seat.eaten && (seat.eaten.evil ? seat.eaten.told === role : seat.eaten.character === role);
 /** Where a step falls on the sheet tonight, or -1 if that kind never wakes tonight. */
 function sheetPlace(kind: string, firstNight: boolean, madeTonight: boolean): number {
 	const sheet = firstNight ? FIRST_SHEET : OTHER_SHEET;
@@ -1374,11 +1377,12 @@ export class Checker {
 					&& !this.events.some((x) => x.type === 'effect-added' && x.effect.role === 'sweetheart' && x.effect.target === e.targets[0])) {
 					this.fail('sweetheart', `${name(e.by)} died sober and no one became drunk`);
 				}
-				const effective = !dp(b, e.by) && v.character === e.role;
+				// (A Cannibal who ate a good player has that player's ability too.)
+				const effective = !dp(b, e.by) && (v.character === e.role || (v.character === 'cannibal' && !!v.eaten && !v.eaten.evil && v.eaten.character === e.role));
 				if (e.effective !== effective) this.fail('droisoned-abilities-fail', `${name(e.by)} as ${e.role}: effective ${e.effective}, should be ${effective}`);
 				if ((e.role === 'monk' || e.role === 'butler') && e.targets[0] === e.by) this.fail('choose-another', `the ${e.role} chose themselves`);
 				const asWho = e.role === 'lunatic' ? 'lunatic' : v.believes;
-				if (e.role !== asWho && !(e.role === 'lunatic' && v.character === 'lunatic')) this.fail('wake-as-yourself', `${name(e.by)} chose as ${e.role} but believes ${v.believes}`);
+				if (e.role !== asWho && !(e.role === 'lunatic' && v.character === 'lunatic') && !cannibalHolds(v, e.role)) this.fail('wake-as-yourself', `${name(e.by)} chose as ${e.role} but believes ${v.believes}`);
 				if (e.role === 'monk' && e.effective) this.monkTonight.add(e.targets[0]);
 				if (e.role === 'monk' && !e.effective && a.effects.some((x) => x.kind === 'safe-from-demon' && x.by === e.by)) this.fail('monk', 'a drunk or poisoned Monk protected someone');
 				break;
@@ -1393,7 +1397,7 @@ export class Checker {
 			}
 			case 'info-given': {
 				const believes = b.seats[e.to].believes;
-				if (e.role !== believes && !(e.role === 'godfather-info' && believes === 'godfather')) this.fail('wake-as-yourself', `${name(e.to)} told ${e.role} info but believes ${believes}`);
+				if (e.role !== believes && !(e.role === 'godfather-info' && believes === 'godfather') && !cannibalHolds(b.seats[e.to], e.role)) this.fail('wake-as-yourself', `${name(e.to)} told ${e.role} info but believes ${believes}`);
 				// A real Fortune Teller is never answered before there is a red herring.
 				if (e.role === 'fortune-teller' && b.seats[e.to].character === 'fortune-teller') {
 					if (b.redHerring === null && b.seats.some((x) => x.alignment === 'good')) this.fail('red-herring-asked', `${name(e.to)} was answered with no red herring`);
@@ -1530,6 +1534,8 @@ export class Checker {
 					// A Demon made tonight is told straight after whatever made them: no fixed place.
 					let place = want.kind === NEW_DEMON && madeNow ? this.sheetAt : sheetPlace(want.kind, n.n === 1, madeNow);
 					if (n.n === 1 && EVIL_TEAM.includes(want.kind) && this.start!.seats.some((x) => x.believes === 'poisoner')) place = afterPoisoner(want.kind);
+					// A Cannibal acting on the ability they ate: at its place on other nights, or, if it only wakes the first night, early (the Philosopher's place) the night after.
+					if (want.seat !== null && want.kind !== 'cannibal' && cannibalHolds(this.start!.seats[want.seat], want.kind)) place = OTHER_SHEET.includes(want.kind) && !['grandmother', 'tinker'].includes(want.kind) ? OTHER_SHEET.indexOf(want.kind) : OTHER_SHEET.indexOf('philosopher'); // (the Grandmother is on the other nights' sheet, but only as a note for the Storyteller)
 					// Back from the dead with a first-night ability: it acts just after the Professor.
 					const revivedAt = OTHER_SHEET.indexOf('professor') + 0.25;
 					// (but being told they are the new Demon still comes straight after what made them: a Scarlet Woman the Shabaloth brings back as it dies)

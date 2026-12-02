@@ -57,6 +57,13 @@ export type HostMsg =
 	/** The Storyteller has withdrawn the wake (skipped, or done in person). */
 	| { t: 'sleep' }
 	| { t: 'announce'; items: Announcement[] }
+	/**
+	 * The bell: a call to meet, or a clock run out. The phone tolls once (if its owner has not muted it) and buzzes.
+	 * A `hold` bell stays on the screen with its words until the player has heard it or the Storyteller dismisses it
+	 * (`bell-off`, with the same `id`); one that is not held is only the sound.
+	 */
+	| { t: 'bell'; id: number; text: string; hold: boolean }
+	| { t: 'bell-off'; id: number }
 	| { t: 'denied'; reason: string }
 	/** A nomination or vote under way, or none. */
 	| { t: 'vote'; vote: VoteView | null }

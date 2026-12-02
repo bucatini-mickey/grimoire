@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-	emptyState, perform, performAll, nextStep, stepAction, getScript, teamAlignment, charDef, evilLearnEachOther, pickSpec
+	emptyState, perform, performAll, nextStep, stepAction, getScript, teamAlignment, charDef, evilLearnEachOther, pickSpec, infoCandidates
 } from '../src/core/index.ts';
 import type { Command, GameState, NightStep, SeatId } from '../src/core/index.ts';
 import { suggestInfo } from '../src/core/index.ts';
@@ -124,12 +124,23 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 				// The Sailor drinks themself; the Innkeeper's first guest is the drunk one.
 				cmd = { type: 'choose', targets, mayorRedirect: null, regurgitate: null, drunk: step.kind === 'sailor' ? step.seat! : targets[0],
 					...(spec.character === 'required' ? { character: s.seats[targets[0]].character } : {}) };
+				// Refused (the Pit-Hag needs a character not in play; too few are left at a small table): then the Demon or the Goon too, and a Townsfolk not yet in play.
+				if (!performAll(s, [cmd]).ok) {
+					const more = s.seats.filter((x) => x.id !== step.seat && (!spec.alive || x.alive) && (!spec.dead || !x.alive)).slice(0, spec.count).map((x) => x.id);
+					const fresh = getScript(s.scriptId).characters.find((c) => c.team === 'townsfolk' && !s.seats.some((x) => x.character === c.id))?.id;
+					const alt = { ...cmd, targets: more, drunk: step.kind === 'sailor' ? step.seat! : more[0], ...(spec.character === 'required' ? { character: fresh ?? s.seats[more[0]].character } : {}) } as Command;
+					if (performAll(s, [alt]).ok) cmd = alt;
+				}
 			}
 		} else {
 			const chosen = step.kind === 'fortune-teller' ? [0, 1] : step.kind === 'ravenkeeper' ? [0] : [];
-			const info = suggestInfo(s, step.kind, step.seat!, chosen);
+			let info = suggestInfo(s, step.kind, step.seat!, chosen);
+			// A Vortox in play: the truth is refused, and the first answer on offer is a false one.
+			// (or the receiver is drunk or poisoned, and nothing true is on offer: anything may be told.)
+			if (!info || !performAll(s, [{ type: 'tell', info }]).ok) info = infoCandidates(s, step.kind, step.seat!, chosen)[0]?.info ?? info;
 			if (!info) assert.fail(`no truthful suggestion for ${step.id}`);
-			cmd = { type: 'tell', info };
+			// Nothing false on offer to give (the Seamstress's picks are not made here): the Storyteller overrides.
+			cmd = { type: 'tell', info, override: !performAll(s, [{ type: 'tell', info }]).ok };
 		}
 		s = ok(s, cmd);
 	}

@@ -1,0 +1,127 @@
+{
+ "rule": "wake-once",
+ "detail": "Maud(cannibal) woke 2 times on night 18",
+ "seed": 5070,
+ "commands": [
+  {
+   "type": "create",
+   "names": [
+    "Ada",
+    "Bram",
+    "Cael",
+    "Dorn",
+    "Esme",
+    "Fenn",
+    "Gwen",
+    "Hal",
+    "Isolde",
+    "Jory",
+    "Kit",
+    "Lior",
+    "Maud",
+    "Ned"
+   ],
+   "scriptId": "lib:quis-custodiet-ipsos-custodes"
+  },
+  {
+   "type": "assign",
+   "characters": [
+    "puzzlemaster",
+    "lunatic",
+    "minstrel",
+    "harpy",
+    "village-idiot",
+    "cerenovus",
+    "lleech",
+    "godfather",
+    "poppy-grower",
+    "sailor",
+    "innkeeper",
+    "nightwatchman",
+    "cannibal",
+    "pixie"
+   ],
+   "redHerring": null,
+   "bluffs": [
+    "ogre",
+    "noble",
+    "barber"
+   ]
+  },
+  {
+   "type": "begin"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    10
+   ],
+   "drunk": 10
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "tell",
+   "info": {
+    "kind": "characters",
+    "characters": [
+     "puzzlemaster",
+     "lunatic"
+    ]
+   }
+  },
+  {
+   "type": "choose",
+   "targets": [
+    10
+   ],
+   "character": "innkeeper"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "adjust",
+   "seat": 13,
+   "character": "sailor"
+  },
+  {
+   "type": "choose",
+   "targets": [
+    6
+   ],
+   "drunk": 13
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "acknowledge"
+  },
+  {
+   "type": "end-night"
+  }
+ ]
+}

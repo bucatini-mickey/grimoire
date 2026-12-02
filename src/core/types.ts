@@ -71,7 +71,8 @@ export interface Seat {
 	traveller?: boolean;
 	/** The Cannibal: the last player executed who died, whose ability they now have (not told which). Evil: poisoned instead. */
 	/** For an evil meal, `told`: the good ability the Storyteller showed the poisoned Cannibal (a character), or null for none. */
-	eaten?: { character: CharacterId; evil: boolean; day: number; told?: CharacterId | null };
+	/** `night`: the night it was eaten in, if the execution was made at night (madness), not by day. */
+	eaten?: { character: CharacterId; evil: boolean; day: number; night?: number; told?: CharacterId | null };
 }
 
 export type Phase =

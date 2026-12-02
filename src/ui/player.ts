@@ -33,6 +33,7 @@ import { faceTile, figureRows } from './figure.ts';
 import { decodeStyle } from '../avatar/rig.ts';
 import { loadLook } from '../town/avatar.ts';
 import { LobbyVoice } from '../town/lobbyvoice.ts';
+import { audio, bell } from '../town/voice.ts';
 import type { Extra } from '../town/village.ts';
 
 const CLIENT_KEY = 'grimoire.client';
@@ -74,6 +75,8 @@ const P = {
 	/** The village is up on this phone (a night wake then has Back on its pages). */
 	inVillage: false,
 	announce: null as Announcement[] | null,
+	/** A call the Storyteller rang that is still up: until this player has heard it, or the Storyteller puts it away. */
+	bell: null as { id: number; text: string } | null,
 	message: '',
 	/** In the village: their character, opened from the village's bar. */
 	cardOpen: false,
@@ -179,6 +182,12 @@ let cardRoot: HTMLElement;
 
 const nameOf = (id: SeatId) => P.view?.seats.find((s) => s.id === id)?.name ?? P.seats.find((s) => s.id === id)?.name ?? '?';
 const buzz = (pattern: number[]) => { try { navigator.vibrate?.(pattern); } catch { /* no buzzer */ } };
+/** This phone's own say on the bell: on unless its owner turned it off here. (The phone's volume and silent switch still rule.) */
+const BELL_KEY = 'grimoire.bell-sound';
+const bellOn = () => { try { return localStorage.getItem(BELL_KEY) !== 'off'; } catch { return true; } };
+const setBellOn = (on: boolean) => { try { localStorage.setItem(BELL_KEY, on ? 'on' : 'off'); } catch { /* kept for this visit only */ } render(); };
+// A phone lets a page make a sound only once it has been touched: wake the sound on each tap, for the bell later.
+for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if (bellOn()) try { audio(); } catch { /* no sound here */ } }, true);
 
 function connect(code: string) {
 	P.code = code.toUpperCase().trim();
@@ -206,7 +215,7 @@ function receive(msg: HostMsg) {
 			P.seat = msg.you;
 			// Not seated (a new game, a freed seat): nothing of the last game stays on screen.
 			if (msg.you !== null) setTimeout(sendNotes, 0);
-			if (msg.you === null) { P.card = null; closeWake(); P.announce = null; P.cardOpen = false; P.vote = null; P.handUp = false; }
+			if (msg.you === null) { P.card = null; closeWake(); P.announce = null; P.bell = null; P.cardOpen = false; P.vote = null; P.handUp = false; }
 			break;
 		case 'public':
 			P.view = msg.view;
@@ -250,6 +259,15 @@ function receive(msg: HostMsg) {
 		case 'announce':
 			P.announce = msg.items;
 			buzz([200]);
+			break;
+		case 'bell':
+			// One toll, if this phone's owner has not muted it, and a buzz. A phone on silent is silent: the page only asks the phone to play.
+			if (bellOn()) try { bell(1); } catch { /* no sound here */ }
+			buzz([250]);
+			if (msg.hold) P.bell = { id: msg.id, text: msg.text };
+			break;
+		case 'bell-off':
+			if (P.bell?.id === msg.id) P.bell = null;
 			break;
 		case 'lobby':
 			P.lobby = msg.names;
@@ -636,6 +654,7 @@ function menuRows(): Row[] {
 	entry('\u2663', 'The characters', 'This script\u2019s characters and what they do', 'chars');
 	entry('\u2666', 'My character', 'Its picture and your ability', 'me');
 	if (P.log) entry('\u00a7', 'What I have been told', 'What the Storyteller showed you at night', 'log');
+	rows.push(entryRow('♪', bellOn() ? 'Bell sound: on' : 'Bell sound: off', 'Tolls once when the Storyteller rings it. Your phone’s volume and silent switch still decide.', () => setBellOn(!bellOn())));
 	if (v?.script) rows.push(entryRow('\u25a0', 'Save my notes', 'The circle and script as a web page', saveNotes));
 	if (Object.keys(notes()).length) entry('x', 'Clear my notes', 'Start a clean notebook', 'wipe');
 	rows.push(endPanel(), blank(), entryRow('\u25c4', 'Leave the game', 'Go back to the title page', go('leave'), 'danger'),
@@ -667,6 +686,9 @@ function screen(): Row[] {
 }
 
 function overlay(): Row[] {
+	if (P.bell) {
+		return [blank(), rubric('The bell', CARD_COLS), ...wrap(P.bell.text, CARD_INNER).map((l) => row(txt(l, 'gold'))), blank(), ...cardButtons([btn('Heard', () => { P.bell = null; render(); }, { style: 'primary' })])];
+	}
 	if (P.announce) {
 		return [blank(), ...revealRows(P.announce), blank(), ...cardButtons([btn('Done', () => { P.announce = null; render(); }, { style: 'primary' })])];
 	}
