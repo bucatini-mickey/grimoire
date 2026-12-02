@@ -76,6 +76,8 @@ header { grid-area: top; display: flex; align-items: center; gap: 16px; flex-wra
 .tile.blank span { color: var(--muted); }
 .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
 .newfig { margin: 8px 12px 12px; }
+.tile { position: relative; }
+.chip { position: absolute; top: 3px; right: 4px; font: 600 9px var(--f-mono); background: var(--accent); color: var(--accent-fg); border-radius: 3px; padding: 1px 3px; letter-spacing: .04em; }
 
 /* the canvas */
 .stage { grid-area: stage; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -121,6 +123,16 @@ section.box { padding: 14px 16px; border-bottom: 1px solid var(--line); display:
 .btn:hover { border-color: var(--muted); }
 .btn.warn { color: var(--danger); }
 .btn.arm { background: var(--danger); color: #fff; border-color: var(--danger); }
+#picker { width: min(640px, calc(100vw - 24px)); max-height: min(80vh, 700px); padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); }
+#picker[open] { display: flex; flex-direction: column; }
+#picker::backdrop { background: rgba(0,0,0,.45); }
+.phead { display: flex; gap: 8px; align-items: center; padding: 12px 12px 6px; }
+.phead input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); }
+#picker .empty { margin: 0; padding: 0 12px 8px; border-bottom: 1px solid var(--line); }
+.pbody { overflow: auto; padding: 0 12px 12px; min-height: 0; }
+.pbody h3 { margin: 12px 0 6px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; }
+.pgrid .tile canvas { width: 56px; height: 56px; }
 .banner { flex-basis: 100%; background: var(--sunk); color: var(--fg); font-size: 13px; padding: 8px 12px; border-radius: var(--r); }
 [hidden] { display: none !important; }
 
@@ -185,6 +197,8 @@ section.box { padding: 14px 16px; border-bottom: 1px solid var(--line); display:
 				<button class="ib" id="gridBtn" aria-pressed="true" title="Grid (G)"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16"/></svg></button>
 				<button class="ib" id="flip" title="Flip left-right" hidden><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 7L3 12l5 5z"/><path d="M16 7l5 5-5 5z"/></svg></button>
 			</div>
+			<button class="btn" id="startFrom" title="Copy another picture in">Start from…</button>
+			<button class="btn" id="dupe" title="Make a new figure from this one" hidden>Duplicate</button>
 			<span class="spacer"></span>
 			<button class="btn warn" id="clear">Clear</button>
 		</div>
@@ -224,15 +238,16 @@ section.box { padding: 14px 16px; border-bottom: 1px solid var(--line); display:
 				<figure><canvas id="pv-night"></canvas><figcaption>By candlelight</figcaption></figure>
 			</div>
 		</section>
-		<section class="box" id="portraitBox">
-			<h3>Start from</h3>
-			<select id="copyFrom" aria-label="Copy another portrait in" style="padding:6px 8px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)"></select>
-		</section>
 		<section class="box" id="marginBox" hidden>
 			<h3>This figure</h3>
 			<label class="field">Name<input id="figName" autocomplete="off"></label>
 			<div class="row"><input id="w" type="number" min="1" max="52" aria-label="Width"> × <input id="h" type="number" min="1" max="60" aria-label="Height"><button class="btn" id="resize">Set size</button></div>
-			<label class="chk"><input type="checkbox" id="onPage"> On the pages</label>
+			<div class="field" id="sizes">
+							<span id="sizesNote"></span>
+							<div class="row"><button class="btn" id="mkSmall">Make small version</button><button class="btn" id="goOther">Open it</button></div>
+							<div class="row" id="fitRow"><span>Fit within</span><input id="fitW" type="number" min="4" max="40" value="16" aria-label="Widest"> × <input id="fitH" type="number" min="4" max="40" value="14" aria-label="Tallest"></div>
+						</div>
+						<label class="chk"><input type="checkbox" id="onPage"> On the pages</label>
 			<div class="row" id="books">
 				<label class="chk"><input type="checkbox" value="medieval"> Medieval</label>
 				<label class="chk"><input type="checkbox" value="grimm"> Grimm</label>
@@ -243,6 +258,12 @@ section.box { padding: 14px 16px; border-bottom: 1px solid var(--line); display:
 		</section>
 	</aside>
 </div>
+
+<dialog id="picker" aria-labelledby="pickTitle">
+	<div class="phead"><strong id="pickTitle">Start from</strong><input id="pickFind" type="search" placeholder="Find…" aria-label="Find a picture to copy"><button class="btn" id="pickClose" autofocus>Close</button></div>
+	<p class="empty" id="pickNote"></p>
+	<div class="pbody" id="pickBody"></div>
+</dialog>
 
 <script>
 const INDEX = /*INDEX*/null;
@@ -299,6 +320,27 @@ function toDoc() {
 	return { rows, ink };
 }
 const isEmpty = () => pix.every((r) => r.every((c) => !c));
+/** A margin figure's small version is a figure of its own, named <figure>-small: the book takes the small one for
+    most pages, and the large where a page has room to spare. */
+const isSmall = (id) => /-small$/.test(id ?? '');
+const baseOf = (id) => id.replace(/-small$/, '');
+/** A grid made smaller to fit within mw by mh (never larger): each new pixel is the commonest colour of those it
+    stands for (a dark outline counting for more, so it survives), or clear if most of them were. The colours stay
+    the artist's own. */
+function shrink(g, mw, mh) {
+	const H = g.length, W = Math.max(...g.map((r) => r.length));
+	const s = Math.min(1, mw / W, mh / H), nw = Math.max(2, Math.round(W * s)), nh = Math.max(2, Math.round(H * s));
+	return Array.from({ length: nh }, (_, y) => Array.from({ length: nw }, (_, x) => {
+		const x0 = Math.floor(x * W / nw), x1 = Math.max(x0 + 1, Math.ceil((x + 1) * W / nw)), y0 = Math.floor(y * H / nh), y1 = Math.max(y0 + 1, Math.ceil((y + 1) * H / nh));
+		const tally = new Map(); let clear = 0, all = 0;
+		for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) {
+			const c = g[j]?.[i]; all++;
+			if (!c) clear++; else tally.set(c, (tally.get(c) ?? 0) + (lumOf(c) < 60 ? 1.7 : 1));
+		}
+		if (clear * 2 > all || !tally.size) return null;
+		return [...tally.entries()].sort((a, b) => b[1] - a[1])[0][0];
+	}));
+}
 const aboutOf = (id) => { const [name, team] = (INDEX?.about?.[id] ?? `${id}|`).split('|'); return { name, team }; };
 
 // ---- the store: the page's database, or this browser when there is none ----
@@ -328,7 +370,7 @@ function flush() {
 	const k = kind, id = cur, empty = isEmpty() && k === 'portraits';
 	const old = docs[k].get(id) ?? {};
 	const body = { ...toDoc(), updated: Date.now() };
-	if (k === 'margins') { body.on = old.on ?? false; body.books = old.books ?? []; }
+	if (k === 'margins') { const big = isSmall(id) ? docs.margins.get(baseOf(id)) : null; body.on = big ? !!big.on : old.on ?? false; body.books = big ? big.books ?? [] : old.books ?? []; }
 	dirty = false; loadedAt = body.updated;
 	if (empty) docs[k].delete(id); else docs[k].set(id, body);
 	status('saving', 'Saving…');
@@ -344,6 +386,12 @@ function saveMeta(patch) {
 	const body = { ...old, ...patch, updated: Date.now() }; loadedAt = body.updated;
 	docs.margins.set(cur, body);
 	chain = chain.then(() => put('margins', cur, body)).then(() => status(store ? 'saved' : 'off', store ? 'Saved' : 'Kept in this browser only')).catch(() => status('error', 'Not saved'));
+	// (the small version is on the pages when the large one is, in the same books)
+	const sid = cur + '-small', sm = !isSmall(cur) && docs.margins.get(sid);
+	if (sm) {
+		const sb = { ...sm, on: body.on, books: body.books, updated: Date.now() };
+		docs.margins.set(sid, sb); chain = chain.then(() => put('margins', sid, sb));
+	}
 }
 
 // ---- choosing what to draw ----
@@ -384,7 +432,7 @@ function switchKind(k) {
 	for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.kind === k));
 	$('script').hidden = k !== 'portraits';
 	$('newFig').hidden = k !== 'margins';
-	$('portraitBox').hidden = k !== 'portraits';
+	$('dupe').hidden = k !== 'margins';
 	$('marginBox').hidden = k !== 'margins';
 	$('flip').hidden = k !== 'margins';
 	$('sharedTitle').textContent = k === 'portraits' ? 'Used in other portraits' : 'Used in other figures';
@@ -405,7 +453,7 @@ const snapshot = () => JSON.stringify(pix);
 function remember() { undo.push(snapshot()); if (undo.length > 200) undo.shift(); redo.length = 0; }
 function restore(from, to) {
 	if (!from.length) return;
-	to.push(snapshot()); pix = JSON.parse(from.pop()); h = pix.length; w = pix[0]?.length ?? 0; changed();
+	to.push(snapshot()); pix = JSON.parse(from.pop()); h = pix.length; w = pix[0]?.length ?? 0; changed(); fillSide();
 }
 let cellPx = 20;
 function fit() {
@@ -500,7 +548,7 @@ function setColour(c) {
 // ---- the list, the side and the previews ----
 function thumb(c, g) {
 	const H = g.length || 1, W = Math.max(1, ...g.map((r) => r.length));
-	const S = 40 / Math.max(W, H), ox = (40 - W * S) / 2, oy = (40 - H * S) / 2, x = c.getContext('2d');
+	const Z = c.width, S = Z / Math.max(W, H), ox = (Z - W * S) / 2, oy = (Z - H * S) / 2, x = c.getContext('2d');
 	g.forEach((r, y) => r.forEach((v, i) => { if (v) { x.fillStyle = v; x.fillRect(Math.floor(ox + i * S), Math.floor(oy + y * S), Math.ceil(S), Math.ceil(S)); } }));
 }
 const teamVar = (t) => t ? `var(--team-${t})` : 'var(--muted)';
@@ -516,7 +564,11 @@ function drawList() {
 		if (has) thumb(img, id === cur ? pix : fromDoc(docs[kind].get(id)));
 		const label = document.createElement('span');
 		if (kind === 'portraits') { const a = aboutOf(id); const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = teamVar(a.team); label.append(dot, a.name); b.title = `${a.name} (${a.team})`; }
-		else { const off = !docs.margins.get(id)?.on; label.textContent = id + (off ? ' ·' : ''); b.title = id + (off ? ' (not on the pages)' : ''); }
+		else {
+					const off = !docs.margins.get(id)?.on, small = isSmall(id);
+					label.textContent = (small ? baseOf(id) : id) + (off ? ' ·' : ''); b.title = id + (off ? ' (not on the pages)' : '');
+					if (small) { const chip = document.createElement('i'); chip.className = 'chip'; chip.textContent = 'S'; b.append(chip); }
+				}
 		b.append(img, label);
 		b.onclick = () => open(id);
 		box.append(b);
@@ -529,14 +581,19 @@ function fillSide() {
 	if (kind === 'portraits') {
 		const a = aboutOf(cur);
 		$('name').textContent = a.name; $('meta').textContent = `${a.team} · ${w}×${h}`;
-		const sel = $('copyFrom'); sel.textContent = '';
-		sel.append(new Option('Copy another portrait in…', ''));
-		for (const id of [...docs.portraits.keys()].filter((i) => i !== cur).sort((p, q) => aboutOf(p).name.localeCompare(aboutOf(q).name))) sel.append(new Option(aboutOf(id).name, id));
 	} else {
 		const d = docs.margins.get(cur) ?? {};
 		$('name').textContent = cur; $('meta').textContent = `${w}×${h}${d.on ? '' : ' · not on the pages'}`;
 		$('figName').value = cur; $('w').value = w; $('h').value = h; $('onPage').checked = !!d.on;
-		for (const c of $('books').querySelectorAll('input')) c.checked = (d.books ?? []).includes(c.value);
+					for (const c of $('books').querySelectorAll('input')) c.checked = (d.books ?? []).includes(c.value);
+					// (the small version's size, and its link to the large)
+					const small = isSmall(cur), other = small ? baseOf(cur) : cur + '-small', have = docs.margins.has(other);
+					$('onPage').disabled = small; for (const c of $('books').querySelectorAll('input')) c.disabled = small;
+					$('sizesNote').textContent = small ? 'The small version of ' + baseOf(cur) + ': pages with little room use it. On the pages, and the books, follow the large one.' : have ? 'It has a small version (for most pages); the large one is shown where a page has room to spare.' : 'No small version yet: pages will shrink this one themselves until there is.';
+					$('mkSmall').textContent = small ? 'Remake from the large' : have ? 'Remake the small from this' : 'Make small version';
+					$('mkSmall').hidden = small && !docs.margins.has(baseOf(cur));
+					$('goOther').hidden = !have; $('goOther').textContent = small ? 'Open the large one' : 'Open the small one';
+					$('fitRow').hidden = small && !docs.margins.has(baseOf(cur));
 	}
 	disarm();
 }
@@ -604,6 +661,7 @@ twoTap($('clear'), 'Tap again to clear', () => { remember(); pix = blank(w, h); 
 twoTap($('delFig'), 'Tap again to delete', async () => {
 	const id = cur; clearTimeout(saveTimer); dirty = false; docs.margins.delete(id); cur = null;
 	chain = chain.then(() => del('margins', id)).catch(() => status('error', 'Not deleted'));
+	if (!isSmall(id) && docs.margins.has(id + '-small')) { docs.margins.delete(id + '-small'); chain = chain.then(() => del('margins', id + '-small')).catch(() => status('error', 'Not deleted')); }
 	const ids = idsShown(); if (ids.length) open(ids[0]); else { pix = blank(22, 20); w = 22; h = 20; fillSide(); drawAll(); }
 });
 
@@ -619,9 +677,66 @@ $('anyColour').oninput = (e) => setColour(e.target.value);
 $('look').onchange = () => { prefs.look = look(); keepPrefs(); drawAll(); };
 $('script').onchange = () => { prefs.script = $('script').value; keepPrefs(); drawList(); };
 $('find').oninput = () => drawList();
-$('copyFrom').onchange = (e) => {
-	const d = docs.portraits.get(e.target.value); e.target.value = ''; if (!d) return;
-	remember(); const g = fromDoc(d); pix = blank(w, h).map((r, y) => r.map((_, x) => g[y]?.[x] ?? null)); changed();
+
+// ---- starting from another picture (either tab), and duplicating a margin figure ----
+/** Margin figures take the source's size. A portrait keeps its own: a different-sized source is centred on its
+    painted part, stood on the bottom row, and trimmed if too big (keeping the top). */
+function copyIn(from, id) {
+	const d = docs[from].get(id); if (!d || !cur) return;
+	const g = fromDoc(d), gh = g.length, gw = Math.max(...g.map((r) => r.length));
+	remember();
+	let dx = 0, dy = 0;
+	if (kind === 'margins') { w = gw; h = gh; }
+	else if (gw !== w || gh !== h) {
+		const at = g.flatMap((r, y) => r.map((v, x) => v && [x, y]).filter(Boolean));
+		if (at.length) {
+			const xs = at.map((p) => p[0]), ys = at.map((p) => p[1]);
+			const x0 = Math.min(...xs), y0 = Math.min(...ys), bw = Math.max(...xs) - x0 + 1, bh = Math.max(...ys) - y0 + 1;
+			dx = Math.floor((w - bw) / 2) - x0; dy = (bh > h ? 0 : h - bh) - y0;
+		}
+	}
+	pix = blank(w, h).map((r, y) => r.map((_, x) => g[y - dy]?.[x - dx] ?? null));
+	changed(); fillSide();
+}
+function drawPicker() {
+	const q = $('pickFind').value.trim().toLowerCase(), body = $('pickBody'); body.textContent = '';
+	for (const k of [kind, kind === 'portraits' ? 'margins' : 'portraits']) {
+		const nameOf = (id) => k === 'portraits' ? aboutOf(id).name : id;
+		const ids = [...docs[k].keys()].filter((id) => !(k === kind && id === cur) && fromDoc(docs[k].get(id)).some((r) => r.some(Boolean)) && nameOf(id).toLowerCase().includes(q))
+			.sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true }));
+		if (!ids.length) continue;
+		const head = document.createElement('h3'); head.textContent = k === 'portraits' ? 'Portraits' : 'Margin figures';
+		const grid = document.createElement('div'); grid.className = 'pgrid';
+		for (const id of ids) {
+			const b = document.createElement('button'); b.className = 'tile'; b.type = 'button'; b.title = nameOf(id);
+			const img = document.createElement('canvas'); img.width = img.height = 56; thumb(img, fromDoc(docs[k].get(id)));
+			const label = document.createElement('span'); label.textContent = nameOf(id);
+			b.append(img, label); b.onclick = () => { $('picker').close(); copyIn(k, id); };
+			grid.append(b);
+		}
+		body.append(head, grid);
+	}
+	if (!body.childElementCount) body.innerHTML = '<h3>Nothing drawn matches</h3>';
+}
+$('startFrom').onclick = () => {
+	if (!cur) return status('error', 'Pick or add a picture first');
+	$('pickFind').value = '';
+	$('pickNote').textContent = 'Replaces what is on the canvas (Undo brings it back).' + (kind === 'portraits' ? ' Bigger figures are trimmed to fit.' : ' The figure takes the copied size.');
+	drawPicker(); $('picker').showModal(); $('pickBody').scrollTop = 0;
+};
+$('pickFind').oninput = drawPicker;
+$('pickClose').onclick = () => $('picker').close();
+$('dupe').onclick = async () => {
+	if (kind !== 'margins' || !cur) return;
+	const from = cur; await flush();
+	const d = docs.margins.get(from); if (!d) return;
+	const base = from.replace(/-copy(-\d+)?$/, '') + '-copy';
+	let id = base, n = 2; while (docs.margins.has(id)) id = `${base}-${n++}`;
+	// a copy starts off the pages, so it can't appear in the book before it has been changed
+	const body = { rows: [...d.rows], ink: { ...d.ink }, on: false, books: [...(d.books ?? [])], updated: Date.now() };
+	docs.margins.set(id, body); $('find').value = '';
+	chain = chain.then(() => put('margins', id, body)).then(() => status(store ? 'saved' : 'off', store ? 'Duplicated' : 'Kept in this browser only')).catch(() => status('error', 'Copy not saved'));
+	open(id);
 };
 $('newFig').onclick = async () => {
 	await flush();
@@ -631,13 +746,22 @@ $('newFig').onclick = async () => {
 	open(id);
 };
 $('figName').onchange = async () => {
-	const to = $('figName').value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+	let to = $('figName').value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+	// (a small figure keeps -small, and a large one cannot take it: they are found by name)
+	if (isSmall(cur) && to && !isSmall(to)) to += '-small';
+	if (!isSmall(cur) && isSmall(to)) { status('error', 'A name ending in -small is for a small version'); return fillSide(); }
 	if (!to || to === cur) return fillSide();
 	if (docs.margins.has(to)) { status('error', `There is already a "${to}"`); return fillSide(); }
 	await flush();
 	const from = cur, body = { ...docs.margins.get(from), updated: Date.now() };
 	docs.margins.delete(from); docs.margins.set(to, body); cur = to; loadedAt = body.updated; prefs.margins = to; keepPrefs();
 	chain = chain.then(() => put('margins', to, body)).then(() => del('margins', from)).then(() => status('saved', 'Renamed'));
+	// (and its small version goes along)
+	if (!isSmall(from) && docs.margins.has(from + '-small') && !docs.margins.has(to + '-small')) {
+		const sb = { ...docs.margins.get(from + '-small'), updated: Date.now() };
+		docs.margins.delete(from + '-small'); docs.margins.set(to + '-small', sb);
+		chain = chain.then(() => put('margins', to + '-small', sb)).then(() => del('margins', from + '-small'));
+	}
 	fillSide(); drawList();
 };
 $('resize').onclick = () => {
@@ -645,10 +769,35 @@ $('resize').onclick = () => {
 	if (W === w && H === h) return;
 	remember(); pix = blank(W, H).map((r, y) => r.map((_, x) => pix[y]?.[x] ?? null)); w = W; h = H; changed(); fillSide();
 };
+// the small version: made from the large (shrunk to fit), then drawn over by hand if it wants it
+{
+	const btn = $('mkSmall');
+	const make = async () => {
+		const bigId = isSmall(cur) ? baseOf(cur) : cur, smallId = bigId + '-small';
+		await flush();
+		const src = docs.margins.get(bigId); if (!src) return;
+		const g = shrink(fromDoc(src), Math.max(4, +$('fitW').value || 16), Math.max(4, +$('fitH').value || 14));
+		const ink = {}, back = new Map(); let n = 0;
+		const rows = g.map((r) => r.map((c) => { if (!c) return '.'; if (!back.has(c)) { const L = LETTERS[n++] ?? '?'; back.set(c, L); ink[L] = c; } return back.get(c); }).join(''));
+		const keep = { ...src, rows, ink, updated: Date.now() };
+		docs.margins.set(smallId, keep);
+		chain = chain.then(() => put('margins', smallId, keep)).then(() => status(store ? 'saved' : 'off', store ? 'Small version saved' : 'Kept in this browser only')).catch(() => status('error', 'Not saved'));
+		cur = null; open(smallId);
+	};
+	btn.addEventListener('click', () => {
+		// (a small one made over would lose what was drawn on it by hand, so that asks twice)
+		if (btn.textContent === 'Make small version') return make();
+		if (armed === btn) { disarm(); make(); return; }
+		disarm(); armed = btn; btn.dataset.label = btn.textContent; btn.classList.add('arm'); btn.textContent = 'Tap again: replaces it';
+		setTimeout(() => { if (armed === btn) disarm(); }, 3000);
+	});
+	$('goOther').onclick = () => open(isSmall(cur) ? baseOf(cur) : cur + '-small');
+}
 $('onPage').onchange = (e) => { saveMeta({ on: e.target.checked }); fillSide(); drawList(); };
 $('books').onchange = () => saveMeta({ books: [...$('books').querySelectorAll('input:checked')].map((c) => c.value) });
 
 addEventListener('keydown', (e) => {
+	if ($('picker').open) return;
 	if (e.target.closest?.('input, select, textarea')) return;
 	const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
 	if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? restore(redo, undo) : restore(undo, redo); }
