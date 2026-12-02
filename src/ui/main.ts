@@ -44,6 +44,8 @@ import { demoGame, isDemo } from './demo.ts';
 
 import { INKS, startVillage, villageForGame } from '../town/village.ts';
 import { createRecording } from './recording.ts';
+import { lineOf, nightOf, recentNight } from './summary.ts';
+import { gamePoster, nightPoster, savePicture } from './poster.ts';
 import type { GameMeta } from '../net/record.ts';
 import { AMNESIAC_IDEAS, savantPair, savantStatements } from './helpers.ts';
 import type { Extra, StActions, VillageHost } from '../town/village.ts';
@@ -67,6 +69,8 @@ interface Settings {
 	defenceMs: number;
 	/** Toll a bell when a clock reaches nothing; off unless asked for. */
 	bell?: boolean;
+	/** Buzz (this phone and every linked phone) when a clock reaches nothing; on unless turned off. */
+	buzz?: boolean;
 	/** Shorten the discussion and nominations as players die (timer.ts forTheLiving); off unless asked for. */
 	autoClock?: boolean;
 	/** Keep, for each player, what they are shown at night, for them to read back on their phone. */
@@ -174,6 +178,7 @@ const rec = createRecording({
 	state: () => state,
 	watched: () => ({ settings: saved.settings, bluffNotes: saved.bluffNotes ?? null, flow: saved.flow }),
 	notebooks: () => saved.notebooks ?? null,
+	events: () => saved.events,
 	room: () => saved.net?.room
 });
 void rec.start();
@@ -200,6 +205,12 @@ const ui = {
 	bellRung: -1,
 	/** The bell the Storyteller rang that is still up on the players' phones (put away with Dismiss). */
 	bellCall: null as { id: number; text: string } | null,
+	/** A summary page open: one game (a kept record's id, or '' for the game just played) or the night of games ticked. */
+	summary: null as null | { kind: 'game'; id: string } | { kind: 'night' },
+	/** The kept games ticked for a night's summary (null: the night just played, by default). */
+	nightPicks: null as string[] | null,
+	/** Said under the summary's buttons (a picture saved, or why not). */
+	summaryNote: '',
 	/** Rearranging the circle: taps pick a player and swap them along; the arrows walk them round. */
 	rearrange: false,
 	/** Put away until asked for: the key to the grimoire's marks, and the rest of tonight's wakings. */
@@ -740,7 +751,7 @@ function header(): Row[] {
 		p.kind === 'night' ? `Night ${p.n}` :
 		p.kind === 'day' ? `Day ${p.n}` : 'Game over';
 	const inSettings = ui.tab === 'settings' || ui.tab === 'options' || ui.tab === 'phones';
-	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.sharing = false; ui.records = false; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
+	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.sharing = false; ui.records = false; ui.summary = null; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
 	return [
 		listRow(phase, 'rubric', [...(p.kind === 'setup' ? [] : [bluffButton(), showButton()]), btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' })], COLS),
 		tabStrip([
@@ -1136,6 +1147,7 @@ function hostLobbyPage(): Row[] {
 		buttonBlock([btn('Choose the script', () => { ui.scriptsOpen = true; render(); }, { width: INNER })]),
 		endPanel(),
 		clocksEntry(),
+		soundEntry(),
 		buttonBlock([btn(ok ? 'Choose the characters - ' + n + ' players' : n < 5 ? 'Need ' + (5 - n) + ' more player' + (5 - n === 1 ? '' : 's') : 'Too many players (15 at most)', dealFromLobby, { style: 'primary', disabled: !ok, width: INNER })])
 	];
 }
@@ -1438,7 +1450,7 @@ function playersPage(): Row[] {
 	if (names.length) rows.push(...seatingRows(names, (nm) => ({ name: nm }), keep, (nm) => { const at = names.indexOf(nm); keep(names.filter((_, k) => k !== at)); }));
 	const n = names.length;
 	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); keep([...names, ...add]); }, 14, 'tap to type a name'));
-	rows.push(...messageRows(), ...recordingNote(), endPanel(), clocksEntry());
+	rows.push(...messageRows(), ...recordingNote(), endPanel(), clocksEntry(), soundEntry());
 	rows.push(onward(n < 5 ? `Need ${5 - n} more` : n > 15 ? 'Too many (15 at most)' : 'Next: the characters', () => {
 		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; render(); }
 	}, n < 5 || n > 15, toScript));
@@ -1681,7 +1693,7 @@ function draftCharacters(back: [string, () => void]): Row[] {
 	rows.push(blank(), rubric('Fabled'));
 	rows.push(...prose(fab.length ? `In play: ${fab.map((f) => G.FABLED.find((x) => x.id === f.id)?.name ?? f.id).join(', ')}.` : 'None: they are optional rule changes for special games.', 'dim'));
 	rows.push(...buttonRows([btn('The Fabled', () => { ui.setup = 'fabled'; render(); }, { style: 'quiet' })]));
-	rows.push(blank(), ...messageRows(), endPanel(), clocksEntry());
+	rows.push(blank(), ...messageRows(), endPanel(), clocksEntry(), soundEntry());
 	const ready = have.townsfolk === want.townsfolk && have.outsider === want.outsider && have.minion === want.minion && have.demon === want.demon;
 	rows.push(onward(ready ? 'Next: the seats' : 'Counts not yet right', () => {
 		// The Demon's bluffs start as a random three (changed on the seats page if wanted).
@@ -1992,9 +2004,28 @@ async function refreshRecords() {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const stamp = (t: number) => { const d = new Date(t), p = (n: number) => String(n).padStart(2, '0'); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 
+/** The two switches for a clock running out, and what they do. */
+function soundSwitches(): Row[] {
+	const st = saved.settings;
+	const buzzOn = st.buzz !== false;
+	return [
+		buttonBlock([btn(buzzOn ? 'Buzz when time is up: on' : 'Buzz when time is up: off', () => { st.buzz = !buzzOn; save(); if (st.buzz !== false) try { navigator.vibrate?.([300, 120, 300]); } catch { /* not supported */ } render(); }, { style: buzzOn ? 'on' : undefined, width: INNER })]),
+		buttonBlock([btn(st.bell ? 'Bell when time is up: on' : 'Bell when time is up: off', () => { st.bell = !st.bell; save(); if (st.bell) toll(); render(); }, { style: st.bell ? 'on' : undefined, width: INNER })]),
+		...prose('When a clock reaches 0:00 this phone and every linked phone buzz, and toll once if the bell is on. A phone on silent stays silent: the buzz is what still reaches it. Keep the app open.', 'dim')
+	];
+}
+
+/** Every game kept, newest first, with the ones ticked for a night's summary. */
+const nightIds = (): string[] => ui.nightPicks ?? recentNight(recList).map((m) => m.id);
+
 function recordsPage(): Row[] {
 	const close = () => { ui.records = false; ui.confirmDelete = ''; render(); };
-	const rows: Row[] = [...keptHead('Records', 'Back', close)];
+	const rows: Row[] = [...keptHead('Sound and recording', 'Back', close)];
+	rows.push(rubric('The bell'));
+	rows.push(...prose('Ring it to call everyone back: three tolls and a long buzz on this phone and every linked phone, kept on their screens until they have heard it or you dismiss it. Each player can mute the toll on their own phone.', 'dim'));
+	rows.push(...buttonRows([ui.bellCall ? btn('Dismiss the bell', bellOff, { style: 'on' }) : btn('Call everyone back', callBack, { style: 'primary' }), btn('Ring once', () => ringBell('The Storyteller rang the bell.', false), { style: 'quiet' })]));
+	rows.push(blank(), rubric('When time is up'), ...soundSwitches());
+	rows.push(blank(), rubric('Recording'));
 	rows.push(...prose('Every game is written down on this phone: the roles, each night’s abilities and what players were shown, nominations, votes, deaths and executions, your own choices as Storyteller, and who sat where. Nothing of the village (walking, voices, cameras), and nothing is sent anywhere. Download a file to keep or share it; it holds secrets (who is what), so keep it to yourselves.', 'dim'));
 	rows.push(buttonBlock([btn(rec.on ? 'Recording: on' : 'Recording: off', () => { rec.setOn(!rec.on); void refreshRecords(); render(); }, { width: INNER, style: rec.on ? 'on' : undefined })]));
 	rows.push(field('rec-group', 'Group name (in each file)', rec.group, (v) => { rec.setGroup(v); render(); }, 40, 'e.g. swansea'),
@@ -2005,12 +2036,116 @@ function recordsPage(): Row[] {
 		const now = m.id === rec.activeId;
 		const sure = ui.confirmDelete === 'rec:' + m.id;
 		rows.push(listRow(`${stamp(m.started)} ${m.scriptName ?? m.script ?? ''}${now ? ' (now)' : ''}`, now ? 'gold' : undefined, [
-			btn('Save', () => { void rec.file(m.id).then((f) => { if (f) download(f.name, f.text, 'application/json'); }); }, { width: 8, style: 'quiet' }),
+			...(lineOf(m) ? [btn('Look', () => { ui.summary = { kind: 'game', id: m.id }; ui.summaryNote = ''; render(); }, { width: 8, style: 'quiet' })] : []),
+			btn('Data', () => { void rec.file(m.id).then((f) => { if (f) download(f.name, f.text, 'application/json'); }); }, { width: 8, style: 'quiet' }),
 			...(now ? [] : [btn(sure ? 'Sure?' : 'x', () => { if (sure) { ui.confirmDelete = ''; void rec.remove(m.id).then(refreshRecords); } else { ui.confirmDelete = 'rec:' + m.id; render(); } }, { width: sure ? 8 : 5, style: sure ? 'danger' : 'quiet' })])
 		]));
 		rows.push(...prose(`${m.players?.length ?? 0} players, ${m.entries} entries${m.group ? ', ' + m.group : ''}`, 'dim'));
 	}
 	if (recList.length > 1) rows.push(blank(), buttonBlock([btn('Save all in one file', () => { void rec.all().then((f) => { if (f) download(f.name, f.text, 'application/json'); }); }, { width: INNER })]));
+	// A night's play: the games ticked (those of the latest night, to begin with) as one summary to look at or share.
+	const done = recList.filter((m) => lineOf(m));
+	if (done.length) {
+		const ticked = new Set(nightIds());
+		rows.push(blank(), rubric('A night\u2019s summary'));
+		rows.push(...prose('Tick the games of one night (the latest night is ticked): a tally, each game, how everyone did, and a picture to share.', 'dim'));
+		rows.push(...tickGrid(done.map((m) => ({ label: `${stamp(m.started)} ${m.scriptName ?? ''}`.slice(0, 26), on: ticked.has(m.id), act: () => { const next = new Set(ticked); if (next.has(m.id)) next.delete(m.id); else next.add(m.id); ui.nightPicks = [...next]; render(); } })), 1, INNER));
+		rows.push(...buttonRows([btn(ticked.size ? `Summary of ${ticked.size} game${ticked.size === 1 ? '' : 's'}` : 'Tick some games', () => { ui.summary = { kind: 'night' }; ui.summaryNote = ''; render(); }, { style: 'primary', disabled: !ticked.size })]));
+	}
+	rows.push(endPanel(), footButtons(backWay(close)));
+	return rows;
+}
+
+// ---- the summary: a game, or a night of games, in short ---------------------------------------
+
+/** A character's name in the script a record was of (a plain version of the id where that script is gone). */
+function charNamer(scriptId?: string): (id: string) => string {
+	let names: Map<string, string> | null = null;
+	try { names = new Map(G.getScript(scriptId ?? '').characters.map((c) => [c.id, c.name])); } catch { /* an unknown script */ }
+	return (id) => names?.get(id) ?? id.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** The game to summarise: a kept one, or (id '') the game just played. */
+function gameToSum(id: string) {
+	if (!id) {
+		if (!state.seats.length) return null;
+		return { o: G.outlineOf(state, saved.events), scriptName: script().name, when: recList.find((m) => m.id === rec.activeId)?.started ?? Date.now(), charName: charNamer(state.scriptId), fileId: rec.activeId };
+	}
+	const m = recList.find((x) => x.id === id), ln = m && lineOf(m);
+	if (!m || !ln?.outline) return null;
+	return { o: ln.outline, scriptName: ln.scriptName, when: m.started, charName: charNamer(m.script), fileId: m.id };
+}
+
+const slugOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const dayStamp = (t: number) => new Date(t).toISOString().slice(0, 10);
+
+function summaryPage(): Row[] {
+	const sum = ui.summary!;
+	const close = () => { ui.summary = null; ui.summaryNote = ''; render(); };
+	const rows: Row[] = [];
+	const say = (text: string) => { ui.summaryNote = text; render(); };
+	const picture = (make: () => HTMLCanvasElement, name: string, share: boolean) => () => {
+		void savePicture(make(), name, share).then(() => say(share ? 'Done: pick where to send it, or it is saved to this phone.' : 'The picture is saved to this phone.')).catch(() => say('The picture could not be made here.'));
+	};
+	if (sum.kind === 'game') {
+		const g = gameToSum(sum.id);
+		if (!g) return [...keptHead('Summary', 'Back', close), ...prose('There is nothing to summarise yet.', 'dim'), endPanel(), footButtons(backWay(close))];
+		const { o } = g;
+		rows.push(...keptHead(o.winner === 'good' ? 'Good Prevails' : o.winner === 'evil' ? 'Evil Prevails' : 'A game unfinished', 'Back', close));
+		if (o.reason) rows.push(...prose(o.reason, 'gold'));
+		rows.push(...prose(`${g.scriptName}: ${o.players.filter((p) => !p.traveller).length} players, ${o.nights} night${o.nights === 1 ? '' : 's'}, ${o.days} day${o.days === 1 ? '' : 's'}.`, 'dim'));
+		rows.push(rubric('The table'));
+		for (const p of o.players) {
+			const was = p.started && p.started !== p.character ? ` (began as ${g.charName(p.started)})` : '';
+			rows.push(...prose(`${p.alive ? '\u25cf' : '\u25cb'} ${p.name}: ${g.charName(p.character)}${was}${p.fate ? `, died ${p.fate.when}` : ''}`, p.alignment === 'evil' ? 'evil' : 'good'));
+		}
+		rows.push(rubric('Round by round'));
+		const nameOf = (id: number) => o.players.find((p) => p.seat === id)?.name ?? '?';
+		for (const r of o.rounds.filter((x) => x.died.length || x.executed !== null || x.kind === 'day')) {
+			const bits: string[] = [];
+			if (r.executed !== null) bits.push(`${nameOf(r.executed)} executed`);
+			const others = r.died.filter((d) => !(d.cause === 'execution' && d.seat === r.executed));
+			if (others.length) bits.push(`${others.map((d) => nameOf(d.seat)).join(', ')} died`);
+			if (r.kind === 'day') bits.push(`${r.nominations} nomination${r.nominations === 1 ? '' : 's'}`);
+			rows.push(...prose(`${r.kind === 'night' ? 'Night' : 'Day'} ${r.n}: ${bits.join('; ') || 'quiet'}`, 'dim'));
+		}
+		const make = () => gamePoster(o, { scriptName: g.scriptName, group: rec.group || undefined, when: g.when, charName: g.charName });
+		const file = `grimoire-${slugOf(g.scriptName)}-${dayStamp(g.when)}.png`;
+		rows.push(blank(), ...buttonRows([
+			btn('Share picture', picture(make, file, true), { style: 'primary' }),
+			btn('Save picture', picture(make, file, false), { style: 'quiet' }),
+			...(g.fileId ? [btn('Save data', () => { void rec.file(g.fileId!).then((f) => { if (f) download(f.name, f.text, 'application/json'); }); }, { style: 'quiet' })] : [])
+		]));
+	} else {
+		const metas = recList.filter((m) => nightIds().includes(m.id));
+		const n = nightOf(metas, rec.group ? `${rec.group}` : 'A Night of Blood on the Clocktower');
+		rows.push(...keptHead(n.title, 'Back', close));
+		rows.push(...prose(`${n.games.length} game${n.games.length === 1 ? '' : 's'}, ${dayStamp(n.from)}.`, 'dim'));
+		const total = Math.max(1, n.good + n.evil), W = 28, g = Math.round((W * n.good) / total);
+		rows.push(...prose(`Good ${n.good}  ${'\u2588'.repeat(n.good + n.evil ? g : 0)}${'\u2591'.repeat(n.good + n.evil ? W - g : W)}  ${n.evil} Evil`, 'gold'));
+		rows.push(rubric('The games'));
+		n.games.forEach((gm, i) => {
+			rows.push(...prose(`${i + 1}. ${gm.scriptName}: ${gm.winner ? (gm.winner === 'good' ? 'Good won' : 'Evil won') : 'unfinished'}, ${gm.days} day${gm.days === 1 ? '' : 's'}, ${gm.alive} of ${gm.players} standing`, gm.winner === 'evil' ? 'evil' : gm.winner === 'good' ? 'good' : 'dim'));
+		});
+		rows.push(rubric('The players'));
+		for (const p of n.people) rows.push(...prose(`${p.name}: won ${p.wins} of ${p.games}${p.evilGames ? `, evil in ${p.evilGames}` : ''}`, p.wins ? 'gold' : 'dim'));
+		const cn = charNamer(metas[0]?.script);
+		if (n.characters.length) rows.push(rubric('Most played'), ...prose(n.characters.map((k) => `${cn(k.id)} x${k.count}`).join(', '), 'dim'));
+		if (n.longest && n.quickest) rows.push(...prose(`Longest: ${n.longest.scriptName}, ${n.longest.days} days. Quickest: ${n.quickest.scriptName}, ${n.quickest.days} days.`, 'dim'));
+		const make = () => nightPoster(n, cn);
+		const file = `grimoire-night-${dayStamp(n.from)}.png`;
+		rows.push(blank(), ...buttonRows([
+			btn('Share picture', picture(make, file, true), { style: 'primary' }),
+			btn('Save picture', picture(make, file, false), { style: 'quiet' }),
+			btn('Save data', () => {
+				void Promise.all(metas.map((m) => rec.file(m.id))).then((fs) => {
+					const files = fs.filter((f): f is { name: string; text: string } => !!f).map((f) => JSON.parse(f.text));
+					download(`grimoire-night-${dayStamp(n.from)}-records.json`, JSON.stringify({ grimoire_records: files.length, records: files }, null, 1), 'application/json');
+				});
+			}, { style: 'quiet' })
+		]));
+	}
+	if (ui.summaryNote) rows.push(...prose(ui.summaryNote, 'gold'));
 	rows.push(endPanel(), footButtons(backWay(close)));
 	return rows;
 }
@@ -2041,8 +2176,7 @@ function clockRows(): Row[] {
 		const at = [Math.ceil((seats * 2) / 3), 3].map((alive) => `${T.clock(T.forTheLiving(st.dayMs, alive, seats))} with ${alive} alive`);
 		rows.push(...prose(`With ${seats} players, the discussion is ${T.clock(st.dayMs)} at the start, ${at.join(', ')}. Nominations shorten the same way.`, 'dim'));
 	} else rows.push(...prose('Every day has the lengths above. Turned on, the discussion and nominations get shorter as players die.', 'dim'));
-	rows.push(blank(), buttonBlock([btn(st.bell ? 'Bell when time is up: on' : 'Bell when time is up: off', () => { st.bell = !st.bell; save();if (st.bell) toll(); render(); }, { style: st.bell ? 'on' : undefined, width: INNER })]));
-	if (st.bell) rows.push(...prose('This phone, and every linked phone, tolls once when a clock reaches 0:00. Keep it awake with the app open; a phone on silent stays silent.', 'dim'));
+	rows.push(blank(), ...soundSwitches());
 	rows.push(blank(), ...prose('New lengths apply from the next day (or the next speech). A running clock can always be paused, restarted or given more time.', 'dim'));
 	return rows;
 }
@@ -2054,6 +2188,12 @@ function clocksPage(): Row[] {
 }
 
 /** The way to the clocks before the game: what they are set to, in a line. */
+/** The way to the sound and the recording before the game: what is on, in a line. */
+function soundEntry(): Row {
+	const st = saved.settings;
+	return entryRow('\u266a', 'Sound and recording', `${st.buzz !== false ? 'Buzz' : 'No buzz'}${st.bell ? ', bell' : ''}; ${rec.on ? 'recording on' : 'recording off'}`, () => { ui.records = true; void refreshRecords(); render(); });
+}
+
 function clocksEntry(): Row {
 	const st = saved.settings;
 	return entryRow('\u263c', 'The clocks', `Talk ${T.clock(st.dayMs)}, nominations ${T.clock(st.nominationsMs)}${st.autoClock ? '; shorter as players die' : ''}${st.bell ? '; bell' : ''}`, () => { ui.clocks = true; render(); });
@@ -2068,7 +2208,7 @@ function settingsScreen(): Row[] {
 	entry(link ? 'Players\u2019 phones (room open)' : 'Players\u2019 phones', 'Link each player\u2019s phone, and the village.', to('phones'));
 	entry('The characters', 'What each character of this script does.', () => { ui.reading = true; render(); });
 	entry('Share the script', 'A link or a web page with every character, for your players. Nothing secret.', () => { ui.sharing = true; ui.lookAt = ''; ui.shareCopied = false; ui.linkCopied = false; render(); });
-	entry(rec.on ? 'Records (recording)' : 'Records (off)', 'Every game written down on this phone, to download. Never sent anywhere.', () => { ui.records = true; void refreshRecords(); render(); });
+	entry(rec.on ? 'Sound and recording (recording)' : 'Sound and recording (recording off)', 'The bell, the buzz when time is up, and every game written down on this phone, with a summary of each to share. Never sent anywhere.', () => { ui.records = true; void refreshRecords(); render(); });
 	const names = state.seats.map((x) => x.name);
 	const sure = (k: typeof ui.confirmRestart, label: string, sub: string, run: () => void) =>
 		entry(ui.confirmRestart === k ? label + ': sure? This game ends' : label, ui.confirmRestart === k ? 'Tap again to start again.' : sub, () => { if (ui.confirmRestart === k) { ui.confirmRestart = ''; run(); } else { ui.confirmRestart = k; render(); } }, ui.confirmRestart === k ? 'danger' : undefined);
@@ -2862,7 +3002,7 @@ function dayPanel(): Row[] {
 			rows.push(...bellRows());
 			rows.push(blank(), ...buttonRows([
 				btn('Open nominations', openNominations, { style: 'primary' }),
-				btn('Ring the bell', () => ringBell(village ? 'The bell: all walk to the great hall.' : 'The Storyteller calls you together. Come back to the table.', true), { style: 'quiet' }),
+				btn('Ring the bell', callBack, { style: 'quiet' }),
 				...slayerButton()
 			]));
 	} else {
@@ -3664,7 +3804,7 @@ function nextActions(): StActions | null {
 	}
 	// The bell calls the town to the round table in the great hall; nominations open once they are seated.
 	if (day.stage === 'discussion') {
-		const bell: Extra = { label: 'Ring the bell', act: () => { ui.bellRung = state.day?.n ?? 0; village?.phase('dusk'); ringBell('The bell: all walk to the great hall.', true); } };
+		const bell: Extra = { label: 'Ring the bell', act: () => { ui.bellRung = state.day?.n ?? 0; village?.phase('dusk'); callBack(); } };
 		return { text: ui.bellRung === state.day?.n ? 'Bell rung: all walk to the great hall.' : 'Discussion.',buttons: [...(ui.bellRung === state.day?.n ? [] : [bell]), ...(ui.bellCall ? [{ label: 'Dismiss the bell', act: bellOff }] : []), { label: 'Open nominations', primary: true, act: openNominations }, grim] };
 	}
 	const ask = validAsks()[0];
@@ -3758,7 +3898,7 @@ function setLobby(next: ReturnType<typeof lobby>) {
 }
 
 /** What every mode says of the record, on the page where the players are named: the game is written down. */
-const recordingNote = (): Row[] => (rec.on ? prose('This game is being recorded for the group: abilities, choices, votes and deaths (Settings, Records).', 'dim') : []);
+const recordingNote = (): Row[] => (rec.on ? prose('This game is being recorded for the group: abilities, choices, votes and deaths (Settings, Sound and recording).', 'dim') : []);
 
 /** Phones that have been told the game is recorded, this game. */
 const told = new Set<string>();
@@ -4161,6 +4301,7 @@ function screen(): Row[] {
 	if (ui.showing?.stage === 'pick') return showPickPage();
 	if (ui.reading) return readingPage();
 	if (ui.sharing) return sharePage();
+	if (ui.summary) return summaryPage();
 	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
 	if (saved.net?.village && state.phase.kind === 'setup') {
@@ -4219,6 +4360,7 @@ function circleRows(): Row[] {
 	} else {
 		const tools: Button[] = [btn('Key', () => { ui.showKey = !ui.showKey; render(); }, { style: ui.showKey ? 'on' : 'quiet' })];
 		if (state.phase.kind !== 'over') tools.push(btn('Rearrange seats', () => { ui.rearrange = true; ui.inspect = null; render(); }, { style: 'quiet' }));
+		if (state.phase.kind !== 'over' && state.phase.kind !== 'setup') tools.push(ui.bellCall ? btn('Bell off', bellOff, { style: 'on' }) : btn('Bell', callBack, { style: 'quiet' }));
 		if (travellerCanJoin()) tools.push(btn('Traveller joins', travellerJoins, { style: 'quiet' }));
 		rows.push(...buttonRows(tools));
 	}
@@ -4233,7 +4375,7 @@ function actionRows(): Row[] {
 	const p = state.phase;
 	if (p.kind === 'over') {
 		rows.push(rubric(p.winner === 'good' ? 'Good Prevails' : 'Evil Prevails'), ...prose(p.reason, 'gold'));
-		rows.push(...buttonRows([btn('New game', newGame, { style: 'primary' })]));
+		rows.push(...buttonRows([btn('Summary', () => { ui.summary = { kind: 'game', id: '' }; ui.summaryNote = ''; render(); }, { style: 'primary' }), btn('New game', newGame, { style: 'quiet' })]));
 	} else if (p.kind === 'night') rows.push(...nightPanel());
 	else rows.push(...dayPanel());
 	rows.push(endPanel(), blank());
@@ -4252,6 +4394,7 @@ function drawerScreen(): Row[] {
 	if (ui.showing?.stage === 'pick') return showPickPage();
 	if (ui.reading) return readingPage();
 	if (ui.sharing) return sharePage();
+	if (ui.summary) return summaryPage();
 	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
 	const p = state.phase;
@@ -4386,12 +4529,12 @@ function toll(times = 1) {
  * Ring the bell: one toll here, and on every player's phone (which may keep its own quiet). `hold` is a call to meet,
  * which stays up on their screens until they have heard it or it is dismissed here; a clock run out is only the sound.
  */
-function ringBell(text: string, hold: boolean) {
+function ringBell(text: string, hold: boolean, call = false) {
 	const id = Date.now();
-	toll();
-	try { navigator.vibrate?.([250]); } catch { /* not supported */ }
-	rec.add('st', { key: 'bell', value: { text, hold } });
-	toPlayers({ t: 'bell', id, text, hold });
+	try { bell(call ? 3 : 1, 330, call ? 0.9 : 0.5); } catch { /* no sound here */ }
+	try { navigator.vibrate?.(call ? [400, 150, 400, 150, 700] : [250]); } catch { /* not supported */ }
+	rec.add('st', { key: 'bell', value: { text, hold, call } });
+	toPlayers({ t: 'bell', id, text, hold, ...(call ? { times: 3, loud: true } : {}) });
 	ui.bellCall = hold && phones.size ? { id, text } : null; // (no phone linked: nothing is up to dismiss)
 	render();
 }
@@ -4402,6 +4545,8 @@ function bellOff() {
 	ui.bellCall = null;
 	render();
 }
+/** The call to come back: three tolls at full strength and a long buzz on every phone, held on their screens until heard or dismissed here. */
+const callBack = () => ringBell(village ? 'The bell: all walk to the great hall.' : 'The Storyteller calls everyone back. Come to the table.', true, true);
 /** While a bell is up: what it said, and the way to put it away. */
 const bellRows = (): Row[] => (ui.bellCall ? [blank(), ...prose('Their phones: ' + ui.bellCall.text, 'gold'), ...buttonRows([btn('Dismiss the bell', bellOff, { style: 'quiet' })])] : []);
 /** Update the clocks in place, without redrawing; buzz once when one runs out, and toll if asked to. */
@@ -4422,8 +4567,11 @@ function tick() {
 		const id = key + ':' + T.runKey(t);
 		if (T.justRanOut(t, now) && !buzzed.has(id)) {
 			buzzed.add(id);
-			try { navigator.vibrate?.([200, 100, 200]); } catch { /* not supported */ }
-			if (saved.settings.bell) { toll(); toPlayers({ t: 'bell', id: Date.now(), text: 'Time is up.', hold: false }); }
+			// (a buzz, on this phone and every linked one, whatever the sound; the toll only if asked for)
+			const buzzOn = saved.settings.buzz !== false, sound = !!saved.settings.bell;
+			if (buzzOn) try { navigator.vibrate?.([300, 120, 300, 120, 500]); } catch { /* not supported */ }
+			if (sound) toll();
+			if (buzzOn || sound) toPlayers({ t: 'bell', id: Date.now(), text: 'Time is up.', hold: false, sound, buzz: buzzOn });
 		}
 	}
 	if (running && moved) redraw();
@@ -4487,4 +4635,4 @@ for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if 
 requestAnimationFrame(() => loaded());
 
 // For trying things from the browser's console: __grim.act({ type: 'create', names: [...] }), __grim.hostTable().
-(globalThis as {__grim?: unknown }).__grim = { act, actAll, hostTable, ringBell, bellOff, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };
+(globalThis as {__grim?: unknown }).__grim = { act, actAll, hostTable, ringBell, callBack, bellOff, gamePoster, nightPoster, nightOf, rec, refreshRecords, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };

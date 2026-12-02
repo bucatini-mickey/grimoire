@@ -262,8 +262,9 @@ function receive(msg: HostMsg) {
 			break;
 		case 'bell':
 			// One toll, if this phone's owner has not muted it, and a buzz. A phone on silent is silent: the page only asks the phone to play.
-			if (bellOn()) try { bell(1); } catch { /* no sound here */ }
-			buzz([250]);
+			if (msg.sound !== false && bellOn()) try { bell(Math.max(1, Math.min(3, msg.times ?? 1)), 330, msg.loud ? 0.9 : 0.5); } catch { /* no sound here */ }
+			// (a clock run out buzzes whatever the sound; a call back buzzes long)
+			if (msg.buzz !== false) buzz(msg.loud ? [400, 150, 400, 150, 700] : msg.hold ? [250] : [200, 100, 200, 100, 300]);
 			if (msg.hold) P.bell = { id: msg.id, text: msg.text };
 			break;
 		case 'bell-off':

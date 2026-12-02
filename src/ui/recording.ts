@@ -17,6 +17,8 @@ export interface RecContext {
 	watched(): Record<string, unknown>;
 	/** Each player's notebook as the Storyteller holds it, to be written in the summary. */
 	notebooks(): unknown;
+	/** The game's event log, from which its outline is read. */
+	events(): G.GameEvent[];
 	room(): string | undefined;
 }
 
@@ -36,7 +38,7 @@ export function seatTable(s: GameState) {
 }
 
 /** The game in short, kept with the record: the script, who was what, how it stands or ended. */
-export function summaryOf(s: GameState, notebooks?: unknown) {
+export function summaryOf(s: GameState, notebooks?: unknown, events: G.GameEvent[] = []) {
 	let script: unknown = null;
 	try {
 		const sc = G.getScript(s.scriptId);
@@ -49,6 +51,8 @@ export function summaryOf(s: GameState, notebooks?: unknown) {
 		redHerring: s.redHerring,
 		bluffs: s.bluffs,
 		fabled: s.fabled ?? [],
+		/** The game in short (who won, how long, who started as what and how each ended): what a summary is drawn from. */
+		outline: s.seats.length ? G.outlineOf(s, events) : null,
 		...(notebooks ? { notebooks } : {})
 	};
 }
@@ -139,13 +143,13 @@ export function createRecording(ctx: RecContext) {
 				phaseKey = pk;
 				api.add('snapshot', { phase: s.phase, seats: seatTable(s), redHerring: s.redHerring, bluffs: s.bluffs, fabled: s.fabled ?? [] });
 			}
-			recorder.update({ summary: summaryOf(s, ctx.notebooks()), script: s.scriptId || undefined, players: s.order.map((id) => s.seats[id].name), room: ctx.room(), ...(info().scriptName ? { scriptName: info().scriptName } : {}) });
+			recorder.update({ summary: summaryOf(s, ctx.notebooks(), ctx.events()), script: s.scriptId || undefined, players: s.order.map((id) => s.seats[id].name), room: ctx.room(), ...(info().scriptName ? { scriptName: info().scriptName } : {}) });
 			schedule();
 		},
 		/** This game is over for the record (a new game, or the Storyteller left it). */
 		async close() {
 			if (!recorder.active) return;
-			recorder.update({ summary: summaryOf(ctx.state(), ctx.notebooks()) });
+			recorder.update({ summary: summaryOf(ctx.state(), ctx.notebooks(), ctx.events()) });
 			ls.del(KEY.active);
 			phaseKey = '';
 			last = {};

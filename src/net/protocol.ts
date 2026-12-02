@@ -62,7 +62,7 @@ export type HostMsg =
 	 * A `hold` bell stays on the screen with its words until the player has heard it or the Storyteller dismisses it
 	 * (`bell-off`, with the same `id`); one that is not held is only the sound.
 	 */
-	| { t: 'bell'; id: number; text: string; hold: boolean }
+	| { t: 'bell'; id: number; text: string; hold: boolean; sound?: boolean; buzz?: boolean; times?: number; loud?: boolean }
 	| { t: 'bell-off'; id: number }
 	| { t: 'denied'; reason: string }
 	/** A nomination or vote under way, or none. */

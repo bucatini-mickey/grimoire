@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
 	emptyState, perform, performAll, nextStep, stepAction, getScript, teamAlignment, charDef, evilLearnEachOther, pickSpec, infoCandidates
 } from '../src/core/index.ts';
-import type { Command, GameState, NightStep, SeatId } from '../src/core/index.ts';
+import type { Command, GameEvent, GameState, NightStep, SeatId } from '../src/core/index.ts';
 import { suggestInfo } from '../src/core/index.ts';
 
 const TB = getScript('trouble-brewing');
@@ -31,9 +31,13 @@ export function game(characters: string[], opts: { drunkBelieves?: string; redHe
 	]);
 }
 
+/** While set, every event the helpers' commands cause is also gathered here (for a test that reads the log). */
+export const trace: { into: GameEvent[] | null } = { into: null };
+
 export function ok(state: GameState, cmds: Command | Command[]): GameState {
 	const r = performAll(state, Array.isArray(cmds) ? cmds : [cmds]);
 	if (!r.ok) assert.fail(`refused: ${r.error}`);
+	trace.into?.push(...r.events);
 	return r.state;
 }
 
