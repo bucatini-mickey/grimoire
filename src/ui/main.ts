@@ -43,6 +43,8 @@ import { startPlayer } from './player.ts';
 import { demoGame, isDemo } from './demo.ts';
 
 import { INKS, startVillage, villageForGame } from '../town/village.ts';
+import { createRecording } from './recording.ts';
+import type { GameMeta } from '../net/record.ts';
 import { AMNESIAC_IDEAS, savantPair, savantStatements } from './helpers.ts';
 import type { Extra, StActions, VillageHost } from '../town/village.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, nextPage, note, revealRows, shownRows, wakeRows } from './wakepages.ts';
@@ -159,11 +161,25 @@ function save() {
 	} catch {
 		/* private mode etc: the game still runs, it just will not survive a reload */
 	}
+	rec.saved();
 }
 
 let saved = load();
 let state: GameState = G.replay(saved.events);
 const flow = () => saved.flow;
+
+// ---- the record: the game written down on this phone (recording.ts), never sent anywhere ----------
+
+const rec = createRecording({
+	state: () => state,
+	watched: () => ({ settings: saved.settings, bluffNotes: saved.bluffNotes ?? null, flow: saved.flow }),
+	notebooks: () => saved.notebooks ?? null,
+	room: () => saved.net?.room
+});
+void rec.start();
+// (what is waiting goes into storage when the page is put away)
+addEventListener('pagehide', () => void rec.flush());
+document.addEventListener('visibilitychange', () => { if (document.hidden) void rec.flush(); });
 
 // ---- passing screen state ------------------------------------------------------
 
@@ -271,6 +287,8 @@ const ui = {
 	bluffing: null as null | { seat: SeatId | null; list: boolean },
 	/** Reading the book of characters (over whatever page it was opened from). */
 	reading: false,
+	/** The records page (what is kept of games, to download) is open. */
+	records: false,
 	/** Showing the shareable setup page (settings). */
 	sharing: false,
 	/** The share page just copied the summary, or the link. */
@@ -336,6 +354,7 @@ function act(cmd: Command): boolean {
 /** Run several commands as one step: all or nothing, undone together. */
 function actAll(cmds: Command[]): boolean {
 	const r = G.performAll(state, cmds);
+	rec.cmd(cmds, r.ok ? { ok: true, events: r.events } : { ok: false, error: r.error, decision: r.decision });
 	if (!r.ok) {
 		ui.message = r.decision ? '' : r.error;
 		ui.question = r.decision ? r.error : '';
@@ -350,6 +369,8 @@ function actAll(cmds: Command[]): boolean {
 	const before = state;
 	state = r.state;
 	ui.banner = announce(before, r.events, r.state, seatInk);
+	// (shown to the table on this phone; linked phones are sent the same, and that is written when it is sent)
+	if (ui.banner) rec.add('out', { to: { name: 'table', seat: null, device: null }, via: 'storyteller-phone', msg: { t: 'announce', items: ui.banner } });
 	ui.remote = null;
 	if (ui.banner) toPlayers({ t: 'announce', items: ui.banner });
 	ui.message = '';
@@ -374,6 +395,7 @@ function bannerRows(): Row[] {
 function undo() {
 	const mark = saved.marks.pop();
 	if (mark === undefined) return;
+	rec.add('sys', { ev: 'undo' });
 	saved.events = saved.events.slice(0, mark);
 	state = G.replay(saved.events);
 	// (what was shown on a night that is now undone, or before a deal that may be redone, is not kept)
@@ -392,6 +414,9 @@ function undo() {
 }
 
 function newGame() {
+	rec.add('sys', { ev: 'new-game' });
+	void rec.close();
+	told.clear();
 	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: saved.net ? { room: saved.net.room, claims: {}, village: saved.net.village, lobby: saved.net.lobby } : undefined };
 	state = G.replay([]);
 	chatAsks = [];
@@ -708,7 +733,7 @@ function header(): Row[] {
 		p.kind === 'night' ? `Night ${p.n}` :
 		p.kind === 'day' ? `Day ${p.n}` : 'Game over';
 	const inSettings = ui.tab === 'settings' || ui.tab === 'options' || ui.tab === 'phones';
-	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.sharing = false; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
+	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.sharing = false; ui.records = false; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
 	return [
 		listRow(phase, 'rubric', [...(p.kind === 'setup' ? [] : [bluffButton(), showButton()]), btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' })], COLS),
 		tabStrip([
@@ -1091,7 +1116,7 @@ function hostLobbyPage(): Row[] {
 		if (phoneless.length) rows.push(...prose('No phone: ' + phoneless.join(', ') + '.', 'dim'));
 		if (away.length) rows.push(...prose('Away: ' + away.map((e) => e.name).join(', ') + '.', 'evil'));
 	}
-	rows.push(field('add-name', 'Add someone without a phone', '', addLocal, 14, 'tap to type a name'), endPanel());
+	rows.push(field('add-name', 'Add someone without a phone', '', addLocal, 14, 'tap to type a name'), ...recordingNote(), endPanel());
 	const n = list.length, ok = n >= 5 && n <= 15;
 	return [
 		...rows,
@@ -1403,7 +1428,7 @@ function playersPage(): Row[] {
 	if (names.length) rows.push(...seatingRows(names, (nm) => ({ name: nm }), keep, (nm) => { const at = names.indexOf(nm); keep(names.filter((_, k) => k !== at)); }));
 	const n = names.length;
 	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); keep([...names, ...add]); }, 14, 'tap to type a name'));
-	rows.push(...messageRows(), endPanel(), clocksEntry());
+	rows.push(...messageRows(), ...recordingNote(), endPanel(), clocksEntry());
 	rows.push(onward(n < 5 ? `Need ${5 - n} more` : n > 15 ? 'Too many (15 at most)' : 'Next: the characters', () => {
 		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; render(); }
 	}, n < 5 || n > 15, toScript));
@@ -1947,6 +1972,39 @@ function sharePage(): Row[] {
 	return rows;
 }
 
+// ---- the records: what is kept of games on this phone, to download -------------------------------
+
+let recList: GameMeta[] = [];
+async function refreshRecords() {
+	try { recList = await rec.list(); } catch { recList = []; }
+	if (ui.records) render();
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const stamp = (t: number) => { const d = new Date(t), p = (n: number) => String(n).padStart(2, '0'); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+
+function recordsPage(): Row[] {
+	const close = () => { ui.records = false; ui.confirmDelete = ''; render(); };
+	const rows: Row[] = [...keptHead('Records', 'Back', close)];
+	rows.push(...prose('Every game is written down on this phone: the roles, each night’s abilities and what players were shown, nominations, votes, deaths and executions, your own choices as Storyteller, and who sat where. Nothing of the village (walking, voices, cameras), and nothing is sent anywhere. Download a file to keep or share it; it holds secrets (who is what), so keep it to yourselves.', 'dim'));
+	rows.push(buttonBlock([btn(rec.on ? 'Recording: on' : 'Recording: off', () => { rec.setOn(!rec.on); void refreshRecords(); render(); }, { width: INNER, style: rec.on ? 'on' : undefined })]));
+	rows.push(field('rec-group', 'Group name (in each file)', rec.group, (v) => { rec.setGroup(v); render(); }, 40, 'e.g. swansea'),
+		field('rec-name', 'Your name (the Storyteller)', rec.name, (v) => { rec.setName(v); render(); }, 30, 'tap to type'));
+	rows.push(rubric('Games kept'));
+	if (!recList.length) rows.push(...prose('None yet. A game is kept from the first thing that happens in it.', 'dim'));
+	for (const m of recList) {
+		const now = m.id === rec.activeId;
+		const sure = ui.confirmDelete === 'rec:' + m.id;
+		rows.push(listRow(`${stamp(m.started)} ${m.scriptName ?? m.script ?? ''}${now ? ' (now)' : ''}`, now ? 'gold' : undefined, [
+			btn('Save', () => { void rec.file(m.id).then((f) => { if (f) download(f.name, f.text, 'application/json'); }); }, { width: 8, style: 'quiet' }),
+			...(now ? [] : [btn(sure ? 'Sure?' : 'x', () => { if (sure) { ui.confirmDelete = ''; void rec.remove(m.id).then(refreshRecords); } else { ui.confirmDelete = 'rec:' + m.id; render(); } }, { width: sure ? 8 : 5, style: sure ? 'danger' : 'quiet' })])
+		]));
+		rows.push(...prose(`${m.players?.length ?? 0} players, ${m.entries} entries${m.group ? ', ' + m.group : ''}`, 'dim'));
+	}
+	if (recList.length > 1) rows.push(blank(), buttonBlock([btn('Save all in one file', () => { void rec.all().then((f) => { if (f) download(f.name, f.text, 'application/json'); }); }, { width: INNER })]));
+	rows.push(endPanel(), footButtons(backWay(close)));
+	return rows;
+}
+
 // ---- the clocks ---------------------------------------------------------------------------
 
 /** The four lengths, each less or more by a tap, and whether the day's shorten as the table thins. */
@@ -2000,6 +2058,7 @@ function settingsScreen(): Row[] {
 	entry(link ? 'Players\u2019 phones (room open)' : 'Players\u2019 phones', 'Link each player\u2019s phone, and the village.', to('phones'));
 	entry('The characters', 'What each character of this script does.', () => { ui.reading = true; render(); });
 	entry('Share the script', 'A link or a web page with every character, for your players. Nothing secret.', () => { ui.sharing = true; ui.lookAt = ''; ui.shareCopied = false; ui.linkCopied = false; render(); });
+	entry(rec.on ? 'Records (recording)' : 'Records (off)', 'Every game written down on this phone, to download. Never sent anywhere.', () => { ui.records = true; void refreshRecords(); render(); });
 	const names = state.seats.map((x) => x.name);
 	const sure = (k: typeof ui.confirmRestart, label: string, sub: string, run: () => void) =>
 		entry(ui.confirmRestart === k ? label + ': sure? This game ends' : label, ui.confirmRestart === k ? 'Tap again to start again.' : sub, () => { if (ui.confirmRestart === k) { ui.confirmRestart = ''; run(); } else { ui.confirmRestart = k; render(); } }, ui.confirmRestart === k ? 'danger' : undefined);
@@ -2132,7 +2191,7 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 	if (!about.length) rows.push(blank());
 
 	const hand = (page: Show['page'], label = 'Hand them the phone') =>
-		btn(label, () => { ui.show = { step: step.id, page, picks: [], turn: 0 }; render(); }, { style: 'primary' });
+		btn(label, () => beginShow(step, page, []), { style: 'primary' });
 	const need = playerPicks(kind, state, step.seat);
 	const action = G.stepAction(kind);
 
@@ -2171,7 +2230,7 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 		if (info && allowed) {
 			if (phone) rows.push(...buttonRows([sendWake(true)]));
 			rows.push(...buttonRows([
-				btn(need ? 'Show them the answer' : 'Hand them the phone', () => { ui.show = { step: step.id, page: need ? 'info' : 'who', picks: [...ui.picks], turn: 0 }; render(); }, { style: 'primary' }),
+				btn(need ? 'Show them the answer' : 'Hand them the phone', () => beginShow(step, need ? 'info' : 'who', [...ui.picks]), { style: 'primary' }),
 				btn('Done unshown', () => act({ type: 'tell', info, override: ui.draftOverride }), { style: 'quiet' }),
 				change
 			]));
@@ -2222,6 +2281,17 @@ function pagesClosed() {
 	if (ui.watching) village?.toast(`${name(ui.shown.seat)} has closed their pages.`);
 	ui.shown = null;
 	ui.watching = false;
+}
+
+/**
+ * The Storyteller's phone is handed to the player for this step. It is written down as the same message a linked
+ * phone would be sent (the wake), marked as made on the Storyteller's phone, so a game played on one phone and one
+ * played on many give the same record.
+ */
+function beginShow(step: G.NightStep, page: Show['page'], picks: SeatId[]) {
+	ui.show = { step: step.id, page, picks, turn: 0 };
+	if (step.seat !== null) rec.add('out', { to: { name: name(step.seat), seat: step.seat, device: null }, via: 'storyteller-phone', msg: { t: 'wake', wake: withNote(V.wakeFor(state, step, ui.draftInfo), step) } });
+	render();
 }
 
 /** The Storyteller's look at the pages a player has open: the same page, the same ticks, nothing to press for them. */
@@ -2642,7 +2712,10 @@ function showRows(): Row[] {
 			else { sh.picks.push(id); if (sh.picks.length > (w.pick?.count ?? 1)) sh.picks.shift(); }
 			render();
 		},
-		confirm: () => { if (w.seat !== null) H.recordChoice((saved.history ??= {}), w.seat, w.id, sh.picks); sh.made = true; hold(step, sh.picks); turnTo(nextPage(w, 'pick')); },
+		confirm: () => {
+			if (w.seat !== null) { H.recordChoice((saved.history ??= {}), w.seat, w.id, sh.picks); rec.add('in', { from: { name: name(w.seat), seat: w.seat, device: null }, via: 'storyteller-phone', msg: { t: 'answer', wakeId: w.id, picks: [...sh.picks] } }); }
+			sh.made = true; hold(step, sh.picks); turnTo(nextPage(w, 'pick'));
+		},
 		finish: finishShow,
 		ending: 'hand-back',
 		name,
@@ -2668,6 +2741,7 @@ function finishShow() {
 	ui.show = null;
 	const step = G.nextStep(state);
 	if (!step) return render();
+	if (step.seat !== null) rec.add('in', { from: { name: name(step.seat), seat: step.seat, device: null }, via: 'storyteller-phone', msg: { t: 'done', wakeId: wakeIdOf(step) } });
 	const action = G.stepAction(step.kind);
 	if (action !== 'acknowledge' && !ui.draftInfo) hold(step, sh.picks);
 	if (action === 'choose') {
@@ -2693,6 +2767,7 @@ function finishShow() {
 function openRecall(seat: SeatId) {
 	// (not over a player's pages, or an announcement, being read)
 	if (ui.show || ui.banner) return;
+	rec.add('st', { key: 'remind-me', value: { seat, name: name(seat) } });
 	ui.inspect = null;
 	ui.recall = startRecall(seat);
 	render();
@@ -3391,6 +3466,7 @@ function acceptNomination(a: { by: SeatId; nominee: SeatId }) {
 }
 
 function declineNomination(a: { by: SeatId; nominee: SeatId }) {
+	rec.add('st', { key: 'nomination-declined', value: { by: name(a.by), nominee: name(a.nominee) } });
 	nomAsks = nomAsks.filter((x) => x !== a);
 	const peer = peerOfSeat(a.by);
 	if (peer) sendTo(peer, { t: 'note', text: 'The Storyteller did not take your nomination just now.' });
@@ -3595,7 +3671,28 @@ function peerOfSeat(seat: SeatId): string | null {
 	for (const [peer, client] of phones) if (seatOfClient(client) === seat && link?.peers.get(peer)?.open) found = peer;
 	return found;
 }
+/** Who a phone is: its player's name and seat once seated, else the name it gave the lobby; and a short mark of the device. */
+function whoPeer(peer: string): { name: string; seat: number | null; device: string } {
+	const client = phones.get(peer) ?? '';
+	const seat = client ? seatOfClient(client) : null;
+	const inLobby = lobby().find((e) => e.client === client);
+	return { name: seat !== null && state.seats[seat] ? state.seats[seat].name : inLobby?.name ?? '?', seat, device: client.slice(0, 8) };
+}
+/** What is sent a player that the record keeps: what they are woken to see, what is announced, their character. */
+const RECORDED_OUT = new Set(['wake', 'sleep', 'announce']);
+const lastOut = new Map<string, string>();
+function recordOut(peer: string, msg: HostMsg) {
+	if (RECORDED_OUT.has(msg.t)) rec.add('out', { to: whoPeer(peer), msg });
+	else if (msg.t === 'card') {
+		// (sent again whenever anything changes: written only when it is different)
+		const now = JSON.stringify(msg);
+		if (lastOut.get(peer + msg.t) === now) return;
+		lastOut.set(peer + msg.t, now);
+		rec.add('out', { to: whoPeer(peer), msg });
+	}
+}
 function sendTo(peer: string, msg: HostMsg): boolean {
+	recordOut(peer, msg);
 	return link?.send(peer, msg) ?? false;
 }
 function toPlayers(msg: HostMsg) {
@@ -3610,8 +3707,8 @@ function joinLobby(client: string, raw: string) {
 	if (!saved.net || !name) return;
 	const list = (saved.net.lobby ??= []);
 	const mine = list.find((e) => e.client === client);
-	if (mine) mine.name = name;
-	else if (!list.some((e) => e.name.toLowerCase() === name.toLowerCase())) list.push({ client, name });
+	if (mine) { if (mine.name !== name) rec.add('lobby', { ev: 'rename', who: name, was: mine.name, device: client.slice(0, 8) }); mine.name = name; }
+	else if (!list.some((e) => e.name.toLowerCase() === name.toLowerCase())) { list.push({ client, name }); rec.add('lobby', { ev: 'join', who: name, device: client.slice(0, 8), order: list.map((e) => e.name) }); }
 	// The game is already set: the seat with their name, if it is free, is theirs.
 	if (state.seats.length && claims()[client] === undefined) {
 		const seat = state.order.find((id) => state.seats[id].name.toLowerCase() === name.toLowerCase());
@@ -3625,6 +3722,7 @@ function joinLobby(client: string, raw: string) {
 /** Take someone out of the lobby (they left, or joined by mistake). */
 function dropFromLobby(client: string) {
 	if (!saved.net?.lobby) return;
+	rec.add('lobby', { ev: 'drop', who: saved.net.lobby.find((e) => e.client === client)?.name ?? '?', device: client.slice(0, 8) });
 	saved.net.lobby = saved.net.lobby.filter((e) => e.client !== client);
 	save();
 	for (const p of phones.keys()) welcome(p);
@@ -3634,11 +3732,19 @@ function dropFromLobby(client: string) {
 /** The lobby's new order round the circle. */
 function setLobby(next: ReturnType<typeof lobby>) {
 	if (!saved.net) return;
+	rec.add('lobby', { ev: 'reorder', order: next.map((e) => e.name) });
 	saved.net.lobby = next;
 	save();
 	for (const p of phones.keys()) welcome(p);
 	render();
 }
+
+/** What every mode says of the record, on the page where the players are named: the game is written down. */
+const recordingNote = (): Row[] => (rec.on ? prose('This game is being recorded for the group: abilities, choices, votes and deaths (Settings, Records).', 'dim') : []);
+
+/** Phones that have been told the game is recorded, this game. */
+const told = new Set<string>();
+const RECORDING_NOTICE = 'This game is being recorded for the group: abilities, choices, votes and deaths. Not voices, cameras or where you walk.';
 
 function welcome(peer: string) {
 	const client = phones.get(peer)!;
@@ -3648,6 +3754,8 @@ function welcome(peer: string) {
 	sendTo(peer, { t: 'lobby', names: order, you: mine === -1 ? null : mine, peers: [link!.peer.id, ...phones.keys()] });
 	const taken = new Set(Object.entries(claims()).filter(([c]) => c !== client).map(([, seat]) => seat));
 	sendTo(peer, { t: 'welcome', room: link!.room, seats: state.order.map((id) => ({ id, name: state.seats[id].name, taken: taken.has(id) })), you: seatOfClient(client) });
+	// Everyone is told, once, that the game is being written down.
+	if (rec.on && !told.has(client)) { told.add(client); sendTo(peer, { t: 'note', text: RECORDING_NOTICE }); }
 	lastSent.delete(peer);
 	sheetSent.delete(peer);
 	logSent.delete(peer);
@@ -3711,7 +3819,20 @@ function updatePhones() {
 	}
 }
 
+function recordIn(peer: string, msg: PlayerMsg) {
+	// Only what a player does in the game: not the village (walking, voices, cameras), nor which page of a wake they are on.
+	if (msg.t === 'village' || msg.t === 'turn') return;
+	const from = whoPeer(peer);
+	// (a phone's first words come before the lobby knows its name)
+	if (msg.t === 'hello') return; // (a phone connecting is not a thing the game does: who joins is written as the lobby)
+	// A notebook is sent whole each time it changes: the record keeps it every so often (and the last, in the summary).
+	if (msg.t === 'notes') return rec.sparsely('notes:' + from.device, 'in', { from, msg });
+	rec.add('in', { from, msg });
+}
+
 function fromPhone(peer: string, msg: PlayerMsg) {
+	if (msg.t === 'hello') phones.set(peer, msg.clientId);
+	recordIn(peer, msg);
 	switch (msg.t) {
 		case 'hello': {
 			phones.set(peer, msg.clientId);
@@ -3733,12 +3854,14 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			const holder = Object.entries(saved.net.claims).find(([c, seat]) => seat === msg.seat && c !== client);
 			if (holder) return sendTo(peer, { t: 'denied', reason: `${name(msg.seat)} is already taken. Ask the Storyteller to free it.` });
 			saved.net.claims[client] = msg.seat;
+			rec.add('lobby', { ev: 'claim', who: name(msg.seat), seat: msg.seat, device: client.slice(0, 8) });
 			save();
 			for (const p of phones.keys()) welcome(p);
 			break;
 		}
 		case 'leave-seat': {
 			const client = phones.get(peer);
+			if (client) rec.add('lobby', { ev: 'release', who: whoPeer(peer).name, device: client.slice(0, 8) });
 			if (client && saved.net) delete saved.net.claims[client];
 			save();
 			for (const p of phones.keys()) welcome(p);
@@ -4020,6 +4143,7 @@ function screen(): Row[] {
 	if (ui.showing?.stage === 'pick') return showPickPage();
 	if (ui.reading) return readingPage();
 	if (ui.sharing) return sharePage();
+	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
 	if (saved.net?.village && state.phase.kind === 'setup') {
 		return state.seats.length ? draftScreen(['Lobby', () => { undo(); ui.message = ''; }]) : hostLobbyPage();
@@ -4110,6 +4234,7 @@ function drawerScreen(): Row[] {
 	if (ui.showing?.stage === 'pick') return showPickPage();
 	if (ui.reading) return readingPage();
 	if (ui.sharing) return sharePage();
+	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
 	const p = state.phase;
 	const phase = p.kind === 'setup' ? 'Setting the Table' : p.kind === 'night' ? `Night ${p.n}` : p.kind === 'day' ? `Day ${p.n}` : 'Game over';

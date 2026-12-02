@@ -328,7 +328,8 @@ test('only what is built from the script reaches the clipboard or a file from th
 	assert.match(circle, /state\.order\.map\(\(id\) => state\.seats\[id\]\.name\)/);
 	assert.ok(!/saved\b|history|\blog\b|events/i.test(share), 'the share page reads the saved game');
 	assert.deepEqual([...share.matchAll(/writeText\(([^)]*)\)/g)].map((m) => m[1]).sort(), ['text', 'url']);
-	assert.deepEqual([...code.matchAll(/(?<!function )\bdownload\([^,]+(?:\([^)]*\))?, ([^,]+), '/g)].map((m) => m[1]).sort(), ['html()', 'text']);
+	assert.deepEqual([...code.matchAll(/(?<!function )\bdownload\([^,]+(?:\([^)]*\))?, ([^,]+), '/g)].map((m) => m[1]).sort(), ['f.text', 'f.text', 'html()', 'text']);
+	// (f.text, twice: the Storyteller's own record of a game, saved from the Records page, one game or all)
 	assert.equal([...code.matchAll(/new Blob\(/g)].length, 1, 'the only files the app makes are those two');
 	// The sheet is made of the script, the codex and the names and notes handed to it.
 	const sheet = src('src/ui/sheet.ts');

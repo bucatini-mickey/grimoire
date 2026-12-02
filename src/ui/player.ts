@@ -710,7 +710,8 @@ function wakePagesRows(t: Trail): Row[] {
 		ending: 'own-phone',
 		name: nameOf,
 		deadAtDusk: (id) => !(P.view?.seats.find((s) => s.id === id)?.alive ?? true),
-		trail: P.inVillage ? { back: canGoBack(t) ? () => turn(turnBack) : null, made: t.made } : undefined
+		// (the same on every phone and in every mode: Back to the page they came from, a confirmed choice shown as made)
+		trail: { back: canGoBack(t) ? () => turn(turnBack) : null, made: t.made }
 	});
 }
 
