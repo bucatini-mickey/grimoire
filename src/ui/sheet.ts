@@ -1,6 +1,6 @@
 /**
  * sheet.ts - a script as a web page of its own, to send to the players: its characters by team, each a tile
- * that opens on its ability and (behind another tap) the codex's first thoughts, the order of the night, the
+ * that opens on its ability and (behind another tap) a gentle first step or two, the order of the night, the
  * team counts, and a reader's own notes round the circle of players (what each claims, what the reader
  * thinks, marks and what happened). One self-contained document, set in the book's inks on a
  * character grid's monospace: it asks for nothing from anywhere. It is built from the script and, if given,
@@ -9,7 +9,9 @@
 import type { CharacterDef, Script } from '../core/types.ts';
 import { MAX_PLAYERS, MIN_PLAYERS, baseComposition } from '../core/script.ts';
 import { setupModifiers } from '../core/share.ts';
-import { HINTS_SOBER, TIPS } from '../core/codex.ts';
+import { HINTS_SOBER } from '../core/codex.ts';
+import { STARTERS } from '../core/starters.ts';
+import { FACE_FAMILY, faceRule } from './typeface.ts';
 import { STONE, scriptEmblem } from './emblem.ts';
 import { GROUNDS, groundOf, type Ground } from './backdrop.ts';
 import { VELLUM, VINE, filler, initial, vellum, vine } from './leaf.ts';
@@ -81,7 +83,7 @@ function picture(c: CharacterDef, px: Pixels | null): string {
 
 function card(c: CharacterDef, px: Pixels | null): string {
 	const side = c.team === 'minion' || c.team === 'demon' ? 'evil' : c.team === 'traveller' ? 'other' : 'good';
-	const tips = TIPS[c.id] ?? [];
+	const tips = STARTERS[c.id] ?? [];
 	// (shut, a tile: portrait and name. The rest is read in the panel that a tap opens, and on paper)
 	return `<article class="card ${side}" data-id="${esc(c.id)}" data-name="${esc(c.name)}" data-words="${esc((c.name + ' ' + c.ability).toLowerCase())}">
 <button type="button" class="head">${picture(c, px)}<span class="title"><span class="name">${esc(breakable(c.name))}</span><i class="said" hidden></i></span></button>
@@ -140,7 +142,8 @@ export function sheetHtml(script: Script, portrait: (id: string) => Pixels | nul
 --paper:${vellum()};--notch:polygon(0 3px,3px 3px,3px 0,calc(100% - 3px) 0,calc(100% - 3px) 3px,100% 3px,100% calc(100% - 3px),calc(100% - 3px) calc(100% - 3px),calc(100% - 3px) 100%,3px 100%,3px calc(100% - 3px),0 calc(100% - 3px))}
 *{box-sizing:border-box}
 html{background:var(--leaf) var(--paper);background-size:${VELLUM * 4}px}
-body{margin:0;color:var(--ink);font:16px/1.45 "Cascadia Mono",Consolas,"DejaVu Sans Mono",Menlo,monospace}
+${faceRule()}
+body{margin:0;color:var(--ink);font:16px/1.45 ${FACE_FAMILY},"Cascadia Mono",Consolas,"DejaVu Sans Mono",Menlo,monospace}
 main{width:min(46rem,calc(100% - 50px));margin:8px auto;border:3px solid var(--rule);padding:0 8px 96px;min-height:calc(100vh - 16px)}
 .vine{position:fixed;top:0;bottom:0;width:${VINE.w * 3}px;background-repeat:repeat-y;background-size:${VINE.w * 3}px ${VINE.h * 3}px;image-rendering:pixelated;pointer-events:none}
 .vine.left{left:max(1px,calc(50% - 23rem - 23px));background-image:${vine(0)}}

@@ -1,8 +1,36 @@
 /**
- * codex.ts - what the book teaches a newcomer: how the game is played, how abilities meet, and for
- * each character a few first thoughts on playing it (or against it). Starting points, not strategy:
- * plain enough for someone at their first game.
+ * codex.ts - what the book teaches: how the game is played, how abilities meet, and for each character
+ * the codex's deeper hints on playing it (or against it). How it meets particular others is watch.ts; the
+ * gentle first steps on the players' character sheet are starters.ts.
  */
+
+/** Words that search for a team: they match a character's type, never the words of an ability. */
+const TEAM_WORDS: Record<string, string> = { townsfolk: 'townsfolk', outsider: 'outsider', outsiders: 'outsider', minion: 'minion', minions: 'minion', demon: 'demon', demons: 'demon', traveller: 'traveller', travellers: 'traveller', fabled: 'fabled' };
+/** Words that stand for a kind of ability: each with the ways the abilities say it. */
+const LEARNS = ['learn', 'knows', 'knowing'], PROTECTS = ['safe', 'cannot die', 'cannot kill', 'cannot be killed', 'cannot be executed', 'does not die', 'do not die', 'kills no one'];
+const KINDS: Record<string, string[]> = {
+	learns: LEARNS, information: LEARNS, info: LEARNS, protects: PROTECTS, protect: PROTECTS,
+	poisons: ['poison'], kills: ['kill', 'they die', 'might die', 'to die'], once: ['once']
+};
+/** (said of keeping someone alive: not a killing) */
+const SPARES = /cannot (kill|be killed)|kills no one/g;
+/**
+ * The characters a search finds: every word must fit, as a team ("minion"), a kind of ability ("protects"),
+ * "experimental", or part of the name or the ability.
+ */
+export function findCharacters<T extends { name: string; team: string; ability: string; experimental?: boolean }>(chars: T[], query: string): T[] {
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+	if (!words.length) return [];
+	return chars.filter((c) => {
+		const text = `${c.name} ${c.ability}`.toLowerCase().replace(/’/g, "'");
+		return words.every((w) => {
+			if (TEAM_WORDS[w]) return c.team === TEAM_WORDS[w];
+			if (w === 'experimental') return !!c.experimental;
+			const read = w === 'kills' ? text.replace(SPARES, '') : text;
+			return (KINDS[w] ?? [w.replace(/’/g, "'")]).some((k) => read.includes(k));
+		});
+	});
+}
 
 /** A page of the codex: a title, and its paragraphs (a heading is a line starting "## "). */
 export interface CodexPage { title: string; lines: string[] }
@@ -48,7 +76,6 @@ export const INTERACTIONS: CodexPage = {
 	]
 };
 
-/** For each character: a few first thoughts for a new player. Advice only: the ability is written beside them. */
 /** The credits and disclaimer: whose game this is, and that the book is an unofficial fan tool. */
 export const CREDITS: CodexPage = {
 	title: 'Credits',
@@ -59,6 +86,7 @@ export const CREDITS: CodexPage = {
 		'## The words and the pictures',
 		'The ability text in this book is our own paraphrase, not the official wording. For the real thing, see the game’s own almanac and the official tools.',
 		'The drawings, the book’s binding and the village are made for this app. If you enjoy the game, please buy it and support its makers.',
+		'The writing is set in Recursive, by the Recursive Project Authors, under the SIL Open Font License.',
 		'## Who made it',
 		'Designed by Jason Summers, with a fair bit of vibe coding.'
 	]
@@ -66,6 +94,7 @@ export const CREDITS: CodexPage = {
 
 /** What every hint takes for granted, said wherever they are read. */
 export const HINTS_SOBER = 'These take for granted that the ability is working. A drunk or poisoned player is not told: their ability fails, and what they learn may be false.';
+/** For each character: the codex's deeper hints. Advice only: the ability is written beside them. */
 export const TIPS: Record<string, string[]> = {
 	// ---- Trouble Brewing ----
 	washerwoman: ['Share what you learn early: it pins down two people at once.', 'If one of your two turns out to be evil, the other is very likely the Townsfolk you were shown.'],

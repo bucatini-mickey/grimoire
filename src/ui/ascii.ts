@@ -17,6 +17,7 @@ import { ringStart } from './pov.ts';
 import { STONE } from './emblem.ts';
 import { texturaGlyph } from './textura.ts';
 import { bookKey, themeOfKey } from './theme.ts';
+import { letter } from './typeface.ts';
 import type { Theme } from './theme.ts';
 import { SIGHT } from '../town/map.ts';
 import { CLEAR, Term, expand, shade } from '../term/pterm.ts';
@@ -1177,6 +1178,44 @@ export function roleEntry(role: string, name: string, ground: Ground, sub: strin
 		lines.forEach((l, k) => c.g.text(tx, y0 + k, [...l].slice(0, room).join(''), c.ink('gold')));
 		c.g.text(tx, y0 + lines.length, [...sub].slice(0, room).join(''), c.ink('dim'));
 	});
+}
+
+/** Portraits side by side in a gallery. */
+const GALLERY_ACROSS = 3;
+/**
+ * The codex's gallery: characters three abreast, each its portrait on its team's ground with its name
+ * under it, the whole tapped to open it. One not yet drawn stands as its first letters. A row of three
+ * is one block, so the leaves break between rows.
+ */
+export function portraitRows(items: { role: string; name: string; ground: Ground; act: () => void }[]): Row[] {
+	const rows: Row[] = [];
+	for (let k = 0; k < items.length; k += GALLERY_ACROSS) {
+		const of = items.slice(k, k + GALLERY_ACROSS);
+		// (8 rows of portrait, up to 2 of name, 1 between)
+		rows.push(blockRow(11, (c) => {
+			// Three of sixteen and two gaps: a column out over the rule at each side where the writing is narrower.
+			const W = 16, gap = 1, x0 = c.x + Math.floor((c.w - (GALLERY_ACROSS * W + (GALLERY_ACROSS - 1) * gap)) / 2);
+			of.forEach((it, n) => {
+				const x = x0 + n * (W + gap);
+				const pic = portraitOf(it.role);
+				const px: number[][] = Array.from({ length: W }, (_, y) => Array.from({ length: W }, (_, i) => groundAt(it.ground, glowTone(i, y, W / 2, 7, 10))));
+				pic?.forEach((r, j) => r.forEach((hex, i) => { if (hex && px[j]) px[j][i] = artInk(hex); }));
+				stampPixels(c.g, x, c.y, px);
+				if (!pic) {
+					const words = it.name.split(/[ -]+/);
+					const mark = words.length > 1 ? words.map((w) => w[0]).join('').slice(0, 3) : words[0][0];
+					const mx = x + Math.floor((W - mark.length) / 2);
+					[...mark].forEach((ch, i) => c.g.set(mx + i, c.y + 3, ch, c.ink('plain'), c.g.get(mx + i, c.y + 3)?.bg ?? 0));
+				}
+				nameLines(it.name).slice(0, 2).forEach((line, l) => {
+					const s = [...line].slice(0, W).join('');
+					c.g.text(x + Math.floor((W - [...s].length) / 2), c.y + 8 + l, s, c.ink(pic ? 'plain' : 'dim'));
+				});
+				c.hit({ x, y: c.y, w: W, h: 10 }, it.act);
+			});
+		}));
+	}
+	return rows;
 }
 
 /**
@@ -2676,6 +2715,7 @@ function ensureOverlay(): Term {
 	// Its rows are whole cells, so a sliver is left over: at the top, where the map is anyway, not under the bar.
 	host.style.alignItems = 'flex-end';
 	overlay.pre.style.pointerEvents = 'none';
+	letter(overlay);
 	return overlay;
 }
 
@@ -2703,6 +2743,7 @@ function ensureTerm(): Term {
 	});
 	// For measuring in the browser console: __term.stats has the last frame's timings.
 	(globalThis as { __term?: Term }).__term = term;
+	letter(term);
 	return term;
 }
 

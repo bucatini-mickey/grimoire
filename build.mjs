@@ -202,6 +202,11 @@ function ornaments() {
 	try { const { ink, figures, off = [] } = JSON.parse(readFileSync('art/ornaments.json', 'utf8')); return { ink, figures, off }; } catch { return null; }
 }
 
+/** The lettering (art/fonts), as base64 (src/ui/typeface.ts). */
+function face() {
+	try { return readFileSync('art/fonts/recursive-casual.woff2').toString('base64'); } catch { return null; }
+}
+
 /** The title: art/title.png, its alpha (0-255) by pixel; the page gilds and stains it. */
 function titleAlpha() {
 	try {
@@ -224,7 +229,7 @@ const options = {
 	write: false,
 	outdir: 'dist/.js',
 	loader: { '.tbp': 'text' },
-	define: { __LOGO__: JSON.stringify(logoPixels()), __TITLE__: JSON.stringify(titleAlpha()), __MARGINS__: JSON.stringify(margins()), __MARGIN_THEMES__: JSON.stringify(marginThemes()), __PORTRAITS__: JSON.stringify(portraits()), __ORNAMENTS__: JSON.stringify(ornaments()) },
+	define: { __LOGO__: JSON.stringify(logoPixels()), __TITLE__: JSON.stringify(titleAlpha()), __MARGINS__: JSON.stringify(margins()), __MARGIN_THEMES__: JSON.stringify(marginThemes()), __PORTRAITS__: JSON.stringify(portraits()), __ORNAMENTS__: JSON.stringify(ornaments()), __FACE__: JSON.stringify(face()) },
 	plugins: [inline],
 	logLevel: 'warning'
 };

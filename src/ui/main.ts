@@ -19,8 +19,10 @@ import * as G from '../core/index.ts';
 import { FAVOURITES } from '../core/scripts/favourites.ts';
 import { groundOf } from './backdrop.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
-import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, youMark, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
-import { CREDITS, HINTS_SOBER, HOW_TO_PLAY, INTERACTIONS, TIPS } from '../core/codex.ts';
+import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, portraitRows, hasPortrait, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, youMark, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
+import { CREDITS, HINTS_SOBER, HOW_TO_PLAY, INTERACTIONS, TIPS, findCharacters } from '../core/codex.ts';
+import { WATCH } from '../core/watch.ts';
+import { EXPERIMENTAL } from '../core/scripts/experimental.ts';
 import type { CodexPage } from '../core/codex.ts';
 import { THEMES, bookKey, themeOf } from './theme.ts';
 import type { Theme } from './theme.ts';
@@ -256,7 +258,7 @@ const ui = {
 	/** Which leaf of the opened book: its contents, the Storyteller's leaf, or the players'. */
 	leaf: 'front' as 'front' | 'contents' | 'st' | 'players' | 'codex' | 'credits',
 	/** Where the codex is open: its index, a page of it, the characters of a script, or one character. */
-	codex: { page: 'index' as 'index' | 'how' | 'meet' | 'list' | 'char', script: 'trouble-brewing', char: '' },
+	codex: { page: 'index' as 'index' | 'how' | 'meet' | 'list' | 'char', script: 'trouble-brewing', char: '', team: 'townsfolk', query: '', view: 'names' as 'names' | 'portraits' },
 	/** Second taps that confirm ending a game (home: host anew, play in person, end it). */
 	confirm: '' as '' | 'host' | 'grimoire' | 'table' | 'end',
 	showQr: false,
@@ -977,24 +979,52 @@ function contentsRows(rows: Row[], toLeaf: (l: typeof ui.leaf) => () => void): R
 
 // ---- the codex ------------------------------------------------------------------------------------
 
-/** The scripts the codex lists characters from, then the Travellers and the Fabled. */
-function codexScripts(): { id: string; name: string; chars: { id: string; name: string; team: string; ability: string }[] }[] {
+interface CodexChar { id: string; name: string; team: string; ability: string; experimental?: boolean }
+/** The scripts the codex lists characters from, the experimental ones, then the Travellers and the Fabled. */
+function codexScripts(): { id: string; name: string; chars: CodexChar[] }[] {
+	const experimental = EXPERIMENTAL.filter((c) => c.team !== 'traveller').map((c) => ({ id: c.id, name: c.name, team: c.team as string, ability: c.ability }));
 	const scripts = Object.values(G.SCRIPTS).map((s) => ({ id: s.id, name: s.name, chars: s.characters.map((c) => ({ id: c.id, name: c.name, team: c.team as string, ability: c.ability })) }));
 	const seen = new Set<string>(), travellers: { id: string; name: string; team: string; ability: string }[] = [];
 	for (const s of Object.values(G.SCRIPTS)) for (const c of s.travellers ?? []) if (!seen.has(c.id)) { seen.add(c.id); travellers.push({ id: c.id, name: c.name, team: 'traveller', ability: c.ability }); }
-	return [...scripts, { id: 'travellers', name: 'Travellers', chars: travellers }, { id: 'fabled', name: 'Fabled', chars: G.FABLED.map((f) => ({ id: f.id, name: f.name, team: 'fabled', ability: f.ability })) }];
+	for (const c of EXPERIMENTAL) if (c.team === 'traveller' && !seen.has(c.id)) { seen.add(c.id); travellers.push({ id: c.id, name: c.name, team: 'traveller', ability: c.ability }); }
+	return [...scripts, { id: 'experimental', name: 'Experimental', chars: experimental }, { id: 'travellers', name: 'Travellers', chars: travellers }, { id: 'fabled', name: 'Fabled', chars: G.FABLED.map((f) => ({ id: f.id, name: f.name, team: 'fabled', ability: f.ability })) }];
 }
+
+/** Everyone the codex knows, once each, as a search goes through them. */
+function codexEveryone(): CodexChar[] {
+	const all = new Map<string, CodexChar>();
+	const experimental = new Set(EXPERIMENTAL.map((c) => c.id));
+	for (const s of codexScripts()) for (const c of s.chars) if (!all.has(c.id)) all.set(c.id, { ...c, experimental: experimental.has(c.id) });
+	return [...all.values()];
+}
+/** The kinds of ability offered at a tap, so that nothing need be typed. */
+const CODEX_KINDS: [string, string][] = [['Learns', 'learns'], ['Protects', 'protects'], ['Poisons', 'poisons'], ['Drunk', 'drunk'], ['Kills', 'kills'], ['Once only', 'once']];
+/** The designations, in the order the codex sets them out. */
+const CODEX_TEAMS: [string, string][] = [['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider'], ['Minions', 'minion'], ['Demons', 'demon'], ['Travellers', 'traveller'], ['Fabled', 'fabled']];
+/** Characters as the gallery hangs them: by designation, in each those with a portrait first. */
+const galleryOrder = (chars: CodexChar[]) => CODEX_TEAMS.flatMap(([, team]) => {
+	const of = chars.filter((c) => c.team === team);
+	return [...of.filter((c) => hasPortrait(c.id)), ...of.filter((c) => !hasPortrait(c.id))];
+});
 
 /**
  * The Codex: how the game is played, how abilities meet, and every character of the scripts with
- * its ability, its portrait if one has been drawn, and a few first thoughts for a new player.
+ * its ability, its portrait if one has been drawn, deeper hints and what to watch for. A search finds
+ * characters by name, type or the kind of ability, and they can be looked through as names, script by
+ * script, or as portraits, everyone by designation.
  */
 function codexRows(home: () => void): Row[] {
 	const cx = ui.codex;
 	const to = (page: typeof cx.page, more: Partial<typeof cx> = {}) => () => { Object.assign(cx, { page, ...more }); render(); };
 	if (cx.page === 'how' || cx.page === 'meet') return codexPage(cx.page === 'how' ? HOW_TO_PLAY : INTERACTIONS, to('index'));
 	const scripts = codexScripts();
-	const sc = scripts.find((s) => s.id === cx.script) ?? scripts[0];
+	// (while searching, what was found stands in for a script: its characters, and the way from one to the next)
+	const gallery = cx.view === 'portraits';
+	const chosen = cx.query ? { id: 'found', name: 'Search results', chars: findCharacters(codexEveryone(), cx.query) }
+		: gallery ? { id: 'gallery', name: 'Portraits', chars: codexEveryone() }
+		: scripts.find((s) => s.id === cx.script) ?? scripts[0];
+	// (in the gallery the way from one character to the next follows the pictures)
+	const sc = gallery ? { ...chosen, chars: galleryOrder(chosen.chars) } : chosen;
 	if (cx.page === 'char') {
 		const at = sc.chars.findIndex((c) => c.id === cx.char), c = sc.chars[at];
 		if (!c) return codexRows(home);
@@ -1015,21 +1045,41 @@ function codexRows(home: () => void): Row[] {
 		const wide = twoLeaves();
 		if (wide) rows.push(footButtons(back), leafBreak(), blank());
 		rows.push(rubric('Ability'), ...prose(c.ability), endPanel());
-		const tips = TIPS[c.id];
-		if (tips?.length) { rows.push(blank(), rubric('Hints, if sober and healthy')); for (const t of tips) rows.push(...prose(t, 'dim'), blank()); rows.push(...prose(HINTS_SOBER, 'gold'), endPanel()); }
+		const tips = TIPS[c.id] ?? [], watch = WATCH[c.id] ?? [];
+		if (tips.length) { rows.push(blank(), rubric('Deeper hints')); for (const t of tips) rows.push(...prose(t, 'dim'), blank()); rows.push(endPanel()); }
+		if (watch.length) { rows.push(blank(), rubric('Watch for')); for (const t of watch) rows.push(...prose(t), blank()); rows.push(endPanel()); }
+		if (tips.length || watch.length) rows.push(...prose(HINTS_SOBER, 'gold'), endPanel());
 		rows.push(blank(), wide ? footButtons(undefined, on) : footButtons(back, on));
 		return rows;
 	}
 	if (cx.page === 'list') {
 		const rows: Row[] = [navRow('Codex', to('index')), mainRubric('The characters')];
-		rows.push(...buttonRows(scripts.map((s) => btn(s.name, to('list', { script: s.id }), { style: s.id === sc.id ? 'on' : 'quiet' }))));
-		const TEAMS: [string, string][] = [['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider'], ['Minions', 'minion'], ['Demons', 'demon'], ['Travellers', 'traveller'], ['Fabled', 'fabled']];
-		for (const [label, team] of TEAMS) {
+		rows.push(tabStrip([{ label: 'Names', on: !gallery, act: to('list', { view: 'names' }) }, { label: 'Portraits', on: gallery, act: to('list', { view: 'portraits' }) }]));
+		if (!gallery) rows.push(...buttonRows(scripts.map((s) => btn(s.name, to('list', { script: s.id, query: '' }), { style: s.id === sc.id ? 'on' : 'quiet' }))));
+		rows.push(field('codex-search', 'Search all characters', cx.query, (v) => { cx.query = v.trim(); render(); }, 30, 'a name, a type or a word'));
+		rows.push(...buttonRows(CODEX_KINDS.map(([label, word]) => btn(label, to('list', { query: cx.query === word ? '' : word }), { style: cx.query === word ? 'on' : 'quiet' }))));
+		if (cx.query) rows.push(...prose(sc.chars.length ? `${sc.chars.length} found for “${cx.query}”.` : `Nothing found for “${cx.query}”.`, 'dim'), ...buttonRows([btn('Clear the search', to('list', { query: '' }), { style: 'quiet' })]));
+		const present = CODEX_TEAMS.filter(([, team]) => sc.chars.some((c) => c.team === team));
+		if (gallery) {
+			if (!cx.query) rows.push(...prose(`${sc.chars.filter((c) => hasPortrait(c.id)).length} of ${sc.chars.length} drawn so far.`, 'dim'));
+			for (const [label, team] of present) {
+				rows.push(blank(), rubric(label), ...portraitRows(sc.chars.filter((c) => c.team === team).map((c) => ({ role: c.id, name: c.name, ground: groundOf(c.team), act: to('char', { char: c.id }) }))), endPanel());
+			}
+			return rows;
+		}
+		// A long list (the experimental characters) is read a team at a time.
+		const tabbed = sc.id === 'experimental';
+		const shown = tabbed ? (present.some(([, team]) => team === cx.team) ? cx.team : present[0][1]) : '';
+		if (tabbed) rows.push(tabStrip(present.map(([label, team]) => ({ label, on: team === shown, act: to('list', { team }) }))));
+		for (const [label, team] of present) {
+			if (tabbed && team !== shown) continue;
 			const of = sc.chars.filter((c) => c.team === team);
-			if (!of.length) continue;
 			// The open book: the good on the left leaf, the evil and the rest on the right.
-			if (team === 'minion' && twoLeaves()) rows.push(leafBreak());
-			rows.push(blank(), rubric(label), buttonBlock(of.map((c) => btn(nameLines(c.name).join('\n'), to('char', { char: c.id }), { aria: c.name }))), endPanel());
+			if (team === 'minion' && twoLeaves() && !tabbed && !cx.query) rows.push(leafBreak());
+			rows.push(blank(), rubric(label));
+			// (a dozen to a block, so that a long team can run on to the next page)
+			for (let k = 0; k < of.length; k += 12) rows.push(buttonBlock(of.slice(k, k + 12).map((c) => btn(nameLines(c.name).join('\n'), to('char', { char: c.id }), { aria: c.name }))));
+			rows.push(endPanel());
 		}
 		return rows;
 	}
@@ -1037,7 +1087,7 @@ function codexRows(home: () => void): Row[] {
 		navRow('Back', home), mainRubric('The Codex'),
 		...prose('The book’s own guide: for a newcomer, and for anyone checking a rule.', 'dim'), blank(),
 		...choiceRows(HOW_TO_PLAY.title, 'The two sides, the night and the day, nominations and votes: the game in a few minutes.', to('how'), 0, { style: 'primary' }), choiceGap(),
-		...choiceRows('The characters', 'Every character of each script: what they do, their portrait, and first thoughts on playing them.', to('list'), 1), choiceGap(),
+		...choiceRows('The characters', 'Every character, the experimental ones too: deeper hints, what to watch for, and a search.', to('list', { query: '' }), 1), choiceGap(),
 		...choiceRows(INTERACTIONS.title, 'Drunk and poisoned, registering, protection, the Demon’s death: the rules that surprise people.', to('meet'), 2)
 	];
 }
