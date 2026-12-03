@@ -225,7 +225,7 @@ export interface News {
 export interface GameState {
 	scriptId: string;
 	seats: Seat[];
-	/** Who sits where, clockwise from the top. */
+	/** Who sits where, clockwise from the Storyteller's left. */
 	order: SeatId[];
 	phase: Phase;
 	/** The good player the Fortune Teller reads as the Demon. */

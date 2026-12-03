@@ -16,8 +16,9 @@
  * setup draft (conveniences). Everything else here is passing screen state.
  */
 import * as G from '../core/index.ts';
+import { FAVOURITES } from '../core/scripts/favourites.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
-import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
+import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, youMark, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
 import { CREDITS, HINTS_SOBER, HOW_TO_PLAY, INTERACTIONS, TIPS } from '../core/codex.ts';
 import type { CodexPage } from '../core/codex.ts';
 import { THEMES, bookKey, themeOf } from './theme.ts';
@@ -53,6 +54,8 @@ import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, ne
 import { recallRows, startRecall } from './recallflow.ts';
 import { SECTION_EMBLEMS, scriptEmblem } from './emblem.ts';
 import { openSheet, scriptOfLink, seatsOfLink, sheetFileName, sheetHtml, sheetLink, showSheet } from './sheet.ts';
+import { seatAngle } from './pov.ts';
+import { forgetName, keepName, keepTable, otherNames, readNames } from './names.ts';
 import { loaded, reload, waiting } from './loading.ts';
 import { audio, bell } from '../town/voice.ts';
 import type { Recall } from './recallflow.ts';
@@ -154,6 +157,9 @@ function load(): Saved {
 	}
 	return { events: [], marks: [], settings: { ...DEFAULT_SETTINGS }, flow: freshFlow(DEFAULT_SETTINGS) };
 }
+
+/** The device's own store, for the names it remembers (a private window may refuse it). */
+const namesStore = { getItem: (k: string) => localStorage.getItem(k), setItem: (k: string, v: string) => localStorage.setItem(k, v) };
 
 /** A demo game (#demo=..., demo.ts) is never written to the device. */
 let demoOnly = false;
@@ -265,7 +271,13 @@ const ui = {
 	shown: null as SV.StView | null,
 	/** The Storyteller is looking at them. */
 	watching: false,
-	names: 'Ada\nBram\nCael\nDorn\nEsme\nFenn\nGwen\nHal',
+	/** The table being set, a name a line: the last one this device set (names.ts). */
+		names: readNames(namesStore).table.join('\n'),
+		/** Tapping a remembered name forgets it. */
+		forgetting: false,
+		namePage: 0,
+		/** "Clear the table" has been tapped once. */
+		clearAsk: false,
 	/** In a village game: players without a phone, seated after those in the room. */
 	extraNames: '',
 	/** The start screen's choice: run a game, join one, or walk the village. */
@@ -379,6 +391,8 @@ function actAll(cmds: Command[]): boolean {
 		render();
 		return false;
 	}
+	// A table set (however it was named): kept for next time.
+	for (const c of cmds) if (c.type === 'create' && !demoOnly) { keepTable(namesStore, c.names); ui.names = c.names.join('\n'); }
 	saved.marks.push(saved.events.length);
 	saved.events.push(...r.events);
 	const before = state;
@@ -534,7 +548,7 @@ function infoText(i: Info, role = ''): string {
 
 /**
  * The seats as round tokens on a fine double-ruled ring, clockwise from the
- * top in circle order (which the Storyteller can change mid-game). Each token
+ * Storyteller (who sits at six o'clock) in circle order (which the Storyteller can change mid-game). Each token
  * is edged in its team's colour with the character inside; the player's name
  * sits beneath, any flags at the token's shoulder and any reminders below in
  * small italic. The middle of the ring only says where we are in the game.
@@ -585,8 +599,8 @@ function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = ''
 			order.forEach((id, i) => {
 				const s = state.seats[id];
 				const l = look(id);
-				const a = (2 * Math.PI * i) / n;
-				const x = large ? left + large.places[i].x : Math.round(cx + rx * Math.sin(a) - tw / 2);
+				const a = seatAngle(i, n);
+								const x = large ? left + large.places[i].x : Math.round(cx + rx * Math.sin(a) - tw / 2);
 				const y = large ? c.y + large.places[i].y : Math.round(cy - ry * Math.cos(a) - 1);
 				const on = l.style === 'on', lit = l.style === 'primary';
 				// A token: the name over it, the character in a ring of the team's ink, the reminders under it.
@@ -629,7 +643,8 @@ function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = ''
 				const room = Math.max(0, y + TH - at), shown = l.says && notes.length > room ? [...notes.slice(0, room - 1), notes[notes.length - 1]] : notes.slice(0, room);
 				for (const [t, tone] of room ? shown : []) { const r = cut(t, tw); c.g.text(mid(r, tw), at++, r, tone); }
 				c.hit({ x, y, w: tw, h: TH }, () => tapSeat(id));
-			});
+							});
+							youMark(c.g, cx, large ? c.y + Math.max(...large.places.map((p) => p.y)) - 1 : Math.round(cy + ty), c.ink('gold'));
 		})
 	];
 	// (the height is asked for as the page is laid out: by then the screen has been fitted)
@@ -1085,7 +1100,8 @@ function addLocal(raw: string) {
 	const list = (saved.net.lobby ??= []);
 	if (list.some((e) => e.name.toLowerCase() === name.toLowerCase())) { ui.message = name + ' is already here.'; render(); return; }
 	list.push({ client: 'local:' + name, name });
-	save();
+		keepName(namesStore, name);
+		save();
 	for (const peer of phones.keys()) welcome(peer);
 	render();
 }
@@ -1137,7 +1153,7 @@ function hostLobbyPage(): Row[] {
 		if (phoneless.length) rows.push(...prose('No phone: ' + phoneless.join(', ') + '.', 'dim'));
 		if (away.length) rows.push(...prose('Away: ' + away.map((e) => e.name).join(', ') + '.', 'evil'));
 	}
-	rows.push(field('add-name', 'Add someone without a phone', '', addLocal, 14, 'tap to type a name'), ...recordingNote(), endPanel());
+	rows.push(field('add-name', 'Add someone without a phone', '', addLocal, 14, 'tap to type a name'), ...namesAgain(list.map((e) => e.name), addLocal), ...recordingNote(), endPanel());
 	const n = list.length, ok = n >= 5 && n <= 15;
 	return [
 		...rows,
@@ -1217,6 +1233,7 @@ function listedMine(m: MyScript): Listed {
 const EDITION_ORDER = ['trouble-brewing', 'bad-moon-rising', 'sects-and-violets'];
 const LISTED = G.LIBRARY.map(listedOf).sort((a, b) => (EDITION_ORDER.indexOf(a.id) + 1 || 99) - (EDITION_ORDER.indexOf(b.id) + 1 || 99));
 const allListed = (): Listed[] => [...LISTED, ...myScripts().map(listedMine)];
+const favourites = (): Listed[] => FAVOURITES.flatMap((id) => LISTED.filter((l) => l.id === id));
 
 /** Every word of the search must be in the script's name, maker, words about it, or one of its characters. */
 const searchText = new Map<string, string>();
@@ -1244,9 +1261,9 @@ function choose(l: Listed) {
 }
 
 /** The sections of the script page, each a page of its own under the one it is opened from. */
-type ScriptView = '' | 'official' | 'editions' | 'teensy' | 'featured' | 'popular' | 'mine' | 'random' | 'search';
+type ScriptView = '' | 'favourites' | 'official' | 'editions' | 'teensy' | 'featured' | 'popular' | 'mine' | 'random' | 'search';
 const VIEW: Record<ScriptView, { name: string; up: ScriptView }> = {
-	'': { name: 'The script', up: '' }, official: { name: 'Official scripts', up: '' }, editions: { name: 'The three editions', up: 'official' },
+	'': { name: 'The script', up: '' }, favourites: { name: 'Favourites', up: '' }, official: { name: 'Official scripts', up: '' }, editions: { name: 'The three editions', up: 'official' },
 	teensy: { name: 'Teensyville', up: 'official' }, featured: { name: 'Carousel and featured', up: 'official' }, popular: { name: 'Popular scripts', up: '' },
 	mine: { name: 'My scripts', up: '' }, random: { name: 'Draw at random', up: '' }, search: { name: 'Search', up: '' }
 };
@@ -1331,8 +1348,10 @@ function scriptPage(next: () => void = () => { ui.setup = 'players'; render(); }
 			btn('Share', shareScript(sc.id), { style: 'quiet' }),
 			btn(ui.scriptId === 'custom' ? 'Edit' : 'Copy and edit', () => editScript(ids, sc.name, ui.scriptId === 'custom'), { style: 'quiet' })
 		] : [btn('Edit the custom script', () => { ui.customOpen = true; render(); })]));
-		rows.push(row(txt('Choose another', 'dim')),
-			entryRow(SECTION_EMBLEMS.official, 'Official', 'The editions, Teensyville, featured', seeScripts('official')),
+		// (our picks first, as one button: a sixth tile would crowd the page's heading)
+		rows.push(buttonBlock([btn(favourites().length === 1 ? 'Favourite: ' + favourites()[0].name : 'Our favourites (' + favourites().length + ')', seeScripts('favourites'), { width: INNER, style: favourites().some(isChosen) ? 'on' : undefined })]),
+			row(txt('Or choose from', 'dim')),
+						entryRow(SECTION_EMBLEMS.official, 'Official', 'The editions, Teensyville, featured', seeScripts('official')),
 			entryRow(SECTION_EMBLEMS.popular, 'Popular', 'The community\u2019s favourites', seeScripts('popular')),
 			entryRow(SECTION_EMBLEMS.mine, `My scripts (${myScripts().length})`, 'Your own: make, change, delete', seeScripts('mine')),
 			entryRow(SECTION_EMBLEMS.random, 'At random', 'Let the book choose', seeScripts('random')),
@@ -1349,7 +1368,8 @@ function scriptPage(next: () => void = () => { ui.setup = 'players'; render(); }
 			entryRow(SECTION_EMBLEMS.editions, 'The three editions', 'The game as boxed: start with Trouble Brewing', seeScripts('editions'), official('edition').some(isChosen) ? 'on' : undefined),
 			entryRow(SECTION_EMBLEMS.teensy, `Teensyville (${official('official', 'teensy').length})`, 'Small scripts for five or six players', seeScripts('teensy')),
 			entryRow(SECTION_EMBLEMS.featured, `Featured (${official('official', 'full').length})`, 'Full scripts showing off newer characters', seeScripts('featured')));
-	} else if (view === 'editions') listed(official('edition'), 'None.');
+	} else if (view === 'favourites') listed(favourites(), 'None yet.');
+		else if (view === 'editions') listed(official('edition'), 'None.');
 	else if (view === 'teensy') listed(official('official', 'teensy'), 'None.');
 	else if (view === 'featured') listed(official('official', 'full'), 'None.');
 	else if (view === 'popular') {
@@ -1427,29 +1447,46 @@ function seatingRows<T>(list: T[], face: (t: T) => { name: string; dim?: boolean
 		keep(next);
 	};
 	return [
-		seatingRow(list.map(face), at, ['clockwise', 'from the top'], tap),
+		seatingRow(list.map(face), at, ['clockwise', 'from your left'], tap),
 		...prose(at < 0 ? 'Tap a player to move or remove them.' : `${face(list[at]).name}: tap their seat, or step them round.`, at < 0 ? 'dim' : 'gold'),
 		buttonBlock(at < 0 ? [btn('Send the players this circle’s sheet', () => {
 			Object.assign(ui, { sharing: true, shareCircle: true, lookAt: '', shareCopied: false, linkCopied: false });
 			render();
 		}, { width: INNER, disabled: n < 5 || n > 15 })] : [
-			btn('◄ Back one', step(-1), { disabled: n < 2 }),
-			btn('On one ►', step(1), { disabled: n < 2 }),
+			btn('Back one', step(-1), { disabled: n < 2 }),
+						btn('On one', step(1), { disabled: n < 2 }),
 			btn('Remove', () => { const gone = list[at]; ui.seatPick = -1; drop(gone); })
 		])
 	];
+}
+
+/** Names played with before and not at this table, tapped to seat them (or, forgetting, to drop them). */
+function namesAgain(present: string[], add: (name: string) => void, also: Button[] = []): Row[] {
+	// (six at a time, so the page does not turn; "More names" goes round the rest, the latest first)
+	const all = otherNames(namesStore, present, 60);
+	const from = ui.namePage * 6 < all.length ? ui.namePage * 6 : 0, others = all.slice(from, from + 6);
+	if (!others.length) ui.forgetting = false;
+	const rows: Row[] = [];
+	if (others.length) rows.push(...prose(ui.forgetting ? 'Tap a name to forget it.' : 'Played before: tap to seat them.', ui.forgetting ? 'gold' : 'dim'),
+		...tickGrid(others.map((n) => ({ label: n, on: false, act: () => { if (ui.forgetting) { forgetName(namesStore, n); render(); } else add(n); } })), others.every((n) => n.length <= 8) ? 3 : 2, INNER));
+	const more = all.length > 6 ? [btn('More names', () => { ui.namePage = from + 6 < all.length ? from / 6 + 1 : 0; render(); }, { style: 'quiet' })] : [];
+	const buttons = [...also, ...more, ...(others.length ? [btn(ui.forgetting ? 'Done' : 'Forget a name', () => { ui.forgetting = !ui.forgetting; render(); }, { style: ui.forgetting ? 'primary' : 'quiet' })] : [])];
+	if (buttons.length) rows.push(...buttonRows(buttons));
+	return rows;
 }
 
 /** The second page: the players' names, round the table from the Storyteller's left. */
 function playersPage(): Row[] {
 	const toScript = () => { ui.setup = 'script'; ui.seatPick = -1; render(); };
 	const rows: Row[] = [...keptHead('The players', 'The script', toScript)];
-	rows.push(...prose('Name the players clockwise, starting from the one on your left. 5 to 15 players.', 'dim'));
 	const names = ui.names.split('\n').map((x) => x.trim()).filter(Boolean);
-	const keep = (next: string[]) => { ui.names = next.join('\n'); render(); };
+	// (once someone is seated the circle says it itself, and the room is wanted for the names)
+	if (!names.length) rows.push(...prose('Name the players clockwise, starting from the one on your left. 5 to 15 players.', 'dim'));
+	const keep = (next: string[]) => { ui.names = next.join('\n'); keepTable(namesStore, next); ui.clearAsk = false; render(); };
 	if (names.length) rows.push(...seatingRows(names, (nm) => ({ name: nm }), keep, (nm) => { const at = names.indexOf(nm); keep(names.filter((_, k) => k !== at)); }));
 	const n = names.length;
 	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); keep([...names, ...add]); }, 14, 'tap to type a name'));
+		rows.push(...namesAgain(names, (nm) => keep([...names, nm]), names.length > 1 ? [btn(ui.clearAsk ? 'Sure? Clear all' : 'Clear the table', () => { if (ui.clearAsk) keep([]); else { ui.clearAsk = true; render(); } }, { style: ui.clearAsk ? 'danger' : 'quiet' })] : []));
 	rows.push(...messageRows(), ...recordingNote(), endPanel(), clocksEntry(), soundEntry());
 	rows.push(onward(n < 5 ? `Need ${5 - n} more` : n > 15 ? 'Too many (15 at most)' : 'Next: the characters', () => {
 		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; render(); }
@@ -1693,8 +1730,8 @@ function draftCharacters(back: [string, () => void]): Row[] {
 	rows.push(blank(), rubric('Fabled'));
 	rows.push(...prose(fab.length ? `In play: ${fab.map((f) => G.FABLED.find((x) => x.id === f.id)?.name ?? f.id).join(', ')}.` : 'None: they are optional rule changes for special games.', 'dim'));
 	rows.push(...buttonRows([btn('The Fabled', () => { ui.setup = 'fabled'; render(); }, { style: 'quiet' })]));
-	rows.push(blank(), ...messageRows(), endPanel(), clocksEntry(), soundEntry());
-	const ready = have.townsfolk === want.townsfolk && have.outsider === want.outsider && have.minion === want.minion && have.demon === want.demon;
+	rows.push(blank(), ...messageRows(), endPanel());
+		const ready = have.townsfolk === want.townsfolk && have.outsider === want.outsider && have.minion === want.minion && have.demon === want.demon;
 	rows.push(onward(ready ? 'Next: the seats' : 'Counts not yet right', () => {
 		// The Demon's bluffs start as a random three (changed on the seats page if wanted).
 		if (!d.bluffs.length && (G.evilLearnEachOther(n) || fab.some((x) => x.id === 'toymaker'))) {
@@ -3865,8 +3902,9 @@ function joinLobby(client: string, raw: string) {
 	if (!saved.net || !name) return;
 	const list = (saved.net.lobby ??= []);
 	const mine = list.find((e) => e.client === client);
-	if (mine) { if (mine.name !== name) rec.add('lobby', { ev: 'rename', who: name, was: mine.name, device: client.slice(0, 8) }); mine.name = name; }
+	if (mine) { if (mine.name !== name) rec.add('lobby', { ev: 'rename', who: name, was: mine.name, device: client.slice(0, 8) });mine.name = name; }
 	else if (!list.some((e) => e.name.toLowerCase() === name.toLowerCase())) { list.push({ client, name }); rec.add('lobby', { ev: 'join', who: name, device: client.slice(0, 8), order: list.map((e) => e.name) }); }
+	keepName(namesStore, name);
 	// The game is already set: the seat with their name, if it is free, is theirs.
 	if (state.seats.length && claims()[client] === undefined) {
 		const seat = state.order.find((id) => state.seats[id].name.toLowerCase() === name.toLowerCase());
@@ -4353,7 +4391,7 @@ function circleRows(): Row[] {
 			void act({ type: 'swap-seats', a: m, b: o[(at + dir + o.length) % o.length] });
 		};
 		rows.push(rubric('Rearranging the circle'), ...prose(m === null ? 'Tap a player, then the seat they go to: the two change places.' : `${name(m)}: tap where they go, or walk them round.`, 'gold'),
-			buttonBlock([btn('◄ Back one', step(-1), { disabled: m === null }), btn('On one ►', step(1), { disabled: m === null }), btn('Done', () => { ui.rearrange = false; ui.moving = null; render(); }, { style: 'primary' })]), endPanel());
+			buttonBlock([btn('Back one', step(-1), { disabled: m === null }), btn('On one', step(1), { disabled: m === null }), btn('Done', () => { ui.rearrange = false; ui.moving = null; render(); }, { style: 'primary' })]), endPanel());
 	} else if (ui.moving !== null) {
 		rows.push(rubric('Moving'), ...prose(`Tap the seat ${name(ui.moving)} moves to. The two players change places.`, 'gold'),
 			...buttonRows([btn('Cancel', () => { ui.moving = null; render(); }, { style: 'quiet' })]), endPanel());

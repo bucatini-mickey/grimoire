@@ -11,6 +11,7 @@
  */
 
 import { CLOCK_INKS, CLOCK_SIDE, clockPixels } from './clock.ts';
+import { ringStart } from './pov.ts';
 import { STONE } from './emblem.ts';
 import { texturaGlyph } from './textura.ts';
 import { bookKey, themeOfKey } from './theme.ts';
@@ -815,18 +816,19 @@ export const clockRow = (step: number): Row => blockRow(Math.ceil(CLOCK_SIDE / 2
 export const screenRows = () => term?.rows ?? 0;
 
 /**
- * Where `n` tokens sit round an oval `rx` columns by `ry` rows from its middle, clockwise from the top, spaced
+ * Where `n` tokens sit round an oval `rx` columns by `ry` rows from its middle, clockwise from `start` (a fraction of
+ * the way round from the top: see pov.ts), spaced
  * evenly by the distance round it as the eye sees it (a row is about two columns tall). The oval is a little
  * square at the shoulders, so the tokens at its top and foot have room side by side. Each place is a middle.
  */
-export function ringPlaces(n: number, rx: number, ry: number): { x: number; y: number }[] {
+export function ringPlaces(n: number, rx: number, ry: number, start = 0): { x: number; y: number }[] {
 	const STEPS = 1440;
 	const swell = (v: number) => Math.sign(v) * Math.abs(v) ** 0.55;
 	const at = (k: number) => { const a = (2 * Math.PI * k) / STEPS; return { x: rx * swell(Math.sin(a)), y: -ry * swell(Math.cos(a)) }; };
 	const along = [0];
 	for (let k = 1; k <= STEPS; k++) { const p = at(k - 1), q = at(k); along.push(along[k - 1] + Math.hypot(q.x - p.x, 2 * (q.y - p.y))); }
 	return Array.from({ length: n }, (_, i) => {
-		const want = (along[STEPS] * i) / n;
+		const want = along[STEPS] * ((start + i / n) % 1);
 		let k = 0;
 		while (k < STEPS && along[k] < want - 1e-6) k++;
 		return at(k);
@@ -858,7 +860,8 @@ function fitRing(n: number, width: number, room: number, shapes: [number, number
 	if (known) return known;
 	const lay = (tw: number, th: number, ry: number) => {
 		const rx = Math.floor((width - tw) / 2), h = 2 * ry + th + 1;
-		const places = ringPlaces(n, rx, ry).map((p) => ({ x: Math.max(0, Math.min(width - tw, Math.round(width / 2 + p.x - tw / 2))), y: Math.round(ry + p.y) }));
+		// (the Storyteller's circles: they sit at six o'clock, the first seat on their left)
+				const places = ringPlaces(n, rx, ry, ringStart(n)).map((p) => ({ x: Math.max(0, Math.min(width - tw, Math.round(width / 2 + p.x - tw / 2))), y: Math.round(ry + p.y) }));
 		const clear = places.every((a, i) => a.y + th <= h && places.slice(i + 1).every((b) => !(a.x < b.x + tw + apart && b.x < a.x + tw + apart && a.y < b.y + th && b.y < a.y + th)));
 		return { tw, th, rx, ry, h, places, clear };
 	};
@@ -1649,8 +1652,11 @@ const isGap = (r: Row) => !r.block && !r.cls && r.segs.every((s) => !isButton(s)
  */
 export function pagesFor(rows: Row[], high: number, top: number, foot: number, leaves: boolean): { pages: { from: number; to: number }[]; turns: boolean; ways?: { back?: Button; on?: Button } } {
 	const total = rows.reduce((a, r) => a + lineH(r), 0);
-	const pages = paginate(rows, high - top, leaves);
-	if (total <= high - top && pages.length <= 2) return { pages, turns: false };
+		// A page written whole starts `top` lines down and, like one with page-turns, stops `foot` short of the screen's
+		// end: nothing goes below the rule at the foot of a leaf, where the figures stand. (An open book has two leaves.)
+		const room = high - top - foot;
+		const pages = paginate(rows, room, leaves);
+		if (total <= room && pages.length <= (leaves ? 2 : 1)) return { pages, turns: false };
 	const avail = high - top - 3 - foot;
 	const ways = rows[rows.length - 1]?.foot;
 	if (ways) {
@@ -1859,7 +1865,7 @@ export function tickGrid(items: { label: string; on: boolean; tone?: Tone; act: 
 }
 
 /**
- * The circle the table is set by: a plate for each player, clockwise from the top, tapped to pick them up or
+ * The circle the table is set by: a plate for each player, clockwise from the Storyteller at six o'clock, tapped to pick them up or
  * to seat the one picked there. `centre` is written in the middle.
  */
 export function seatingRow(seats: { name: string; dim?: boolean }[], picked: number, centre: string[], tap: (i: number) => void, width = INNER): Row {
@@ -1868,13 +1874,20 @@ export function seatingRow(seats: { name: string; dim?: boolean }[], picked: num
 		const { tw, h, places } = ring(), left = c.x + Math.floor((c.w - width) / 2);
 		centre.forEach((l, i) => c.g.text(c.x + Math.floor((c.w - [...l].length) / 2), c.y + Math.floor((h - centre.length) / 2) + i, l, c.ink('dim')));
 		seats.forEach((s, i) => {
-			const long = [...s.name].length, name = long > tw - 1 ? [...s.name].slice(0, tw - 2).join('') + '.' : s.name;
-			drawButton(c, left + places[i].x, c.y + places[i].y, tw, btn(name, () => tap(i), { style: i === picked ? 'on' : s.dim ? 'quiet' : undefined }));
-		});
+					const long = [...s.name].length, name = long > tw - 1 ? [...s.name].slice(0, tw - 2).join('') + '.' : s.name;
+					drawButton(c, left + places[i].x, c.y + places[i].y, tw, btn(name, () => tap(i), { style: i === picked ? 'on' : s.dim ? 'quiet' : undefined }));
+				});
+				youMark(c.g, c.x + Math.floor(c.w / 2), c.y + Math.max(0, ...places.map((p) => p.y)) - 1, c.ink('gold'));
 	});
 	// (the height is asked for as the page is laid out: by then the screen has been fitted)
 	Object.defineProperty(made.block!, 'h', { get: () => ring().h, enumerable: true });
 	return made;
+}
+
+/** "you" at the foot of a circle, where the one looking sits: only where nothing else is written. */
+export function youMark(g: Grid, cx: number, y: number, fg: number) {
+	const word = '(you)', x = cx - 2;
+	if ([...word].every((_, i) => ' .,\'`·+'.includes(g.get(x + i, y)?.ch ?? '#'))) g.text(x, y, word, fg);
 }
 
 /** A line of text on the middle of a 3-high row, with buttons at its right end. */
@@ -2629,8 +2642,9 @@ function frame(g: Grid) {
 		const pin = footH(rows);
 		let used = Math.min(g.rows, total - pin + off + illumPad(g, rows)), reserve = pin ? pin + (isBook() ? 2 : 0) : 0;
 		let at = 0;
-		if (total > g.rows - off) {
-			const { pages } = pagesFor(rows, g.rows, off, isBook() ? 2 : 0, false);
+		const whole = g.rows - off - (isBook() ? 2 : 0);
+				if (total > whole || pagesFor(rows, g.rows, off, isBook() ? 2 : 0, false).turns) {
+					const { pages } = pagesFor(rows, g.rows, off, isBook() ? 2 : 0, false);
 			at = Math.max(0, Math.min(top.page, pages.length - 1));
 			const p = pages[at];
 			used = off + (inFrame(rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(rows) : 0);
@@ -2641,7 +2655,7 @@ function frame(g: Grid) {
 		if (half) {
 			// The book open: a long page runs on from the left leaf to the right; a short one is written on
 			// the left, and the right faces it with its pictures alone.
-			const pages = total > g.rows - off ? pagesFor(rows, g.rows, off, 2, true).pages : null;
+			const pages = total > whole ? pagesFor(rows, g.rows, off, 2, true).pages : null;
 			const pl = pages ? Math.max(0, Math.min(top.page, pages.length - 1)) & ~1 : 0;
 			const usedOf = (p?: { from: number; to: number }) => { if (!p) return 0; let u = off + (inFrame(rows[p.from]) ? 1 : 0) + (p.from > 0 ? keepH(rows) : 0); for (let i = p.from; i < p.to; i++) u += lineH(rows[i]); return u; };
 			const r = pages ? 5 : 0;

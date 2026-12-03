@@ -90,7 +90,7 @@ export const FORMAT = {
 		snapshot: 'The table at a turn of the game: phase, and for each seat its name, character, what they believe they are, alignment, whether alive; with the red herring, bluffs and Fabled.'
 	},
 	notes: [
-		'Seats are numbered from 0, clockwise from the top of the circle.',
+		'Seats are numbered from 0, clockwise round the circle from the Storyteller\'s left.',
 		'Character ids are as in `script.characters`. Alignment is good or evil.',
 		'`events` follow the engine\'s own event types; read them as a log of what the game did.'
 	]

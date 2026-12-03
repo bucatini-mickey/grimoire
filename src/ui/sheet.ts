@@ -242,6 +242,7 @@ footer{color:var(--dim);font-size:.78rem;margin-top:32px;text-align:center}
 <div class="view" id="circle">
 <div class="when"><button type="button" id="back" aria-label="Earlier">&#9668;</button><strong id="now"></strong><button type="button" id="on" aria-label="Later">&#9658;</button></div>
 <p id="empty" class="small">Add the players in seating order, clockwise. Then tap one to write on them.</p>
+<p id="turnme" class="small">Tap your own name and "This is me" to see the circle from your seat.</p>
 <div id="ring" hidden></div>
 <p id="key" class="small" hidden>${MARKS.map((m) => `<span>${esc(MARK_SIGN[m] + ' ' + MARK_LABEL[m].toLowerCase())}</span>`).join(' ')} <span>&#183; has a note</span></p>
 <div class="row"><input id="newname" maxlength="14" placeholder="A player's name" aria-label="A player's name"><button type="button" id="add">Add player</button></div>
@@ -254,6 +255,7 @@ footer{color:var(--dim);font-size:.78rem;margin-top:32px;text-align:center}
 <label>Claims to be<select id="claim"></select></label>
 <label>You think they are<select id="guess"></select></label>
 <label>What happened: claims, lies, abilities<textarea id="words" maxlength="1500"></textarea></label>
+<div class="row"><button type="button" id="me">This is me</button></div>
 <div class="row"><button type="button" id="stamp"></button><button type="button" id="prev" aria-label="Player before">&#9668;</button><button type="button" id="next" aria-label="Player after">&#9658;</button><button type="button" id="done">Done</button></div>
 <details><summary>Change this seat</summary><label>Name<input id="rename" maxlength="14"></label><div class="row"><button type="button" id="earlier">Move back</button><button type="button" id="later">Move on</button><button type="button" id="remove">Remove</button></div></details>
 </div>
@@ -291,11 +293,11 @@ function blank(n){return{n:n,claim:'',guess:'',marks:[],words:''}}
 // Notes as kept, from the file or from this device: whatever is not of the shape is dropped.
 function read(x){
 	if(!x||!Array.isArray(x.players))return null;
-	return{at:+x.at||0,now:Math.min(40,Math.max(0,x.now|0)),players:x.players.slice(0,20).map(function(p){p=p||{};
+	return{at:+x.at||0,now:Math.min(40,Math.max(0,x.now|0)),you:typeof x.you==='number'?x.you|0:YOU,players:x.players.slice(0,20).map(function(p){p=p||{};
 		return{n:String(p.n||'').slice(0,14),claim:String(p.claim||'').slice(0,30),guess:String(p.guess||'').slice(0,30),marks:Array.isArray(p.marks)?p.marks.map(String):[],words:String(p.words||'').slice(0,1500)}})};
 }
 var mine=null;try{mine=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
-var a=read(KEPT),b=read(mine),S=(a&&b?(b.at>a.at?b:a):a||b)||{at:0,now:0,players:SEATS.map(blank)};
+var a=read(KEPT),b=read(mine),S=(a&&b?(b.at>a.at?b:a):a||b)||{at:0,now:0,you:YOU,players:SEATS.map(blank)};
 function keep(){
 	S.at=Date.now();var s=JSON.stringify(S);
 	try{localStorage.setItem(KEY,s)}catch(e){}
@@ -308,7 +310,7 @@ var short=function(i){return(i%2?'D':'N')+(Math.floor(i/2)+1)};
 var open=-1,ed=$('editor');
 function draw(){
 	var ring=$('ring'),n=S.players.length;
-	ring.textContent='';ring.hidden=!n;$('empty').hidden=!!n;$('key').hidden=!n;
+	ring.textContent='';ring.hidden=!n;$('empty').hidden=!!n;$('turnme').hidden=!n||S.you>=0;$('key').hidden=!n;
 	$('now').textContent=(S.now%2?'Day ':'Night ')+(Math.floor(S.now/2)+1);
 	all('#who .card').forEach(function(card){
 		var name=card.dataset.name,said=card.querySelector('.said'),by=function(k){return S.players.filter(function(p){return p[k]===name}).map(function(p){return p.n}).join(', ')};
@@ -324,9 +326,11 @@ function draw(){
 	var alive=S.players.filter(function(p){return p.marks.indexOf('dead')<0}).length;
 	var mid=make('div','middle');mid.appendChild(make('strong','',n+' players'));mid.appendChild(make('span','',alive+' alive'));ring.appendChild(mid);
 	S.players.forEach(function(p,k){
-		var j=0;while(j<720&&pts[j][2]<len*k/n)j++;
+		// the one reading sits at six o'clock; with no seat said to be theirs, the first is just clockwise of there
+				var from=S.you>=0&&S.you<n?.5-S.you/n:.5+.5/n,at=((from+k/n)%1+1)%1;
+				var j=0;while(j<720&&pts[j][2]<len*at)j++;
 		var has=function(m){return p.marks.indexOf(m)>=0};
-		var tok=make('button',['tok',has('suspect')?'suspect':'',has('trust')?'trust':'',has('dead')?'dead':'',k===YOU?'you':'',k===open?'on':''].join(' '));
+		var tok=make('button',['tok',has('suspect')?'suspect':'',has('trust')?'trust':'',has('dead')?'dead':'',k===S.you?'you':'',k===open?'on':''].join(' '));
 		tok.type='button';tok.style.left=(W/2+pts[j][0])+'px';tok.style.top=(H/2+pts[j][1])+'px';
 		tok.appendChild(make('b','',p.n));
 		if(p.claim)tok.appendChild(make('i','claim',p.claim));
@@ -348,7 +352,8 @@ function choose(sel,value){
 function pressed(){var p=S.players[open];all('#marks button').forEach(function(b){b.setAttribute('aria-pressed',p.marks.indexOf(b.dataset.m)>=0)})}
 function show(k){
 	open=k;var p=S.players[k];ed.hidden=false;disarm();
-	$('who-name').textContent=p.n+(k===YOU?' (you)':'');
+	$('who-name').textContent=p.n+(k===S.you?' (you)':'');
+		$('me').textContent=k===S.you?'Not me':'This is me';
 	choose($('claim'),p.claim);choose($('guess'),p.guess);
 	$('words').value=p.words;$('rename').value=p.n;$('stamp').textContent='+ '+short(S.now);
 	pressed();draw();
@@ -374,14 +379,15 @@ $('prev').onclick=function(){show((open+S.players.length-1)%S.players.length)};
 $('next').onclick=function(){show((open+1)%S.players.length)};
 $('done').onclick=shut;
 $('rename').onchange=function(){var v=this.value.trim().slice(0,14);if(v){S.players[open].n=v;keep();show(open)}else this.value=S.players[open].n};
-function move(d){var to=(open+d+S.players.length)%S.players.length,p=S.players[open];S.players[open]=S.players[to];S.players[to]=p;if(YOU===open)YOU=to;else if(YOU===to)YOU=open;keep();show(to)}
+function move(d){var to=(open+d+S.players.length)%S.players.length,p=S.players[open];S.players[open]=S.players[to];S.players[to]=p;if(S.you===open)S.you=to;else if(S.you===to)S.you=open;keep();show(to)}
+$('me').onclick=function(){S.you=S.you===open?-1:open;keep();show(open)};
 $('earlier').onclick=function(){move(-1)};
 $('later').onclick=function(){move(1)};
 // (a second tap does what cannot be undone: a sandboxed page may not ask in a box of its own)
 var armed=null;
 function disarm(){if(armed){armed.b.textContent=armed.was;armed=null}}
 function twice(b,act){b.onclick=function(){if(armed&&armed.b===b){disarm();act()}else{disarm();armed={b:b,was:b.textContent};b.textContent='Tap again to '+b.textContent.toLowerCase()}}}
-twice($('remove'),function(){S.players.splice(open,1);if(YOU===open)YOU=-1;else if(YOU>open)YOU--;open=-1;ed.hidden=true;keep()});
+twice($('remove'),function(){S.players.splice(open,1);if(S.you===open)S.you=-1;else if(S.you>open)S.you--;open=-1;ed.hidden=true;keep()});
 twice($('wipe'),function(){S.players=S.players.map(function(p){return blank(p.n)});S.now=0;shut();keep()});
 $('back').onclick=function(){if(S.now>0){S.now--;keep()}};
 $('on').onclick=function(){S.now++;keep()};

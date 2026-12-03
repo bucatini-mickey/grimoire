@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Grid } from '../src/term/pterm.ts';
-import { blank, btn, paginate } from '../src/ui/ascii.ts';
+import { blank, btn, pagesFor, paginate } from '../src/ui/ascii.ts';
 import type { Row } from '../src/ui/ascii.ts';
 import { WITH_STORYTELLER, beside, voiceHead, voiceKey, voiceWords } from '../src/ui/cardvoice.ts';
 import type { CardVoice } from '../src/ui/cardvoice.ts';
@@ -56,4 +56,17 @@ test('on a long page the head is kept on every leaf, and room is left for it', (
 	assert.equal(pages.at(-1)!.to, rows.length);
 	// A page with no kept head is split as before.
 	assert.deepEqual(paginate(Array.from({ length: 30 }, blank), 13).map((p) => p.to), [13, 26, 30]);
+});
+
+test('writing never goes below the rule at the foot of a leaf: a page too long for that turns', () => {
+	// (a book's leaf of 40 rows: the writing starts a line down and stops two short of the end)
+	const lines = (n: number) => Array.from({ length: n }, blank);
+	assert.equal(pagesFor(lines(37), 40, 1, 2, false).turns, false);
+	for (const n of [38, 39]) {
+		const { pages, turns } = pagesFor(lines(n), 40, 1, 2, false);
+		assert.ok(turns, n + ' lines take a second page');
+		assert.ok(pages.every((p) => p.to - p.from <= 40 - 6), 'each stops above its page-turns');
+	}
+	// elsewhere (no rule to keep clear of) a screenful is still one page
+	assert.equal(pagesFor(lines(40), 40, 0, 0, false).turns, false);
 });

@@ -1,3 +1,4 @@
+import { FAVOURITES } from '../src/core/scripts/favourites.ts';
 /**
  * library.test.ts - the scripts the script page offers (src/core/scripts/library.ts): every one
  * loads, has a demon and something said about it, and a game can be set up on it.
@@ -50,4 +51,8 @@ test('CUSTOM-NAME: a custom script keeps its name in its id; old ids without one
 	assert.equal(getScript(id).name, 'Wolves | and sheep');
 	assert.equal(getScript('custom:chef,imp').name, 'Custom script');
 	assert.equal(customScriptId(['chef'], '  '), 'custom:chef');
+});
+
+test('every favourite is a script of the library', () => {
+	for (const id of FAVOURITES) assert.ok(LIBRARY.some((e) => e.id === id), id);
 });

@@ -23,6 +23,7 @@
  * walker and asks the host for the rest.
  */
 import { PLAIN_FIGURE, cleanLook, filling, loadLook } from './avatar.ts';
+import { seatAngle } from '../ui/pov.ts';
 import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
@@ -2244,9 +2245,11 @@ function councilRoom(g: Grid, y0: number, h: number, now: number) {
 	// window now: the faces once picked for the table are gone, 16 Nov), their name outward from the table.
 	// With faces at the seats, the seats sit a little further out, clear of the rim.
 	const seatFaces = ring.some((r) => { const q = [...S.people.values()].find((x) => !x.st && x.seat === r.seat); return !!q && !r.dead && (q.id === S.me ? myCam.on && !!avatar.rig : S.rigs.has(q.id)); });
-	ring.forEach((r, i) => {
-		const a = (2 * Math.PI * i) / n;
-		const sx = cx + Math.round(Math.sin(a) * (tx + (seatFaces ? 5 : 3))), sy = cy - Math.round(Math.cos(a) * (ty + (seatFaces ? 2.2 : 1.6)));
+	// Each sees the table from their own chair, at six o'clock (the Storyteller between the last seat and the first).
+		const mine = p && !p.st ? ring.findIndex((r) => r.seat === p.seat) : -1;
+		ring.forEach((r, i) => {
+			const a = seatAngle(i, n, mine);
+			const sx = cx + Math.round(Math.sin(a) * (tx + (seatFaces ? 5 : 3))), sy = cy - Math.round(Math.cos(a) * (ty + (seatFaces ? 2.2 : 1.6)));
 		const person = [...S.people.values()].find((q) => !q.st && q.seat === r.seat);
 		const [pf, pb] = personInk(r.seat);
 		const plate = v?.nominee === r.seat ? 8 : v?.raised.includes(r.seat) ? 10 : v?.counted.includes(r.seat) ? 6 : -1;
@@ -2695,7 +2698,8 @@ export function startVillage(_appRoot: HTMLElement, code: string, town?: string,
 	inLobby = true;
 	lobbyCode = code;
 	lobbyCodeIn = code;
-	lobbyName = store.get('grimoire.villageName') ?? '';
+	// (the name given to join a game serves here too, and the other way about: typed once)
+		lobbyName = store.get('grimoire.villageName') ?? store.get('grimoire.name') ?? '';
 	if (as) store.set('grimoire.devAs', as);
 	if (town && TOWN_TEXT[town]) { openVillage(town); return; }
 	drawChrome();

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { INNER as COLS, bigRing, plateRing } from '../src/ui/ascii.ts';
+import { seatAngle } from '../src/ui/pov.ts';
 
 test('no two tokens of the grimoire’s circle meet, and none leaves the page, from five players to fifteen', () => {
 	for (const rows of [48, 56, 67, 90]) {
@@ -39,10 +40,24 @@ test('the plates the table is set by never touch side by side, and leave the pag
 	}
 });
 
-test('the circle runs clockwise from the top', () => {
+test('the Storyteller sits at six o’clock: the first seat on their left, the rest clockwise, the last on their right', () => {
 	const { places, tw } = bigRing(8, COLS, 67);
 	const mid = (p: { x: number }) => p.x + tw / 2;
-	assert.ok(places[0].y < places[2].y && mid(places[2]) > mid(places[0]), 'the third seat is to the right and lower');
-	assert.ok(places[4].y > places[2].y, 'the fifth is at the foot');
-	assert.ok(mid(places[6]) < mid(places[0]), 'the seventh is to the left');
+	assert.ok(mid(places[0]) < COLS / 2 && places[0].y > places[2].y, 'the first is low on the left');
+	assert.ok(mid(places[7]) > COLS / 2 && places[7].y === places[0].y, 'the last is low on the right');
+	assert.ok(mid(places[1]) < mid(places[0]), 'the second is further round to the left');
+	assert.ok(places[3].y < places[1].y && mid(places[3]) < COLS / 2 && mid(places[4]) > COLS / 2, 'across the top, left then right');
+});
+
+test('a player sits at six o’clock in their own circle, those after them to the left', () => {
+	for (const n of [5, 8, 15]) {
+		for (let me = 0; me < n; me++) {
+			const x = (i: number) => Math.sin(seatAngle(i, n, me)), y = (i: number) => -Math.cos(seatAngle(i, n, me));
+			assert.ok(Math.abs(x(me)) < 1e-9 && Math.abs(y(me) - 1) < 1e-9, 'their own seat is at the foot');
+			assert.ok(x((me + 1) % n) < 0, 'the next clockwise is on their left');
+			assert.ok(x((me + n - 1) % n) > 0, 'the one before is on their right');
+		}
+		assert.ok(Math.sin(seatAngle(0, n)) < 0 && Math.sin(seatAngle(n - 1, n)) > 0, 'with no seat of their own, the gap is at the foot');
+		assert.ok(Math.abs(seatAngle(0, n) - (Math.PI + Math.PI / n)) < 1e-9);
+	}
 });

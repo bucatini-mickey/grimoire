@@ -9,7 +9,7 @@ const height = (r: Row) => (r.block ? r.block.h : r.segs.some((s) => 'act' in s)
 /** Which page each line falls on, as the book lays a screen `high` lines tall (see pagesFor). */
 function pageOf(rows: Row[], high: number): number[] {
 	const total = rows.reduce((k, r) => k + height(r), 0);
-	const pages = paginate(rows, total <= high - 1 ? high - 1 : high - 6);
+	const pages = paginate(rows, total <= high - 3 ? high - 3 : high - 6);
 	const of: number[] = [];
 	pages.forEach((p, k) => { for (let i = p.from; i < p.to; i++) of[i] = k; });
 	return of;

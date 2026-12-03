@@ -6,6 +6,7 @@
  * (The pages themselves are text on a character grid; this picture is an export, like the script sheet.)
  */
 import type { Outline } from '../core/index.ts';
+import { seatAngle } from './pov.ts';
 import type { GameLine, NightSummary } from './summary.ts';
 
 const INK = '#241c17', DIM = '#6b5d4a', PAPER = '#e4dccb', PAPER2 = '#d6ccb8', GOLD = '#b8913e', GOOD = '#3a5576', EVIL = '#8c2a22', FAINT = '#9c8f7a';
@@ -69,7 +70,7 @@ export function gamePoster(o: Outline, info: { scriptName: string; group?: strin
 	g.strokeStyle = FAINT; g.lineWidth = 1.5; g.setLineDash([4, 8]); g.beginPath(); g.ellipse(cx, cy, R, R * 0.92, 0, 0, 6.3); g.stroke(); g.setLineDash([]);
 	if (o.reason) text(g, o.reason, cx, cy + 6, `italic 22px ${BODY}`, DIM, 'center', R * 1.3);
 	o.players.forEach((p, i) => {
-		const a = -Math.PI / 2 + (i / n) * Math.PI * 2, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R * 0.92;
+		const a = -Math.PI / 2 + seatAngle(i, n), x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R * 0.92;
 		dot(g, x, y, 13, p.alignment, p.alive);
 		const right = Math.cos(a) > 0.2, left = Math.cos(a) < -0.2;
 		const tx = right ? x + 24 : left ? x - 24 : x, al: CanvasTextAlign = right ? 'left' : left ? 'right' : 'center';

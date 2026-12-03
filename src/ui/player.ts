@@ -11,6 +11,7 @@
 import { clockRow, navRow, portraitOf } from './ascii.ts';
 import { CLOCK_PLACES } from './clock.ts';
 import { reload } from './loading.ts';
+import { seatAngle } from './pov.ts';
 import { bookKey, themeOf } from './theme.ts';
 import { entryRow, footButtons, tickGrid, personInk, COLS, INNER, illuminatedRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, setDynamic, setPalette, txt, wrap } from './ascii.ts';
 import type { Row } from './ascii.ts';
@@ -39,7 +40,7 @@ import type { Extra } from '../town/village.ts';
 const CLIENT_KEY = 'grimoire.client';
 const ROOM_KEY = 'grimoire.room';
 const NAME_KEY = 'grimoire.name';
-const savedName = () => { try { return localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; } };
+const savedName = () => { try { return localStorage.getItem(NAME_KEY) ?? localStorage.getItem('grimoire.villageName') ?? ''; } catch { return ''; } };
 
 function clientId(): string {
 	try {
@@ -452,9 +453,11 @@ function ring(noting = false): Row[] {
 			const text = line === '@clock' ? clockText() : line;
 			c.g.text(cx - Math.floor(text.length / 2), cy - Math.floor(caption.length / 2) + i, text, i === 0 ? 8 : 3);
 		});
-		v.order.forEach((id, i) => {
-			const s = v.seats.find((x) => x.id === id)!;
-			const a = (2 * Math.PI * i) / n;
+		// (your own seat at six o'clock, the others clockwise from you, as they sit round you)
+				const at = P.seat === null ? -1 : v.order.indexOf(P.seat);
+				v.order.forEach((id, i) => {
+					const s = v.seats.find((x) => x.id === id)!;
+					const a = seatAngle(i, n, at);
 			const x = Math.round(cx + rx * Math.sin(a) - tw / 2), y = Math.round(cy - ry * Math.cos(a) - 1);
 			const mine = id === P.seat;
 			const reveal = mine && P.card && P.showCard;
