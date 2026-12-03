@@ -13,6 +13,9 @@
  * That, not video, goes to the Storyteller's phone over the game's own link, which passes each face on to
  * whoever can hear its owner (everyone, when the town sits in the circle). Nothing is kept.
  */
+import { HAIR, SHIRTS } from './wear.ts';
+import type { Wear } from './wear.ts';
+
 export const FACE_W = 12, FACE_H = 6;
 /** Samples in a frame: two a cell, top then bottom. */
 export const FACE_SAMPLES = FACE_W * FACE_H * 2;
@@ -117,8 +120,6 @@ const HEADS = {
 	up: [' .-----. ', '/       \\', '| \\___/ |', " '.   .' "],
 	down: [' .-----. ', '/ .---. \\', '|       |', " '.___.' "]
 };
-/** Neck, collar and shoulders: two rows centred under the head. */
-const SHIRT = [' _.-| |-._ ', '/   \\_/   \\'];
 
 /** Where the head's left column goes for a face at column `cx` of a tile `tw` wide, turned by `turn` (-1, 0, 1). */
 const headLeft = (cx: number, tw: number, turn: number) => Math.max(0, Math.min(tw - HEAD_W, Math.round(cx - HEAD_W / 2) + turn));
@@ -128,10 +129,10 @@ const lean = (v: number) => (v >= 10 ? 1 : v <= 6 ? -1 : 0);
 /**
  * The figure of a letters tile tw x th: the head following the face across the tile (its centre at column
  * `cx`), turned and tipped as the face is (rig digits yaw and pitch, 8 the middle), with a neck and a
- * shirt under it, standing on the tile's foot. `face` is where the 5 x 2 drawn face goes inside it. Null
+ * shirt under it (`wear`: the hair and shirt they chose), standing on the tile's foot. `face` is where the 5 x 2 drawn face goes inside it. Null
  * for a tile too small to hold it.
  */
-export function letterFigure(cx: number, tw: number, th: number, yaw = 8, pitch = 8): { cells: FigureCell[][]; face: { x: number; y: number } } | null {
+export function letterFigure(cx: number, tw: number, th: number, yaw = 8, pitch = 8, wear: Wear = {}): { cells: FigureCell[][]; face: { x: number; y: number } } | null {
 	if (tw < FIGURE_W || th < FIGURE_H) return null;
 	const turn = lean(yaw), tip = lean(pitch);
 	const left = headLeft(cx, tw, turn), top = th - FIGURE_H, mid = left + (HEAD_W >> 1);
@@ -143,17 +144,24 @@ export function letterFigure(cx: number, tw: number, th: number, yaw = 8, pitch 
 		for (let i = first; i <= last; i++) put(x0 + i, y, art[i] === ' ' ? within : 'line', art[i]);
 	};
 	const head = (tip > 0 ? HEADS.up : tip < 0 ? HEADS.down : HEADS.level).map((r) => r.split(''));
-	// Turned: the side turned from shows its ear, the other flattens.
-	if (turn > 0) { head[1][HEAD_W - 1] = '|'; head[2][0] = 'C'; }
-	if (turn < 0) { head[1][0] = '|'; head[2][HEAD_W - 1] = 'D'; }
+	const hair = HAIR[wear.hair ?? 0] ?? HAIR[0];
+	// Turned: the side turned from shows its ear, the other flattens. Hair goes over the outline, not the ear.
+	if (turn > 0) head[1][HEAD_W - 1] = '|';
+	if (turn < 0) head[1][0] = '|';
+	head[0] = hair.top.split('');
+	for (const [y, x, ch] of hair.sides ?? []) head[y][x] = ch;
+	if (turn > 0) head[2][0] = 'C';
+	if (turn < 0) head[2][HEAD_W - 1] = 'D';
 	head.forEach((r, y) => stamp(r.join(''), left, top + y, 'inside'));
-	const sx = mid - (SHIRT[0].length >> 1);
-	stamp(SHIRT[0], sx, top + 4, 'cloth');
-	// (between the sides of the neck is the neck itself, not cloth)
-	put(mid, top + 4, 'inside');
-	stamp(SHIRT[1], sx, top + 5, 'cloth');
-	// The drawn face: level in the middle of the head, up or down a row as it tips.
-	return { cells, face: { x: mid - 2, y: top + 1 - tip } };
+	const shirt = (SHIRTS[wear.shirt ?? 0] ?? SHIRTS[0]).rows;
+	const sx = mid - (shirt[0].length >> 1);
+	stamp(shirt[0], sx, top + 4, 'cloth');
+	// (between the sides of the neck is the neck itself, not cloth, unless something is worn on it)
+	if (shirt[0][shirt[0].length >> 1] === ' ') put(mid, top + 4, 'inside');
+	stamp(shirt[1], sx, top + 5, 'cloth');
+	// The drawn face: level in the middle of the head, up or down a row as it tips. Not up into hair or a
+	// hat: there the raised jaw alone says it.
+	return { cells, face: { x: mid - 2, y: top + 1 - (hair === HAIR[0] ? tip : Math.min(0, tip)) } };
 }
 
 /**

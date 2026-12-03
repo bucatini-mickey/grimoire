@@ -8,6 +8,8 @@ import {
 	outside, playerHtml, quantize, RAMP, rowsFor, SKIN_START, squareAround, toFrame, toHtml, toLevels
 } from '../src/avatar/asciiavatar.ts';
 import { calmGlyph, cellOf, faceCell, faceOver, hideFace, hideHead, letterFigure, inFigure, inOval, nearFace, overAt, quietCell, resample } from '../src/town/faces.ts';
+import { HAIR, SHIRTS } from '../src/town/wear.ts';
+import { cleanLook } from '../src/town/avatar.ts';
 
 const root = new URL('..', import.meta.url);
 const read = (p: string) => readFileSync(new URL(p, root), 'utf8');
@@ -296,6 +298,24 @@ test('letters figure: a head round the face, a neck and a shirt, turning and tip
 	assert.ok(face(8, 13).y < face(8, 8).y && face(8, 3).y > face(8, 8).y, 'tipped');
 	assert.ok(face(8, 8).x >= 0 && letterFigure(-3, 12, 6)!.face.x >= -1 && letterFigure(20, 12, 6)!.face.x <= 7, 'kept in the tile');
 	assert.equal(letterFigure(5, 10, 5), null, 'no room in a small tile');
+});
+
+test('letters figure: every hair and shirt is ASCII, the right width, clear of the face, and drawn', () => {
+	for (const h of HAIR) {
+		assert.equal(h.top.length, 9, h.name);
+		for (const [y, x] of h.sides ?? []) assert.ok(y >= 1 && y <= 3 && x >= 0 && x <= 8 && (y === 3 ? x === 0 || x === 8 : x < 2 || x > 6), `${h.name} clear of the face`);
+	}
+	for (const h of SHIRTS) for (const r of h.rows) assert.equal(r.length, 11, h.name);
+	const text = (wear: { hair?: number; shirt?: number }) => letterFigure(6, 12, 6, 8, 8, wear)!.cells.map((r) => r.map((c) => (c.part === 'line' ? c.ch : ' ')).join('')).join('\n');
+	const seen = new Set<string>();
+	for (let hair = 0; hair < HAIR.length; hair++) seen.add(text({ hair }));
+	for (let shirt = 1; shirt < SHIRTS.length; shirt++) seen.add(text({ shirt }));
+	assert.equal(seen.size, HAIR.length + SHIRTS.length - 1, 'each one looks different');
+	for (const drawn of seen) assert.match(drawn, /^[ -~\n]+$/);
+	assert.equal(text({ hair: 99, shirt: -1 }), text({}), 'out of range is the first');
+	assert.equal(letterFigure(6, 12, 6, 8, 13, { hair: 10 })!.face.y, letterFigure(6, 12, 6, 8, 8)!.face.y, 'the face never rises into a hat');
+	assert.deepEqual(cleanLook({ figure: 1, face: 0, hair: 3, shirt: 2 }), { figure: 1, face: 0, hair: 3, shirt: 2 });
+	assert.deepEqual(cleanLook({ figure: 1, face: 0, hair: 99, shirt: 'x' }), { figure: 1, face: 0 });
 });
 
 test('letters figure: the whole head is blanked before a picture leaves, wherever it turns', () => {

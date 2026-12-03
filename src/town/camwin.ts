@@ -192,9 +192,9 @@ export interface TileView {
 	cells?: RigCell[][];
 	/**
 	 * Letters only: a drawn face over yours (faces.ts faceOver): an oval of blank, the face at (x, y); how the
-	 * head is turned and tipped (rig digits, 8 the middle), for the figure drawn round it.
+	 * head is turned and tipped (rig digits, 8 the middle) and their hair and shirt, for the figure drawn round it.
 	 */
-	over?: { cx: number; cy: number; rx: number; ry: number; x: number; y: number; cells: RigCell[][]; yaw?: number; pitch?: number };
+	over?: { cx: number; cy: number; rx: number; ry: number; x: number; y: number; cells: RigCell[][]; yaw?: number; pitch?: number; hair?: number; shirt?: number };
 	/** Under the letter of a tile with no picture: why there is none. */
 	note?: string;
 	talking: boolean;
@@ -273,7 +273,7 @@ export function drawCamWindow(g: Grid, L: CamLayout, d: CamWindowDraw) {
 			const hue = t.ink[1] || t.ink[0];
 			const fd = (ink: number) => (t.fade === undefined ? ink : shade(ink, Math.min(t.fade, 2)));
 			// With room for it, a head, neck and shirt drawn round the face; in a smaller tile the picture alone picks them out.
-			const fig = o ? letterFigure(o.cx, r.w, r.h, o.yaw, o.pitch) : null;
+			const fig = o ? letterFigure(o.cx, r.w, r.h, o.yaw, o.pitch, o) : null;
 			if (fig) for (let yy = 0; yy < r.h; yy++) for (let xx = 0; xx < r.w; xx++) {
 				const f = fig.cells[yy][xx], c = cellOf(t.frame, xx, yy, r.w);
 				if (f.part === 'line') g.set(r.x + xx, r.y + yy, f.ch, fd(hue), 0);

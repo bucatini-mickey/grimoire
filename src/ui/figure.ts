@@ -3,7 +3,7 @@
  * or the village. The figure walks the map, chosen from tiles of the real glyphs; only those this device
  * can draw are offered. The face is their webcam avatar's (src/avatar/rigface.ts): brows, eyes, nose and
  * mouth, each one of four, shown live as the others will see it, their letter as its nose and their name
- * under it. (The faces once picked for the voting table are gone, 16 Nov: the avatar is the face now.)
+ * under it. For the letters camera they choose hair and a shirt (src/town/wear.ts). (The faces once picked for the voting table are gone, 16 Nov: the avatar is the face now.)
  */
 import { FIGURES, defaultLook, filling, loadLook, saveLook } from '../town/avatar.ts';
 import { decodeStyle, drawRig, encodeStyle, NEUTRAL, PLAIN_STYLE, SHOWN_PARTS, STYLE_NAMES } from '../avatar/rig.ts';
@@ -11,6 +11,8 @@ import { PART_LABEL } from '../avatar/rigface.ts';
 import type { FaceStyle } from '../avatar/rig.ts';
 import type { Look } from '../town/avatar.ts';
 import { canDraw } from './glyphs.ts';
+import { letterFigure } from '../town/faces.ts';
+import { HAIR, SHIRTS } from '../town/wear.ts';
 import { blank, blockRow, btn, buttonBlock, endPanel, personInk, rubric, shade, wrap } from './ascii.ts';
 import type { Row } from './ascii.ts';
 
@@ -49,6 +51,17 @@ export function faceTile(g: { set(x: number, y: number, ch: string, fg: number, 
 	g.text(x + Math.floor((10 - label.length) / 2), y + 5, label, bg ? 0 : fg, bg);
 }
 
+/** The letters figure at rest, as the camera window draws it (faces.ts letterFigure), its cloth faint. */
+function lettersTile(g: { set(x: number, y: number, ch: string, fg: number, bg: number): void }, x: number, y: number, style: FaceStyle, look: Look, hue: number) {
+	const fig = letterFigure(6, 12, 6, 8, 8, look)!;
+	fig.cells.forEach((line, yy) => line.forEach((f, xx) => {
+		g.set(x + xx, y + yy, f.part === 'line' ? f.ch : f.part === 'cloth' ? '.' : ' ', f.part === 'line' ? hue : shade(hue, 0), 0);
+	}));
+	drawRig({ ...NEUTRAL, smile: 12 }, 5, 2, style).forEach((line, yy) => line.forEach((cell, xx) => {
+		if (cell.ch !== ' ') g.set(x + fig.face.x + xx, y + fig.face.y + yy, cell.ch, hue, 0);
+	}));
+}
+
 /** `k`: their colour's number (a seat), or null if they have no seat yet. `changed` hears each new look. */
 export function figureRows(name: string, k: number | null, changed: (l: Look) => void): Row[] {
 	const n = k ?? 0;
@@ -61,22 +74,46 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	const letter = (name || 'You')[0].toUpperCase();
 	const setStyle = (st: FaceStyle) => set({ ...look, style: encodeStyle(st) });
 	const rows: Row[] = [rubric('You')];
-	// The face as the camera window shows it (your letter its nose, your name under it), your figure beside it.
+	// The face as the camera window shows it (your letter its nose, your name under it); beside it, you as the
+	// letters camera shows you (your face in a drawn head, with your hair and shirt); then your figure.
 	rows.push(blockRow(6, (c) => {
 		faceTile(c.g, c.x + 1, c.y, style, letter, name || 'You', fg, bg);
-		c.g.text(c.x + 14, c.y, 'Walking as', 3);
-		c.g.setWide(c.x + 25, c.y, filling(FIGURES[look.figure]), ink, shade(ink, 0));
-		wrap(k === null ? 'Your colour comes with your seat.' : 'Your colour stays: it is how they know you.', Math.max(10, c.w - 15)).forEach((l, i) => c.g.text(c.x + 14, c.y + 2 + i, l, 3));
+		lettersTile(c.g, c.x + 14, c.y, style, look, bg || fg);
+		const tx = c.x + 28, room = c.x + c.w - tx;
+		if (room < 12) return;
+		c.g.text(tx, c.y, 'Walking as', 3);
+		c.g.setWide(tx + 11, c.y, filling(FIGURES[look.figure]), ink, shade(ink, 0));
+		wrap(k === null ? 'Your colour comes with your seat.' : 'Your colour stays: it is how they know you.', room).forEach((l, i) => c.g.text(tx, c.y + 2 + i, l, 3));
 	}));
 	// Each part on one line, two to a line: tap the left of a choice for the one before, the right for the next.
 	for (let i = 0; i < SHOWN_PARTS.length; i += 2) rows.push(chooserRow(SHOWN_PARTS.slice(i, i + 2), style, setStyle));
 	const anyStyle = () => { const st = { ...PLAIN_STYLE }; for (const p of SHOWN_PARTS) st[p] = Math.floor(Math.random() * STYLE_NAMES[p].length); return st; };
+	// The letters figure's hair and shirt (wear.ts), as the face's parts are chosen.
+	rows.push(blockRow(2, (c) => {
+		const half = Math.floor(c.w / 2);
+		([['Hair', 'hair', HAIR], ['Shirt', 'shirt', SHIRTS]] as const).forEach(([label, key, names], i) => {
+			const x = c.x + i * half, at = look[key] ?? 0;
+			chooser(c, x, c.y, label, x + 10, Math.max(12, half - 11), names[at].name, (d) => set({ ...look, [key]: (at + d + names.length) % names.length }));
+		});
+	}));
+	const any = (n: number) => Math.floor(Math.random() * n);
 	rows.push(buttonBlock([
-		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()) })),
+		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length) })),
 		btn('Plain face', () => setStyle({ ...PLAIN_STYLE }), { style: 'quiet' })
 	]));
 	rows.push(endPanel(), rubric('Figure'), tiles(FIGURES, look.figure, ink, (figure) => set({ ...look, figure })), endPanel());
 	return rows;
+}
+
+/** A choice between < and >: its part's name at (x, y), the arrows from `bx`, `bw` wide. */
+function chooser(c: Parameters<Parameters<typeof blockRow>[1]>[0], x: number, y: number, part: string, bx: number, bw: number, name: string, step: (d: number) => void) {
+	c.g.text(x, y, part, 3);
+	c.g.text(bx, y, '<', 6);
+	const label = name.slice(0, bw - 4);
+	c.g.text(bx + 2 + Math.floor((bw - 4 - label.length) / 2), y, label, 5);
+	c.g.text(bx + bw - 1, y, '>', 6);
+	c.hit({ x: bx, y, w: Math.floor(bw / 2), h: 2 }, () => step(-1));
+	c.hit({ x: bx + Math.floor(bw / 2), y, w: bw - Math.floor(bw / 2), h: 2 }, () => step(1));
 }
 
 /** Up to two parts of the face on one line: the part's name, then its choice between < and >. */
@@ -85,15 +122,7 @@ function chooserRow(parts: (keyof FaceStyle)[], style: FaceStyle, set: (st: Face
 		const half = Math.floor(c.w / 2);
 		parts.forEach((part, i) => {
 			const x = c.x + i * half, names = STYLE_NAMES[part], at = style[part];
-			const step = (d: number) => set({ ...style, [part]: (at + d + names.length) % names.length });
-			c.g.text(x, c.y, PART_LABEL[part], 3);
-			const bx = x + 10, bw = Math.max(12, half - 11);
-			c.g.text(bx, c.y, '<', 6);
-			const label = names[at].slice(0, bw - 4);
-			c.g.text(bx + 2 + Math.floor((bw - 4 - label.length) / 2), c.y, label, 5);
-			c.g.text(bx + bw - 1, c.y, '>', 6);
-			c.hit({ x: bx, y: c.y, w: Math.floor(bw / 2), h: 2 }, () => step(-1));
-			c.hit({ x: bx + Math.floor(bw / 2), y: c.y, w: bw - Math.floor(bw / 2), h: 2 }, () => step(1));
+			chooser(c, x, c.y, PART_LABEL[part], x + 10, Math.max(12, half - 11), names[at], (d) => set({ ...style, [part]: (at + d + names.length) % names.length }));
 		});
 	});
 }

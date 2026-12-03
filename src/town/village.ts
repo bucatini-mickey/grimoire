@@ -2137,7 +2137,7 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 				const lum = myCam.lum(tw, th * 2, still);
 				if (!lum) return { ...base, kind: 'blank' as const, glyph: '', note: 'starting' };
 				const rig = decodeRig(avatar.rig);
-				const over = rig && still && avatar.box ? { ...faceOver(avatar.box, still.width, still.height, tw, th, small(rig)), yaw: rig.yaw, pitch: rig.pitch } : undefined;
+				const over = rig && still && avatar.box ? { ...faceOver(avatar.box, still.width, still.height, tw, th, small(rig)), yaw: rig.yaw, pitch: rig.pitch, hair: q.look?.hair, shirt: q.look?.shirt } : undefined;
 				return { ...base, kind: 'letters' as const, frame: toFrame(lum, tw, th * 2), over };
 			}
 			// Your own tile is always there: your face at rest while the camera is off, so you see your style.
@@ -2159,7 +2159,7 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 		if (lf) {
 			// Their letters picture (their face already blanked on their phone), their drawn face over it.
 			const theirs = got ? decodeRig(got.rig) : null;
-			const over = lf.at ? { ...overAt(lf.at, FACE_W, FACE_H, tw, th, small(theirs)), yaw: theirs?.yaw, pitch: theirs?.pitch } : undefined;
+			const over = lf.at ? { ...overAt(lf.at, FACE_W, FACE_H, tw, th, small(theirs)), yaw: theirs?.yaw, pitch: theirs?.pitch, hair: q.look?.hair, shirt: q.look?.shirt } : undefined;
 			return { ...base, kind: 'letters' as const, frame: resample(lf.f, FACE_W, FACE_H, tw, th), over };
 		}
 		// Someone asking from out of sight: their face at rest, so the mark shows.

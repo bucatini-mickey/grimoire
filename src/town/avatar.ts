@@ -5,6 +5,7 @@
  * the seat, and is how the others know you. Pure, so it can be tested.
  */
 import { FACES, FIGURES } from './figures.ts';
+import { HAIR, SHIRTS } from './wear.ts';
 export { FACES, FIGURES };
 
 export interface Look {
@@ -13,6 +14,9 @@ export interface Look {
 	face: number;
 	/** The webcam avatar's style (src/avatar/rigface.ts FaceStyle): six hex digits (or the first version's four); none is the plain one. */
 	style?: string;
+	/** The letters figure's hair and shirt (wear.ts); none is the first of each. */
+	hair?: number;
+	shirt?: number;
 }
 
 /** What a phone that cannot draw someone's figure or face draws instead. */
@@ -26,6 +30,9 @@ export const cleanLook = (raw: unknown): Look => {
 	const r = (raw ?? {}) as Partial<Look>;
 	const out: Look = { figure: inRange(r.figure, FIGURES.length), face: inRange(r.face, FACES.length) };
 	if (typeof r.style === 'string' && (/^[0-9a-f]{6}$/.test(r.style) || /^[0-3]{4}$/.test(r.style))) out.style = r.style;
+	const hair = inRange(r.hair, HAIR.length), shirt = inRange(r.shirt, SHIRTS.length);
+	if (hair) out.hair = hair;
+	if (shirt) out.shirt = shirt;
 	return out;
 };
 
