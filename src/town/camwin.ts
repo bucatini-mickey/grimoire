@@ -18,7 +18,7 @@
  */
 import { shade } from '../term/pterm.ts';
 import type { Grid, Rect, Term } from '../term/pterm.ts';
-import { calmGlyph, cellOf, crop, inFigure, inOval, nearFace, quietCell } from './faces.ts';
+import { calmGlyph, cellOf, crop, inFigure, inOval, letterFigure, nearFace, quietCell } from './faces.ts';
 import type { RigCell } from '../avatar/rig.ts';
 
 /**
@@ -70,6 +70,8 @@ export const barHeight = (cols: number, folded: boolean, tile = tileSize(cols)) 
  * the letter (Lavender, 16 Nov: the full avatar is not needed, and smaller is better on a PC).
  */
 export const AVATAR_TILE = { tw: 10, th: 5 };
+/** The tile when anyone is shown in letters: room for a head, a neck and a shirt (faces.ts letterFigure). */
+export const LETTERS_TILE = { tw: 12, th: 6 };
 export const nextCorner = (c: Corner): Corner => CORNERS[(CORNERS.indexOf(c) + 1) % CORNERS.length];
 
 /** A blank cell under a picture: a no-break space on its own ground, so the picture knows it is uncovered. */
@@ -188,8 +190,11 @@ export interface TileView {
 	kind: 'letters' | 'video' | 'avatar' | 'blank';
 	frame?: string;
 	cells?: RigCell[][];
-	/** Letters only: a drawn face over yours (faces.ts faceOver): an oval of blank, the face at (x, y). */
-	over?: { cx: number; cy: number; rx: number; ry: number; x: number; y: number; cells: RigCell[][] };
+	/**
+	 * Letters only: a drawn face over yours (faces.ts faceOver): an oval of blank, the face at (x, y); how the
+	 * head is turned and tipped (rig digits, 8 the middle), for the figure drawn round it.
+	 */
+	over?: { cx: number; cy: number; rx: number; ry: number; x: number; y: number; cells: RigCell[][]; yaw?: number; pitch?: number };
 	/** Under the letter of a tile with no picture: why there is none. */
 	note?: string;
 	talking: boolean;
@@ -267,7 +272,16 @@ export function drawCamWindow(g: Grid, L: CamLayout, d: CamWindowDraw) {
 			// the drawn face over theirs in their colour at full strength.
 			const hue = t.ink[1] || t.ink[0];
 			const fd = (ink: number) => (t.fade === undefined ? ink : shade(ink, Math.min(t.fade, 2)));
-			for (let yy = 0; yy < r.h; yy++) for (let xx = 0; xx < r.w; xx++) {
+			// With room for it, a head, neck and shirt drawn round the face; in a smaller tile the picture alone picks them out.
+			const fig = o ? letterFigure(o.cx, r.w, r.h, o.yaw, o.pitch) : null;
+			if (fig) for (let yy = 0; yy < r.h; yy++) for (let xx = 0; xx < r.w; xx++) {
+				const f = fig.cells[yy][xx], c = cellOf(t.frame, xx, yy, r.w);
+				if (f.part === 'line') g.set(r.x + xx, r.y + yy, f.ch, fd(hue), 0);
+				else if (f.part === 'inside') g.set(r.x + xx, r.y + yy, ' ', 3, 0);
+				else if (f.part === 'cloth') g.set(r.x + xx, r.y + yy, calmGlyph(c.ch, false), fd(shade(hue, c.level < 9 ? 1 : 2)), 0);
+				else g.set(r.x + xx, r.y + yy, quietCell(c.level), shade(3, 1), 0);
+			}
+			else for (let yy = 0; yy < r.h; yy++) for (let xx = 0; xx < r.w; xx++) {
 				// Inside the oval over your face: blank, so only your outline is yours.
 				if (o && inOval(o, xx, yy)) { g.set(r.x + xx, r.y + yy, ' ', 3, 0); continue; }
 				const c = cellOf(t.frame, xx, yy, r.w);
@@ -278,7 +292,7 @@ export function drawCamWindow(g: Grid, L: CamLayout, d: CamWindowDraw) {
 				else g.set(r.x + xx, r.y + yy, quietCell(c.level), shade(3, c.level < 11 ? 1 : 2), 0);
 			}
 			if (o) o.cells.forEach((row, yy) => row.forEach((c, xx) => {
-				const px = o.x + xx, py = o.y + yy;
+				const px = (fig ? fig.face.x : o.x) + xx, py = (fig ? fig.face.y : o.y) + yy;
 				if (c.ch !== ' ' && px >= 0 && py >= 0 && px < r.w && py < r.h) g.set(r.x + px, r.y + py, c.ch, fd(hue), 0);
 			}));
 		} else {

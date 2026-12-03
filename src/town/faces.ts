@@ -99,6 +99,76 @@ export function quietCell(level: number): string {
 	return level < 6 ? ' ' : level < 10 ? '.' : level < 13 ? ':' : '+';
 }
 
+// ---- the letters figure (3 Dec 2026): a head round the drawn face, a neck and a shirt ------------------
+
+/** What a cell of a letters tile is, in the figure drawn over the picture. */
+export interface FigureCell {
+	/** 'line' an outline glyph; 'inside' blank (the head and neck); 'cloth' the shirt, the picture showing as its cloth; 'room' behind them. */
+	part: 'line' | 'inside' | 'cloth' | 'room';
+	ch: string;
+}
+/** The figure's own size: the least tile it is drawn in. */
+export const FIGURE_W = 11, FIGURE_H = 6;
+const HEAD_W = 9;
+
+/** The head, four rows, by how it tips: level, up (the chin and jaw shown), down (the crown shown). */
+const HEADS = {
+	level: [' .-----. ', '/       \\', '|       |', " '.___.' "],
+	up: [' .-----. ', '/       \\', '| \\___/ |', " '.   .' "],
+	down: [' .-----. ', '/ .---. \\', '|       |', " '.___.' "]
+};
+/** Neck, collar and shoulders: two rows centred under the head. */
+const SHIRT = [' _.-| |-._ ', '/   \\_/   \\'];
+
+/** Where the head's left column goes for a face at column `cx` of a tile `tw` wide, turned by `turn` (-1, 0, 1). */
+const headLeft = (cx: number, tw: number, turn: number) => Math.max(0, Math.min(tw - HEAD_W, Math.round(cx - HEAD_W / 2) + turn));
+/** A rig digit as a way leaned: -1, 0 or 1. */
+const lean = (v: number) => (v >= 10 ? 1 : v <= 6 ? -1 : 0);
+
+/**
+ * The figure of a letters tile tw x th: the head following the face across the tile (its centre at column
+ * `cx`), turned and tipped as the face is (rig digits yaw and pitch, 8 the middle), with a neck and a
+ * shirt under it, standing on the tile's foot. `face` is where the 5 x 2 drawn face goes inside it. Null
+ * for a tile too small to hold it.
+ */
+export function letterFigure(cx: number, tw: number, th: number, yaw = 8, pitch = 8): { cells: FigureCell[][]; face: { x: number; y: number } } | null {
+	if (tw < FIGURE_W || th < FIGURE_H) return null;
+	const turn = lean(yaw), tip = lean(pitch);
+	const left = headLeft(cx, tw, turn), top = th - FIGURE_H, mid = left + (HEAD_W >> 1);
+	const cells: FigureCell[][] = Array.from({ length: th }, () => Array.from({ length: tw }, (): FigureCell => ({ part: 'room', ch: ' ' })));
+	const put = (x: number, y: number, part: FigureCell['part'], ch = ' ') => { if (x >= 0 && x < tw && y >= 0 && y < th) cells[y][x] = { part, ch }; };
+	/** A row of the drawing at (x0, y): its glyphs as lines, what lies between the first and the last as `within`. */
+	const stamp = (art: string, x0: number, y: number, within: FigureCell['part']) => {
+		const first = art.search(/\S/), last = art.trimEnd().length - 1;
+		for (let i = first; i <= last; i++) put(x0 + i, y, art[i] === ' ' ? within : 'line', art[i]);
+	};
+	const head = (tip > 0 ? HEADS.up : tip < 0 ? HEADS.down : HEADS.level).map((r) => r.split(''));
+	// Turned: the side turned from shows its ear, the other flattens.
+	if (turn > 0) { head[1][HEAD_W - 1] = '|'; head[2][0] = 'C'; }
+	if (turn < 0) { head[1][0] = '|'; head[2][HEAD_W - 1] = 'D'; }
+	head.forEach((r, y) => stamp(r.join(''), left, top + y, 'inside'));
+	const sx = mid - (SHIRT[0].length >> 1);
+	stamp(SHIRT[0], sx, top + 4, 'cloth');
+	// (between the sides of the neck is the neck itself, not cloth)
+	put(mid, top + 4, 'inside');
+	stamp(SHIRT[1], sx, top + 5, 'cloth');
+	// The drawn face: level in the middle of the head, up or down a row as it tips.
+	return { cells, face: { x: mid - 2, y: top + 1 - tip } };
+}
+
+/**
+ * A letters frame (w x h cells) with the whole head of the figure blanked, whatever its turn: with
+ * hideFace, what a phone does before its picture goes anywhere.
+ */
+export function hideHead(frame: string, w: number, h: number, cx: number): string {
+	const a = frame.split('');
+	for (let turn = -1; turn <= 1; turn++) {
+		const left = headLeft(cx, w, turn);
+		for (let y = h - FIGURE_H; y < h - 2; y++) for (let x = left + 1; x < left + HEAD_W - 1; x++) if (x >= 0 && x < w && y >= 0) { a[x + 2 * y * w] = '0'; a[x + (2 * y + 1) * w] = '0'; }
+	}
+	return a.join('');
+}
+
 /**
  * A frame (w x h cells, two samples a cell) with the cells inside the oval blanked: what a Letters phone
  * sends, so your own face never leaves it (the drawn face goes there on every phone, from your numbers).

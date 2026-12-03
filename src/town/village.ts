@@ -45,7 +45,7 @@ import type { Rgb } from './look.ts';
 import { audio, startVoice } from './voice.ts';
 import { startVideoLinks } from './videocalls.ts';
 import type { VideoLinks } from './videocalls.ts';
-import { FACE_H, FACE_SAMPLES, FACE_W, FaceCam, cellOf, faceOver, hideFace, overAt, resample, testFace, toFrame } from './faces.ts';
+import { FACE_H, FACE_SAMPLES, FACE_W, FaceCam, cellOf, faceOver, hideFace, hideHead, overAt, resample, testFace, toFrame } from './faces.ts';
 
 /**
  * Faces in the village (faces.ts) are parked: twelve columns do not make a face anyone would know.
@@ -58,7 +58,7 @@ const FACES = false;
  * shows on your phone only (and, if you are seen as video, to those who can hear you).
  */
 const CAMS = true;
-import { AVATAR_TILE, barHeight, camLayout, stripFor, CamOverlay, drawCamWindow, nextPlace, paintCamera, paintVideo, pickTiles, PLACE_SHORT, PLACES, resolvePlace, sideWidth } from './camwin.ts';
+import { AVATAR_TILE, LETTERS_TILE, barHeight, camLayout, stripFor, CamOverlay, drawCamWindow, nextPlace, paintCamera, paintVideo, pickTiles, PLACE_SHORT, PLACES, resolvePlace, sideWidth } from './camwin.ts';
 import type { Corner, PictureTile, Place, TileView } from './camwin.ts';
 /**
  * The webcam avatar (src/avatar): your camera, on your phone only, read by a face tracker into nine hex
@@ -1307,7 +1307,7 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	// screen, whose columns the map gives up; a bar across the top or bottom, whose rows it gives up.
 	const place = resolvePlace(S.cams.place, u.cols, !!ui);
 	camPlace = place;
-	const tileSz = AVATAR_TILE;
+	const tileSz = camTile();
 	// A strip of its own only when there are faces enough to fill most of it: with just yours (or a few) the
 	// window is a small one in the corner over the map, not a long empty band (Lavender, 16 Nov).
 	const nCams = CAMS && S.cams.open ? camTileCount(p) : 0;
@@ -1487,6 +1487,11 @@ function beaconOf(t: Town): { x: number; y: number } | null {
 let farChecked = false;
 function checkFarFont() { if (!farChecked) { farChecked = true; setFarAscii(!FAR_GLYPHS.every(canDraw)); } }
 
+/** The window's tile: larger once anyone in it is seen in letters, whose figure needs the room. */
+function camTile(): { tw: number; th: number } {
+	const letters = (myCam.on && S.cams.look === 'letters') || [...S.people.values()].some((q) => q.id !== S.me && q.cam === 'letters');
+	return letters ? LETTERS_TILE : AVATAR_TILE;
+}
 /** How many tiles the camera window will show: you, those whose faces this phone has (or whom you can hear), an asker. */
 function camTileCount(p: Person): number {
 	const faces = facesSeen(p);
@@ -1993,7 +1998,7 @@ function lettersOut(src: HTMLCanvasElement, box: { x: number; y: number; w: numb
 	const lum = myCam.lum(FACE_W, FACE_H * 2, src);
 	if (!lum) return null;
 	const o = faceOver(box, src.width, src.height, FACE_W, FACE_H, [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]);
-	return { f: hideFace(toFrame(lum, FACE_W, FACE_H * 2), FACE_W, FACE_H, o), at: [o.x, o.y] };
+	return { f: hideHead(hideFace(toFrame(lum, FACE_W, FACE_H * 2), FACE_W, FACE_H, o), FACE_W, FACE_H, o.cx), at: [o.x, o.y] };
 }
 function avatarOff() {
 	if (avatar.timer) clearInterval(avatar.timer);
@@ -2091,7 +2096,7 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 	const others = [...S.people.values()].filter((q) => q.id !== S.me && (S.rigs.has(q.id) || faces.has(q.id) || filming(q)))
 		.map((q) => ({ id: q.id, name: q.st ? 'Storyteller' : q.name, loud: Math.max(0.01, loudness(lvl(p), p, q, S.phase)) }));
 	const close = others.length;
-	const tile = AVATAR_TILE;
+	const tile = camTile();
 	// Someone asking you for a word comes right after you, wherever they are, until you answer.
 	const asker = S.asks.find((id) => S.people.has(id) && id !== S.me) ?? null;
 	const L0 = camLayout(area, 1 + close + (asker ? 1 : 0), camPlace, S.cams.folded, tile);
@@ -2132,7 +2137,7 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 				const lum = myCam.lum(tw, th * 2, still);
 				if (!lum) return { ...base, kind: 'blank' as const, glyph: '', note: 'starting' };
 				const rig = decodeRig(avatar.rig);
-				const over = rig && still && avatar.box ? faceOver(avatar.box, still.width, still.height, tw, th, small(rig)) : undefined;
+				const over = rig && still && avatar.box ? { ...faceOver(avatar.box, still.width, still.height, tw, th, small(rig)), yaw: rig.yaw, pitch: rig.pitch } : undefined;
 				return { ...base, kind: 'letters' as const, frame: toFrame(lum, tw, th * 2), over };
 			}
 			// Your own tile is always there: your face at rest while the camera is off, so you see your style.
@@ -2153,7 +2158,8 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 		const lf = q.cam === 'letters' ? faces.get(id) : undefined;
 		if (lf) {
 			// Their letters picture (their face already blanked on their phone), their drawn face over it.
-			const over = lf.at ? overAt(lf.at, FACE_W, FACE_H, tw, th, small(got ? decodeRig(got.rig) : null)) : undefined;
+			const theirs = got ? decodeRig(got.rig) : null;
+			const over = lf.at ? { ...overAt(lf.at, FACE_W, FACE_H, tw, th, small(theirs)), yaw: theirs?.yaw, pitch: theirs?.pitch } : undefined;
 			return { ...base, kind: 'letters' as const, frame: resample(lf.f, FACE_W, FACE_H, tw, th), over };
 		}
 		// Someone asking from out of sight: their face at rest, so the mark shows.

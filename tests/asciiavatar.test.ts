@@ -7,7 +7,7 @@ import {
 	bestPatch, blend, boxDown, cellGlyph, DEFAULTS, DENSE, embedHtml, exposure, fixedCrop, follow, hexFrame, isSkin, luma,
 	outside, playerHtml, quantize, RAMP, rowsFor, SKIN_START, squareAround, toFrame, toHtml, toLevels
 } from '../src/avatar/asciiavatar.ts';
-import { calmGlyph, cellOf, faceCell, faceOver, hideFace, inFigure, inOval, nearFace, overAt, quietCell, resample } from '../src/town/faces.ts';
+import { calmGlyph, cellOf, faceCell, faceOver, hideFace, hideHead, letterFigure, inFigure, inOval, nearFace, overAt, quietCell, resample } from '../src/town/faces.ts';
 
 const root = new URL('..', import.meta.url);
 const read = (p: string) => readFileSync(new URL(p, root), 'utf8');
@@ -284,3 +284,26 @@ test('letters: a quiet ring round the drawn face, and no dense glyph in the pers
 	assert.equal(calmGlyph('"', true), "'", 'high stays high');
 	assert.equal(calmGlyph('o', true), ',', 'low stays low');
 });
+
+test('letters figure: a head round the face, a neck and a shirt, turning and tipping with it', () => {
+	const rows = (yaw: number, pitch: number, cx = 6) => letterFigure(cx, 12, 6, yaw, pitch)!.cells.map((r) => r.map((c) => (c.part === 'line' ? c.ch : ' ')).join(''));
+	const level = rows(8, 8);
+	assert.ok(level[0].includes('.-----.') && level[5].includes('/') && level[4].includes('|'), level.join('\n'));
+	for (let y = 0; y < 6; y++) for (const ch of level[y]) assert.ok(ch >= ' ' && ch <= '~', 'pure ASCII');
+	assert.ok(rows(13, 8).join('').includes('C') && rows(3, 8).join('').includes('D'), 'an ear shows on the side turned from');
+	const face = (yaw: number, pitch: number) => letterFigure(6, 12, 6, yaw, pitch)!.face;
+	assert.ok(face(13, 8).x > face(8, 8).x && face(3, 8).x < face(8, 8).x, 'turned');
+	assert.ok(face(8, 13).y < face(8, 8).y && face(8, 3).y > face(8, 8).y, 'tipped');
+	assert.ok(face(8, 8).x >= 0 && letterFigure(-3, 12, 6)!.face.x >= -1 && letterFigure(20, 12, 6)!.face.x <= 7, 'kept in the tile');
+	assert.equal(letterFigure(5, 10, 5), null, 'no room in a small tile');
+});
+
+test('letters figure: the whole head is blanked before a picture leaves, wherever it turns', () => {
+	const full = 'f'.repeat(12 * 6 * 2), hid = hideHead(full, 12, 6, 6);
+	for (const yaw of [3, 8, 13]) {
+		const fig = letterFigure(6, 12, 6, yaw, 8)!;
+		for (let y = 0; y < 4; y++) for (let x = 0; x < 12; x++) if (fig.cells[y][x].part === 'inside') assert.equal(hid[x + 2 * y * 12] + hid[x + (2 * y + 1) * 12], '00', `${x},${y} at yaw ${yaw}`);
+	}
+	assert.equal(hid[0], 'f', 'the room beside the head is left');
+});
+
