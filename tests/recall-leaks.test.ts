@@ -334,8 +334,9 @@ test('only what is built from the script reaches the clipboard or a file from th
 	assert.equal([...code.matchAll(/new Blob\(/g)].length, 1, 'the only files the app makes are those two');
 	// The sheet is made of the script, the codex and the names and notes handed to it.
 	const sheet = src('src/ui/sheet.ts');
-	assert.deepEqual([...sheet.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../core/codex.ts', '../core/script.ts', '../core/share.ts', '../core/types.ts', '../net/notebook.ts', './emblem.ts', './leaf.ts']);
+	assert.deepEqual([...sheet.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../core/codex.ts', '../core/script.ts', '../core/share.ts', '../core/types.ts', '../net/notebook.ts', './backdrop.ts', './emblem.ts', './leaf.ts']);
 	assert.ok(!/^import /m.test(src('src/ui/emblem.ts')), 'the badges are plain data');
+	assert.ok(!/^import /m.test(src('src/ui/backdrop.ts')), 'the portraits’ grounds are colours alone');
 	assert.deepEqual([...src('src/ui/leaf.ts').matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['./textura.ts'], 'the leaf is drawn from letters alone');
 	assert.ok(!/^import /m.test(src('src/ui/textura.ts')), 'the letters are plain data');
 	assert.ok(!/GameState|localStorage\.getItem\('grimoire\.v2/.test(sheet));
