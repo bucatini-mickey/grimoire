@@ -2137,34 +2137,8 @@ declare const __MARGIN_THEMES__: Record<string, string[]> | undefined;
 const darkness = (hex: string) => [0.299, 0.587, 0.114].reduce((k, f, i) => k + f * parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16), 0);
 
 type Figure = { w: number; h: number; px: (string | null)[][] };
-const figureMemo = new Map<string, Figure>();
-/**
- * A margin figure made smaller (to w by h pixels) and, if `flip`, turned to face the other way. Each new pixel is
- * the commonest colour among those it stands for (a dark outline counting for more, so it is not lost), or clear
- * if most of them were: so the figure keeps only the colours its artist chose.
- */
-function reduceFigure(name: string, m: Figure, w: number, h: number, flip: boolean): Figure {
-	const key = `${name}:${w}x${h}:${flip ? 1 : 0}`;
-	const kept = figureMemo.get(key);
-	if (kept) return kept;
-	const px = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x): string | null => {
-		const sx = flip ? w - 1 - x : x;
-		const x0 = Math.floor((sx * m.w) / w), x1 = Math.max(x0 + 1, Math.ceil(((sx + 1) * m.w) / w));
-		const y0 = Math.floor((y * m.h) / h), y1 = Math.max(y0 + 1, Math.ceil(((y + 1) * m.h) / h));
-		const tally = new Map<string, number>();
-		let clear = 0, all = 0;
-		for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) {
-			const c = m.px[j]?.[i];
-			all++;
-			if (!c) clear++; else tally.set(c, (tally.get(c) ?? 0) + (darkness(c) < 60 ? 1.7 : 1));
-		}
-		if (clear * 2 > all || !tally.size) return null;
-		return [...tally.entries()].sort((a, b) => b[1] - a[1])[0][0];
-	}));
-	const out = { w, h, px };
-	figureMemo.set(key, out);
-	return out;
-}
+/** A margin figure turned to face the other way: its own pixels, never another size. */
+const mirrored = (m: Figure): Figure => ({ w: m.w, h: m.h, px: m.px.map((r) => [...r].reverse()) });
 
 /** A smooth value noise, 0-1, for the vellum's mottling. */
 function vnoise(x: number, y: number, seed: number): number {
@@ -2342,11 +2316,11 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 			const all = (typeof __MARGINS__ !== 'undefined' && __MARGINS__ ? Object.entries(__MARGINS__) : [])
 				.filter(([name]) => { const b = books[name.replace(/-(small|tiny)$/, '')]; return !b || b.includes(theme); });
 			const luck = (name: string) => [...(seed + name)].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619), 2166136261) >>> 0;
-			// A figure may come in sizes (hare, hare-small, hare-tiny): the page takes the largest that fits.
-			const figures = new Map<string, typeof all[number][1][]>();
-			for (const [name, m] of all) { const f = name.replace(/-(small|tiny)$/, ''); figures.set(f, [...(figures.get(f) ?? []), m].sort((a, b) => b.h - a.h)); }
+			// A figure comes as drawn: large (hare) and, if its artist has made one, small (hare-small).
+			const figures = new Map<string, { large?: Figure; small?: Figure }>();
+			for (const [name, m] of all) { const small = name.endsWith('-small'), f = name.replace(/-small$/, ''); figures.set(f, { ...figures.get(f), [small ? 'small' : 'large']: m }); }
 			// (the left-hand leaf of an open book takes them from the other end: its own, not the right's again)
-			const M = [...figures.entries()].sort((a, b) => (luck(a[0]) - luck(b[0])) * (leaf.mirror ? -1 : 1)).map(([, sizes]) => sizes);
+			const M = [...figures.entries()].sort((a, b) => (luck(a[0]) - luck(b[0])) * (leaf.mirror ? -1 : 1));
 			// (above the page-turns, if the page has them)
 			const foot = yBot - reserve * 2;
 			const free = foot - (used * 2 + 2);
@@ -2364,26 +2338,20 @@ function folio(g: Grid, width: number, leaves: Leaf[]) {
 				}
 			} else if (M.length && free >= 9) {
 				// Small figures along the foot, three if three stand across the text, each turned its own way (its page's own
-				// choice). A figure's hand-drawn small version (art/margin-<name>-small) is the one most pages use; one without is
-				// made small here. Where a page has room to spare (LOTS), the large ones stand there instead.
+				// choice). Most pages use the small ones drawn in the art editor; where a page has room to spare (LOTS), the
+				// large ones stand there. No figure is ever resized here: one with no small drawing, or too tall for the
+				// room left, stays off the page.
 				const LOTS = 60;
-				const lots = free >= LOTS, tall = Math.min(lots ? 24 : 15, free - 1), cap = Math.floor((width - 6) / 3);
+				const lots = free >= LOTS;
 				const pick: Figure[] = [];
 				let used2 = 0;
-				for (const sizes of M) {
+				for (const [name, { large, small }] of M) {
 					if (pick.length === 3) break;
-					const name = [...figures.entries()].find(([, s]) => s === sizes)?.[0] ?? '';
-					const turn = !!(luck(name + 'turn') & 1);
-					const big = sizes[0], drawn = sizes.length > 1 ? sizes[sizes.length - 1] : null;
-					// (the large where there is room; else the drawn small one, else the large made small)
-					const from = lots || !drawn ? big : drawn;
-					const scale = lots ? Math.min(1, tall / from.h) : Math.min(1, cap / from.w, tall / from.h);
-					// (too small and it is only a smudge)
-					if (scale < 0.45) continue;
-					const m = scale === 1 ? (turn ? reduceFigure(name + (from === big ? '' : '-small'), from, from.w, from.h, true) : from)
-						: reduceFigure(name + (from === big ? '' : '-small'), from, Math.max(4, Math.round(from.w * scale)), Math.max(4, Math.round(from.h * scale)), turn);
-					if (used2 + m.w + 2 > width) continue;
-					pick.push(m); used2 += m.w;
+					const m = lots ? large ?? small : small;
+					// (two pixels at least between each and the next)
+					if (!m || m.h > free - 1 || used2 + m.w + 2 * pick.length > width) continue;
+					pick.push(luck(name + 'turn') & 1 ? mirrored(m) : m);
+					used2 += m.w;
 				}
 				const gap = Math.min(7, Math.max(2, Math.floor((width - used2) / (pick.length + 1))));
 				const span = used2 + (pick.length - 1) * gap;

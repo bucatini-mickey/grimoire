@@ -56,6 +56,13 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 const TEAMS: [CharacterDef['team'], string][] = [['townsfolk', 'Townsfolk'], ['outsider', 'Outsiders'], ['minion', 'Minions'], ['demon', 'Demons'], ['traveller', 'Travellers']];
 
+/** The long words of characters' names, each with where it may be broken on a narrow tile. */
+const BREAKS = Object.fromEntries(('Balloon|ist Chamber|maid Clock|maker Fear|monger Flower|girl Grand|mother Investi|gator Lycan|thrope Mario|nette '
+	+ 'Master|mind Mathe|matician Meze|pheles Night|watchman Philo|sopher Poli|tician Psycho|path Puzzle|master Raven|keeper Seam|stress '
+	+ 'Sweet|heart Under|taker Vigor|mortis Washer|woman Yagga|babble').split(' ').map((w) => [w.replace('|', ''), w]));
+/** A name with its long words ready to break: a soft hyphen, seen only where it is used. */
+export const breakable = (name: string) => name.replace(/[A-Za-z]+/g, (w) => BREAKS[w]?.replace('|', '\u00ad') ?? w);
+
 /** A portrait as an SVG of its own squares (runs of one colour joined), or the character's first letters. */
 function picture(c: CharacterDef, px: Pixels | null): string {
 	if (!px) return `<span class="pic none" data-g="${groundOf(c.team)}" aria-hidden="true">${esc(c.name.split(/[ -]/).map((w) => w[0]).join('').slice(0, 2))}</span>`;
@@ -77,7 +84,7 @@ function card(c: CharacterDef, px: Pixels | null): string {
 	const tips = TIPS[c.id] ?? [];
 	// (shut, a tile: portrait and name. The rest is read in the panel that a tap opens, and on paper)
 	return `<article class="card ${side}" data-id="${esc(c.id)}" data-name="${esc(c.name)}" data-words="${esc((c.name + ' ' + c.ability).toLowerCase())}">
-<button type="button" class="head">${picture(c, px)}<span class="title"><span class="name">${esc(c.name)}</span><i class="said" hidden></i></span></button>
+<button type="button" class="head">${picture(c, px)}<span class="title"><span class="name">${esc(breakable(c.name))}</span><i class="said" hidden></i></span></button>
 <div class="body"><p>${esc(c.ability)}</p>${tips.length ? `<div class="hint"><strong>If sober and healthy:</strong><ul>${tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}</div>
 </article>`;
 }
@@ -173,7 +180,7 @@ nav input{flex:1 1 55%;min-width:0;padding:6px}
 ${grounds()}
 .pic.none{display:flex;align-items:center;justify-content:center;color:#22160e;font-weight:bold}
 .title{display:block;min-width:0}
-.title .name{display:block;font-size:.8rem;line-height:1.2;color:var(--blue)}
+.title .name{display:block;font-size:.8rem;line-height:1.2;color:var(--blue);overflow-wrap:anywhere}
 .evil .title .name,li.evil{color:var(--red)}
 .said{display:block;font-style:normal;color:var(--gold);font-size:.72rem;line-height:1.2;overflow-wrap:anywhere}
 .body{display:none}
@@ -228,6 +235,7 @@ textarea{resize:vertical;min-height:6.5rem}
 summary{cursor:pointer;color:var(--dim);padding:8px 0}
 [hidden]{display:none!important}
 footer{color:var(--dim);font-size:.78rem;margin-top:32px;text-align:center}
+@media (min-width:940px){main{width:53rem}.cards{grid-template-columns:repeat(auto-fill,minmax(9.8rem,1fr))}.vine.left{left:calc(50% - 26.5rem - 23px)}.vine.right{right:calc(50% - 26.5rem - 23px)}}
 @media (max-width:600px){nav{position:static}h1 .fill{display:none}}
 @media (max-width:360px){main{width:calc(100% - 34px);padding-left:5px;padding-right:5px}.vine{width:14px;background-size:14px 96px}.vine.left{left:1px}.vine.right{right:1px}.close{right:22px}h1.lined{font-size:1.1rem}h1.lined .initial{height:42px}nav button{padding:4px 1px;font-size:.68rem}.tabs button{font-size:.68rem;padding:4px 1px}.head{gap:5px;padding:4px}.pic{width:30px;height:30px}.title .name{font-size:.72rem}}
 @media print{nav,.tabs,.close,#editor,#reader,.when,.row,.vine{display:none!important}.view,.body,.hint{display:block!important}.team{display:block!important}.team h2{display:flex!important}.card{display:block;break-inside:avoid}html{background:#fff}main{border:0;width:auto}}
