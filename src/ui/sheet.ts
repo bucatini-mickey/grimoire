@@ -11,7 +11,7 @@ import { MAX_PLAYERS, MIN_PLAYERS, baseComposition } from '../core/script.ts';
 import { setupModifiers } from '../core/share.ts';
 import { HINTS_SOBER, TIPS } from '../core/codex.ts';
 import { STONE, scriptEmblem } from './emblem.ts';
-import { GROUNDS, depthFor } from './backdrop.ts';
+import { GROUNDS } from './backdrop.ts';
 import { VELLUM, VINE, filler, initial, vellum, vine } from './leaf.ts';
 import { MARKS, MARK_LABEL, MARK_SIGN, cleanText } from '../net/notebook.ts';
 
@@ -69,7 +69,7 @@ function picture(c: CharacterDef, px: Pixels | null): string {
 			x += n;
 		}
 	});
-	return `<svg class="pic${depthFor(px) === 'pale' ? ' pale' : ''}" viewBox="0 0 ${px[0]?.length ?? 16} ${px.length}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+	return `<svg class="pic" viewBox="0 0 ${px[0]?.length ?? 16} ${px.length}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
 }
 
 function card(c: CharacterDef, px: Pixels | null): string {
@@ -95,11 +95,11 @@ function heading(tag: 'h1' | 'h2', words: string): string {
 }
 
 /** The portraits' grounds (backdrop.ts) as the sheet's styles: the same glow, in the side's colour. */
-const grounds = () => (['good', 'evil', 'other'] as const).flatMap((side) => (['deep', 'pale'] as const).map((depth) => {
-	const [a, b, c] = GROUNDS[side][depth].map((t) => `rgb(${t.join(',')})`);
+const grounds = () => (['good', 'evil', 'other'] as const).map((side) => {
+	const [a, b, c] = GROUNDS[side].map((t) => `rgb(${t.join(',')})`);
 	// (the evil's and a traveller's cards carry their side's class; the good's rule is the plain one)
-	return `${side === 'good' ? '' : `.${side} `}.pic${depth === 'pale' ? '.pale' : ''}{background:radial-gradient(circle at 50% 45%,${a} 0 36%,${b} 36% 62%,${c} 62%)}`;
-})).join('\n');
+	return `${side === 'good' ? '' : `.${side} `}.pic{background:radial-gradient(circle at 50% 45%,${a} 0 36%,${b} 36% 62%,${c} 62%)}`;
+}).join('\n');
 
 /** The script's badge as a picture. */
 function badge(id: string): string {

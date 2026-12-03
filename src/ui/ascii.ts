@@ -11,8 +11,8 @@
  */
 
 import { CLOCK_INKS, CLOCK_SIDE, clockPixels } from './clock.ts';
-import { GROUNDS, depthFor, glowTone } from './backdrop.ts';
-import type { Depth, Side } from './backdrop.ts';
+import { GROUNDS, glowTone } from './backdrop.ts';
+import type { Side } from './backdrop.ts';
 import { ringStart } from './pov.ts';
 import { STONE } from './emblem.ts';
 import { texturaGlyph } from './textura.ts';
@@ -484,7 +484,7 @@ let parsed: { pal: Palette; rgb: number[][]; memo: Int16Array } | null = null;
 const INKS = 80;
 
 /** Every tone a portrait can stand on (backdrop.ts). */
-const GROUND_ALL: number[][] = Object.values(GROUNDS).flatMap((by) => [...by.deep, ...by.pale]);
+const GROUND_ALL: number[][] = Object.values(GROUNDS).flat();
 
 /**
  * The pictures' own colours (the margin figures, art/margin-*.png, and the portraits): every colour they are drawn in,
@@ -534,9 +534,9 @@ const pigmentAt = (colour: keyof typeof PIGMENT, k: number) => PIGMENT_AT + (col
 /** The grey stone of the script menus' tiles (emblem.ts), after the pigments in a book's palette. */
 const STONE_AT = PIGMENT_AT + PIGMENT.red.length + PIGMENT.blue.length;
 
-/** The tones of the portraits' grounds (backdrop.ts), after the stone in a book's palette: side by side, depth by depth. */
+/** The tones of the portraits' grounds (backdrop.ts), after the stone in a book's palette, side by side. */
 const GROUND_AT = STONE_AT + Object.keys(STONE).length;
-const groundAt = (side: Side, depth: Depth, k: number) => GROUND_AT + GROUND_ALL.indexOf(GROUNDS[side][depth][k]);
+const groundAt = (side: Side, k: number) => GROUND_AT + GROUND_ALL.indexOf(GROUNDS[side][k]);
 
 /**
  * A picture's colour as the page paints it: a little less bright than a screen's (pigment, not light),
@@ -896,8 +896,7 @@ function fitRing(n: number, width: number, room: number, shapes: [number, number
 /**
  * The miniature at the head of a player's page, if the character's portrait has been drawn: a pointed
  * arch edged in gold, its ground the side's colour (blue for the good, red for the evil, green for a
- * traveller), deep or pale as the portrait shows best (backdrop.ts) and sown with gold points at its
- * edges, the portrait standing in it in its own colours (paintedOn), twice the size on a tall screen.
+ * traveller), pale (backdrop.ts) and sown with gold points at its edges, the portrait standing in it in its own colours (paintedOn), twice the size on a tall screen.
  */
 export function miniature(role: string | undefined, team: 'good' | 'evil' | 'other', width: number): Row | null {
 	const pic = portraitOf(role);
@@ -906,7 +905,6 @@ export function miniature(role: string | undefined, team: 'good' | 'evil' | 'oth
 	const aw = 16 * S + 8, ARCH = 10 * S, H = 2 + ARCH / 2 + 16 * S + 2;
 	return blockRow(Math.ceil(H / 2), (c) => {
 		const ax = c.x + Math.floor((Math.min(c.w, width) - aw) / 2), half = aw / 2;
-		const depth = depthFor(pic);
 		const GOLD = [204, 160, 66];
 		const rise = (i: number) => { const x = Math.min(i + 0.5, aw - i - 0.5); return Math.sqrt(Math.max(0, aw * aw - (aw - x) ** 2)) / (0.866 * aw) * ARCH; };
 		const inside = (i: number, y: number) => i >= 0 && i < aw && y < H - 1 && y >= 2 + ARCH - rise(i);
@@ -916,7 +914,7 @@ export function miniature(role: string | undefined, team: 'good' | 'evil' | 'oth
 			const edge = !inside(i - 1, y) || !inside(i + 1, y) || !inside(i, y - 1) || !inside(i, y + 1);
 			// A glow behind the head, and gold points sown in the shade round it.
 			const tone = glowTone(i, y, half, H - 2 - 9 * S, 11 * S);
-			px[y][i] = edge ? quant(GOLD) : tone === 2 && i % 4 === 0 && y % 4 === 0 ? quant([150, 118, 52]) : groundAt(team, depth, tone);
+			px[y][i] = edge ? quant(GOLD) : tone === 2 && i % 4 === 0 && y % 4 === 0 ? quant([150, 118, 52]) : groundAt(team, tone);
 		}
 		const mid = Math.floor(half);
 		for (const [i, y] of [[mid, 0], [mid, 1], [mid - 1, 1], [mid, 2]]) px[y][i] = quant(GOLD);
@@ -1163,12 +1161,11 @@ export function roleEntry(role: string, name: string, team: 'good' | 'evil' | 'o
 	return blockRow(H, (c) => {
 		let tx = c.x + indent;
 		if (pic) {
-			const depth = depthFor(pic);
 			const GOLD = [204, 160, 66], W = 16 + 2, Hp = 16 + 2;
 			const px: number[][] = Array.from({ length: Hp }, () => Array(W).fill(-1));
 			for (let y = 0; y < Hp; y++) for (let i = 0; i < W; i++) {
 				const edge = y === 0 || y === Hp - 1 || i === 0 || i === W - 1;
-				px[y][i] = edge ? quant(GOLD) : groundAt(team, depth, glowTone(i, y, W / 2, 8, 10));
+				px[y][i] = edge ? quant(GOLD) : groundAt(team, glowTone(i, y, W / 2, 8, 10));
 			}
 			pic.forEach((r, j) => r.forEach((hex, i) => { if (hex && px[1 + j]) px[1 + j][1 + i] = artInk(hex); }));
 			stampPixels(c.g, tx, c.y, px);
