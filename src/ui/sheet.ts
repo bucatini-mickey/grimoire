@@ -11,7 +11,7 @@ import { MAX_PLAYERS, MIN_PLAYERS, baseComposition } from '../core/script.ts';
 import { setupModifiers } from '../core/share.ts';
 import { HINTS_SOBER, TIPS } from '../core/codex.ts';
 import { STONE, scriptEmblem } from './emblem.ts';
-import { GROUNDS } from './backdrop.ts';
+import { GROUNDS, groundOf, type Ground } from './backdrop.ts';
 import { VELLUM, VINE, filler, initial, vellum, vine } from './leaf.ts';
 import { MARKS, MARK_LABEL, MARK_SIGN, cleanText } from '../net/notebook.ts';
 
@@ -58,7 +58,7 @@ const TEAMS: [CharacterDef['team'], string][] = [['townsfolk', 'Townsfolk'], ['o
 
 /** A portrait as an SVG of its own squares (runs of one colour joined), or the character's first letters. */
 function picture(c: CharacterDef, px: Pixels | null): string {
-	if (!px) return `<span class="pic none" aria-hidden="true">${esc(c.name.split(/[ -]/).map((w) => w[0]).join('').slice(0, 2))}</span>`;
+	if (!px) return `<span class="pic none" data-g="${groundOf(c.team)}" aria-hidden="true">${esc(c.name.split(/[ -]/).map((w) => w[0]).join('').slice(0, 2))}</span>`;
 	let rects = '';
 	px.forEach((row, y) => {
 		for (let x = 0; x < row.length;) {
@@ -69,7 +69,7 @@ function picture(c: CharacterDef, px: Pixels | null): string {
 			x += n;
 		}
 	});
-	return `<svg class="pic" viewBox="0 0 ${px[0]?.length ?? 16} ${px.length}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+	return `<svg class="pic" data-g="${groundOf(c.team)}" viewBox="0 0 ${px[0]?.length ?? 16} ${px.length}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
 }
 
 function card(c: CharacterDef, px: Pixels | null): string {
@@ -94,12 +94,11 @@ function heading(tag: 'h1' | 'h2', words: string): string {
 	return `<${tag} class="lined" aria-label="${esc(words)}">${cap}<span>${esc(cap ? rest.join('') : words)}</span><i class="fill" aria-hidden="true"></i></${tag}>`;
 }
 
-/** The portraits' grounds (backdrop.ts) as the sheet's styles: the same glow, in the side's colour. */
-const grounds = () => (['good', 'evil', 'other'] as const).map((side) => {
-	const [a, b, c] = GROUNDS[side].map((t) => `rgb(${t.join(',')})`);
-	// (the evil's and a traveller's cards carry their side's class; the good's rule is the plain one)
-	return `${side === 'good' ? '' : `.${side} `}.pic{background:radial-gradient(circle at 50% 45%,${a} 0 36%,${b} 36% 62%,${c} 62%)}`;
-}).join('\n');
+/** The portraits' grounds (backdrop.ts) as the sheet's styles: the same glow, in the team's colour. */
+const grounds = () => (Object.keys(GROUNDS) as Ground[]).map((g) => {
+	const [a, b, c] = GROUNDS[g].map((t) => `rgb(${t.join(',')})`);
+	return `.pic[data-g="${g}"]{background:radial-gradient(circle at 50% 45%,${a} 0 36%,${b} 36% 62%,${c} 62%)}`;
+}).join(' ');
 
 /** The script's badge as a picture. */
 function badge(id: string): string {
@@ -172,7 +171,7 @@ nav input{flex:1 1 55%;min-width:0;padding:6px}
 .head{display:flex;gap:6px;align-items:center;width:100%;min-width:0;min-height:52px;padding:5px 3px 5px 4px;background:none;box-shadow:none;clip-path:none;text-align:left}
 .pic{flex:none;width:36px;height:36px;border:2px solid var(--rule);image-rendering:pixelated}
 ${grounds()}
-.pic.none{display:flex;align-items:center;justify-content:center;color:var(--cream);font-weight:bold}
+.pic.none{display:flex;align-items:center;justify-content:center;color:#22160e;font-weight:bold}
 .title{display:block;min-width:0}
 .title .name{display:block;font-size:.8rem;line-height:1.2;color:var(--blue)}
 .evil .title .name,li.evil{color:var(--red)}

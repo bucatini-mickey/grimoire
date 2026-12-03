@@ -12,6 +12,7 @@
  * a page naming who takes the phone and one asking for it back (main.ts).
  */
 import { COLS, blank, btn, center, centredButtons, endPanel, hasPortrait, headingRow, letteredRow, miniature, nameLines, namePlate, namePlates, roleEntry, rubric, starRow, pad, row, txt, wrap, segWidth } from './ascii.ts';
+import { groundOf } from './backdrop.ts';
 import type { Announcement } from '../net/protocol.ts';
 import type { Button, Row, Tone } from './ascii.ts';
 import { ALL_CHARACTERS } from '../core/index.ts';
@@ -76,15 +77,12 @@ const heading = (title: string): Row => headingRow(line(title, 'rubric'), title,
 /** A paragraph. */
 const para = (text: string, tone?: Tone): Row[] => wrap(text, BLOCK - 2).map((l) => line(l, tone));
 
-/** The side a character is on, for the colour of its arch and the roundel. */
-const sideOf = (role?: string): 'good' | 'evil' | 'other' => {
-	const t = ALL_CHARACTERS.find((c) => c.id === role)?.team;
-	return t === 'minion' || t === 'demon' ? 'evil' : t === 'townsfolk' || t === 'outsider' ? 'good' : 'other';
-};
+/** The ground a character's portrait stands on: by the team of the character shown, and nothing of its holder. */
+const groundFor = (role?: string) => groundOf(ALL_CHARACTERS.find((c) => c.id === role)?.team);
 const TEAM_NAME: Record<string, string> = { townsfolk: 'Townsfolk', outsider: 'Outsider', minion: 'Minion', demon: 'Demon', traveller: 'Traveller', fabled: 'Fabled' };
 const teamName = (role: string): string => TEAM_NAME[ALL_CHARACTERS.find((c) => c.id === role)?.team ?? ''] ?? '';
 /** Marks a page as illuminated (folio: the vine borders and the roundel). */
-const illumined = (role?: string): Row => ({ segs: [], cls: 'illum-' + sideOf(role) });
+const illumined = (role?: string): Row => ({ segs: [], cls: 'illum-' + groundFor(role) });
 
 /** Room above the first panel. */
 export function pictureRows(_character?: string): Row[] {
@@ -100,14 +98,14 @@ export function sectionRows(sections: Section[], role?: string): Row[] {
 			// (a name of two words is lettered on two lines, so "Scarlet Woman" keeps well inside the border)
 			const plate = namePlates(nameLines(name)) ?? namePlate(name, IND);
 			// (the portrait in its arch above, once it has been drawn)
-			const arch = miniature(role, sideOf(role), CARD_COLS);
+			const arch = miniature(role, groundFor(role), CARD_COLS);
 			if (plate) { rows.push(...(arch ? [arch] : [blank()]), row(txt(center('You are ' + l.slice(0, l.length - name.length).trim(), CARD_COLS), 'dim')), plate, blank()); continue; }
 		}
 		// (a section's heading stays small, so that what the player is told is the larger thing)
 		if (s.title) rows.push(line(s.title, 'rubric'));
 		// Characters named here are shown with their portrait where one is drawn (the page has room to scroll).
 		if (s.roles?.length === s.lines.length && s.roles.some((r) => hasPortrait(r))) {
-			s.roles.forEach((r, i) => rows.push(roleEntry(r, s.lines[i], sideOf(r), teamName(r), IND)));
+			s.roles.forEach((r, i) => rows.push(roleEntry(r, s.lines[i], groundFor(r), teamName(r), IND)));
 			rows.push(blank());
 			continue;
 		}
@@ -196,7 +194,7 @@ export function handBackRows(holding: () => void, back: (() => void) | null = nu
  * large, and its ability. Nothing else of the game is on the page.
  */
 export function shownRows(c: { id: string; name: string; ability: string }, words: string, done: Button): Row[] {
-	const arch = miniature(c.id, sideOf(c.id), CARD_COLS);
+	const arch = miniature(c.id, groundFor(c.id), CARD_COLS);
 	return [
 		illumined(c.id), ...(arch ? [arch] : [blank()]),
 		...(words ? [mid(words, 'rubric'), blank()] : []),

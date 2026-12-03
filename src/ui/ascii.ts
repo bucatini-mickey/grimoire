@@ -12,7 +12,7 @@
 
 import { CLOCK_INKS, CLOCK_SIDE, clockPixels } from './clock.ts';
 import { GROUNDS, glowTone } from './backdrop.ts';
-import type { Side } from './backdrop.ts';
+import type { Ground } from './backdrop.ts';
 import { ringStart } from './pov.ts';
 import { STONE } from './emblem.ts';
 import { texturaGlyph } from './textura.ts';
@@ -534,9 +534,9 @@ const pigmentAt = (colour: keyof typeof PIGMENT, k: number) => PIGMENT_AT + (col
 /** The grey stone of the script menus' tiles (emblem.ts), after the pigments in a book's palette. */
 const STONE_AT = PIGMENT_AT + PIGMENT.red.length + PIGMENT.blue.length;
 
-/** The tones of the portraits' grounds (backdrop.ts), after the stone in a book's palette, side by side. */
+/** The tones of the portraits' grounds (backdrop.ts), after the stone in a book's palette, ground by ground. */
 const GROUND_AT = STONE_AT + Object.keys(STONE).length;
-const groundAt = (side: Side, k: number) => GROUND_AT + GROUND_ALL.indexOf(GROUNDS[side][k]);
+const groundAt = (ground: Ground, k: number) => GROUND_AT + GROUND_ALL.indexOf(GROUNDS[ground][k]);
 
 /**
  * A picture's colour as the page paints it: a little less bright than a screen's (pigment, not light),
@@ -895,10 +895,11 @@ function fitRing(n: number, width: number, room: number, shapes: [number, number
 
 /**
  * The miniature at the head of a player's page, if the character's portrait has been drawn: a pointed
- * arch edged in gold, its ground the side's colour (blue for the good, red for the evil, green for a
- * traveller), pale (backdrop.ts) and sown with gold points at its edges, the portrait standing in it in its own colours (paintedOn), twice the size on a tall screen.
+ * arch edged in gold, its ground pale in the colour of the character's team (backdrop.ts) and sown with
+ * gold points at its edges, the portrait standing in it in its own colours (paintedOn), twice the size on
+ * a tall screen.
  */
-export function miniature(role: string | undefined, team: 'good' | 'evil' | 'other', width: number): Row | null {
+export function miniature(role: string | undefined, ground: Ground, width: number): Row | null {
 	const pic = portraitOf(role);
 	if (!pic) return null;
 	const S = (term?.rows ?? 0) >= 60 ? 2 : 1;
@@ -914,7 +915,7 @@ export function miniature(role: string | undefined, team: 'good' | 'evil' | 'oth
 			const edge = !inside(i - 1, y) || !inside(i + 1, y) || !inside(i, y - 1) || !inside(i, y + 1);
 			// A glow behind the head, and gold points sown in the shade round it.
 			const tone = glowTone(i, y, half, H - 2 - 9 * S, 11 * S);
-			px[y][i] = edge ? quant(GOLD) : tone === 2 && i % 4 === 0 && y % 4 === 0 ? quant([150, 118, 52]) : groundAt(team, tone);
+			px[y][i] = edge ? quant(GOLD) : tone === 2 && i % 4 === 0 && y % 4 === 0 ? quant([150, 118, 52]) : groundAt(ground, tone);
 		}
 		const mid = Math.floor(half);
 		for (const [i, y] of [[mid, 0], [mid, 1], [mid - 1, 1], [mid, 2]]) px[y][i] = quant(GOLD);
@@ -1150,11 +1151,11 @@ export const ROLE_PIC_W = 18;
 /** Whether a character has a portrait to show beside its name (roleEntry takes less room without). */
 export const roleHasPicture = hasPortrait;
 /**
- * One character named on a player's page: its small portrait at the left in a frame of its side's colour
+ * One character named on a player's page: its small portrait at the left in a frame, on its team's ground
  * (if its portrait has been drawn; else none, and the name has the whole line), and beside it the name
  * in gold on one or two lines, then what it is (`sub`). Starts `indent` columns in.
  */
-export function roleEntry(role: string, name: string, team: 'good' | 'evil' | 'other', sub: string, indent: number): Row {
+export function roleEntry(role: string, name: string, ground: Ground, sub: string, indent: number): Row {
 	const pic = portraitOf(role);
 	const lines = nameLines(name);
 	const H = pic ? 10 : 2 + lines.length;
@@ -1165,7 +1166,7 @@ export function roleEntry(role: string, name: string, team: 'good' | 'evil' | 'o
 			const px: number[][] = Array.from({ length: Hp }, () => Array(W).fill(-1));
 			for (let y = 0; y < Hp; y++) for (let i = 0; i < W; i++) {
 				const edge = y === 0 || y === Hp - 1 || i === 0 || i === W - 1;
-				px[y][i] = edge ? quant(GOLD) : groundAt(team, glowTone(i, y, W / 2, 8, 10));
+				px[y][i] = edge ? quant(GOLD) : groundAt(ground, glowTone(i, y, W / 2, 8, 10));
 			}
 			pic.forEach((r, j) => r.forEach((hex, i) => { if (hex && px[1 + j]) px[1 + j][1 + i] = artInk(hex); }));
 			stampPixels(c.g, tx, c.y, px);

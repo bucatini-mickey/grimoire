@@ -17,6 +17,7 @@
  */
 import * as G from '../core/index.ts';
 import { FAVOURITES } from '../core/scripts/favourites.ts';
+import { groundOf } from './backdrop.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
 import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, youMark, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
 import { CREDITS, HINTS_SOBER, HOW_TO_PLAY, INTERACTIONS, TIPS } from '../core/codex.ts';
@@ -1000,7 +1001,7 @@ function codexRows(home: () => void): Row[] {
 		const side = c.team === 'minion' || c.team === 'demon' ? 'evil' : c.team === 'townsfolk' || c.team === 'outsider' ? 'good' : 'other';
 		const TEAM: Record<string, string> = { townsfolk: 'Townsfolk', outsider: 'Outsider', minion: 'Minion', demon: 'Demon', traveller: 'Traveller', fabled: 'Fabled' };
 		const rows: Row[] = [navRow(sc.name, to('list'))];
-		const arch = miniature(c.id, side, COLS);
+		const arch = miniature(c.id, groundOf(c.team), COLS);
 		if (arch) rows.push(arch);
 		// (a long name of two words is lettered on two lines, so each line can be set larger)
 		const lines = nameLines(c.name);
