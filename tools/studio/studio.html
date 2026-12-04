@@ -123,11 +123,13 @@ section.box { padding: 14px 16px; border-bottom: 1px solid var(--line); display:
 .btn:hover { border-color: var(--muted); }
 .btn.warn { color: var(--danger); }
 .btn.arm { background: var(--danger); color: #fff; border-color: var(--danger); }
-#picker { width: min(640px, calc(100vw - 24px)); max-height: min(80vh, 700px); padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); }
-#picker[open] { display: flex; flex-direction: column; }
-#picker::backdrop { background: rgba(0,0,0,.45); }
+#picker, #sheetBox { width: min(640px, calc(100vw - 24px)); max-height: min(80vh, 700px); padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); }
+#picker[open], #sheetBox[open] { display: flex; flex-direction: column; }
+#picker::backdrop, #sheetBox::backdrop { background: rgba(0,0,0,.45); }
+#sheetImg { display: block; width: 100%; height: auto; }
 .phead { display: flex; gap: 8px; align-items: center; padding: 12px 12px 6px; }
 .phead input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); }
+#sheetBox .empty { margin: 0; padding: 0 12px 8px; }
 #picker .empty { margin: 0; padding: 0 12px 8px; border-bottom: 1px solid var(--line); }
 .pbody { overflow: auto; padding: 0 12px 12px; min-height: 0; }
 .pbody h3 { margin: 12px 0 6px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
@@ -161,6 +163,7 @@ section.box { padding: 14px 16px; border-bottom: 1px solid var(--line); display:
 			<button role="tab" id="tab-portraits" aria-selected="true" data-kind="portraits">Portraits</button>
 			<button role="tab" id="tab-margins" aria-selected="false" data-kind="margins">Margin figures</button>
 		</div>
+		<button class="btn" id="share">Share picture</button>
 		<div class="status" id="status" data-s="saving">Connecting…</div>
 		<div class="banner" id="banner" hidden></div>
 	</header>
@@ -265,6 +268,15 @@ section.box { padding: 14px 16px; border-bottom: 1px solid var(--line); display:
 	<div class="pbody" id="pickBody"></div>
 </dialog>
 
+<dialog id="sheetBox" aria-labelledby="sheetTitle">
+	<div class="phead"><strong id="sheetTitle">Share picture</strong><span class="spacer"></span><button class="btn" id="sheetSave">Save PNG</button><button class="btn" id="sheetClose" autofocus>Close</button></div>
+	<p class="empty" id="sheetNote"></p>
+	<div class="pbody"><img id="sheetImg" alt="Every portrait drawn so far, by designation"></div>
+</dialog>
+
+<script>
+/*SHEET*/
+</script>
 <script>
 const INDEX = /*INDEX*/null;
 const $ = (id) => document.getElementById(id);
@@ -796,8 +808,31 @@ $('resize').onclick = () => {
 $('onPage').onchange = (e) => { saveMeta({ on: e.target.checked }); fillSide(); drawList(); };
 $('books').onchange = () => saveMeta({ books: [...$('books').querySelectorAll('input:checked')].map((c) => c.value) });
 
+// ---- one picture of every portrait drawn, to share (as `npm run grid` makes it) ----
+let sheetPng = null, downloads = null;
+$('share').onclick = async () => {
+	await flush().catch(() => {});
+	const pictures = {};
+	for (const [id, d] of docs.portraits) pictures[id] = fromDoc(d);
+	const sheet = SHEET.portraitSheet(CAST, pictures);
+	if (!sheet.count) return status('error', 'No portraits drawn yet');
+	const c = document.createElement('canvas'); c.width = sheet.w; c.height = sheet.h;
+	c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(sheet.rgba.buffer), sheet.w, sheet.h), 0, 0);
+	$('sheetImg').src = c.toDataURL('image/png');
+	sheetPng = await new Promise((done) => c.toBlob(done, 'image/png'));
+	downloads = await window.claude?.use?.('downloads').catch(() => null) ?? null;
+	$('sheetSave').hidden = !downloads;
+	$('sheetNote').textContent = `${sheet.count} portraits.` + (downloads ? '' : ' To keep it, press and hold the picture, or right-click it.');
+	$('sheetBox').showModal();
+};
+$('sheetClose').onclick = () => $('sheetBox').close();
+$('sheetSave').onclick = async () => {
+	try { await downloads.save({ filename: 'grimoire-portraits.png', data: sheetPng }); $('sheetNote').textContent = 'Saved.'; }
+	catch (e) { $('sheetNote').textContent = e?.code === 'declined' ? 'Not saved.' : 'Saving isn’t possible here: press and hold the picture, or right-click it.'; }
+};
+
 addEventListener('keydown', (e) => {
-	if ($('picker').open) return;
+	if ($('picker').open || $('sheetBox').open) return;
 	if (e.target.closest?.('input, select, textarea')) return;
 	const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
 	if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? restore(redo, undo) : restore(undo, redo); }
