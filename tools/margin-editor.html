@@ -269,7 +269,7 @@ function letterFor(hex) {
 	hex = hex.toLowerCase();
 	const have = Object.keys(data.ink).find((k) => data.ink[k].toLowerCase() === hex);
 	if (have) return have;
-	const pool = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&*+-/:;<=>?@^_~|,()[]{}ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþ'];
+	const pool = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&*+-/:;<=>?@^_~|()[]{}ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþ'];
 	const ch = pool.find((c) => !data.ink[c]);
 	if (!ch) { alert('Every letter is in use: "Tidy inks" frees the unused ones.'); return null; }
 	data.ink[ch] = hex;

@@ -17,8 +17,9 @@ const [dir, flag] = process.argv.slice(2);
 if (!dir) { console.error('usage: node tools/studio/sync.mjs <dir> [--dry]'); process.exit(1); }
 const dry = flag === '--dry';
 // (letters first, then marks, then accented letters, for a file that uses more colours than there are
-// letters: these are only keys in the art file, never shown; a row's '.' is nothing)
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&*+-/:;<=>?@^_~|,()[]{}ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþ';
+// letters: these are only keys in the art file, never shown; a row's '.' is nothing; never a comma,
+// which pretty() below would write with a space after it)
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&*+-/:;<=>?@^_~|()[]{}ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþ';
 
 function readStore(kind) {
 	const d = join(dir, kind);
@@ -40,7 +41,7 @@ function sync(kind, file) {
 	// A colour no picture of the store uses is let go, so its letter is free for another.
 	const usedHex = new Set();
 	for (const d of Object.values(store)) for (const r of d.rows) for (const ch of r) if (ch !== '.' && d.ink[ch]) usedHex.add(d.ink[ch].toLowerCase());
-	data.ink = Object.fromEntries(Object.entries(data.ink).filter(([, v]) => usedHex.has(v.toLowerCase())));
+	data.ink = Object.fromEntries(Object.entries(data.ink).filter(([k, v]) => k.length === 1 && usedHex.has(v.toLowerCase())));
 	const byHex = new Map(Object.entries(data.ink).map(([k, v]) => [v.toLowerCase(), k]));
 	const letterFor = (hex) => {
 		hex = hex.toLowerCase();
