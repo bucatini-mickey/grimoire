@@ -1,8 +1,11 @@
 /**
  * portrait-grid.mjs - one picture of every portrait drawn so far, to share: each on its team's ground
  * with its name lettered under it, set out by designation. Writes dist/share/grimoire-portraits.png.
- *   node tools/portrait-grid.mjs
+ *   npm run grid                  makes it and opens it
+ *   node tools/portrait-grid.mjs  makes it only
  */
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { SCRIPTS, FABLED } from '../src/core/index.ts';
@@ -88,3 +91,9 @@ mkdirSync(new URL('../dist/share/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../dist/share/grimoire-portraits.png', import.meta.url), Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
 console.log(`dist/share/grimoire-portraits.png ${W}x${H}: ${drawn.length} portraits (${sections.map(([l, of]) => `${l} ${of.length}`).join(', ')})`);
 console.log('drawn but not a character:', Object.keys(figures).filter((id) => !all.has(id)).join(' ') || 'none');
+// (--open: shown in whatever opens pictures here)
+if (process.argv.includes('--open')) {
+	const file = fileURLToPath(new URL('../dist/share/grimoire-portraits.png', import.meta.url));
+	const by = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+	spawn(by, [file], { detached: true, stdio: 'ignore' }).unref();
+}

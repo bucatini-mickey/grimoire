@@ -8,6 +8,7 @@
 		"test": "node --test \"tests/**/*.test.ts\"",
 		"check": "tsc --noEmit",
 		"build": "node build.mjs",
+		"grid": "node tools/portrait-grid.mjs --open",
 		"dev": "node build.mjs --serve",
 		"avatar": "node tools/avatar-inline.mjs",
 		"tools": "node tools/serve.mjs --https",
