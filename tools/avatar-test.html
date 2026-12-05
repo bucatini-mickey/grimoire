@@ -1346,10 +1346,11 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
       const points = [33, 133, 362, 263, 1, 61, 291, 152, 10].map((i) => n(kp[i]));
       return { raw: this.centre.push({ ...rawFromMesh(kp), ...pose }), points, box: { x: x0 / sw, y: y0 / sh, w: (x1 - x0) / sw, h: (y1 - y0) / sh }, ms };
     }
+    // (the tip's rest stays as learnt, and stops learning: Resync's neutral is measured against it, so
+    // learning it afresh would leave the old offset standing the other way round)
     relearn() {
       this.centre.reset();
-      this.rest = 0;
-      this.restN = 0;
+      if (this.restN) this.restN = 20;
     }
     close() {
     }

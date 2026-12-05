@@ -58,6 +58,28 @@ export const NO_FLIPS: Flips = { eyes: false, yaw: false, pitch: false, roll: fa
 export interface Neutral { yaw: number; pitch: number; roll: number; gazeX: number; gazeY: number; smile: number; browL?: number; browR?: number; }
 export const NO_NEUTRAL: Neutral = { yaw: 0, pitch: 0, roll: 0, gazeX: 0, gazeY: 0, smile: 0, browL: 0, browR: 0 };
 
+/** Resync's timing, in ms: a wait while the eyes come back from the button, then the frames it reads. */
+export const RESYNC = { settle: 1500, take: 1000 };
+
+/**
+ * The face at rest, for Resync: not the frame the button was pressed on (the head is still tipped toward
+ * the button then, and every later frame read as tipped the other way), but the middle value of each measure
+ * over a moment a little after.
+ */
+export class Resync {
+	private got: Raw[] = [];
+	private from: number;
+	constructor(from: number) { this.from = from; }
+	/** A tracked face at time t: the rest once enough has been seen, else null. */
+	push(raw: Raw, t: number): Neutral | null {
+		if (t - this.from < RESYNC.settle) return null;
+		this.got.push(raw);
+		if (t - this.from < RESYNC.settle + RESYNC.take || this.got.length < 3) return null;
+		const mid = (k: keyof Neutral) => this.got.map((r) => r[k] ?? 0).sort((a, b) => a - b)[this.got.length >> 1];
+		return { yaw: mid('yaw'), pitch: mid('pitch'), roll: mid('roll'), gazeX: mid('gazeX'), gazeY: mid('gazeY'), smile: mid('smile'), browL: mid('browL'), browR: mid('browR') };
+	}
+}
+
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const sgn = (v: number, ends: number) => 8 + clamp(v / ends, -1, 1) * 7;
 
@@ -728,7 +750,9 @@ export class MeshTracker implements Tracker {
 		const points = [33, 133, 362, 263, 1, 61, 291, 152, 10].map((i) => n(kp[i]));
 		return { raw: this.centre.push({ ...rawFromMesh(kp), ...pose }), points, box: { x: x0 / sw, y: y0 / sh, w: (x1 - x0) / sw, h: (y1 - y0) / sh }, ms };
 	}
-	relearn() { this.centre.reset(); this.rest = 0; this.restN = 0; }
+	// (the tip's rest stays as learnt, and stops learning: Resync's neutral is measured against it, so
+	// learning it afresh would leave the old offset standing the other way round)
+	relearn() { this.centre.reset(); if (this.restN) this.restN = 20; }
 	close() { /* the detector is kept for the page: loading it again costs seconds */ }
 }
 

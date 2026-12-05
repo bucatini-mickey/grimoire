@@ -67,7 +67,7 @@ import type { Corner, PictureTile, Place, TileView } from './camwin.ts';
  */
 import { decodeRig, decodeStyle, DETAIL_SIZE, detailThatFits, drawRig, encodeRig, FAR_GLYPHS, idleRig, NEUTRAL, planRigs, setFarAscii, withVoice } from '../avatar/rig.ts';
 import type { AvatarPlaces, Detail, RigFrom, RigSent } from '../avatar/rig.ts';
-import { GAINS, makeTracker, NO_FLIPS, NO_NEUTRAL, RigSmoother, rigOf, TRACKER_LABEL, webgl2 } from '../avatar/trackers.ts';
+import { GAINS, makeTracker, NO_FLIPS, NO_NEUTRAL, Resync, RigSmoother, rigOf, TRACKER_LABEL, webgl2 } from '../avatar/trackers.ts';
 import type { Neutral, Track, Tracker, TrackerName } from '../avatar/trackers.ts';
 /** The village's trackers: BlazeFace was tried and dropped (Lavender, 14 Nov: "terrible"). */
 const TRACKER_NAMES: TrackerName[] = ['landmarker', 'pixel'];
@@ -1918,14 +1918,18 @@ const avatar = {
 	timer: null as ReturnType<typeof setInterval> | null,
 	/** A background tracker (the mesh) is working on a frame: the next waits for it. */
 	busy: false,
-	/** My face at rest (Resync takes it), and a resync waiting for the next frame. */
+	/** My face at rest (Resync takes it), and a resync under way. */
 	neutral: { ...NO_NEUTRAL } as Neutral,
-	resync: false
+	resync: null as Resync | null
 };
 /** Resync my face: the tracker learns it afresh and this moment's face becomes its rest. */
 function resyncFace() {
 	if (!myCam.on) { toast('Turn your camera on first (Cameras).'); return; }
-	avatar.resync = true;
+	avatar.tracker?.relearn();
+	avatar.smoother.reset();
+	avatar.neutral = { ...NO_NEUTRAL };
+	avatar.resync = new Resync(performance.now());
+	toast('Resyncing: look at the screen as you usually do.');
 }
 
 /**
@@ -2005,6 +2009,7 @@ function avatarOff() {
 	avatar.timer = null;
 	avatar.rig = '';
 	avatar.box = null;
+	avatar.resync = null;
 	stopLetters();
 	avatar.seenAt = 0;
 	avatar.told = false;
@@ -2063,11 +2068,11 @@ function tracked1(t: Tracker, v: HTMLVideoElement | HTMLCanvasElement, tr: Track
 		const out = lettersOut(v, box);
 		if (out) { avatar.faceSentAt = t0; avatar.faceSent = true; up({ t: 'face', f: out.f, at: out.at }); }
 	}
-	if (avatar.resync) {
-		avatar.resync = false;
-		t.relearn();
+	const rest = avatar.resync?.push(raw, t0);
+	if (rest) {
+		avatar.resync = null;
 		avatar.smoother.reset();
-		avatar.neutral = { yaw: raw.yaw, pitch: raw.pitch, roll: raw.roll, gazeX: raw.gazeX, gazeY: raw.gazeY, smile: raw.smile, browL: raw.browL, browR: raw.browR };
+		avatar.neutral = rest;
 		toast('Face resynced: this is your face at rest.');
 	}
 	const rig = encodeRig(avatar.smoother.push(rigOf(raw, GAINS, avatar.neutral, NO_FLIPS)));
