@@ -195,3 +195,32 @@ export function createRecording(ctx: RecContext) {
 }
 
 export type Recording = ReturnType<typeof createRecording>;
+
+/**
+ * A recording that writes nothing and touches no storage, for a demo (#demo=...): it is not a game of this device,
+ * so it must not begin a record, join the one a real game has open, or put that one away.
+ */
+export function quietRecording(): Recording {
+	return {
+		get on() { return false; },
+		setOn() {},
+		get group() { return ''; },
+		setGroup() {},
+		get name() { return ''; },
+		setName() {},
+		get active() { return false; },
+		get activeId() { return null; },
+		add() {},
+		sparsely() {},
+		cmd() {},
+		saved() {},
+		async close() {},
+		async flush() {},
+		async list() { return []; },
+		async file() { return null; },
+		async all() { return null; },
+		async remove() {},
+		async start() {},
+		plain
+	};
+}

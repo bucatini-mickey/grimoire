@@ -45,9 +45,14 @@ import type { HostLink, LinkStatus } from '../net/link.ts';
 import type { Announcement, ClockView, HostMsg, PlayerMsg, VoteView } from '../net/protocol.ts';
 import { startPlayer } from './player.ts';
 import { demoGame, isDemo } from './demo.ts';
+import { RULING_DEMOS, rulingDemo } from './rulingdemos.ts';
+import type { RulingDemo } from './rulingdemos.ts';
+import { allNotesText, clearNote, hasNote, keepNote, noteText, readNotes } from './rulingnotes.ts';
+import type { RulingNotes } from './rulingnotes.ts';
+import { briefRows, demoBarRows, demoListRows, rulingRows } from './demopages.ts';
 
 import { INKS, startVillage, villageForGame } from '../town/village.ts';
-import { createRecording } from './recording.ts';
+import { createRecording, quietRecording } from './recording.ts';
 import { lineOf, nightOf, recentNight } from './summary.ts';
 import { gamePoster, nightPoster, savePicture } from './poster.ts';
 import type { GameMeta } from '../net/record.ts';
@@ -183,7 +188,8 @@ const flow = () => saved.flow;
 
 // ---- the record: the game written down on this phone (recording.ts), never sent anywhere ----------
 
-const rec = createRecording({
+// (a demo, opened at #demo=..., is not a game of this device: it is never recorded, and takes up no record that is open)
+const rec = /^#demo=/.test(location.hash) ? quietRecording() : createRecording({
 	state: () => state,
 	watched: () => ({ settings: saved.settings, bluffNotes: saved.bluffNotes ?? null, flow: saved.flow }),
 	notebooks: () => saved.notebooks ?? null,
@@ -258,7 +264,7 @@ const ui = {
 	/** Which leaf of the opened book: its contents, the Storyteller's leaf, or the players'. */
 	leaf: 'front' as 'front' | 'contents' | 'st' | 'players' | 'codex' | 'credits',
 	/** Where the codex is open: its index, a page of it, the characters of a script, or one character. */
-	codex: { page: 'index' as 'index' | 'how' | 'meet' | 'list' | 'char', script: 'trouble-brewing', char: '', team: 'townsfolk', query: '', view: 'names' as 'names' | 'portraits' },
+	codex: { page: 'index' as 'index' | 'how' | 'meet' | 'list' | 'char' | 'demos', script: 'trouble-brewing', char: '', team: 'townsfolk', query: '', view: 'names' as 'names' | 'portraits' },
 	/** Second taps that confirm ending a game (home: host anew, play in person, end it). */
 	confirm: '' as '' | 'host' | 'grimoire' | 'table' | 'end',
 	showQr: false,
@@ -359,7 +365,11 @@ const ui = {
 	scriptsOpen: false,
 	nonstandard: false,
 	/** The player picked up on the circle the table is set by (their place in the order), or -1. */
-	seatPick: -1
+	seatPick: -1,
+	/** A ruling demo is open on its brief or its ruling page, over the grimoire (null: the grimoire itself). */
+	demoPage: null as null | 'brief' | 'ruling',
+	/** The ruling was just copied (or the list of them). */
+	demoCopied: false
 };
 
 function clearPicks() {
@@ -446,6 +456,8 @@ function undo() {
 }
 
 function newGame() {
+	// (in a demo, a new game is the demo again)
+	if (ruling) return startRulingDemo(ruling, false);
 	rec.add('sys', { ev: 'new-game' });
 	void rec.close();
 	told.clear();
@@ -838,6 +850,80 @@ function pageHead(title: string, back: [string, () => void] = ['< Home', () => g
 	return [navRow(back[0], back[1]), rubric(title)];
 }
 
+// ---- the ruling demos (rulingdemos.ts): whole games made ready, to step through and rule on ----------------------
+
+/** The demo open, if the page was opened at #demo=<one of them>. */
+let ruling: RulingDemo | null = null;
+/** What the Storyteller has written on the demos, kept on this device apart from any game (rulingnotes.ts). */
+const rulingStore = { getItem: (k: string) => localStorage.getItem(k), setItem: (k: string, v: string) => localStorage.setItem(k, v) };
+let rulingNotes: RulingNotes = readNotes(rulingStore);
+
+/**
+ * Open a ruling demo's game afresh, on its brief or on the grimoire. It is never saved (demoOnly) and never recorded
+ * (quietRecording), so a game kept on this device, and the record of it, are not touched.
+ */
+function startRulingDemo(demo: RulingDemo, brief: boolean) {
+	demoOnly = true;
+	ruling = demo;
+	const d = demo.build();
+	saved = { events: d.events, marks: [], settings: { ...DEFAULT_SETTINGS }, flow: freshFlow(DEFAULT_SETTINGS) };
+	state = d.state;
+	clearPicks();
+	Object.assign(ui, {
+		page: 'app', tab: 'grimoire', message: '', pending: null, decision: null, question: '', show: null, recall: null, held: null, remote: null, banner: null,
+		dayMode: 'none', compose: false, shown: null, watching: false, reading: false, sharing: false, summary: null, records: false, clocks: false, bluffing: null,
+		showing: null, rearrange: false, moving: null, showKey: false, showLater: false, showAbout: false, demoPage: brief ? 'brief' : null, demoCopied: false
+	});
+	syncFlow();
+	render();
+}
+
+/** Words to the clipboard, or where a page may not write there, in a box to copy from by hand. */
+function copyWords(words: string) {
+	const done = () => { ui.demoCopied = true; render(); setTimeout(() => { ui.demoCopied = false; render(); }, 2500); };
+	if (navigator.clipboard?.writeText) navigator.clipboard.writeText(words).then(done, () => globalThis.prompt?.('Copy this:', words));
+	else globalThis.prompt?.('Copy this:', words);
+}
+
+/** The phone's own sharing, where there is one under the thumb (a laptop copies instead). */
+const canShareWords = (): boolean => typeof (navigator as Navigator & { share?: unknown }).share === 'function' && matchMedia('(pointer: coarse)').matches;
+const shareWords = (words: string) => void (navigator as Navigator & { share?: (d: { title: string; text: string }) => Promise<void> }).share?.({ title: 'A Grimoire ruling', text: words }).catch(() => {});
+
+/** The list of demos, a page of the codex. */
+function demoListPage(back: () => void): Row[] {
+	const all = allNotesText(RULING_DEMOS, rulingNotes);
+	return demoListRows(RULING_DEMOS, { notes: rulingNotes, open: (id) => go('#demo=' + id), back, copyAll: all ? () => copyWords(all) : null, copied: ui.demoCopied });
+}
+
+/** The slim bar over the grimoire while a demo is open. */
+function demoBar(): Row[] {
+	if (!ruling) return [];
+	const demo = ruling;
+	return demoBarRows({
+		demo, number: RULING_DEMOS.indexOf(demo) + 1, count: RULING_DEMOS.length, written: hasNote(rulingNotes, demo.id),
+		brief: () => { ui.demoPage = 'brief'; render(); },
+		ruling: () => { ui.demoPage = 'ruling'; ui.demoCopied = false; render(); },
+		restart: () => startRulingDemo(demo, false),
+		list: () => go('#demos')
+	});
+}
+
+/** The demo's brief, or the page for its ruling: each takes the whole screen until it is put away. */
+function demoPage(): Row[] {
+	const demo = ruling!;
+	const close = () => { ui.demoPage = null; render(); };
+	if (ui.demoPage === 'brief') return briefRows({ demo, close, ruling: () => { ui.demoPage = 'ruling'; render(); } });
+	const words = () => noteText(demo, rulingNotes[demo.id]);
+	return rulingRows({
+		demo, note: rulingNotes[demo.id], close, copied: ui.demoCopied,
+		change: (c) => { rulingNotes = keepNote(rulingStore, demo.id, c); ui.demoCopied = false; render(); },
+		clear: () => { rulingNotes = clearNote(rulingStore, demo.id); ui.demoCopied = false; render(); },
+		copy: () => copyWords(words()),
+		share: canShareWords() ? () => shareWords(words()) : null,
+		brief: () => { ui.demoPage = 'brief'; render(); }
+	});
+}
+
 const esc = (x: string) => x.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);
 
 /** What a saved game is up to, in a few words. */
@@ -1017,6 +1103,7 @@ function codexRows(home: () => void): Row[] {
 	const cx = ui.codex;
 	const to = (page: typeof cx.page, more: Partial<typeof cx> = {}) => () => { Object.assign(cx, { page, ...more }); render(); };
 	if (cx.page === 'how' || cx.page === 'meet') return codexPage(cx.page === 'how' ? HOW_TO_PLAY : INTERACTIONS, to('index'));
+	if (cx.page === 'demos') return demoListPage(to('index'));
 	const scripts = codexScripts();
 	// (while searching, what was found stands in for a script: its characters, and the way from one to the next)
 	const gallery = cx.view === 'portraits';
@@ -1088,7 +1175,8 @@ function codexRows(home: () => void): Row[] {
 		...prose('The book’s own guide: for a newcomer, and for anyone checking a rule.', 'dim'), blank(),
 		...choiceRows(HOW_TO_PLAY.title, 'The two sides, the night and the day, nominations and votes: the game in a few minutes.', to('how'), 0, { style: 'primary' }), choiceGap(),
 		...choiceRows('The characters', 'Every character, the experimental ones too: deeper hints, what to watch for, and a search.', to('list', { query: '' }), 1), choiceGap(),
-		...choiceRows(INTERACTIONS.title, 'Drunk and poisoned, registering, protection, the Demon’s death: the rules that surprise people.', to('meet'), 2)
+		...choiceRows(INTERACTIONS.title, 'Drunk and poisoned, registering, protection, the Demon’s death: the rules that surprise people.', to('meet'), 2), choiceGap(),
+		...choiceRows('Demos', 'The tricky ones played out in a game made ready, to step through and rule on, with a note for Claude.', to('demos'), 3)
 	];
 }
 
@@ -2300,13 +2388,16 @@ function settingsScreen(): Row[] {
 	const names = state.seats.map((x) => x.name);
 	const sure = (k: typeof ui.confirmRestart, label: string, sub: string, run: () => void) =>
 		entry(ui.confirmRestart === k ? label + ': sure? This game ends' : label, ui.confirmRestart === k ? 'Tap again to start again.' : sub, () => { if (ui.confirmRestart === k) { ui.confirmRestart = ''; run(); } else { ui.confirmRestart = k; render(); } }, ui.confirmRestart === k ? 'danger' : undefined);
-	if (names.length) sure('same', 'Start again, same players', 'Back to choosing the characters; the names and seats stay.', () => {
-		const scriptId = state.scriptId;
-		ui.names = names.join('\n');
-		newGame();
-		if (act({ type: 'create', names, scriptId })) { ui.setup = 'characters'; render(); }
-	});
-	sure('new', 'A new game', 'Back to the script and the names.', () => { if (names.length) ui.names = names.join('\n'); ui.setup = 'script'; newGame(); });
+	// (a demo is started again from its own bar, and has no table to set)
+	if (!ruling) {
+		if (names.length) sure('same', 'Start again, same players', 'Back to choosing the characters; the names and seats stay.', () => {
+			const scriptId = state.scriptId;
+			ui.names = names.join('\n');
+			newGame();
+			if (act({ type: 'create', names, scriptId })) { ui.setup = 'characters'; render(); }
+		});
+		sure('new', 'A new game', 'Back to the script and the names.', () => { if (names.length) ui.names = names.join('\n'); ui.setup = 'script'; newGame(); });
+	}
 	entry('Home', 'Close the grimoire; the game is kept for later.', () => go(''), 'quiet');
 	return rows;
 }
@@ -4384,6 +4475,8 @@ function phonesScreen(): Row[] {
 // ---- assembling the screen ----------------------------------------------------------------------
 
 function screen(): Row[] {
+	// A ruling demo's brief, or the page for its ruling, takes the screen until it is put away.
+	if (ruling && ui.demoPage) return demoPage();
 	const telling = tellingStep();
 	if (telling) return tellPage(telling.kind, telling.to);
 	if (ui.bluffing) return bluffsPage();
@@ -4399,7 +4492,7 @@ function screen(): Row[] {
 	const p = state.phase;
 	// Setting the table is a run of pages of its own, without the grimoire's tabs.
 	if (p.kind === 'setup') return state.seats.length ? draftScreen(['The players', () => { ui.setup = 'players'; undo(); ui.message = ''; render(); }]) : namesScreen();
-	const rows = header();
+	const rows = [...header(), ...demoBar()];
 	if (ui.tab === 'log') return [...rows, ...logScreen()];
 	if (ui.tab === 'ties') return [...rows, ...tiesScreen()];
 	if (ui.tab === 'settings') return [...rows, ...settingsScreen()];
@@ -4680,6 +4773,8 @@ const joining = location.hash.match(/^#join(?:=([A-Za-z]{4}))?/);
 // #demo=bluffs or #demo=scarlet-woman opens a fixed demo game on the screen of that name (demo.ts).
 const demoName = location.hash.match(/^#demo=([\w-]+)/)?.[1] ?? '';
 const demo = isDemo(demoName) ? demoName : null;
+// #demo=<id of a ruling demo> opens that whole game, ready to step through and rule on (rulingdemos.ts); #demos lists them.
+const rulingRun = rulingDemo(demoName) ?? null;
 // Dev mode: #village:talmberg (or :talmberg:player) walks that town straight away.
 const villageDemo = location.hash.match(/^#village(?:=([A-Za-z]{4}))?(?::(\w+))?(?::(st|player))?/);
 // A script sent as a link (#sheet=<script>): its sheet, and nothing of any game.
@@ -4690,6 +4785,9 @@ if (shared) {
 	startVillage(root, (villageDemo[1] ?? '').toUpperCase(), villageDemo[2], villageDemo[3]);
 } else if (joining) {
 	startPlayer(root, cardRoot, (joining[1] ?? '').toUpperCase());
+} else if (rulingRun) {
+	// A ruling demo (rulingdemos.ts): a whole game made ready, never saved, opening on its brief.
+	startRulingDemo(rulingRun, true);
 } else if (demo) {
 	// A demo screen (demo.ts): a fixed game, shown on the step it is about, and never saved.
 	demoOnly = true;
@@ -4709,6 +4807,8 @@ if (shared) {
 	forwardOldRoom();
 } else {
 	ui.page = 'home';
+	// #demos: the book open at the list of ruling demos.
+	if (location.hash === '#demos') { ui.coverOpen = true; ui.leaf = 'codex'; ui.codex.page = 'demos'; }
 	if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 	restoreNight(); // (kept while the title page shows)
 	render();
