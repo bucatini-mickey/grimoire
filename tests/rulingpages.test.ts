@@ -1,5 +1,5 @@
 /**
- * rulingpages.test.ts - the Storyteller's side of the ruling demos (task grim-059): the rulings kept on the device
+ * rulingpages.test.ts - the Storyteller's side of the ruling demos (tasks grim-059 and grim-060): the rulings kept on the device
  * (src/ui/rulingnotes.ts), the pages that show the demos and take a ruling (src/ui/demopages.ts), and the
  * quiet recording that keeps a demo out of the device's records (src/ui/recording.ts).
  */
@@ -64,6 +64,11 @@ test('a ruling is copied as a note that says which demo, the question, and the a
 	assert.ok(text.includes('My ruling: it should be changed.') && text.includes('In my words: Test words.'));
 	assert.match(noteText(d, { verdict: 'right', text: '', at: 1 }), /the app has it right/);
 	assert.match(noteText(d, undefined), /No ruling written yet/);
+	// an open question's note carries its ways, so that "b" says which
+	const asked = demo('mayor-vortox');
+	const lettered = noteText(asked, { verdict: 'change', text: 'b', at: 1 });
+	assert.ok(lettered.includes(`\na) ${asked.options![0]}\nb) ${asked.options![1]}\n`) && lettered.endsWith('In my words: b'));
+	assert.ok(!text.includes('\na) '), 'a demo with no listed ways has none in its note');
 	// all of them: only the demos with a ruling, in the list's order
 	const notes = { madness: { verdict: 'unsure' as const, text: '', at: 1 }, 'spy-recluse-day': mine };
 	const all = allNotesText(RULING_DEMOS, notes);
@@ -142,6 +147,8 @@ test('the brief says what to rule on, what to do, and what the app does now, for
 		const text = p.text().replace(/\s+/g, ' ');
 		assert.ok(text.includes('To rule on') && text.includes('Try this') && text.includes('What the app does now'), d.id);
 		d.steps.forEach((step, i) => assert.ok(text.includes(`${i + 1}. ${step.split(' ').slice(0, 4).join(' ')}`), `${d.id}: step ${i + 1}`));
+		assert.equal(text.includes('Ways it could go'), !!d.options, d.id);
+		d.options?.forEach((o, i) => assert.ok(text.includes(`${'abcd'[i]}) ${o.split(' ').slice(0, 3).join(' ')}`), `${d.id}: way ${i + 1}`));
 		assert.ok(p.tap('Begin') && p.tap('My ruling') && p.tap('Back to the demo'));
 		assert.deepEqual([closed, ruled], [2, 1], d.id);
 	}
@@ -174,6 +181,10 @@ test('the ruling page takes a verdict and words, and copies only what is written
 	assert.ok(!page({ verdict: 'right', text: '', at: 1 }, false).text().includes('Share'));
 	// the words of a ruling are asked for in a box of their own, whatever else is on the page
 	assert.ok(empty.text().includes('Say how it should go'));
+	assert.ok(!empty.text().includes('Ways it could go'));
+	// an open question's ruling page lists its ways, and says to write the letter
+	const open = drawn(rulingRows({ demo: demo('pit-hag-zombuul'), note: undefined, close() {}, brief() {}, copied: false, change() {}, clear() {}, copy() {}, share: null })).text().replace(/\s+/g, ' ');
+	assert.ok(open.includes('Ways it could go') && open.includes('d) The change makes') && open.includes('For a change, write the letter below.'));
 });
 
 // ---- a demo is not a game of the device -------------------------------------------------------------------------

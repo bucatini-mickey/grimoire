@@ -6,7 +6,7 @@
 import { INNER, blank, btn, buttonBlock, endPanel, entryRow, field, mainRubric, navRow, row, rubric, txt, wrap } from './ascii.ts';
 import type { Row, Tone } from './ascii.ts';
 import type { RulingDemo } from './rulingdemos.ts';
-import { NOTE_MAX, VERDICTS, hasNote } from './rulingnotes.ts';
+import { NOTE_MAX, VERDICTS, hasNote, letter } from './rulingnotes.ts';
 import type { RulingNote, RulingNotes, Verdict } from './rulingnotes.ts';
 
 const prose = (text: string, tone?: Tone): Row[] => wrap(text, INNER).map((l) => row(txt(l, tone)));
@@ -18,6 +18,9 @@ function items(list: string[], mark: (i: number) => string): Row[] {
 		return wrap(text, INNER - lead.length).map((l, k) => row(txt((k ? ' '.repeat(lead.length) : lead) + l)));
 	});
 }
+
+/** Where the rules are open: the ways it could be ruled, each under its letter. */
+const ways = (demo: RulingDemo): Row[] => (demo.options ? [rubric('Ways it could go'), ...items(demo.options, (i) => `${letter(i)}) `), endPanel()] : []);
 
 export interface ListDeps {
 	notes: RulingNotes;
@@ -77,6 +80,7 @@ export function briefRows(d: BriefDeps): Row[] {
 		mainRubric(demo.title),
 		...prose(demo.on, 'dim'),
 		rubric('To rule on'), ...prose(demo.question, 'gold'), endPanel(),
+		...ways(demo),
 		rubric('Try this'), ...items(demo.steps, (i) => `${i + 1}. `), endPanel(),
 		rubric('What the app does now'), ...items(demo.now, () => '- '), endPanel(),
 		buttonBlock([btn('Begin', d.close, { style: 'primary' }), btn('My ruling', d.ruling)])
@@ -104,7 +108,9 @@ export function rulingRows(d: RulingDeps): Row[] {
 	const { demo, note } = d;
 	const rows: Row[] = [navRow('Back to the demo', d.close), mainRubric('My ruling'), ...prose(demo.title, 'dim')];
 	rows.push(rubric('To rule on'), ...prose(demo.question), endPanel());
+	rows.push(...ways(demo));
 	rows.push(rubric('How should it be?'));
+	if (demo.options) rows.push(...prose('For a change, write the letter below.', 'dim'));
 	rows.push(buttonBlock(VERDICTS.map(([v, label]) => btn(label, () => d.change({ verdict: note?.verdict === v ? null : v }), { style: note?.verdict === v ? 'on' : undefined }))));
 	rows.push(endPanel(), rubric('In my words'));
 	rows.push(field('ruling-' + demo.id, 'Say how it should go', note?.text ?? '', (v) => d.change({ text: v }), NOTE_MAX, 'tap to write'));

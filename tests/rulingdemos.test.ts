@@ -1,10 +1,11 @@
 /**
- * rulingdemos.test.ts - the ruling demos (src/ui/rulingdemos.ts, task grim-059): each is a whole game made ready,
+ * rulingdemos.test.ts - the ruling demos (src/ui/rulingdemos.ts, tasks grim-059 and grim-060): each is a whole game made ready,
  * and what its words say the app does is played out here with the commands its steps name, so the words cannot
  * drift from the engine. Also the Storyteller's notes on them (rulingnotes.ts) and their pages (demopages.ts).
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as G from '../src/core/index.ts';
 import type { Command, GameState } from '../src/core/index.ts';
 import { DemoTable, RULING_DEMOS, isRulingDemo, rulingDemo } from '../src/ui/rulingdemos.ts';
@@ -25,7 +26,7 @@ const everyone = (s: GameState) => s.seats.filter((x) => x.alive).map((x) => x.i
 test('the demos have their own short names, and no address of the single-screen demos', () => {
 	const ids = RULING_DEMOS.map((d) => d.id);
 	assert.equal(new Set(ids).size, ids.length);
-	assert.equal(RULING_DEMOS.length, 8);
+	assert.equal(RULING_DEMOS.length, 13);
 	for (const d of RULING_DEMOS) {
 		assert.match(d.id, /^[a-z]+(-[a-z]+)*$/);
 		assert.ok(isRulingDemo(d.id) && rulingDemo(d.id) === d);
@@ -57,7 +58,12 @@ test('every demo opens where its steps begin', () => {
 		'exorcist-shabaloth': ['night', 3, 'exorcist:4'],
 		'mastermind-day': ['day', 1, null],
 		'goon-turns': ['night', 2, 'sailor:4'],
-		'madness': ['day', 1, null]
+		'madness': ['day', 1, null],
+		'mayor-vortox': ['day', 2, null],
+		'fang-gu-innkeeper': ['night', 2, 'innkeeper:3'],
+		'courtier-mastermind': ['day', 1, null],
+		'shabaloth-demon': ['night', 3, 'shabaloth:1'],
+		'pit-hag-zombuul': ['night', 3, 'pit-hag:1']
 	};
 	for (const d of RULING_DEMOS) {
 		const s = d.build().state, want = at[d.id];
@@ -68,11 +74,11 @@ test('every demo opens where its steps begin', () => {
 });
 
 test('the words only name players of that game, and say what each is', () => {
-	const NAMES = ['Ada', 'Bram', 'Cael', 'Dorn', 'Esme', 'Fenn', 'Gwen', 'Hal', 'Isolde'];
+	const NAMES = ['Ada', 'Bram', 'Cael', 'Dorn', 'Esme', 'Fenn', 'Gwen', 'Hal', 'Isolde', 'Juno'];
 	for (const d of RULING_DEMOS) {
 		const s = d.build().state;
-		const words = [d.question, ...d.steps, ...d.now].join('\n');
-		for (const m of words.matchAll(/\b(Ada|Bram|Cael|Dorn|Esme|Fenn|Gwen|Hal|Isolde)\b/g)) assert.ok(NAMES.indexOf(m[1]) < s.seats.length, `${d.id}: ${m[1]} is not at this table`);
+		const words = [d.question, ...d.steps, ...d.now, ...(d.options ?? [])].join('\n');
+		for (const m of words.matchAll(/\b(Ada|Bram|Cael|Dorn|Esme|Fenn|Gwen|Hal|Isolde|Juno)\b/g)) assert.ok(NAMES.indexOf(m[1]) < s.seats.length, `${d.id}: ${m[1]} is not at this table`);
 		// "Esme (the Exorcist)": the character in brackets is the one that player is.
 		for (const m of words.matchAll(/\b([A-Z][a-z]+) \(the ([^)]+)\)/g)) {
 			const seat = s.seats.find((x) => x.name === m[1]);
@@ -307,4 +313,117 @@ test('madness: an ordinary execution and the day’s one, by day or at night', (
 	// not on night 1
 	const first = new DemoTable('first').deal('sects-and-violets', ['fang-gu', 'cerenovus', 'mutant', 'dreamer', 'oracle', 'sage', 'clockmaker']).state;
 	refused(first, { type: 'madness', seat: 2 }, /No day has passed/);
+});
+
+// ---- the questions the rules leave open (grim-060) ---------------------------------------------------------
+
+test('the open questions list the ways they could go, one of them what the app does; the first eight list none', () => {
+	const asked = RULING_DEMOS.filter((d) => d.options);
+	assert.deepEqual(asked.map((d) => d.id), ['mayor-vortox', 'fang-gu-innkeeper', 'courtier-mastermind', 'shabaloth-demon', 'pit-hag-zombuul']);
+	for (const d of asked) {
+		assert.ok(d.options!.length >= 2 && d.options!.length <= 4, d.id);
+		assert.equal(d.options!.filter((o) => o.includes('(what the app does)')).length, 1, d.id);
+	}
+});
+
+test('none of the pairs asked about has an official jinx', () => {
+	const jinxes = JSON.parse(readFileSync(new URL('../docs/rules/jinx-pairs.json', import.meta.url), 'utf8')) as { id: string; with: string[] }[];
+	const jinxed = (a: string, b: string) => jinxes.some((j) => (j.id === a && j.with.includes(b)) || (j.id === b && j.with.includes(a)));
+	for (const [a, b] of [['mayor', 'vortox'], ['fanggu', 'innkeeper'], ['courtier', 'mastermind'], ['shabaloth', 'scarletwoman'], ['pithag', 'zombuul']]) assert.ok(!jinxed(a, b), `${a} and ${b}`);
+});
+
+test('mayor-vortox: three alive and no execution: the Mayor wins before the Vortox’s rule is looked at', () => {
+	const s = open('mayor-vortox');
+	// 0 Ada the Vortox, 2 Cael the Mayor, 3 Dorn the Slayer
+	assert.deepEqual(everyone(s), [0, 2, 3]);
+	assert.deepEqual([s.day!.stage, s.day!.block, s.day!.executed], ['nominations', null, null]);
+	const end = (st: GameState) => { const over = ok(st, { type: 'end-day' }).phase; assert.ok(over.kind === 'over'); return over.kind === 'over' ? [over.winner, over.reason] : []; };
+	const [winner, reason] = end(s);
+	assert.ok(winner === 'good' && /Mayor/.test(reason));
+	// the Vortox's rule on its own: the Mayor poisoned
+	const [alone, why] = end(ok(s, { type: 'set-poison', target: 2 }));
+	assert.ok(alone === 'evil' && /Vortox/.test(why));
+	// a drunk or poisoned Vortox has no such rule: the Mayor does
+	assert.equal(end(ok(s, { type: 'set-poison', target: 0 }))[0], 'good');
+});
+
+test('fang-gu-innkeeper: a Fang Gu kept safe still jumps and dies; an Outsider kept safe does not turn', () => {
+	const s = open('fang-gu-innkeeper');
+	// 0 Ada the Fang Gu, 2 Cael the Klutz, 3 Dorn the Innkeeper, 4 Esme the Soldier (the drunk one)
+	const keep = (who: number, drunk = 4): Command => ({ type: 'choose', targets: [who, 4], drunk });
+	const jump: Command = { type: 'choose', target: 2 };
+	const on = ok(s, [keep(0), jump]);
+	assert.ok(!alive(on, 0), 'the Fang Gu dies, kept safe or not');
+	assert.deepEqual([on.seats[2].character, on.seats[2].alignment, alive(on, 2)], ['fang-gu', 'evil', true]);
+	// the Outsider kept safe: no death, no turn, and the jump still to come
+	const safe = ok(s, [keep(2), jump]);
+	assert.ok(alive(safe, 0) && alive(safe, 2) && safe.seats[2].character === 'klutz');
+	assert.ok(!safe.spent.some((x) => x.endsWith(':fang-gu')));
+	// the Fang Gu made the drunk one: nothing at all
+	const dull = ok(s, [keep(0, 0), jump]);
+	assert.ok(alive(dull, 0) && alive(dull, 2) && dull.seats[2].character === 'klutz');
+	// for comparison: an Imp the Innkeeper keeps safe may choose itself, and nothing comes of it
+	const cast = ['imp', 'scarlet-woman', 'innkeeper', 'slayer', 'virgin', 'mayor', 'monk'];
+	const t = new DemoTable('imp').deal(G.customScriptId([...cast, 'soldier', 'chef', 'sage']), cast);
+	const itself = ok(t.night(null).dawn().dusk().night('innkeeper').state, { type: 'choose', targets: [0, 3], drunk: 3 });
+	const after = ok(finish(itself, { monk: { type: 'choose', target: 4 }, imp: { type: 'choose', target: 0 } }), { type: 'end-night' });
+	assert.ok(alive(after, 0) && after.seats[1].character === 'scarlet-woman');
+});
+
+test('courtier-mastermind: the Pukka’s death frees the Courtier before the Mastermind is looked at', () => {
+	const s = open('courtier-mastermind');
+	// 0 Ada the Pukka on the block, 1 Bram the Mastermind, 2 Cael the Courtier
+	assert.ok(G.isPoisoned(s, 2) && !G.isDroisoned(s, 1), 'the Courtier poisoned, the Mastermind sober');
+	assert.deepEqual([s.day!.block, s.day!.highest], [0, 4]);
+	const out = ok(s, { type: 'end-day' });
+	assert.ok(out.phase.kind === 'over' && out.phase.winner === 'good');
+	assert.ok(G.isDrunk(out, 1) && !G.isPoisoned(out, 2), 'the Courtier well again, and the Mastermind drunk');
+	// the Courtier killed by hand: the drunkenness is gone, and play goes on
+	const on = ok(s, [{ type: 'adjust', seat: 2, alive: false }, { type: 'end-day' }]);
+	assert.ok(on.phase.kind === 'night' && !!on.mastermind);
+	// the like case: a poisoned Minstrel, and the Poisoner executed
+	const cast = ['imp', 'poisoner', 'minstrel', 'slayer', 'virgin', 'soldier', 'chef'];
+	const t = new DemoTable('minstrel').deal(G.customScriptId([...cast, 'mayor', 'monk', 'empath']), cast);
+	t.night(null, { poisoner: { type: 'choose', target: 2 } }).dawn().do({ type: 'open-nominations' }, { type: 'nominate', nominator: 3, nominee: 1 }, { type: 'vote', voters: [2, 3, 4, 5] });
+	assert.ok(G.isPoisoned(t.state, 2));
+	assert.ok(ok(t.state, { type: 'end-day' }).effects.some((e) => e.kind === 'drunk' && e.role === 'minstrel'), 'the Minstrel’s ability works');
+});
+
+test('shabaloth-demon: the dead first Shabaloth may come back, is woken that night, and both must die', () => {
+	const s = open('shabaloth-demon');
+	// 0 Ada the first Shabaloth (executed), 1 Bram the Shabaloth now (the Scarlet Woman), 2 Cael the Slayer
+	assert.ok(!alive(s, 0) && !alive(s, 2) && s.seats[1].character === 'shabaloth');
+	const pick: Command = { type: 'choose', targets: [3, 4] };
+	assert.equal(asks(s, pick), 'regurgitate');
+	const back = ok(s, { ...pick, regurgitate: 0 } as Command);
+	assert.deepEqual([alive(back, 0), back.seats[0].character, back.seats[0].alignment], [true, 'shabaloth', 'evil']);
+	assert.equal(G.nextStep(back)?.id, 'shabaloth:0', 'woken this same night');
+	const twice = ok(back, { type: 'choose', targets: [5, 6] });
+	assert.ok([3, 4, 5, 6].every((i) => !alive(twice, i)), 'four in one night');
+	// the Slayer instead, or no one
+	assert.ok(alive(ok(s, { ...pick, regurgitate: 2 } as Command), 2));
+	assert.ok(!alive(ok(s, { ...pick, regurgitate: null } as Command), 0));
+	// good must kill both: either one executed, the game goes on
+	const day = ok(back, [{ type: 'skip', reason: 'test' }, { type: 'end-night' }, { type: 'open-nominations' }]);
+	for (const nominee of [0, 1]) assert.equal(ok(day, [{ type: 'nominate', nominator: 5, nominee }, { type: 'vote', voters: everyone(day) }, { type: 'end-day' }]).phase.kind, 'night');
+});
+
+test('pit-hag-zombuul: a seeming-dead Zombuul made the Soldier is not safe, though a living player is', () => {
+	const s = open('pit-hag-zombuul');
+	// 0 Ada the Zombuul (seems dead), 1 Bram the Pit-Hag, 2 Cael the Imp, 3 Dorn the Slayer
+	assert.ok(!alive(s, 0) && s.seats[0].undead && s.seats[2].character === 'imp');
+	const hag = (target: number, character = 'soldier'): Command => ({ type: 'choose', target, character });
+	/** On to the Imp's turn, and its choice. */
+	const imp = (from: GameState, target: number): GameState => { const t = new DemoTable('test'); t.state = from; return ok(t.night('imp').state, { type: 'choose', target }); };
+	const made = ok(s, hag(0));
+	assert.ok(made.seats[0].character === 'soldier' && made.seats[0].undead, 'still seems dead');
+	assert.equal(G.nextStep(made)?.id, 'told:0', 'told of the change');
+	assert.ok(!G.reallyAlive(imp(made, 0), 0), 'the Imp kills them');
+	// until then they are one of the living: Imp, Minstrel, Mayor and they; one killed leaves three, and the game goes on
+	const few = ok(made, [1, 3, 4, 5, 6, 7].map((seat): Command => ({ type: 'adjust', seat, alive: false })));
+	assert.notEqual(imp(few, 8).phase.kind, 'over');
+	// a living player made the Soldier is safe
+	assert.ok(alive(imp(ok(s, hag(3)), 3), 3));
+	// the Sailor and the Fool do save one who seems dead
+	for (const role of ['sailor', 'fool']) assert.ok(G.reallyAlive(imp(ok(s, hag(0, role)), 0), 0), role);
 });

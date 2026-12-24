@@ -80,9 +80,16 @@ export function clearNote(store: Store, id: string): RulingNotes {
 
 export const hasNote = (notes: RulingNotes, id: string): boolean => !!notes[id] && (!!notes[id].text || !!notes[id].verdict);
 
-/** One ruling as it is written to be pasted into a note for Claude: it says which demo, the question, and the Storyteller's answer. */
-export function noteText(demo: Pick<RulingDemo, 'id' | 'title' | 'on' | 'question'>, note: RulingNote | undefined): string {
+/** The letter a way of ruling goes under, on the pages and in the note: a, b, c... */
+export const letter = (i: number): string => String.fromCharCode(97 + i);
+
+/** What a note needs of a demo. */
+type Asked = Pick<RulingDemo, 'id' | 'title' | 'on' | 'question' | 'options'>;
+
+/** One ruling as it is written to be pasted into a note for Claude: it says which demo, the question (with the ways it could go, where it is open), and the Storyteller's answer. */
+export function noteText(demo: Asked, note: RulingNote | undefined): string {
 	const lines = [`Grimoire ruling on a demo: ${demo.title} (${demo.on}, address #demo=${demo.id}).`, `The question: ${demo.question}`];
+	if (demo.options) lines.push(...demo.options.map((o, i) => `${letter(i)}) ${o}`));
 	if (note?.verdict) lines.push(`My ruling: ${VERDICT_WORDS[note.verdict]}.`);
 	if (note?.text) lines.push(`In my words: ${note.text}`);
 	if (!note || (!note.verdict && !note.text)) lines.push('(No ruling written yet.)');
@@ -90,6 +97,6 @@ export function noteText(demo: Pick<RulingDemo, 'id' | 'title' | 'on' | 'questio
 }
 
 /** Every demo with a ruling, one after another, for one paste. Empty when there is none. */
-export function allNotesText(demos: Pick<RulingDemo, 'id' | 'title' | 'on' | 'question'>[], notes: RulingNotes): string {
+export function allNotesText(demos: Asked[], notes: RulingNotes): string {
 	return demos.filter((d) => hasNote(notes, d.id)).map((d) => noteText(d, notes[d.id])).join('\n\n');
 }
