@@ -13,7 +13,8 @@ import type { Look } from '../town/avatar.ts';
 import { canDraw } from './glyphs.ts';
 import { letterFigure } from '../town/faces.ts';
 import { HAIR, SHIRTS } from '../town/wear.ts';
-import { drawFace, drawPerson } from '../town/letterface.ts';
+import { cleanLook } from './page.ts';
+import { MANNER, drawFace, drawPerson } from '../town/letterface.ts';
 import { figureOf } from '../town/faceicon.ts';
 import { as, theTerm, blank, blockRow, btn, buttonBlock, endPanel, personInk, rubric, shade, wrap } from './ascii.ts';
 import type { Row } from './ascii.ts';
@@ -78,7 +79,7 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	const rows: Row[] = [rubric('You')];
 	// The face as the camera window shows it (your letter its nose, your name under it); beside it, you as the
 	// letters camera shows you (your face in a drawn head, with your hair and shirt); then your figure.
-	const colour = theTerm()?.palette[ink] ?? '#c8a040', who = (l: Look) => ({ look: l, colour, letter: (name || 'You')[0].toUpperCase() });
+	const colour = theTerm()?.palette[ink] ?? '#c8a040', who = (l: Look) => ({ look: l, colour, plated: bg > 0, letter: (name || 'You')[0].toUpperCase() });
 	const token = (l: Look) => (g: CanvasRenderingContext2D) => drawPerson(g, 96, who(l), figureOf({ look: l }, n));
 	rows.push(as({ k: 'pictures', items: [
 		{ w: 320, h: 320, scale: 0.5, label: 'Your face', draw: (g) => drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 } }) },
@@ -108,6 +109,8 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length) })),
 		btn('Plain face', () => setStyle({ ...PLAIN_STYLE }), { style: 'quiet' })
 	]));
+	// (where everyone has the one figure, there is none to pick)
+	if (cleanLook() && MANNER.form !== 'glyph') { rows.push(endPanel()); return rows; }
 	rows.push(endPanel(), rubric('Figure'), as({ k: 'pictures', items: FIGURES.map((glyph, figure) => ({ glyph, figure })).filter((t) => canDraw(t.glyph)).map(({ figure }) => ({ w: 96, h: 96, scale: 0.5, label: `Figure ${figure + 1}`, on: figure === look.figure, act: () => set({ ...look, figure }), draw: token({ ...look, figure }) })) }, tiles(FIGURES, look.figure, ink, (figure) => set({ ...look, figure }))), endPanel());
 	return rows;
 }

@@ -310,7 +310,7 @@ export function paintFaces(tiles: Tile[]) {
 
 // ---- the walkers ------------------------------------------------------------------------------------
 
-export interface Walker { id: string; name: string; x: number; y: number; who: Who; me: boolean; talking: boolean; mate: boolean; named: boolean; near: number; glyph: string; /** How far they have come, in squares: they rock as they pace. */ step: number }
+export interface Walker { id: string; name: string; x: number; y: number; who: Who; me: boolean; talking: boolean; mate: boolean; named: boolean; near: number; glyph: string; /** How far they have come, in squares: they rock as they pace. */ step: number; /** Where they are across the town. */ east: number }
 /** Someone off the edge: where on it, which way they are, and which letter arrow if they are a floor away. */
 export interface Marker { x: number; y: number; angle: number; level: number; who: Who; name: string; mate: boolean }
 
@@ -323,6 +323,14 @@ function size() {
 }
 
 /** Draw everyone in sight: (x, y) is the middle of the square they stand on, `cell` its size, in pixels. */
+const ways = new Map<string, { at: number; face: number }>();
+/** Which way someone last went. */
+function facing(q: Walker): number {
+	const w = ways.get(q.id) ?? { at: q.east, face: 1 };
+	if (Math.abs(q.east - w.at) > 0.02) { w.face = q.east > w.at ? 1 : -1; w.at = q.east; }
+	ways.set(q.id, w);
+	return w.face;
+}
 export function paintFolk(folks: Walker[], marks: Marker[], cell: number) {
 	if (!folk || !host || host.hidden) return;
 	const g = folk.getContext('2d')!, k = dpr(), s = Math.round(cell * k * 1.08), taken: [number, number, number, number][] = [];
@@ -339,7 +347,7 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number) {
 			for (const [cx, sx] of [[x - w / 2, 1], [x + w / 2, -1]]) for (const [cy, sy] of [[mid - w / 2, 1], [mid + w / 2, -1]]) { R(sx > 0 ? cx : cx - len, sy > 0 ? cy : cy - u, len, u, c); R(sx > 0 ? cx : cx - u, sy > 0 ? cy : cy - len, u, len, c); }
 		}
 		g.globalAlpha = q.who.dead ? 0.85 : 1;
-		drawWalker(g, x, feet, tall, q.who, q.glyph, { step: q.step, talking: q.talking });
+		drawWalker(g, x, feet, tall, q.who, q.glyph, { step: q.step, talking: q.talking, face: facing(q) });
 		g.globalAlpha = 1;
 		taken.push([x - s / 2, feet - tall, s, tall]);
 	}

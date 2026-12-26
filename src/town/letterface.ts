@@ -4,6 +4,7 @@
  * the token who walks the map (the figure they chose, on a plate of their colour). It draws on a canvas with
  * the terminal's own glyphs, so it belongs with the town in letters around it.
  */
+import { drawForm, frameOf, savedForm, type Form } from './forms.ts';
 import { decodeStyle, drawRig, NEUTRAL } from '../avatar/rig.ts';
 import type { Rig } from '../avatar/rig.ts';
 import type { Look } from './avatar.ts';
@@ -16,7 +17,7 @@ const rgb = (h: string) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16))
 /** A colour mixed towards another, `k` of the way. */
 export const mix = (a: string, b: string, k: number) => { const A = rgb(a), B = rgb(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join(''); };
 
-export interface Who { look?: Look; colour: string; dead?: boolean; st?: boolean; /** Their letter, worn as a nose by those who chose no other. */ letter?: string }
+export interface Who { look?: Look; colour: string; dead?: boolean; st?: boolean; /** Their letter, worn as a nose by those who chose no other. */ letter?: string; /** Drawn dark on a square of their colour: the second half of the seats. */ plated?: boolean }
 /** The figure's grid: twice as many columns as rows, so it is square. */
 export const COLS = 12, ROWS = 6;
 
@@ -222,15 +223,16 @@ export interface Manner {
 	/** How solid the slip behind a name is, and how large the name. */ slip: number; name: number;
 }
 /** Quiet: a square of the map each, on a dark square as its own marks have. (Tried and put by: larger, outlined, no square.) */
-export const MANNER: Manner = { tall: 0.98, edge: 0, edgeInk: 0, mute: 0.08, head: 0.3, bold: 0, weight: 600, shadow: 0, plate: 0.85, rock: 0.4, slip: 0.45, name: 0.88 };
+export const MANNER: Manner & { form: Form | 'glyph' } = { form: savedForm(), tall: 0.98, edge: 0, edgeInk: 0, mute: 0.08, head: 0.3, bold: 0, weight: 600, shadow: 0, plate: 0.85, rock: 0.4, slip: 0.45, name: 0.88 };
 
 /** How someone stands: `step` is how far through a pace they are (whole numbers are both feet down). */
-export interface Pose { step?: number; talking?: boolean; still?: boolean }
+export interface Pose { step?: number; talking?: boolean; still?: boolean; /** Which way they last went: 1 right, -1 left. */ face?: number }
 /**
  * Someone as a little person made of their glyph, standing on (x, y), about `s` tall: the letter is the body, in
  * their colour, and its dot is a head. Walking, they rock from foot to foot. The dead are hollow.
  */
-export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, glyph: string, pose: Pose = {}, how: Manner = MANNER) {
+export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, glyph: string, pose: Pose = {}, how: typeof MANNER = MANNER) {
+	if (how.form !== 'glyph') { drawOne(g, x, y, s, who, pose, how.form); return; }
 	const { body } = who.st ? { body: ROBE } : parts(glyph), st = stance(body), hue = who.dead ? '#9aa0a6' : who.st ? '#e8be60' : who.colour;
 	const pace = Math.sin((pose.step ?? 0) * Math.PI), out = how.edge * s, tone = how.mute < 0 ? mix(hue, LIGHT, -how.mute) : mix(hue, DARK, how.mute);
 	if (!pose.still && how.plate) { const c = s / how.tall; g.fillStyle = mix(hue, DARK, 0.78); g.globalAlpha *= how.plate; g.fillRect(Math.round(x - c / 2), Math.round(y - c * 0.96), Math.round(c), Math.round(c)); g.globalAlpha /= how.plate; }
@@ -265,6 +267,17 @@ export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s:
 		for (const k of [1.9, 2.7]) for (const a of [0, Math.PI]) { g.beginPath(); g.arc(0, hy, r * k, a - 0.55, a + 0.55); g.stroke(); }
 	}
 	g.restore();
+}
+/** The one figure everybody has, in a square of the map `s` wide standing on (x, y): told apart by colour and ground. */
+function drawOne(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, pose: Pose, form: Form) {
+	const c = Math.round(s), X = Math.round(x - c / 2), Y = Math.round(y - c * 0.96), hue = who.dead ? '#8b9095' : who.st ? '#e8be60' : mix(who.colour, DARK, 0.04);
+	const flip = !!who.plated && !who.st && !who.dead, ground = flip ? mix(hue, DARK, 0.3) : mix(hue, DARK, 0.8);
+	if (!pose.still || flip) { g.save(); g.globalAlpha *= flip ? 1 : 0.8; g.fillStyle = ground; g.fillRect(X, Y, c, c); g.restore(); }
+	drawForm(g, X, Y, c, { form, frame: frameOf(pose.step ?? 0), face: pose.face ?? 1, ink: flip ? '#140e0b' : hue, hollow: who.dead ? ground : undefined, staff: who.st, mono: MONO });
+	if (pose.talking) {
+		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.25, c * 0.07);
+		for (const a of [0, Math.PI]) { g.beginPath(); g.arc(x, Y + c * 0.22, c * 0.56, a - 0.5, a + 0.5); g.stroke(); }
+	}
 }
 /** What the Storyteller wears. */
 const ROBE = '\u0394';
