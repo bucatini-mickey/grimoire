@@ -8,6 +8,7 @@ import type { Town } from '../../src/town/map.ts';
 import { lightMap } from '../../src/town/look.ts';
 import { DOOR, FLOWER, N, PALE, PERSON, PIGMENT, THINGS } from './sprites.ts';
 import { PEOPLE, walk } from './people.ts';
+import { SMALL, walkSmall } from './small.ts';
 import talmberg from '../../town/talmberg.tbp';
 
 export type Finish = 'woodcut' | 'limner' | 'carved';
@@ -153,7 +154,7 @@ function wallPx(x: number, y: number, px: number, py: number, f: Finish): C3 {
 	return py === 4 ? INK[8] : hash(X >> 1, Y >> 1, 6) % 11 === 0 ? mix(INK[9], INK[8], 0.6) : INK[9];
 }
 
-export interface Scene { x: number; y: number; w: number; h: number; eye?: { x: number; y: number }; phase: 'day' | 'dusk' | 'night'; finish: Finish; folk?: { x: number; y: number; dye?: string; as?: string; step?: number }[]; frame?: number; locked?: [number, number][] }
+export interface Scene { x: number; y: number; w: number; h: number; eye?: { x: number; y: number }; phase: 'day' | 'dusk' | 'night'; finish: Finish; folk?: { x: number; y: number; dye?: string; as?: string; small?: string; step?: number }[]; frame?: number; locked?: [number, number][] }
 const SKY: Record<string, { sun: C3; in: C3; flame: number }> = {
 	day: { sun: [1.3, 1.24, 1.12], in: [1.0, 0.93, 0.82], flame: 0.2 },
 	dusk: { sun: [0.74, 0.5, 0.42], in: [0.34, 0.28, 0.3], flame: 0.95 },
@@ -232,7 +233,7 @@ export function paint(cv: HTMLCanvasElement, s: Scene) {
 		const v = 'torch candle brazier'.includes(name) ? (s.frame ?? 0) : hash(x, y, 60);
 		stamp(set[v % set.length], ox, oy, f, { glow });
 	}
-	for (const q of [...(s.folk ?? [])].sort((a, b) => a.y - b.y)) if (q.as) stamp(walk(PEOPLE[q.as])[q.step ?? 0], (q.x - s.x) * N, (q.y - s.y) * N - 7, f, { self, glow }); else stamp(PERSON, (q.x - s.x) * N, (q.y - s.y) * N - 1, f, { dye: rgb(q.dye!), self });
+	for (const q of [...(s.folk ?? [])].sort((a, b) => a.y - b.y)) if (q.as) stamp(walk(PEOPLE[q.as])[q.step ?? 0], (q.x - s.x) * N, (q.y - s.y) * N - 7, f, { self, glow }); else if (q.small) { const w = walkSmall(SMALL[q.small]); stamp(w[(q.step ?? 0) % w.length], (q.x - s.x) * N, (q.y - s.y) * N - 1, f, { dye: rgb(q.dye!), self }); } else stamp(PERSON, (q.x - s.x) * N, (q.y - s.y) * N - 1, f, { dye: rgb(q.dye!), self });
 
 	// ---- light: the game's own map of its flames, spread smoothly in small steps
 	const sky = SKY[s.phase], srcs: { x: number; y: number; reach: number; c: C3 }[] = [];
@@ -284,4 +285,10 @@ export function crowd(cv: HTMLCanvasElement, step: number) {
 	const l = Object.values(PEOPLE); cv.width = l.length * 14; cv.height = 18; const g = cv.getContext('2d')!;
 	l.forEach((p, i) => walk(p)[step].forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = PIGMENT[ch]; g.fillRect(i * 14 + 1 + x, y, 1, 1); } })));
 }
-Object.assign(globalThis, { crowd, paint, strip, ground });
+const css = (c: C3) => `rgb(${c.map(Math.round).join(' ')})`;
+/** The small figures in a row, in one colour each or all in one. */
+export function smalls(cv: HTMLCanvasElement, dyes: string[]) {
+	const l = Object.values(SMALL); cv.width = l.length * N; cv.height = N; const g = cv.getContext('2d')!;
+	l.forEach((p, i) => p.art.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '.') return; const d = rgb(dyes[i % dyes.length]); g.fillStyle = ch === '*' ? css(d) : ch === '+' ? css(mix(d, [0, 0, 0], 0.32)) : PIGMENT[ch]; g.fillRect(i * N + x, y, 1, 1); })));
+}
+Object.assign(globalThis, { smalls, crowd, paint, strip, ground });
