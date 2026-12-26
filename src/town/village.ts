@@ -28,7 +28,7 @@ import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
 import { hideHud, hudShown, paintFaces, paintFolk, showHud, table } from './hud.ts';
-import { drawPerson } from './letterface.ts';
+import { MANNER, drawPerson } from './letterface.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
 import { cleanLook as cleanControls, hidePage, paragraph, setCleanLook, showPage } from '../ui/page.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
@@ -3056,4 +3056,4 @@ export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: (
 }
 
 // For trying things from the browser's console (dev mode): __village.act('bot'), __village.act('phase-circle').
-(globalThis as { __village?: unknown }).__village = { act, S };
+(globalThis as { __village?: unknown }).__village = { act, S, MANNER };

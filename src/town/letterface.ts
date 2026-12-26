@@ -210,45 +210,58 @@ function stance(body: string): Stance {
 	return st;
 }
 
+/** How strongly figures are drawn against the map. */
+export interface Manner {
+	/** How tall, in squares of the map. */ tall: number;
+	/** The dark edge round them, and how solid it is. */ edge: number; edgeInk: number;
+	/** How far their colour is turned down towards the dark. */ mute: number;
+	/** How much lighter the head is than the body. */ head: number;
+	/** Thickening round the letter. */ bold: number; weight: number;
+	/** The shadow at their feet, or a dark square behind them as the map's own marks have. */ shadow: number; plate: number;
+	/** How far they rock. */ rock: number;
+	/** How solid the slip behind a name is, and how large the name. */ slip: number; name: number;
+}
+/** Quiet: a square of the map each, on a dark square as its own marks have. (Tried and put by: larger, outlined, no square.) */
+export const MANNER: Manner = { tall: 0.98, edge: 0, edgeInk: 0, mute: 0.08, head: 0.3, bold: 0, weight: 600, shadow: 0, plate: 0.85, rock: 0.4, slip: 0.45, name: 0.88 };
+
 /** How someone stands: `step` is how far through a pace they are (whole numbers are both feet down). */
 export interface Pose { step?: number; talking?: boolean; still?: boolean }
 /**
  * Someone as a little person made of their glyph, standing on (x, y), about `s` tall: the letter is the body, in
  * their colour, and its dot is a head. Walking, they rock from foot to foot. The dead are hollow.
  */
-export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, glyph: string, pose: Pose = {}) {
+export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, glyph: string, pose: Pose = {}, how: Manner = MANNER) {
 	const { body } = who.st ? { body: ROBE } : parts(glyph), st = stance(body), hue = who.dead ? '#9aa0a6' : who.st ? '#e8be60' : who.colour;
-	const pace = Math.sin((pose.step ?? 0) * Math.PI), out = Math.max(2, s * 0.095);
-	// The ground under them.
-	if (!pose.still) { g.fillStyle = 'rgba(8,6,5,.5)'; g.beginPath(); g.ellipse(x, y, s * 0.36, s * 0.1, 0, 0, 2 * Math.PI); g.fill(); }
+	const pace = Math.sin((pose.step ?? 0) * Math.PI), out = how.edge * s, tone = how.mute < 0 ? mix(hue, LIGHT, -how.mute) : mix(hue, DARK, how.mute);
+	if (!pose.still && how.plate) { const c = s / how.tall; g.fillStyle = mix(hue, DARK, 0.78); g.globalAlpha *= how.plate; g.fillRect(Math.round(x - c / 2), Math.round(y - c * 0.96), Math.round(c), Math.round(c)); g.globalAlpha /= how.plate; }
+	if (!pose.still && how.shadow) { g.fillStyle = `rgba(8,6,5,${how.shadow})`; g.beginPath(); g.ellipse(x, y, s * 0.34, s * 0.09, 0, 0, 2 * Math.PI); g.fill(); }
 	g.save();
-	g.translate(x, y - Math.abs(pace) * s * 0.07); g.rotate(pace * 0.13);
-	g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'; g.font = `800 ${st.size * s}px ${MONO}`;
+	g.translate(x, y - Math.abs(pace) * s * 0.07 * how.rock); g.rotate(pace * 0.13 * how.rock);
+	g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'; g.font = `${how.weight} ${st.size * s}px ${MONO}`;
 	const bx = st.dx * s, by = (st.top - st.h) * s, hy = (st.head - st.h) * s, r = HEAD * s;
 	const round = (rad: number) => { g.beginPath(); g.arc(0, hy, rad, 0, 2 * Math.PI); };
 	// A dark edge round the two of them first, so they stand clear of whatever is behind.
-	g.strokeStyle = g.fillStyle = DARK; g.lineWidth = out * 2;
-	g.strokeText(body, bx, by); round(r + out); g.fill();
+	if (out) { g.strokeStyle = g.fillStyle = `rgba(21,16,13,${how.edgeInk})`; g.lineWidth = out * 2; g.strokeText(body, bx, by); round(r + out); g.fill(); }
 	if (who.dead) {
-		g.strokeStyle = hue; g.lineWidth = Math.max(1.5, s * 0.065);
-		g.strokeText(body, bx, by); g.fillStyle = mix(hue, DARK, 0.72); g.fillText(body, bx, by);
+		g.strokeStyle = mix(hue, DARK, Math.max(0, how.mute)); g.lineWidth = Math.max(1.25, s * 0.06);
+		g.strokeText(body, bx, by); g.fillStyle = mix(hue, DARK, 0.78); g.fillText(body, bx, by);
 		round(r - g.lineWidth / 2); g.stroke();
 	} else {
-		const bright = mix(hue, LIGHT, 0.24);
 		// (a hair of its own colour round the letter: thin alphabets come up as strong as the rest)
-		g.fillStyle = g.strokeStyle = bright; g.lineWidth = s * 0.035;
-		g.strokeText(body, bx, by); g.fillText(body, bx, by);
-		g.fillStyle = pose.talking ? '#ffd873' : mix(hue, LIGHT, 0.68);
+		g.fillStyle = g.strokeStyle = tone;
+		if (how.bold) { g.lineWidth = s * how.bold; g.strokeText(body, bx, by); }
+		g.fillText(body, bx, by);
+		g.fillStyle = pose.talking ? '#ffd873' : mix(tone, LIGHT, how.head);
 		round(r); g.fill();
 		if (who.st) {
 			// The Storyteller's head is the sun they have always been.
-			g.strokeStyle = '#ffe39a'; g.lineWidth = Math.max(1, s * 0.05); g.beginPath();
+			g.strokeStyle = mix(tone, LIGHT, how.head * 0.6); g.lineWidth = Math.max(1, s * 0.05); g.beginPath();
 			for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; g.moveTo(Math.cos(a) * r * 1.35, hy + Math.sin(a) * r * 1.35); g.lineTo(Math.cos(a) * r * 1.85, hy + Math.sin(a) * r * 1.85); }
 			g.stroke();
 		}
 	}
 	if (pose.talking) {
-		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.5, s * 0.055);
+		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.25, s * 0.05);
 		for (const k of [1.9, 2.7]) for (const a of [0, Math.PI]) { g.beginPath(); g.arc(0, hy, r * k, a - 0.55, a + 0.55); g.stroke(); }
 	}
 	g.restore();
@@ -256,4 +269,4 @@ export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s:
 /** What the Storyteller wears. */
 const ROBE = '\u0394';
 /** Someone's picture by itself, `S` square: the figure as they walk, on nothing. */
-export const drawPerson = (g: CanvasRenderingContext2D, S: number, who: Who, glyph: string) => drawWalker(g, S / 2, S * 0.92, S * 0.84, who, glyph, { still: true });
+export const drawPerson = (g: CanvasRenderingContext2D, S: number, who: Who, glyph: string) => drawWalker(g, S / 2, S * 0.92, S * 0.84, who, glyph, { still: true }, { ...MANNER, mute: -0.15, head: 0.5 });

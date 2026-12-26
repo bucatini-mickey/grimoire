@@ -9,7 +9,7 @@ import { ICONS, controlFaces, controlStyles } from '../ui/controls.ts';
 import type { IconName } from '../ui/controls.ts';
 import type { Button } from '../ui/ascii.ts';
 import { seatPlaces } from '../ui/page.ts';
-import { drawFace, drawToken, drawWalker, plate } from './letterface.ts';
+import { drawFace, drawToken, drawWalker, MANNER, mix, plate } from './letterface.ts';
 import type { Who } from './letterface.ts';
 import { crop } from './faces.ts';
 
@@ -331,11 +331,11 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number) {
 	const R = (x: number, y: number, w: number, h: number, c: string) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
 	for (const q of [...folks].sort((a, b) => Number(a.me) - Number(b.me) || a.y - b.y)) {
 		const x = q.x * k, y = q.y * k;
-		// They stand on their square, and are taller than it: the feet are where they are.
-		const tall = s * 1.5, feet = y + s * 0.46, mid = feet - tall * 0.47;
+		// They stand on their square: the feet are where they are.
+		const tall = s * MANNER.tall, feet = y + s * 0.46, mid = feet - tall * 0.47;
 		if (q.me || q.mate) {
 			// Corners about you, and about the one you are meeting.
-			const w = tall * 1.2, u = Math.max(2, Math.round(s / 11)), c = q.mate ? '#e8be60' : '#fff7e5', len = w * 0.26;
+			const w = Math.max(s * 1.3, tall * 1.2), u = Math.max(1, Math.round(s / 16)), c = q.mate ? '#e8be60' : '#fff7e5', len = w * 0.26;
 			for (const [cx, sx] of [[x - w / 2, 1], [x + w / 2, -1]]) for (const [cy, sy] of [[mid - w / 2, 1], [mid + w / 2, -1]]) { R(sx > 0 ? cx : cx - len, sy > 0 ? cy : cy - u, len, u, c); R(sx > 0 ? cx : cx - u, sy > 0 ? cy : cy - len, u, len, c); }
 		}
 		g.globalAlpha = q.who.dead ? 0.85 : 1;
@@ -344,21 +344,25 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number) {
 		taken.push([x - s / 2, feet - tall, s, tall]);
 	}
 	// Names: over them, else under; where neither is clear, the nearer one's is kept.
-	const u = Math.max(1, Math.round(k)), fs = Math.max(12, Math.min(15, cell * 0.56)) * k;
+	const u = Math.max(1, Math.round(k)), fs = Math.max(12, Math.min(15, cell * 0.56)) * k * MANNER.name;
 	g.textBaseline = 'middle'; g.textAlign = 'center';
 	const hits = (r: number[]) => taken.some((b) => r[0] < b[0] + b[2] && r[0] + r[2] > b[0] && r[1] < b[1] + b[3] && r[1] + r[3] > b[1]);
 	for (const q of [...folks].sort((a, b) => Number(b.named) - Number(a.named) || b.near - a.near)) {
 		if (q.me && !q.named || !q.named && q.near <= 0) continue;
 		g.font = `700 ${q.named ? fs * 1.15 : fs}px "Grimoire Sans",Recursive,system-ui,sans-serif`;
 		const text = q.name + (q.named && q.who.dead ? ' (dead)' : ''), w = g.measureText(text).width + 10 * u, h = (q.named ? fs * 1.15 : fs) + 7 * u, mid = q.y * k;
-		const x = Math.max(2, Math.min(folk.width - w - 2, q.x * k - w / 2)), over = mid + s * 0.46 - s * 1.5 - h - 3 * u;
+		const x = Math.max(2, Math.min(folk.width - w - 2, q.x * k - w / 2)), over = mid + s * 0.46 - s * MANNER.tall - h - 3 * u;
 		const at = [over, mid + s / 2 + 3 * u, over - h * 0.9].map((y) => [x, y, w, h]).find((r) => !hits(r)) ?? (q.named ? [x, over, w, h] : null);
 		if (!at) continue;
 		taken.push(at as [number, number, number, number]);
 		g.globalAlpha = q.named ? 1 : 0.7 + 0.3 * q.near;
+		const quiet = !q.named && MANNER.slip < 1, full = g.globalAlpha;
+		if (quiet) g.globalAlpha = full * MANNER.slip;
 		plate(g, at[0], at[1], w, h, q.named ? '#ece5d4' : '#1b1512', 2 * u);
-		R(at[0] + 2 * u, at[1] + h - 2 * u, w - 4 * u, 2 * u, q.who.colour);
-		g.fillStyle = q.named ? '#241c17' : q.who.dead ? '#b9b2a4' : '#fff7e5';
+		g.globalAlpha = full;
+		// (a quiet name is in their colour, with no rule under it)
+		if (!quiet) R(at[0] + 2 * u, at[1] + h - 2 * u, w - 4 * u, 2 * u, q.who.colour);
+		g.fillStyle = q.named ? '#241c17' : q.who.dead ? '#b9b2a4' : quiet ? mix(q.who.colour, '#fff7e5', 0.55) : '#fff7e5';
 		g.fillText(text, at[0] + w / 2, at[1] + h / 2);
 		g.globalAlpha = 1;
 	}
