@@ -8,7 +8,7 @@ test('a square walked is one pace of four frames, ending with the feet together'
 	for (const at of [-0.25, -3.6, 12.3]) assert.ok(frameOf(at) >= 0 && frameOf(at) < 4);
 });
 
-test('every way of drawing people has a name, and the walker is the first', () => {
+test('every way of drawing people has a name, and the cloak is the first', () => {
 	assert.ok(FORMS.every((f) => FORM_NAME[f]));
-	assert.equal(savedForm(), 'stick');
+	assert.equal(savedForm(), 'cloak');
 });
