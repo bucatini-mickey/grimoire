@@ -90,7 +90,7 @@ export type Plain =
 	/** What is read out to the table. */
 	| { k: 'told'; items: { title: string; big: string[]; lines: string[] }[] }
 	/** Pictures drawn on the spot, `scale` screen pixels to one of theirs; those with an act are chosen between. */
-	| { k: 'pictures'; items: { w: number; h: number; scale: number; draw: (g: CanvasRenderingContext2D) => void; label: string; on?: boolean; act?: () => void }[] }
+	| { k: 'pictures'; items: { w: number; h: number; scale: number; draw: (g: CanvasRenderingContext2D) => void; label: string; /** Words under it. */ cap?: string; on?: boolean; act?: () => void }[] }
 	/** Things chosen by stepping back and forth through a list. */
 	| { k: 'choose'; items: { label: string; value: string; step: (d: number) => void }[] }
 	| { k: 'circle'; seats: CircleSeat[]; middle: string[]; timer?: string; tap: (id: number) => void };

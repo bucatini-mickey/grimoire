@@ -1,14 +1,11 @@
 /**
  * blockface.ts - a face in big squares: brows, eyes, a nose and a mouth as whole blocks of a small grid, from the
  * same few numbers (rig.ts) and choices (rigface.ts FaceStyle) as the faces in letters. letterface.ts paints it
- * three ways over a whole square (CUTS), and as the mask an outline wears.
+ * over a whole square, and as the mask an outline wears.
  */
 import type { Rig } from '../avatar/rig.ts';
 import type { FaceStyle } from '../avatar/rigface.ts';
 
-/** How a face fills its square: each player's own choice (Look.cut, the number; add at the end). */
-export const CUTS = ['Blocks', 'Letter hood', 'Woven'] as const;
-export type Cut = 0 | 1 | 2;
 /** What the choices are called where they are drawn in blocks. */
 export const BLOCK_NAMES: Partial<Record<keyof FaceStyle, string[]>> = { brow: ['Line', 'Thick', 'Wavy', 'Bushy', 'Short', 'None'], eye: ['Dark', 'Wide', 'Slanted', 'Lashes', 'Round'], nose: ['Block', 'V', 'L', 'Broad', 'J'] };
 

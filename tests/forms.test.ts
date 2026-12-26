@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FORMS, FORM_NAME, frameOf, gaitOf, savedForm } from '../src/town/forms.ts';
+import { cleanLook } from '../src/town/avatar.ts';
+import { FORMS, FORM_NAME, frameOf, gaitOf } from '../src/town/forms.ts';
 
 test('a square walked is one pace of four frames, ending with the feet together', () => {
 	assert.deepEqual([0, 0.25, 0.5, 0.75, 1].map(frameOf), [0, 1, 2, 3, 0]);
@@ -8,9 +9,19 @@ test('a square walked is one pace of four frames, ending with the feet together'
 	for (const at of [-0.25, -3.6, 12.3]) assert.ok(frameOf(at) >= 0 && frameOf(at) < 4);
 });
 
-test('every way of drawing people has a name, and the cloak is the first', () => {
-	assert.ok(FORMS.every((f) => FORM_NAME[f]));
-	assert.equal(savedForm(), 'cloak');
+test('every figure has a name, and the one picked is kept and sent; a made-up one is the first', () => {
+	const l = { figure: 1, face: 1 };
+	for (const f of FORMS) { assert.ok(FORM_NAME[f]); assert.equal(cleanLook({ ...l, form: f }).form ?? FORMS[0], f); }
+	for (const form of ['dragon', 3, null, undefined]) assert.equal(cleanLook({ ...l, form }).form, undefined);
+});
+
+test('they face the way they go, on the stairs too, and end facing the way of their last step', () => {
+	const walk = (steps: [number, number][]) => { let x = 0, y = 0, t = 1000, g = gaitOf(undefined, 0, 0, 0).gait; const ways = steps.map(([dx, dy]) => { x += dx; y += dy; t += 80; g = gaitOf(g, x, y, t).gait; return g.way; }); return [...ways, gaitOf(g, x, y, t + 1000).gait.way]; };
+	assert.deepEqual(walk([[0, -1]]), ['up', 'up']);
+	assert.deepEqual(walk([[0, 1], [0, 1]]), ['down', 'down', 'down']);
+	assert.deepEqual(walk([[1, 0], [-1, 0]]), ['right', 'left', 'left']);
+	assert.deepEqual(walk([[1, 0], [0, 1], [1, 0], [0, 1]]), ['right', 'right', 'right', 'right', 'down']);
+	assert.deepEqual(walk([[1, 0], [0, -1], [0, -1]]), ['right', 'right', 'up', 'up']);
 });
 
 test('someone drawn a whole square at a time still takes steps, and stands when they stop', () => {
@@ -21,7 +32,7 @@ test('someone drawn a whole square at a time still takes steps, and stands when 
 	assert.ok(frames.includes(1) && frames.includes(3), 'one foot, then the other: ' + frames.join(''));
 	assert.ok(frames.every((f) => f > 0));
 	assert.equal(gaitOf(g, g.x, 5, 2200).frame, 0);
-	assert.equal(gaitOf(g, g.x - 1, 5, 2300).gait.face, -1);
+	assert.equal(gaitOf(g, g.x - 1, 5, 2300).gait.way, 'left');
 });
 test('others, heard of a few times a second, do not stop between one word and the next', () => {
 	let g = gaitOf(undefined, 0, 0, 0).gait;

@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK_NAMES, blockFace, CUTS } from '../src/town/blockface.ts';
-import { cleanLook } from '../src/town/avatar.ts';
-import { decodeStyle, NEUTRAL, PLAIN_STYLE, STYLE_NAMES } from '../src/avatar/rig.ts';
+import { BLOCK_NAMES, blockFace } from '../src/town/blockface.ts';
+import { NEUTRAL, PLAIN_STYLE, STYLE_NAMES } from '../src/avatar/rig.ts';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -29,11 +28,4 @@ test('every choice on My face is drawn its own way, and named', () => {
 		assert.equal(seen.size, n, p);
 		if (BLOCK_NAMES[p]) assert.equal(BLOCK_NAMES[p]!.length, n, p);
 	}
-});
-
-test('the filling chosen is kept and sent; a made-up one is the first', () => {
-	const l = { figure: 1, face: 1 };
-	CUTS.forEach((_, i) => assert.equal(cleanLook({ ...l, cut: i }).cut ?? 0, i));
-	for (const bad of [9, -1, 1.5, '2', null]) assert.equal(cleanLook({ ...l, cut: bad }).cut, undefined);
-	assert.ok(decodeStyle(undefined));
 });

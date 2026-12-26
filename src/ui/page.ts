@@ -130,6 +130,8 @@ const STYLES = `
 #clean .canvases{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
 #clean .canvases canvas{clip-path:var(--notch2);display:block}
 #clean button.swatch{padding:5px 5px 9px;min-height:0}
+#clean button.capped{flex-direction:column;gap:2px;min-width:78px}
+#clean button.capped small{font-size:14px}
 #clean .chooses{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 #clean .choose{display:flex;align-items:center;gap:2px}
 #clean .choose button.square{width:44px}
@@ -344,6 +346,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 			if (!t.act) return c;
 			const b = make({ label: '', act: t.act, aria: t.label, style: t.on ? 'on' : undefined }, { cls: 'swatch' });
 			b.append(c);
+			if (t.cap) { b.append(el('small', '', t.cap)); b.classList.add('capped'); }
 			return b;
 		}));
 		case 'choose': return el('div', 'chooses', ...p.items.map((t) => {

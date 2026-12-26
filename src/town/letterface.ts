@@ -4,7 +4,7 @@
  * the token who walks the map (the figure they chose, on a plate of their colour). It draws on a canvas with
  * the terminal's own glyphs, so it belongs with the town in letters around it.
  */
-import { drawForm, frameOf, savedForm, type Form } from './forms.ts';
+import { drawForm, FORMS, frameOf, type Form, type Way } from './forms.ts';
 import { decodeStyle, NEUTRAL } from '../avatar/rig.ts';
 import type { Rig } from '../avatar/rig.ts';
 import { blockFace } from './blockface.ts';
@@ -35,44 +35,15 @@ function lay(g: CanvasRenderingContext2D, blocks: Block[], c: number, ink: Recor
 	for (const b of blocks) { const x = Math.round(b.x * c), y = Math.round(b.y * c); g.fillStyle = ink[b.of]; g.fillRect(x, y, Math.round((b.x + b.w) * c) - x, Math.round((b.y + b.h) * c) - y); }
 }
 const INK = '#15100d', TONGUE = '#b8402f';
-/** The letters a hood's edge and a woven face are made of. */
-const WEAVE = '@&a;x#%=+*o';
 
-/** Face mode: the square is the face, in blocks, filled the way its player chose (blockface.ts CUTS). */
+/** Face mode: the square is the face, in blocks (blockface.ts). */
 function drawWhole(g: CanvasRenderingContext2D, S: number, d: FaceDraw) {
-	const hue = hueOf(d.who), rig = d.rig ?? NEUTRAL, look = d.who.look, style = decodeStyle(look?.style), cut = look?.cut ?? 0, n = 16, c = S / n;
+	const hue = hueOf(d.who), rig = d.rig ?? NEUTRAL, style = decodeStyle(d.who.look?.style), n = 16, c = S / n;
 	// The far side is in shade: the right, until they turn to it.
 	const left = rig.yaw > 9, side = left ? 0 : n - 2, F = (x: number, y: number, w: number, h: number, ink: string) => { g.fillStyle = ink; g.fillRect(Math.round(x * c), Math.round(y * c), Math.ceil(w * c), Math.ceil(h * c)); };
-	const letter = (ch: string, x: number, y: number, size: number, ink: string) => { g.fillStyle = ink; g.font = `800 ${size * c}px ${MONO}`; g.fillText(ch, x * c, y * c); };
-	const blocks = blockFace(rig, style);
-	if (cut === 2) {
-		// Woven: letters all over, thick where the light falls, the features cut clean through them.
-		F(0, 0, n, n, mix(hue, DARK, 0.4));
-		const rows = 8, h = n / rows;
-		const lit = left ? 0.6 : 0.4;
-		for (let y = 0; y < rows; y++) for (let x = 0; x < n; x++) {
-			const X = x + 0.5, Y = (y + 0.5) * h;
-			const nose = blocks.some((b) => b.of === 'nose' && X > b.x && X < b.x + b.w && Y > b.y - 0.8 && Y < b.y + b.h + 0.8);
-			const v = nose ? 1 : Math.max(0, Math.min(1, 1.12 - Math.hypot(X / n - lit, (Y / n - 0.46) * 0.8) * 1.75));
-			// Each letter on a patch of its own light, so that small, where letters blur, the face still stands out.
-			F(x, y * h, 1, h, mix(mix(hue, DARK, 0.45), mix(hue, LIGHT, 0.12), v));
-			letter(nose ? '@' : INKS[Math.min(INKS.length - 1, Math.floor(2 + v * (INKS.length - 2)))], X, Y + 0.05, 1.8, mix(mix(hue, DARK, 0.2), mix(hue, LIGHT, 0.45), v));
-		}
-		lay(g, blocks.filter((b) => b.of !== 'nose'), c, { ink: INK, white: LIGHT, nose: hue, tongue: TONGUE, glint: hue });
-		return;
-	}
-	if (cut === 1) {
-		// A hood of letters round a pale face: as an outline's cloth is.
-		const cloth = mix(hue, DARK, 0.55), ink = mix(hue, LIGHT, 0.12), skin = mix(hue, LIGHT, 0.4);
-		F(0, 0, n, n, skin); F(0, 0, n, 2, cloth); F(0, n - 2, n, 2, cloth); F(side, 0, 2, n, cloth);
-		for (let i = 0; i < n; i++) { letter(WEAVE[(i * 7) % 11], i + 0.5, 1.05, 1.8, ink); letter(WEAVE[(i * 5) % 11], i + 0.5, n - 0.95, 1.8, ink); }
-		for (let j = 1; j < n / 2 - 1; j++) for (const k of [0, 1]) letter(WEAVE[(j * 3 + k * 4) % 11], side + k + 0.5, 2 * j + 1.05, 1.8, ink);
-		lay(g, blocks.filter((b) => b.of !== 'nose' || style.nose), c, { ink: INK, white: LIGHT, nose: mix(hue, DARK, 0.12), tongue: TONGUE, glint: mix(hue, LIGHT, 0.4) });
-		return;
-	}
 	const shade = mix(hue, DARK, 0.3);
 	F(0, 0, n, n, mix(hue, LIGHT, 0.08)); F(side, 0, 2, n, shade); F(0, n - 2, n, 2, shade);
-	lay(g, blocks, c, { ink: INK, white: LIGHT, nose: shade, tongue: TONGUE, glint: mix(hue, LIGHT, 0.4) });
+	lay(g, blockFace(rig, style), c, { ink: INK, white: LIGHT, nose: shade, tongue: TONGUE, glint: mix(hue, LIGHT, 0.4) });
 }
 
 /** Letters mode: the outline of whoever is at the camera, cut from the dark and filled with letters, a pale mask for a face. */
@@ -201,16 +172,17 @@ export interface Manner {
 	/** How solid the slip behind a name is, and how large the name. */ slip: number; name: number;
 }
 /** Quiet: a square of the map each, on a dark square as its own marks have. (Tried and put by: larger, outlined, no square.) */
-export const MANNER: Manner & { form: Form | 'glyph' } = { form: savedForm(), tall: 0.98, edge: 0, edgeInk: 0, mute: 0.08, head: 0.3, bold: 0, weight: 600, shadow: 0, plate: 0.85, rock: 0.4, slip: 0.45, name: 0.88 };
+export const MANNER: Manner = { tall: 0.98, edge: 0, edgeInk: 0, mute: 0.08, head: 0.3, bold: 0, weight: 600, shadow: 0, plate: 0.85, rock: 0.4, slip: 0.45, name: 0.88 };
 
 /** How someone stands: `step` is how far through a pace they are (whole numbers are both feet down). */
-export interface Pose { step?: number; talking?: boolean; still?: boolean; /** Which way they last went: 1 right, -1 left. */ face?: number }
+export interface Pose { step?: number; talking?: boolean; still?: boolean; /** Which way they face; towards you if not said. */ way?: Way }
 /**
  * Someone as a little person made of their glyph, standing on (x, y), about `s` tall: the letter is the body, in
  * their colour, and its dot is a head. Walking, they rock from foot to foot. The dead are hollow.
  */
 export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, glyph: string, pose: Pose = {}, how: typeof MANNER = MANNER) {
-	if (how.form !== 'glyph') { drawOne(g, x, y, s, who, pose, how.form); return; }
+	const form = who.look?.form ?? FORMS[0];
+	if (form !== 'glyph') { drawOne(g, x, y, s, who, pose, form); return; }
 	const { body } = who.st ? { body: ROBE } : parts(glyph), st = stance(body), hue = who.dead ? '#9aa0a6' : who.st ? '#e8be60' : who.colour;
 	const pace = Math.sin((pose.step ?? 0) * 2 * Math.PI), out = how.edge * s, tone = how.mute < 0 ? mix(hue, LIGHT, -how.mute) : mix(hue, DARK, how.mute);
 	if (!pose.still && how.plate) { const c = s / how.tall; g.fillStyle = mix(hue, DARK, 0.78); g.globalAlpha *= how.plate; g.fillRect(Math.round(x - c / 2), Math.round(y - c * 0.96), Math.round(c), Math.round(c)); g.globalAlpha /= how.plate; }
@@ -246,12 +218,12 @@ export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s:
 	}
 	g.restore();
 }
-/** The one figure everybody has, in a square of the map `s` wide standing on (x, y): told apart by colour and ground. */
-function drawOne(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, pose: Pose, form: Form) {
+/** The figure they picked (forms.ts), in a square of the map `s` wide standing on (x, y): told apart by colour and ground. */
+function drawOne(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, pose: Pose, form: Exclude<Form, 'glyph'>) {
 	const c = Math.round(s), X = Math.round(x - c / 2), Y = Math.round(y - c * 0.96), hue = who.dead ? '#8b9095' : who.st ? '#e8be60' : mix(who.colour, DARK, 0.04);
 	const flip = !!who.plated && !who.st && !who.dead, ground = flip ? mix(hue, DARK, 0.3) : mix(hue, DARK, 0.8);
 	if (!pose.still || flip) { g.save(); g.globalAlpha *= flip ? 1 : 0.8; g.fillStyle = ground; g.fillRect(X, Y, c, c); g.restore(); }
-	drawForm(g, X, Y, c, { form, frame: frameOf(pose.step ?? 0), face: pose.face ?? 1, ink: flip ? '#140e0b' : hue, hollow: who.dead ? ground : undefined, staff: who.st });
+	drawForm(g, X, Y, c, { form, frame: frameOf(pose.step ?? 0), way: pose.way ?? 'down', ink: flip ? '#140e0b' : hue, ground, hollow: who.dead, staff: who.st, mono: MONO });
 	if (pose.talking) {
 		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.25, c * 0.07);
 		for (const a of [0, Math.PI]) { g.beginPath(); g.arc(x, Y + c * 0.22, c * 0.56, a - 0.5, a + 0.5); g.stroke(); }

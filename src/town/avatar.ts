@@ -6,8 +6,8 @@
  */
 import { FACES, FIGURES } from './figures.ts';
 import { HAIR, SHIRTS } from './wear.ts';
-import { CUTS } from './blockface.ts';
-import type { Cut } from './blockface.ts';
+import { FORMS } from './forms.ts';
+import type { Form } from './forms.ts';
 export { FACES, FIGURES };
 
 export interface Look {
@@ -19,8 +19,8 @@ export interface Look {
 	/** The letters figure's hair and shirt (wear.ts); none is the first of each. */
 	hair?: number;
 	shirt?: number;
-	/** How their face fills its square (blockface.ts CUTS); none is the first. */
-	cut?: Cut;
+	/** Their figure on the map (forms.ts); none is the first. */
+	form?: Form;
 }
 
 /** What a phone that cannot draw someone's figure or face draws instead. */
@@ -37,8 +37,7 @@ export const cleanLook = (raw: unknown): Look => {
 	const hair = inRange(r.hair, HAIR.length), shirt = inRange(r.shirt, SHIRTS.length);
 	if (hair) out.hair = hair;
 	if (shirt) out.shirt = shirt;
-	const cut = inRange(r.cut, CUTS.length);
-	if (cut) out.cut = cut as Cut;
+	if (r.form !== FORMS[0] && FORMS.includes(r.form as Form)) out.form = r.form;
 	return out;
 };
 

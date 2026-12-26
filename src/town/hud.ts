@@ -351,7 +351,7 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number): boole
 		gaits.set(q.id, gait);
 		if (frame) walking = true;
 		g.globalAlpha = q.who.dead ? 0.85 : 1;
-		drawWalker(g, x, feet, tall, q.who, q.glyph, { step: frame / 4, talking: q.talking, face: gait.face });
+		drawWalker(g, x, feet, tall, q.who, q.glyph, { step: frame / 4, talking: q.talking, way: gait.way });
 		g.globalAlpha = 1;
 		taken.push([x - s / 2, feet - tall, s, tall]);
 	}

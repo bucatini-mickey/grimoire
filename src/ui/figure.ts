@@ -12,12 +12,13 @@ import type { FaceStyle } from '../avatar/rig.ts';
 import type { Look } from '../town/avatar.ts';
 import { canDraw } from './glyphs.ts';
 import { letterFigure } from '../town/faces.ts';
-import { BLOCK_NAMES, CUTS } from '../town/blockface.ts';
-import type { Cut } from '../town/blockface.ts';
+import { BLOCK_NAMES } from '../town/blockface.ts';
+import { FORMS, FORM_NAME } from '../town/forms.ts';
+import type { Form, Way } from '../town/forms.ts';
 import { testShape } from '../town/silhouette.ts';
 import { HAIR, SHIRTS } from '../town/wear.ts';
 import { cleanLook } from './page.ts';
-import { MANNER, drawFace, drawPerson } from '../town/letterface.ts';
+import { drawFace, drawPerson, drawWalker } from '../town/letterface.ts';
 import { figureOf } from '../town/faceicon.ts';
 import { as, theTerm, blank, blockRow, btn, buttonBlock, endPanel, personInk, rubric, shade, wrap } from './ascii.ts';
 import type { Row } from './ascii.ts';
@@ -68,6 +69,19 @@ function lettersTile(g: { set(x: number, y: number, ch: string, fg: number, bg: 
 	}));
 }
 
+/** The figure taking a walk: a few paces each way round, for as long as its picture is on the page. */
+const strolls = new WeakMap<HTMLCanvasElement, object>();
+const stroll = (who: Parameters<typeof drawPerson>[2], glyph: string) => (g: CanvasRenderingContext2D) => {
+	const cv = g.canvas, me = {}, ways: Way[] = ['down', 'right', 'up', 'left'];
+	strolls.set(cv, me);
+	// (by the clock, so that a page drawn afresh does not start it again)
+	const draw = () => { const i = Math.floor(performance.now() / 130); g.clearRect(0, 0, 96, 96); drawWalker(g, 48, 88, 80, who, glyph, { still: true, way: ways[Math.floor(i / 12) % 4], step: [0.25, 0.5, 0.75, 0.5][i % 4] }); };
+	if (matchMedia('(prefers-reduced-motion: reduce)').matches) { drawPerson(g, 96, who, glyph); return; }
+	draw();
+	const next = () => { if (!cv.isConnected || strolls.get(cv) !== me) return; draw(); setTimeout(next, 130); };
+	setTimeout(next, 130);
+};
+
 /** `k`: their colour's number (a seat), or null if they have no seat yet. `changed` hears each new look. */
 export function figureRows(name: string, k: number | null, changed: (l: Look) => void): Row[] {
 	const n = k ?? 0;
@@ -87,7 +101,7 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	rows.push(as({ k: 'pictures', items: [
 		{ w: 320, h: 320, scale: 0.5, label: 'Your face', draw: (g) => drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 } }) },
 		{ w: 320, h: 320, scale: 0.3, label: 'You in letters', draw: (g) => { const t = testShape(3, 0); drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 }, frame: t.f, at: t.at }); } },
-		{ w: 96, h: 96, scale: 0.75, label: 'You, walking', draw: token(look) }
+		{ w: 96, h: 96, scale: 0.75, label: 'You, walking', draw: stroll(who(look), figureOf({ look }, n)) }
 	] }, blockRow(6, (c) => {
 		faceTile(c.g, c.x + 1, c.y, style, letter, name || 'You', fg, bg);
 		lettersTile(c.g, c.x + 14, c.y, style, look, bg || fg);
@@ -97,8 +111,6 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 		c.g.setWide(tx + 11, c.y, filling(FIGURES[look.figure]), ink, shade(ink, 0));
 		wrap(k === null ? 'Your colour comes with your seat.' : 'Your colour stays: it is how they know you.', room).forEach((l, i) => c.g.text(tx, c.y + 2 + i, l, 3));
 	})));
-	// How the face fills its square: each a picture of itself.
-	if (cleanLook()) rows.push(as({ k: 'pictures', items: CUTS.map((label, i) => { const l: Look = { ...look, cut: i as Cut }; return { w: 216, h: 250, scale: 0.4, label, on: (look.cut ?? 0) === i, act: () => set(l), draw: (g: CanvasRenderingContext2D) => { drawFace(g, 216, { who: who(l), rig: { ...NEUTRAL, smile: 12 } }); g.fillStyle = '#1b1512'; g.fillRect(0, 216, 216, 40); g.fillStyle = '#fff7e5'; g.font = '700 27px "Grimoire Sans",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 108, 234); } }; }) }, blockRow(1, () => {})));
 	// Each part on one line, two to a line: tap the left of a choice for the one before, the right for the next.
 	for (let i = 0; i < SHOWN_PARTS.length; i += 2) { const two = SHOWN_PARTS.slice(i, i + 2); rows.push(as({ k: 'choose', items: two.map((p) => ({ label: PART_LABEL[p], value: ((cleanLook() && BLOCK_NAMES[p]) || STYLE_NAMES[p])[style[p]], step: (d) => setStyle({ ...style, [p]: (style[p] + d + STYLE_NAMES[p].length) % STYLE_NAMES[p].length }) })) }, chooserRow(two, style, setStyle))); }
 	const anyStyle = () => { const st = { ...PLAIN_STYLE }; for (const p of SHOWN_PARTS) st[p] = Math.floor(Math.random() * STYLE_NAMES[p].length); return st; };
@@ -110,13 +122,19 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 			chooser(c, x, c.y, label, x + 10, Math.max(12, half - 11), names[at].name, (d) => set({ ...look, [key]: (at + d + names.length) % names.length }));
 		});
 	})));
+	// (not a glyph: a surprise should be a figure that walks)
+	const anyForm = (): Form => FORMS[Math.floor(Math.random() * (FORMS.length - 1))];
 	const any = (n: number) => Math.floor(Math.random() * n);
 	rows.push(buttonBlock([
-		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), cut: any(CUTS.length) as Cut })),
+		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), form: anyForm() })),
 		btn('Plain face', () => setStyle({ ...PLAIN_STYLE }), { style: 'quiet' })
 	]));
-	// (where everyone has the one figure, there is none to pick)
-	if (cleanLook() && MANNER.form !== 'glyph') { rows.push(endPanel()); return rows; }
+	if (cleanLook()) {
+		// The figure on the map: a picture of each; the glyphs, only once Glyph is the one picked.
+		const mine = look.form ?? FORMS[0];
+		rows.push(endPanel(), rubric('Figure'), as({ k: 'pictures', items: FORMS.map((form) => ({ w: 96, h: 96, scale: 0.6, label: FORM_NAME[form], cap: FORM_NAME[form], on: form === mine, act: () => set({ ...look, form }), draw: token({ ...look, form }) })) }, blockRow(1, () => {})));
+		if (mine !== 'glyph') { rows.push(endPanel()); return rows; }
+	}
 	rows.push(endPanel(), rubric('Figure'), as({ k: 'pictures', items: FIGURES.map((glyph, figure) => ({ glyph, figure })).filter((t) => canDraw(t.glyph)).map(({ figure }) => ({ w: 96, h: 96, scale: 0.5, label: `Figure ${figure + 1}`, on: figure === look.figure, act: () => set({ ...look, figure }), draw: token({ ...look, figure }) })) }, tiles(FIGURES, look.figure, ink, (figure) => set({ ...look, figure }))), endPanel());
 	return rows;
 }

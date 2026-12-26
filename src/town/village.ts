@@ -29,7 +29,6 @@ import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
 import { hideHud, hudShown, paintFaces, paintFolk, showHud, table } from './hud.ts';
 import { drawFace, MANNER, drawPerson } from './letterface.ts';
-import { FORMS, FORM_NAME, saveForm } from './forms.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
 import { cleanLook as cleanControls, hidePage, paragraph, setCleanLook, showPage } from '../ui/page.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
@@ -2534,7 +2533,7 @@ const MENU_ABOUT: Record<string, [string, string]> = {
 	Notes: ['\u263a', 'What you think of everyone'],
 	'The characters': ['\u2663', 'What each one on this script does'],
 	'My character': ['\u2666', 'Look at who you are'],
-	'My face': ['\u263b', 'How you look in the village'],
+	'My face': ['\u263b', 'Your face and your figure in the village'],
 	'Listen only': ['\u266b', 'Hear others without your microphone'],
 	'Stop listening': ['\u266b', 'Turn the sound off'],
 	Faces: ['\u263b', 'Faces in letters, from each camera']
@@ -2572,7 +2571,6 @@ function sheetRows(): Row[] {
 			return entryRow(glyph, b.label, about, () => { S.sheet = null; S.nested = true; b.act(); drawChrome(); });
 		});
 		if (!(S.host && S.game)) entries.push(entryRow('\u00a7', cleanControls() ? 'Look: clean buttons' : 'Look: painted', cleanControls() ? 'Tap for the painted book' : 'Tap for clean buttons', () => act('look')));
-		if (cleanControls()) entries.push(entryRow('\u263A', 'Figures: ' + FORM_NAME[MANNER.form], 'How everyone is drawn on this phone; tap for the next', () => act('figures')));
 		const out = toGrimoire
 			? entryRow('\u00a7', 'Back to the grimoire', 'The village stays open for the players', () => act('back-game'), 'primary')
 			: entryRow('\u25c4', 'Leave the village', playerInGame ? 'Go back to the title page' : 'Close it and go home', () => { S.sheet = 'leave'; S.nested = false; drawChrome(); }, 'danger');
@@ -2816,7 +2814,6 @@ function act(a: string, id = '') {
 			break;
 		}
 		case 'figure': S.sheet = S.sheet === 'figure' ? null : 'figure'; S.stOpen = false; drawChrome(); break;
-		case 'figures': MANNER.form = FORMS[(FORMS.indexOf(MANNER.form) + 1) % FORMS.length]; saveForm(MANNER.form); drawChrome(); break;
 		case 'look': setCleanLook(!cleanControls()); drawChrome(); break;
 		case 'people': S.sheet = S.sheet === 'people' ? null : 'people'; S.stOpen = false; drawChrome(); break;
 		case 'faces': S.sheet = S.sheet === 'faces' ? null : 'faces'; S.stOpen = false; drawChrome(); break;
