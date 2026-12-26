@@ -9,7 +9,7 @@ import { ICONS, controlFaces, controlStyles } from '../ui/controls.ts';
 import type { IconName } from '../ui/controls.ts';
 import type { Button } from '../ui/ascii.ts';
 import { seatPlaces } from '../ui/page.ts';
-import { drawFace, drawToken, plate } from './letterface.ts';
+import { drawFace, drawToken, drawWalker, plate } from './letterface.ts';
 import type { Who } from './letterface.ts';
 import { crop } from './faces.ts';
 
@@ -310,7 +310,7 @@ export function paintFaces(tiles: Tile[]) {
 
 // ---- the walkers ------------------------------------------------------------------------------------
 
-export interface Walker { id: string; name: string; x: number; y: number; who: Who; me: boolean; talking: boolean; mate: boolean; named: boolean; near: number; glyph: string }
+export interface Walker { id: string; name: string; x: number; y: number; who: Who; me: boolean; talking: boolean; mate: boolean; named: boolean; near: number; glyph: string; /** How far they have come, in squares: they rock as they pace. */ step: number }
 /** Someone off the edge: where on it, which way they are, and which letter arrow if they are a floor away. */
 export interface Marker { x: number; y: number; angle: number; level: number; who: Who; name: string; mate: boolean }
 
@@ -331,15 +331,17 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number) {
 	const R = (x: number, y: number, w: number, h: number, c: string) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
 	for (const q of [...folks].sort((a, b) => Number(a.me) - Number(b.me) || a.y - b.y)) {
 		const x = q.x * k, y = q.y * k;
+		// They stand on their square, and are taller than it: the feet are where they are.
+		const tall = s * 1.5, feet = y + s * 0.46, mid = feet - tall * 0.47;
 		if (q.me || q.mate) {
 			// Corners about you, and about the one you are meeting.
-			const w = s * 1.42, u = Math.max(2, Math.round(s / 11)), c = q.mate ? '#e8be60' : '#fff7e5', len = w * 0.26;
-			for (const [cx, sx] of [[x - w / 2, 1], [x + w / 2, -1]]) for (const [cy, sy] of [[y - w / 2, 1], [y + w / 2, -1]]) { R(sx > 0 ? cx : cx - len, sy > 0 ? cy : cy - u, len, u, c); R(sx > 0 ? cx : cx - u, sy > 0 ? cy : cy - len, u, len, c); }
+			const w = tall * 1.2, u = Math.max(2, Math.round(s / 11)), c = q.mate ? '#e8be60' : '#fff7e5', len = w * 0.26;
+			for (const [cx, sx] of [[x - w / 2, 1], [x + w / 2, -1]]) for (const [cy, sy] of [[mid - w / 2, 1], [mid + w / 2, -1]]) { R(sx > 0 ? cx : cx - len, sy > 0 ? cy : cy - u, len, u, c); R(sx > 0 ? cx : cx - u, sy > 0 ? cy : cy - len, u, len, c); }
 		}
 		g.globalAlpha = q.who.dead ? 0.85 : 1;
-		drawToken(g, x, y, s, q.who, q.glyph, q.talking);
+		drawWalker(g, x, feet, tall, q.who, q.glyph, { step: q.step, talking: q.talking });
 		g.globalAlpha = 1;
-		taken.push([x - s / 2, y - s / 2, s, s]);
+		taken.push([x - s / 2, feet - tall, s, tall]);
 	}
 	// Names: over them, else under; where neither is clear, the nearer one's is kept.
 	const u = Math.max(1, Math.round(k)), fs = Math.max(12, Math.min(15, cell * 0.56)) * k;
@@ -349,7 +351,7 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number) {
 		if (q.me && !q.named || !q.named && q.near <= 0) continue;
 		g.font = `700 ${q.named ? fs * 1.15 : fs}px "Grimoire Sans",Recursive,system-ui,sans-serif`;
 		const text = q.name + (q.named && q.who.dead ? ' (dead)' : ''), w = g.measureText(text).width + 10 * u, h = (q.named ? fs * 1.15 : fs) + 7 * u, mid = q.y * k;
-		const x = Math.max(2, Math.min(folk.width - w - 2, q.x * k - w / 2)), over = mid - s / 2 - h - 3 * u;
+		const x = Math.max(2, Math.min(folk.width - w - 2, q.x * k - w / 2)), over = mid + s * 0.46 - s * 1.5 - h - 3 * u;
 		const at = [over, mid + s / 2 + 3 * u, over - h * 0.9].map((y) => [x, y, w, h]).find((r) => !hits(r)) ?? (q.named ? [x, over, w, h] : null);
 		if (!at) continue;
 		taken.push(at as [number, number, number, number]);

@@ -28,7 +28,7 @@ import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
 import { hideHud, hudShown, paintFaces, paintFolk, showHud, table } from './hud.ts';
-import { drawToken } from './letterface.ts';
+import { drawPerson } from './letterface.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
 import { cleanLook as cleanControls, hidePage, paragraph, setCleanLook, showPage } from '../ui/page.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
@@ -310,8 +310,8 @@ const nameOf = (id: string | null | undefined) => (id && S.people.get(id)?.name)
 /** Someone as letterface.ts draws them, in the colour they have everywhere else. */
 const colourOf = (k: number) => theTerm()?.palette[seatInkOf(k)] ?? INKS[((k % INKS.length) + INKS.length) % INKS.length];
 const whoOf = (q: Person) => ({ look: q.look ?? defaultLook(q.ink), colour: q.st ? ST_INK : colourOf(q.ink), dead: q.dead, st: q.st, letter: q.st ? '' : (q.name[0] ?? '').toUpperCase() });
-/** The glyph who walks for them, where this phone can draw it. */
-const tokenOf = (q: Person) => { const f = figureOf(q, q.ink); return canDraw(f) ? f : PLAIN_FIGURE; };
+/** The glyph who walks for them (the dead keep theirs, hollow), where this phone can draw it. */
+const tokenOf = (q: Person) => { const f = figureOf({ ...q, dead: false }, q.ink); return canDraw(f) ? f : PLAIN_FIGURE; };
 const markOf = (q: Person): [number, number] => (q.st ? [6, 0] : personInk(q.ink));
 const glyphOf = (q: Person) => (q.st ? '✦' : q.name[0]?.toUpperCase() ?? '?');
 const privateAllowed = (from: Person) => S.phase === 'day' || S.phase === 'dusk' || (!!from.st && S.phase === 'night');
@@ -1466,7 +1466,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		const named = S.named?.id === q.id;
 		return {
 			id: q.id, name: q.st ? 'Storyteller' : q.name, x: X(d.x), y: Y(d.y), who: whoOf(q), me: q.id === S.me, talking: talking(q) > 0.15, mate: p.with === q.id && !q.st, named,
-			near: q.id === S.me ? 0 : bannerStrength(Math.hypot(d.x - p.x, d.y - p.y)), glyph: tokenOf(q)
+			near: q.id === S.me ? 0 : bannerStrength(Math.hypot(d.x - p.x, d.y - p.y)), glyph: tokenOf(q), step: d.x + d.y
 		};
 	});
 	const edge: Marker[] = marks.map((m) => ({ x: Math.min(innerWidth - off.right - 26, Math.max(26, X(m.x + x0))), y: Math.max(off.top + 26, Math.min(innerHeight - off.bottom - 26, b.top + (m.y + mapY + 0.5) * lh)), angle: m.angle, level: m.level, who: whoOf(m.q), name: m.q.name, mate: m.mate }));
@@ -2556,7 +2556,7 @@ function sheetRows(): Row[] {
 			if (p?.st && !q.st) bs.push(btn('Visit', () => act('visit', q.id), { width: 9 }));
 			if (allowed && p && !p.secret && !q.secret && (p.st || q.st || !p.with)) bs.push(btn('Ask', () => act('ask', q.id), { width: 7 }));
 			const r = listRow((q.st ? 'Storyteller' : q.name) + (q.dead ? ' (dead)' : '') + (q.secret ? ' (talking)' : ''), q.dead ? 'dim' : undefined, bs);
-			if (r.plain?.k === 'list') r.plain.draw = (g) => drawToken(g, 48, 48, 84, whoOf(q), tokenOf(q));
+			if (r.plain?.k === 'list') r.plain.draw = (g) => drawPerson(g, 96, whoOf(q), tokenOf(q));
 			rows.push(r);
 		}
 		return framed('sheet-close', rows);

@@ -164,3 +164,96 @@ export function drawToken(g: CanvasRenderingContext2D, x: number, y: number, s: 
 	g.fillStyle = lit || who.st ? '#1b1512' : mix(hue, LIGHT, 0.7);
 	fillGlyph(g, glyph, x, y - u * 0.6, s * 0.7);
 }
+
+/** A figure's two parts: the letter that is its body, and whether the dot over it is a head (ø̇ is ø and its head). */
+export function parts(glyph: string): { body: string; head: boolean } {
+	const d = glyph.normalize('NFD').replace(/\uFE0E/g, ''), body = d.replace('\u0307', '');
+	// (a j brings a dot of its own, which would be a second head)
+	return { body: body.normalize('NFC').replace('\u0249', '\u025F'), head: body !== d };
+}
+
+/**
+ * How far a head of radius `r` comes down onto a body before it touches: it stands on a closed top (ø), and
+ * settles between raised arms (χ). `ink` says where the body is, in a square `n` wide whose top row is its top;
+ * the answer is the middle of the head, in the same measure, above the body where it is negative.
+ */
+export function headRest(ink: (x: number, y: number) => boolean, n: number, r: number, gap: number, deepest: number): number {
+	const R = r + gap;
+	for (let c = -R; c <= deepest; c++) {
+		for (let y = Math.max(0, Math.floor(c - R)); y <= c + R + 1; y++) for (let x = Math.floor(n / 2 - R); x <= n / 2 + R; x++) {
+			if (y < n && ink(x, y) && Math.hypot(x + 0.5 - n / 2, y + 0.5 - (c + 1)) < R) return c;
+		}
+	}
+	return deepest;
+}
+
+interface Stance { size: number; dx: number; top: number; h: number; w: number; /** The head's middle, down from the body's top. */ head: number }
+/** The head's radius and the body's height, where the whole figure is about one tall. */
+const HEAD = 0.155, BODY = 0.66, WIDE = 0.8, GAP = 0.05;
+const stances = new Map<string, Stance>();
+/** How a body stands, measured once from its own ink: its size, its middle, and where its head rests. */
+function stance(body: string): Stance {
+	const had = stances.get(body);
+	if (had) return had;
+	const n = 96, c = document.createElement('canvas');
+	c.width = c.height = n;
+	const g = c.getContext('2d', { willReadFrequently: true })!;
+	g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = `800 100px ${MONO}`;
+	const m = g.measureText(body), up = m.actualBoundingBoxAscent, down = m.actualBoundingBoxDescent, l = m.actualBoundingBoxLeft, r = m.actualBoundingBoxRight;
+	const size = Math.min(BODY / Math.max(1, up + down), WIDE / Math.max(1, l + r)), st: Stance = { size: size * 100, dx: ((l - r) / 2) * size, top: up * size, h: (up + down) * size, w: (l + r) * size, head: 0 };
+	g.font = `800 ${st.size * n}px ${MONO}`;
+	g.fillText(body, n / 2 + st.dx * n, st.top * n);
+	const px = g.getImageData(0, 0, n, n).data;
+	st.head = headRest((x, y) => px[(y * n + x) * 4 + 3] > 110, n, HEAD * n, GAP * n, st.h * n * 0.42) / n;
+	// (a face still loading measures as another: asked again until the page has its letters)
+	if (document.fonts?.status !== 'loading') stances.set(body, st);
+	return st;
+}
+
+/** How someone stands: `step` is how far through a pace they are (whole numbers are both feet down). */
+export interface Pose { step?: number; talking?: boolean; still?: boolean }
+/**
+ * Someone as a little person made of their glyph, standing on (x, y), about `s` tall: the letter is the body, in
+ * their colour, and its dot is a head. Walking, they rock from foot to foot. The dead are hollow.
+ */
+export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, glyph: string, pose: Pose = {}) {
+	const { body } = who.st ? { body: ROBE } : parts(glyph), st = stance(body), hue = who.dead ? '#9aa0a6' : who.st ? '#e8be60' : who.colour;
+	const pace = Math.sin((pose.step ?? 0) * Math.PI), out = Math.max(2, s * 0.095);
+	// The ground under them.
+	if (!pose.still) { g.fillStyle = 'rgba(8,6,5,.5)'; g.beginPath(); g.ellipse(x, y, s * 0.36, s * 0.1, 0, 0, 2 * Math.PI); g.fill(); }
+	g.save();
+	g.translate(x, y - Math.abs(pace) * s * 0.07); g.rotate(pace * 0.13);
+	g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'; g.font = `800 ${st.size * s}px ${MONO}`;
+	const bx = st.dx * s, by = (st.top - st.h) * s, hy = (st.head - st.h) * s, r = HEAD * s;
+	const round = (rad: number) => { g.beginPath(); g.arc(0, hy, rad, 0, 2 * Math.PI); };
+	// A dark edge round the two of them first, so they stand clear of whatever is behind.
+	g.strokeStyle = g.fillStyle = DARK; g.lineWidth = out * 2;
+	g.strokeText(body, bx, by); round(r + out); g.fill();
+	if (who.dead) {
+		g.strokeStyle = hue; g.lineWidth = Math.max(1.5, s * 0.065);
+		g.strokeText(body, bx, by); g.fillStyle = mix(hue, DARK, 0.72); g.fillText(body, bx, by);
+		round(r - g.lineWidth / 2); g.stroke();
+	} else {
+		const bright = mix(hue, LIGHT, 0.24);
+		// (a hair of its own colour round the letter: thin alphabets come up as strong as the rest)
+		g.fillStyle = g.strokeStyle = bright; g.lineWidth = s * 0.035;
+		g.strokeText(body, bx, by); g.fillText(body, bx, by);
+		g.fillStyle = pose.talking ? '#ffd873' : mix(hue, LIGHT, 0.68);
+		round(r); g.fill();
+		if (who.st) {
+			// The Storyteller's head is the sun they have always been.
+			g.strokeStyle = '#ffe39a'; g.lineWidth = Math.max(1, s * 0.05); g.beginPath();
+			for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; g.moveTo(Math.cos(a) * r * 1.35, hy + Math.sin(a) * r * 1.35); g.lineTo(Math.cos(a) * r * 1.85, hy + Math.sin(a) * r * 1.85); }
+			g.stroke();
+		}
+	}
+	if (pose.talking) {
+		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.5, s * 0.055);
+		for (const k of [1.9, 2.7]) for (const a of [0, Math.PI]) { g.beginPath(); g.arc(0, hy, r * k, a - 0.55, a + 0.55); g.stroke(); }
+	}
+	g.restore();
+}
+/** What the Storyteller wears. */
+const ROBE = '\u0394';
+/** Someone's picture by itself, `S` square: the figure as they walk, on nothing. */
+export const drawPerson = (g: CanvasRenderingContext2D, S: number, who: Who, glyph: string) => drawWalker(g, S / 2, S * 0.92, S * 0.84, who, glyph, { still: true });
