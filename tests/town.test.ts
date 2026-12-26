@@ -271,3 +271,16 @@ test('the cave is out of the sky: daylight fades going in', async () => {
 	assert.ok(sk[10 + 5 * town.w] <= 4, 'the deep chamber is dark');
 	assert.equal(sk[STREET.x + STREET.y * town.w], 15, 'the street has the open sky');
 });
+
+test('light: a flame lights every square round it, less the farther it is, and none twice', async () => {
+	const { lightMap } = await import('../src/town/look.ts');
+	const rows = Array.from({ length: 21 }, () => '.'.repeat(21));
+	const cells = rows.flatMap((r) => [...r].map(() => ({ tile: 'floor', mat: 'soil', things: [] })));
+	const t = { w: 21, h: 21, cells, locked: new Set(), lights: [] } as never;
+	const m = lightMap(t, [{ x: 10, y: 10, c: [1, 1, 1], reach: 9 }]), v = (x: number, y: number) => m[(x + y * 21) * 3];
+	for (let d = 1; d < 6; d++) {
+		assert.ok(v(10 + d, 10 + d) > 0, `dark ${d} squares off at a slant`);
+		assert.ok(v(10 + d, 10 + d) < v(10 + d, 10) && v(10 + d, 10) < v(9 + d, 10), 'light grows with the way it has come');
+		assert.equal(v(10 + d, 10 + d), v(10 - d, 10 - d));
+	}
+});

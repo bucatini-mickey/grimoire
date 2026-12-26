@@ -244,7 +244,8 @@ function field(t: Town, x0: number, y0: number, reach: number): Field {
 	if (hit) return hit;
 	if (m.size > 3000) m.clear();
 	const R = Math.ceil(reach), side = 2 * R + 1;
-	const dist = new Float32Array(side * side).fill(Infinity);
+	// (whole precision: rounded shorter than the way itself, a slanting step would look already bettered, and be left dark)
+	const dist = new Float64Array(side * side).fill(Infinity);
 	const local = (x: number, y: number) => x - x0 + R + (y - y0 + R) * side;
 	const heap: number[] = [];
 	const push = (d: number, x: number, y: number) => {
