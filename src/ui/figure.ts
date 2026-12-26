@@ -12,6 +12,8 @@ import type { FaceStyle } from '../avatar/rig.ts';
 import type { Look } from '../town/avatar.ts';
 import { canDraw } from './glyphs.ts';
 import { letterFigure } from '../town/faces.ts';
+import { BLOCK_NAMES, CUTS } from '../town/blockface.ts';
+import type { Cut } from '../town/blockface.ts';
 import { testShape } from '../town/silhouette.ts';
 import { HAIR, SHIRTS } from '../town/wear.ts';
 import { cleanLook } from './page.ts';
@@ -78,8 +80,8 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	const letter = (name || 'You')[0].toUpperCase();
 	const setStyle = (st: FaceStyle) => set({ ...look, style: encodeStyle(st) });
 	const rows: Row[] = [rubric('You')];
-	// The face as the camera window shows it (your letter its nose, your name under it); beside it, you as the
-	// letters camera shows you (your face in a drawn head, with your hair and shirt); then your figure.
+	// The face as the camera window shows it; beside it, you as the
+	// letters camera shows you (the same face, on an outline); then your figure.
 	const colour = theTerm()?.palette[ink] ?? '#c8a040', who = (l: Look) => ({ look: l, colour, plated: bg > 0, letter: (name || 'You')[0].toUpperCase() });
 	const token = (l: Look) => (g: CanvasRenderingContext2D) => drawPerson(g, 96, who(l), figureOf({ look: l }, n));
 	rows.push(as({ k: 'pictures', items: [
@@ -95,8 +97,10 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 		c.g.setWide(tx + 11, c.y, filling(FIGURES[look.figure]), ink, shade(ink, 0));
 		wrap(k === null ? 'Your colour comes with your seat.' : 'Your colour stays: it is how they know you.', room).forEach((l, i) => c.g.text(tx, c.y + 2 + i, l, 3));
 	})));
+	// How the face fills its square: each a picture of itself.
+	if (cleanLook()) rows.push(as({ k: 'pictures', items: CUTS.map((label, i) => { const l: Look = { ...look, cut: i as Cut }; return { w: 216, h: 250, scale: 0.4, label, on: (look.cut ?? 0) === i, act: () => set(l), draw: (g: CanvasRenderingContext2D) => { drawFace(g, 216, { who: who(l), rig: { ...NEUTRAL, smile: 12 } }); g.fillStyle = '#1b1512'; g.fillRect(0, 216, 216, 40); g.fillStyle = '#fff7e5'; g.font = '700 27px "Grimoire Sans",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 108, 234); } }; }) }, blockRow(1, () => {})));
 	// Each part on one line, two to a line: tap the left of a choice for the one before, the right for the next.
-	for (let i = 0; i < SHOWN_PARTS.length; i += 2) { const two = SHOWN_PARTS.slice(i, i + 2); rows.push(as({ k: 'choose', items: two.map((p) => ({ label: PART_LABEL[p], value: STYLE_NAMES[p][style[p]], step: (d) => setStyle({ ...style, [p]: (style[p] + d + STYLE_NAMES[p].length) % STYLE_NAMES[p].length }) })) }, chooserRow(two, style, setStyle))); }
+	for (let i = 0; i < SHOWN_PARTS.length; i += 2) { const two = SHOWN_PARTS.slice(i, i + 2); rows.push(as({ k: 'choose', items: two.map((p) => ({ label: PART_LABEL[p], value: ((cleanLook() && BLOCK_NAMES[p]) || STYLE_NAMES[p])[style[p]], step: (d) => setStyle({ ...style, [p]: (style[p] + d + STYLE_NAMES[p].length) % STYLE_NAMES[p].length }) })) }, chooserRow(two, style, setStyle))); }
 	const anyStyle = () => { const st = { ...PLAIN_STYLE }; for (const p of SHOWN_PARTS) st[p] = Math.floor(Math.random() * STYLE_NAMES[p].length); return st; };
 	// The painted letters figure's hair and shirt (wear.ts), as the face's parts are chosen. (In clean controls Letters is your own outline.)
 	if (!cleanLook()) rows.push(as({ k: 'choose', items: ([['Hair', 'hair', HAIR], ['Shirt', 'shirt', SHIRTS]] as const).map(([label, key, names]) => ({ label, value: names[look[key] ?? 0].name, step: (d: number) => set({ ...look, [key]: ((look[key] ?? 0) + d + names.length) % names.length }) })) }, blockRow(2, (c) => {
@@ -108,7 +112,7 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	})));
 	const any = (n: number) => Math.floor(Math.random() * n);
 	rows.push(buttonBlock([
-		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length) })),
+		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), cut: any(CUTS.length) as Cut })),
 		btn('Plain face', () => setStyle({ ...PLAIN_STYLE }), { style: 'quiet' })
 	]));
 	// (where everyone has the one figure, there is none to pick)
