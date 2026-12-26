@@ -218,6 +218,8 @@ export interface TermOptions {
 	passThrough?: (ev: PointerEvent) => void;
 	/** A mouse moving over the grid: the cell under it (null when it leaves). */
 	onHover?: (cell: { x: number; y: number } | null) => void;
+	/** A grid laid over another gives the mouse's moves on to it. */
+	passHover?: (ev: PointerEvent | null) => void;
 }
 
 /** The typing box out of sight: at the head of the screen, so that a phone has nothing to push the page up for. */
@@ -309,11 +311,10 @@ export class Term extends Grid {
 		});
 		this.pre.addEventListener('pointerdown', (ev) => this.press(ev));
 		this.pre.addEventListener('pointermove', (ev) => {
-			if (ev.pointerType !== 'mouse' || !this.opts.onHover) return;
-			const b = this.pre.getBoundingClientRect();
-			this.opts.onHover({ x: Math.floor((ev.clientX - b.left) / this.cw), y: Math.floor((ev.clientY - b.top) / this.lh) });
+			if (ev.pointerType !== 'mouse') return;
+			if (this.opts.passHover) this.opts.passHover(ev); else this.hoverAt(ev);
 		});
-		this.pre.addEventListener('pointerleave', () => this.opts.onHover?.(null));
+		this.pre.addEventListener('pointerleave', () => { this.opts.onHover?.(null); this.opts.passHover?.(null); });
 		doc.addEventListener('keydown', (ev) => {
 			if (ev.target === this.input || ev.ctrlKey || ev.metaKey || ev.altKey) return;
 			this.opts.onKey?.(ev.key, ev);
@@ -322,6 +323,14 @@ export class Term extends Grid {
 		// (a phone may slide what can be seen under its keyboard: the typing box goes with it)
 		for (const k of ['resize', 'scroll']) doc.defaultView?.visualViewport?.addEventListener(k, () => { if (this.editing) this.follow(); });
 		this.fit();
+	}
+
+	/** The mouse is over this grid, as far as anyone asking is concerned. */
+	hoverAt(ev: PointerEvent | null) {
+		if (!this.opts.onHover) return;
+		if (!ev) { this.opts.onHover(null); return; }
+		const b = this.pre.getBoundingClientRect();
+		this.opts.onHover({ x: Math.floor((ev.clientX - b.left) / this.cw), y: Math.floor((ev.clientY - b.top) / this.lh) });
 	}
 
 	/** A tap at a point on the screen: the cell under it fires its topmost hit region (an overlay passes taps it has no use for here). */

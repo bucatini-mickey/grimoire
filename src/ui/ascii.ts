@@ -2786,6 +2786,7 @@ function ensureOverlay(): Term {
 	const host = document.createElement('div');
 	document.body.appendChild(host);
 	overlay = new Term(host, {
+		passHover: (ev) => term?.hoverAt(ev),
 		cols: PHONE_UI_COLS,
 		maxFont: 22,
 		rows: 10,

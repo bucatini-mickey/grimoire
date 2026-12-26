@@ -42,6 +42,8 @@ import * as H from '../net/history.ts';
 import { toKeep, toRestore, type Held, type NightKept, type SentPages } from '../net/nightheld.ts';
 import * as NB from '../net/notebook.ts';
 import { announce } from '../net/announce.ts';
+import { stageAnnouncement } from '../town/scene.ts';
+import { theTerm } from './ascii.ts';
 import { hostRoom, newRoomCode, trouble } from '../net/link.ts';
 import type { HostLink, LinkStatus } from '../net/link.ts';
 import type { Announcement, ClockView, HostMsg, PlayerMsg, VoteView } from '../net/protocol.ts';
@@ -405,6 +407,7 @@ function actAll(cmds: Command[]): boolean {
 	ui.banner = announce(before, r.events, r.state, seatInk);
 	// (shown to the table on this phone; linked phones are sent the same, and that is written when it is sent)
 	if (ui.banner) rec.add('out', { to: { name: 'table', seat: null, device: null }, via: 'storyteller-phone', msg: { t: 'announce', items: ui.banner } });
+	if (ui.banner && cleanLook()) stageAnnouncement(ui.banner, (n) => theTerm()?.palette[n]);
 	ui.remote = null;
 	if (ui.banner) toPlayers({ t: 'announce', items: ui.banner });
 	ui.message = '';

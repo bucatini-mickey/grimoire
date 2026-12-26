@@ -39,7 +39,9 @@ ${root}[data-day]{color-scheme:light;${DAY};--paper:${vellum()};--ruled:${ruled(
 .gc{background:var(--page) var(--paper);background-size:${VELLUM * 4}px}
 .gc [hidden]{display:none!important}
 .gc button{font:700 16px/1.2 var(--sans);color:var(--ink);background:var(--up);border:0;border-radius:0;min-height:50px;min-width:44px;padding:0 12px 4px;box-shadow:inset 0 -5px 0 var(--up2);clip-path:var(--notch);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.gc button:active{transform:translateY(2px)}
+.gc button:active{transform:translateY(3px);box-shadow:inset 0 -2px 0 var(--up2);filter:brightness(.93)}
+.gc button.go:active{box-shadow:inset 0 -2px 0 #742018}.gc button[aria-pressed="true"]:active{box-shadow:inset 0 -2px 0 #ab8436}
+.gc button:disabled:active{filter:none}
 .gc button:disabled{opacity:.45;cursor:default;transform:none}
 .gc button:focus-visible{outline:3px solid var(--bright);outline-offset:-7px}
 .gc button.go{background:#a8392c;box-shadow:inset 0 -5px 0 #742018;color:#fff7e4;min-height:56px;font-size:17px}
@@ -98,7 +100,10 @@ ${(Object.keys(GROUNDS) as Ground[]).map((g) => { const [a, b, c] = GROUNDS[g].m
 `;
 
 /** Line icons for the bar and small square buttons, by what they do: the inside of a 24 by 24 SVG. */
+/** A short buzz under the finger, where the phone has one: for the buttons that do the thing to do now. */
+export const answer = (long = false) => { try { navigator.vibrate?.(long ? [14, 40, 22] : 12); } catch { /* no buzzer */ } };
 export const ICONS = {
+	key: '<path d="M4 9h7v6H4zM11 12h10M17 12v4M20 12v3"/>',
 	table: '<path d="M9 9h6v6H9zM10 3h4v2h-4zM10 19h4v2h-4zM3 10h2v4H3zM19 10h2v4h-2z"/>',
 	notes: '<path d="M5 6h14M5 12h14M5 18h9"/>',
 	chars: '<path d="M9 4h6v6H9zM5 20v-6h14v6"/>',

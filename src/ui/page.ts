@@ -10,7 +10,7 @@ import { as, beasts, isButton, portraitOf } from './ascii.ts';
 import type { Button, CircleSeat, Plain, Row, Text, Tone } from './ascii.ts';
 import { groundOf } from './backdrop.ts';
 import type { Ground } from './backdrop.ts';
-import { ICONS, controlFaces, controlStyles } from './controls.ts';
+import { ICONS, answer, controlFaces, controlStyles } from './controls.ts';
 import type { IconName } from './controls.ts';
 import { STONE } from './emblem.ts';
 import { initial, vine, VINE } from './leaf.ts';
@@ -250,7 +250,7 @@ function make(b: Button, o: { cls?: string; go?: boolean } = {}): HTMLButtonElem
 	if (b.aria) e.setAttribute('aria-label', b.aria);
 	if (b.style === 'on') e.setAttribute('aria-pressed', 'true');
 	e.disabled = !!b.disabled;
-	e.onclick = press(b.act);
+	e.onclick = press(style === 'go' ? () => { answer(); b.act(); } : b.act);
 	return e;
 }
 

@@ -1,0 +1,207 @@
+/**
+ * scene.ts - the big moments, staged in letters: dusk, night, dawn, a nomination, a vote counted, a death, the
+ * end. Each lasts a second or two over whatever is on the screen, and any tap or key puts it away. For those
+ * who ask for less motion there are none: every one of them is also said on a page or a notice. Nothing is
+ * staged that the whole town has not been told.
+ */
+import type { Announcement } from '../net/protocol.ts';
+import { texturaPixels } from '../ui/ascii.ts';
+
+export type Moment = 'dusk' | 'night' | 'dawn' | 'nominated' | 'count' | 'death' | 'good' | 'evil';
+export interface Scene { kind: Moment; words: string; /** A line under them, small. */ line?: string; colour?: string; /** Where it is stamped, and how wide it may be, in pixels: the council's table. */ at?: { x: number; y: number; w: number } }
+
+const LONG: Record<Moment, number> = { dusk: 1700, night: 2000, dawn: 1800, nominated: 1500, count: 1400, death: 2300, good: 2800, evil: 2800 };
+/** Those that take the whole screen, and the tap that puts them away; the others lie over a town still in use. */
+const WHOLE: Moment[] = ['dusk', 'night', 'dawn', 'death', 'good', 'evil'];
+const DENSE = ' .,:;~+=xo*%#@';
+const CW = 13, CH = 20;
+const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+
+let canvas: HTMLCanvasElement | null = null, frame = 0, began = 0, drawn = 0;
+let queue: Scene[] = [];
+let last: { kind: Moment; at: number } | null = null;
+
+/** Put away whatever is being staged, and what was to follow. */
+export function unstage() {
+	queue = [];
+	cancelAnimationFrame(frame);
+	frame = 0;
+	if (canvas) canvas.hidden = true;
+}
+/** Stage a moment, after any already going. */
+export function stage(s: Scene) {
+	if (calm?.matches || typeof document === 'undefined' || document.hidden) return;
+	const now = performance.now();
+	// (a dawn is told twice, by the hour and by the announcement)
+	if (last && last.kind === s.kind && now - last.at < 4000 && WHOLE.includes(s.kind) && s.kind !== 'death') return;
+	last = { kind: s.kind, at: now };
+	if (queue.length > 2) return;
+	queue.push(s);
+	if (!canvas) {
+		canvas = document.createElement('canvas');
+		canvas.id = 'town-scene';
+		canvas.setAttribute('aria-hidden', 'true');
+		canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:60';
+		canvas.onclick = unstage;
+		document.body.append(canvas);
+		addEventListener('keydown', () => { if (frame) unstage(); }, true);
+		addEventListener('pointerdown', () => { if (frame && queue[0] && !WHOLE.includes(queue[0].kind)) unstage(); }, true);
+	}
+	if (!frame) begin();
+}
+/** What an announcement to the whole town is worth staging as. */
+export function stageAnnouncement(items: Announcement[], ink: (n: number) => string | undefined) {
+	const end = items.find((a) => / wins$/.test(a.title));
+	const day = items.find((a) => /^Day \d+ dawns$/.test(a.title));
+	if (day) stage({ kind: 'dawn', words: day.title.replace(' dawns', '') });
+	for (const a of items) {
+		const votes = /^(\d+) votes? for (.+)$/.exec(a.title);
+		if (votes) stage({ kind: 'count', words: votes[1], line: `for ${votes[2]}` });
+		else if (a !== end && a.big?.length) stage({ kind: 'death', words: a.big.map((b) => b.text).join('\n'), colour: ink(a.big[0].ink) });
+	}
+	if (end) stage({ kind: /^Good/.test(end.title) ? 'good' : 'evil', words: end.title, line: end.lines[0] });
+}
+
+function begin() {
+	const s = queue[0];
+	if (!s || !canvas) { unstage(); return; }
+	const k = Math.min(2, devicePixelRatio || 1);
+	canvas.width = Math.round(innerWidth * k); canvas.height = Math.round(innerHeight * k);
+	canvas.getContext('2d')!.setTransform(k, 0, 0, k, 0, 0);
+	canvas.hidden = false;
+	canvas.style.pointerEvents = WHOLE.includes(s.kind) ? 'auto' : 'none';
+	began = performance.now(); drawn = 0;
+	const tick = (now: number) => {
+		const t = (now - began) / LONG[s.kind];
+		if (t >= 1) { queue.shift(); frame = 0; if (queue.length) begin(); else unstage(); return; }
+		frame = requestAnimationFrame(tick);
+		// (thirty a second: letters need no more, and the town beneath has its own work)
+		if (now - drawn < 31) return;
+		drawn = now;
+		draw(canvas!.getContext('2d')!, s, Math.max(0, t), innerWidth, innerHeight);
+	};
+	frame = requestAnimationFrame(tick);
+}
+
+const clamp = (v: number) => Math.max(0, Math.min(1, v));
+const ease = (v: number) => 1 - (1 - clamp(v)) ** 3;
+/** The same speck of chance for the same square. */
+const speck = (x: number, y: number) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
+
+/** The page of letters: `thick` says how dense each square is, 0 to 1; each row is written in one go. */
+function letters(g: CanvasRenderingContext2D, W: number, H: number, ink: string, thick: (x: number, y: number) => number) {
+	const cols = Math.ceil(W / CW), rows = Math.ceil(H / CH);
+	g.font = `700 ${CH * 0.86}px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace`;
+	g.textBaseline = 'top'; g.textAlign = 'left';
+	const step = g.measureText('M').width || CW;
+	g.fillStyle = ink;
+	const n = Math.ceil(W / step);
+	for (let y = 0; y < rows; y++) {
+		let row = '';
+		for (let i = 0; i < n; i++) {
+			const x = i * step / CW;
+			row += DENSE[Math.floor(clamp(thick(x / cols, y / rows) + (speck(i, y) - 0.5) * 0.22) * (DENSE.length - 1))];
+		}
+		if (row.trim()) g.fillText(row, 0, y * CH);
+	}
+}
+/** Words in the book's great letters, their middle at (x, y), no wider than `w`; gives the box they fill. */
+function great(g: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, ink: string, cap: string, most = 6, grow = 1): { x: number; y: number; w: number; h: number; u: number } {
+	const px = texturaPixels(text, 0);
+	if (!px) {
+		g.font = `700 ${Math.min(44, w / Math.max(4, text.length) * 1.6) * grow}px "Grimoire Title","Grimoire Sans",Georgia,serif`;
+		g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink; g.fillText(text, x, y);
+		const wide = Math.min(w, g.measureText(text).width);
+		return { x: x - wide / 2, y: y - 22, w: wide, h: 44, u: 3 };
+	}
+	const u = Math.max(1, Math.min(most, Math.floor(w / px.w))) * grow, x0 = Math.round(x - px.w * u / 2), y0 = Math.round(y - 6 * u);
+	px.at.forEach((r, j) => r.forEach((p, i) => { if (p) { g.fillStyle = p === 1 ? cap : ink; g.fillRect(x0 + i * u, y0 + j * u, Math.ceil(u), Math.ceil(u)); } }));
+	return { x: x0, y: y0, w: px.w * u, h: 12 * u, u };
+}
+function small(g: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, ink: string) {
+	g.font = '700 17px "Grimoire Sans",Recursive,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink;
+	const out: string[] = ['']; for (const word of text.split(' ')) { const t = (out[out.length - 1] + ' ' + word).trim(); if (g.measureText(t).width > w && out[out.length - 1]) out.push(word); else out[out.length - 1] = t; }
+	out.slice(0, 4).forEach((l, i) => g.fillText(l, x, y + i * 24));
+}
+
+function draw(g: CanvasRenderingContext2D, s: Scene, t: number, W: number, H: number) {
+	g.clearRect(0, 0, W, H);
+	// Everything lifts at the end, onto what is beneath.
+	const lift = clamp((1 - t) / 0.22), come = clamp(t / 0.12), show = Math.min(come, lift), cx = W / 2, cy = H * 0.42, wide = Math.min(W - 48, 760);
+	const dark = (a: number, c = '12,9,8') => { g.globalAlpha = 1; g.fillStyle = `rgba(${c},${a})`; g.fillRect(0, 0, W, H); };
+	const most = W < 700 ? 5 : 8;
+	switch (s.kind) {
+		case 'dusk': {
+			// The light drains off: the dark comes down the sky, its edge still burning.
+			const edge = ease(t / 0.6) * 1.35;
+			dark(0.72 * show * clamp(t / 0.4), '20,12,18');
+			g.globalAlpha = lift;
+			letters(g, W, H, '#5b4668', (_x, y) => (y < edge - 0.1 ? 0.35 * clamp((edge - y) * 1.4) : 0));
+			letters(g, W, H, '#d98a3c', (_x, y) => clamp(1 - Math.abs(y - edge) * 9) * 0.95);
+			break;
+		}
+		case 'night': {
+			// It closes in from every side, to a candle's reach.
+			const reach = 1.25 - ease(t / 0.55) * 1.02;
+			dark(0.9 * Math.min(lift, clamp(t / 0.45)), '7,8,13');
+			g.globalAlpha = lift;
+			letters(g, W, H, '#3f5478', (x, y) => clamp((Math.hypot((x - 0.5) * 0.9, (y - 0.42) * (H / W) * 0.62) * 2 - reach) * 1.6) * 0.9);
+			g.globalAlpha = 1;
+			break;
+		}
+		case 'dawn': {
+			const up = 1.1 - ease(t / 0.75) * 1.5;
+			dark(0.86 * lift * (1 - clamp(t / 0.8) * 0.45), '16,13,16');
+			g.globalAlpha = lift;
+			letters(g, W, H, '#f0c04c', (_x, y) => clamp((y - up) * 1.5) * 0.7);
+			letters(g, W, H, '#f0905a', (_x, y) => clamp(1 - Math.abs(y - up - 0.06) * 8) * 0.9);
+			break;
+		}
+		case 'death': dark(0.88 * show); break;
+		case 'good': case 'evil': {
+			// Rays from the middle, in the winners' ink.
+			dark(0.92 * Math.min(1, clamp(t / 0.1), lift));
+			g.globalAlpha = lift;
+			const spin = t * 0.9, out = ease(t / 0.5) * 1.5;
+			letters(g, W, H, s.kind === 'good' ? '#4d79b8' : '#a8392c', (x, y) => { const dx = x - 0.5, dy = (y - 0.42) * H / W, r = Math.hypot(dx, dy); return r > out || r < 0.2 ? 0 : clamp(Math.sin(Math.atan2(dy, dx) * 9 + spin) * 1.4) * 0.8 * clamp((out - r) * 3); });
+			break;
+		}
+	}
+	g.globalAlpha = show;
+	if (s.kind === 'death') {
+		const names = s.words.split('\n').slice(0, 4), gap = most * 12 + 34;
+		names.forEach((n, i) => {
+			const y = cy + (i - (names.length - 1) / 2) * gap, cut = ease((t - 0.3 - i * 0.05) / 0.16), ash = clamp((t - 0.5) / 0.5);
+			g.globalAlpha = show * (1 - 0.55 * ash);
+			const b = great(g, n, cx, y, wide, s.colour ?? '#f3e8d0', '#fff7e5', most);
+			// Struck through, as in a ledger; what is struck comes away as dust.
+			g.globalAlpha = show;
+			if (cut > 0) { const u = b.u, x0 = b.x - 4 * u, long = b.w + 8 * u; for (let k = 0; k < long * cut; k += u) { g.fillStyle = '#c8402f'; g.fillRect(x0 + k, Math.round(b.y + b.h * 0.56 + (speck(k, i) > 0.7 ? u * 0.6 : 0)), Math.ceil(u), Math.ceil(u * (1.2 + speck(k, 9) * 0.8))); } }
+			if (ash > 0) for (let k = 0; k < 44; k++) { const a = clamp(ash * 1.3 - speck(k, 3) * 0.4); g.globalAlpha = show * (1 - a) * (a > 0 ? 0.8 : 0); g.fillStyle = s.colour ?? '#d3c5ab'; g.fillRect(b.x + speck(k, 1) * b.w + a * 30 * (speck(k, 5) - 0.3), b.y + speck(k, 2) * b.h + a * a * 110, b.u, b.u); }
+		});
+		return;
+	}
+	if (s.kind === 'nominated' || s.kind === 'count') {
+		// Stamped down on the table: a paper slip, then the word pressed into it.
+		const at = s.at ?? { x: cx, y: cy, w: Math.min(W - 80, 320) }, hit = 1 + 0.7 * (1 - ease(t / 0.14)), w = Math.max(120, at.w), px = texturaPixels(s.words, 0), u = Math.max(1, Math.min(s.kind === 'count' ? 7 : 4, Math.floor((w - 28) / (px?.w ?? 60))));
+		const h = 12 * u + (s.line ? 58 : 34), x = Math.round(at.x - w / 2), y = Math.round(at.y - h / 2);
+		g.fillStyle = '#ece5d4'; g.fillRect(x, y, w, h);
+		g.strokeStyle = '#a8883f'; g.lineWidth = 2; g.strokeRect(x + 5, y + 5, w - 10, h - 10);
+		great(g, s.words, at.x, y + 16 + 6 * u, w - 28, '#a8392c', '#742018', u, hit);
+		if (s.line) small(g, s.line, at.x, y + h - 22, w - 20, '#241c17');
+		// The blow: letters thrown out from under it.
+		const r = ease(t / 0.35), fade = 1 - clamp(t / 0.4);
+		if (fade > 0) { g.globalAlpha = fade; g.fillStyle = '#e8be60'; g.font = '700 16px ui-monospace,Menlo,monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; for (let k = 0; k < 18; k++) { const a = k / 18 * Math.PI * 2; g.fillText('*+x'[k % 3], at.x + Math.cos(a) * (w / 2 + 8 + r * 34), at.y + Math.sin(a) * (h / 2 + 6 + r * 30)); } }
+		return;
+	}
+	const inks: Record<string, [string, string]> = { dusk: ['#f6d9a8', '#f0905a'], night: ['#dfe6f5', '#e8be60'], dawn: ['#fff3cf', '#f0905a'], good: ['#dbe8ff', '#8db4ee'], evil: ['#ffe0d6', '#ef6a54'] };
+	const [ink, cap] = inks[s.kind];
+	// (a dark ground just behind the words, for the letters round them)
+	const b = { w: Math.min(wide, (texturaPixels(s.words, 0)?.w ?? 60) * most) };
+	g.fillStyle = 'rgba(12,9,8,.93)'; g.fillRect(cx - b.w / 2 - 18, cy - 6 * most - 14, b.w + 36, 12 * most + 28 + (s.line ? 60 : 0));
+	great(g, s.words, cx, cy, wide, ink, cap, most);
+	if (s.line) small(g, s.line, cx, cy + 6 * most + 24, wide - 20, '#f3e8d0');
+}
+(globalThis as { __stage?: unknown }).__stage = { stage, unstage };
+/** Whether a moment has the whole screen now: what lies under it need not say the same. */
+export const staging = () => frame > 0 && !!queue[0] && WHOLE.includes(queue[0].kind);

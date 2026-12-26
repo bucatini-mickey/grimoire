@@ -28,8 +28,17 @@ const hueOf = (w: Who) => (w.dead ? '#8b8f94' : w.colour);
 export function drawFace(g: CanvasRenderingContext2D, S: number, d: FaceDraw) {
 	g.textAlign = 'center'; g.textBaseline = 'middle';
 	if (d.frame && d.at) drawShape(g, S, d, d.frame, d.at); else drawWhole(g, S, d);
+	if (d.who.plated && !d.who.st) chequer(g, S, hueOf(d.who));
 }
 
+/** The mark of a colour's second wearer (there are eight colours, and fifteen seats): a chequered band at the head and the foot of their picture, so that no two are alike even to those who see colours alike. */
+function chequer(g: CanvasRenderingContext2D, S: number, hue: string) {
+	const c = S / 16;
+	for (const [y, rows] of [[0, 1], [14, 2]]) for (let j = 0; j < rows; j++) for (let i = 0; i < 16; i += 2) {
+		g.fillStyle = (i / 2 + j + y) % 2 ? LIGHT : mix(hue, DARK, 0.75);
+		g.fillRect(Math.round(i * c), Math.round((y + j) * c), Math.ceil(2 * c), Math.ceil(c));
+	}
+}
 /** Paint blocks of the grid `c` pixels a square, from (0, 0). */
 function lay(g: CanvasRenderingContext2D, blocks: Block[], c: number, ink: Record<Block['of'], string>) {
 	for (const b of blocks) { const x = Math.round(b.x * c), y = Math.round(b.y * c); g.fillStyle = ink[b.of]; g.fillRect(x, y, Math.round((b.x + b.w) * c) - x, Math.round((b.y + b.h) * c) - y); }

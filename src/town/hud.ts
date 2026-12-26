@@ -5,7 +5,7 @@
  * nothing of the game and is told everything it shows, so what is hidden from a phone is never here either.
  */
 import type { Rig } from '../avatar/rig.ts';
-import { ICONS, controlFaces, controlStyles } from '../ui/controls.ts';
+import { ICONS, answer, controlFaces, controlStyles } from '../ui/controls.ts';
 import type { IconName } from '../ui/controls.ts';
 import type { Button } from '../ui/ascii.ts';
 import { seatPlaces } from '../ui/page.ts';
@@ -38,6 +38,10 @@ export interface HudState {
 	story: { text: string; buttons: Button[] } | null;
 	note: { title: string; line: string; shut: () => void } | null;
 	faces: { place: 'side' | 'top' | 'bottom'; folded: boolean; tiles: Tile[]; fold: () => void; tap: (id: string) => void } | null;
+	/** Something worth knowing now, said once ever. */
+	hint?: { text: string; shut: () => void } | null;
+	/** By night at home: how much of the candle is left, 1 to 0, and what a touch does. */
+	candle?: { left: number; touch: () => void } | null;
 	council: { seats: Seat[]; me: number; name: string; clock: string; lines: string[] } | null;
 }
 /** Pixels of the screen the controls take from each side. */
@@ -64,6 +68,17 @@ const STYLES = `
 #town-ui .story{margin:0;font-weight:700;font-size:16px;line-height:1.35;color:var(--gold);max-height:7em;overflow:auto}
 #town-ui .slip{position:absolute;left:12px;right:12px;margin:0 auto;max-width:25rem;border:0;clip-path:none;z-index:3;text-align:center;--ink:#241c17;color:#241c17;background:#ece5d4;box-shadow:inset 0 0 0 3px #ece5d4,inset 0 0 0 5px #a8883f,inset 0 0 0 8px #ece5d4,inset 0 0 0 9px #a8883f,0 6px 0 rgba(16,10,6,.45);padding:18px 22px 20px;font-weight:400;font-size:16px;line-height:1.4}
 #town-ui .slip b{display:block;font:700 28px/1.15 var(--title);margin-bottom:6px}
+#town-ui .turnkey{width:24px;height:24px;margin-right:10px;vertical-align:-6px}
+#town-ui .turnkey.shut{animation:turn-key .32s steps(5)}#town-ui .turnkey.open{animation:turn-key .32s steps(5) reverse}
+@keyframes turn-key{from{transform:rotate(-90deg)}to{transform:rotate(0)}}
+@media (prefers-reduced-motion:reduce){#town-ui .turnkey{animation:none!important}}
+#town-ui .hint{position:absolute;left:12px;right:12px;margin:0 auto;max-width:25rem;display:flex;align-items:center;gap:12px;text-align:left;padding:10px 12px 14px;font-weight:400;font-size:15px;line-height:1.35;z-index:2;background:#ece5d4;color:#241c17;box-shadow:inset 0 -5px 0 #c4b189}
+#town-ui .hint span{flex:1}#town-ui .hint b{flex:none;color:#8c2a22}
+#town-ui .candle{position:absolute;left:14px;width:52px;height:104px;padding:2px;background:none;box-shadow:none;clip-path:none;filter:none}
+#town-ui .candle .flame{animation:flame 1.1s steps(3) infinite alternate;transform-box:fill-box;transform-origin:50% 100%}
+#town-ui .candle.lean .flame{animation:lean .5s steps(5)}
+@keyframes flame{from{transform:none}to{transform:translateX(.6px)}}@keyframes lean{40%{transform:translateX(3px) skewX(-24deg)}}
+@media (prefers-reduced-motion:reduce){#town-ui .candle .flame{animation:none!important}}
 #town-ui .slip.ontable{transform:translateY(-50%);padding:14px 12px 20px;font-size:14px;line-height:1.3}
 #town-ui .slip.ontable b{font-size:22px}#town-ui .slip.brief{font-size:0;padding:12px 8px 18px}#town-ui .slip.brief b{font-size:18px;margin:0}
 #town-ui .slip b::first-letter{color:#a8392c}
@@ -77,6 +92,7 @@ const STYLES = `
 #town-ui .side .tile{width:124px;font-size:14px}
 #town-ui .tile canvas{display:block;width:100%;aspect-ratio:1;clip-path:var(--notch2)}
 #town-ui .tile span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 3px 0;border-bottom:3px solid var(--hue)}
+#town-ui .tile.second span{border-bottom:3px dashed var(--hue)}
 #town-ui .tile.talking{--line:#e8be60;color:#1b1512}
 #town-ui .tile.asking{--line:#a8392c}
 #town-ui .fold{flex:none;align-self:flex-start;min-height:44px;font-size:14px;padding:0 10px 4px;display:flex;align-items:center;gap:6px}
@@ -133,6 +149,8 @@ function ensure(): HTMLElement {
 	return host;
 }
 
+/** What the door's button last said, and when it was last pressed. */
+let locked = '', turned = -1e9;
 function button(key: string, b: Button, o: { cls?: string; icon?: string; go?: boolean } = {}): HTMLButtonElement {
 	const e = document.createElement('button');
 	e.type = 'button';
@@ -142,8 +160,22 @@ function button(key: string, b: Button, o: { cls?: string; icon?: string; go?: b
 	if (b.style === 'on') e.setAttribute('aria-pressed', 'true');
 	e.disabled = !!b.disabled;
 	acts.set(key, b.act);
-	e.onclick = () => acts.get(key)?.();
+	const lock = /^(Lock|Unlock)$/.test(b.label);
+	if (lock) {
+		// The key turns as the lock does: the other way to open.
+		const k = icon('key') as Element;
+		k.classList.add('turnkey');
+		if (locked && locked !== b.label && performance.now() - turned < 900) k.classList.add(b.label === 'Unlock' ? 'shut' : 'open');
+		locked = b.label;
+		e.prepend(k);
+	}
+	e.onclick = () => { if (lock) { turned = performance.now(); answer(true); } else if (e.classList.contains('go')) answer(); acts.get(key)?.(); };
 	return e;
+}
+/** A candle in its dish, `left` sixteenths of it still to burn. */
+function candleArt(left: number): string {
+	const top = 40 - Math.max(2, left) * 1.5, R = (x: number, y: number, w: number, h: number, c: string) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+	return `<svg viewBox="0 0 24 48" width="48" height="96" shape-rendering="crispEdges" aria-hidden="true"><g class="flame">${R(11, top - 9, 2, 2, '#fff3cf')}${R(10, top - 7, 4, 4, '#ffd873')}${R(11, top - 5, 2, 3, '#f0905a')}</g>${R(11.5, top - 2, 1, 2, '#2a1d12')}${R(9, top, 6, 41 - top, '#e8dcc0')}${R(13, top, 2, 41 - top, '#c4b48c')}${R(8, top + 1, 1, Math.min(5, 40 - top), '#e8dcc0')}${R(4, 41, 16, 2, '#a8883f')}${R(6, 43, 12, 2, '#6b4a10')}</svg>`;
 }
 /** One part, made again only when what it shows changed. */
 function part(name: string, sign: string, make: () => HTMLElement | null) {
@@ -177,7 +209,7 @@ export function showHud(s: HudState): Insets {
 		const e = el('div', 'faces ' + f.place);
 		if (!f.folded) for (const t of f.tiles) {
 			const b = document.createElement('button');
-			b.type = 'button'; b.className = 'tile'; b.dataset.id = t.id; b.style.setProperty('--hue', t.who.colour);
+			b.type = 'button'; b.className = 'tile' + (t.who.plated ? ' second' : ''); b.dataset.id = t.id; b.style.setProperty('--hue', t.who.colour);
 			b.append(document.createElement('canvas'), el('span', '', t.name));
 			b.onclick = () => f.tap(t.id);
 			e.append(b);
@@ -223,7 +255,28 @@ export function showHud(s: HudState): Insets {
 	acts.set('menu', s.menu); if (s.key) acts.set('key', s.key.act); acts.set('camera', s.camera); acts.set('voice', v.act);
 	refresh('act', s.actions); refresh('st', s.story?.buttons ?? []);
 
-	for (const k of ['faces', 'foot', 'note']) { const e = parts.get(k)?.e; if (e) order.push(e); }
+	part('hint', s.hint?.text ?? '', () => {
+		if (!s.hint) return null;
+		const b = document.createElement('button');
+		b.type = 'button'; b.className = 'hint';
+		b.append(el('span', '', s.hint.text), el('b', '', 'Got it'));
+		b.onclick = () => acts.get('hint')?.();
+		return b;
+	});
+	if (s.hint) acts.set('hint', s.hint.shut);
+	// (in sixteenths: it is seen to be lower, never seen to move)
+	const wax = s.candle ? Math.round(s.candle.left * 16) : -1;
+	part('candle', String(wax), () => {
+		if (wax < 0) return null;
+		const b = document.createElement('button');
+		b.type = 'button'; b.className = 'candle'; b.setAttribute('aria-label', 'Your candle');
+		b.innerHTML = candleArt(wax);
+		b.onclick = () => { b.classList.remove('lean'); void b.offsetWidth; b.classList.add('lean'); acts.get('candle')?.(); };
+		return b;
+	});
+	if (s.candle) acts.set('candle', s.candle.touch);
+
+	for (const k of ['faces', 'foot', 'note', 'hint', 'candle']) { const e = parts.get(k)?.e; if (e) order.push(e); }
 	for (const e of order) if (!e.isConnected) h.append(e);
 	if (moved) {
 		// (kept in order: the faces first, the foot last)
@@ -239,6 +292,7 @@ export function showHud(s: HudState): Insets {
 			else if (!f.folded) insets[f.place] += fe.offsetHeight;
 		}
 	}
+	for (const k of ['hint', 'candle']) { const e = parts.get(k)?.e; if (e) e.style.bottom = insets.bottom + 10 + 'px'; }
 	const note = parts.get('note')?.e;
 	council(h, s);
 	// (at the council it lies on the table itself, clear of every seat round it)
@@ -348,12 +402,13 @@ function size() {
 
 const gaits = new Map<string, Gait>();
 /** Draw everyone in sight: (x, y) is the middle of the square they stand on, `cell` its size, in pixels. Says whether anyone is mid-stride. */
-export function paintFolk(folks: Walker[], marks: Marker[], cell: number, now = performance.now()): boolean {
+export function paintFolk(folks: Walker[], marks: Marker[], cell: number, now = performance.now(), /** What is drawn on the ground first, and over everyone last: the canvas's own pixels are `k` to one of the page's. */ ground?: (g: CanvasRenderingContext2D, k: number) => void, over?: (g: CanvasRenderingContext2D, k: number) => void): boolean {
 	if (!folk || !host || host.hidden) return false;
 	let walking = false;
 	const g = folk.getContext('2d')!, k = dpr(), s = Math.round(cell * k * 1.08), taken: [number, number, number, number][] = [];
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.clearRect(0, 0, folk.width, folk.height);
+	ground?.(g, k);
 	const R = (x: number, y: number, w: number, h: number, c: string) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
 	for (const q of [...folks].sort((a, b) => Number(a.me) - Number(b.me) || a.y - b.y)) {
 		const x = q.x * k, y = q.y * k;
@@ -375,9 +430,11 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number, now = 
 	// Names: over them, else under; where neither is clear, the nearer one's is kept.
 	const u = Math.max(1, Math.round(k)), fs = Math.max(12, Math.min(15, cell * 0.56)) * k * MANNER.name;
 	g.textBaseline = 'middle'; g.textAlign = 'center';
-	const hits = (r: number[]) => taken.some((b) => r[0] < b[0] + b[2] && r[0] + r[2] > b[0] && r[1] < b[1] + b[3] && r[1] + r[3] > b[1]);
-	for (const q of [...folks].sort((a, b) => Number(b.named) - Number(a.named) || b.near - a.near)) {
-		if (q.me && !q.named || !q.named && q.near <= 0) continue;
+	// (in a crowd only the nearest few, those who speak, and whoever was asked for; and none so close to another that they read as one)
+	const few = new Set([...folks].filter((q) => !q.me && q.near > 0).sort((a, b) => b.near - a.near).slice(0, 4)), air = 3 * u;
+	const hits = (r: number[]) => taken.some((b) => r[0] - air < b[0] + b[2] && r[0] + r[2] + air > b[0] && r[1] < b[1] + b[3] && r[1] + r[3] > b[1]);
+	for (const q of [...folks].sort((a, b) => Number(b.named) - Number(a.named) || Number(b.talking) - Number(a.talking) || b.near - a.near)) {
+		if (q.me && !q.named || !q.named && (q.near <= 0 || !few.has(q) && !q.talking)) continue;
 		g.font = `700 ${q.named ? fs * 1.15 : fs}px "Grimoire Sans",Recursive,system-ui,sans-serif`;
 		const text = q.name + (q.named && q.who.dead ? ' (dead)' : ''), w = g.measureText(text).width + 10 * u, h = (q.named ? fs * 1.15 : fs) + 7 * u, mid = q.y * k;
 		const x = Math.max(2, Math.min(folk.width - w - 2, q.x * k - w / 2)), over = mid + s * 0.46 - s * MANNER.tall - h - 3 * u;
@@ -391,6 +448,8 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number, now = 
 		g.globalAlpha = full;
 		// (a quiet name is in their colour, with no rule under it)
 		if (!quiet) R(at[0] + 2 * u, at[1] + h - 2 * u, w - 4 * u, 2 * u, q.who.colour);
+		// (a colour's second wearer has a broken rule, as under their picture)
+		if (q.who.plated && !q.who.st) for (let i = 4; i < w / u - 6; i += 6) R(at[0] + i * u, at[1] + h - 2 * u, 3 * u, 2 * u, q.who.colour);
 		g.fillStyle = q.named ? '#241c17' : q.who.dead ? '#b9b2a4' : quiet ? mix(q.who.colour, '#fff7e5', 0.55) : '#fff7e5';
 		g.fillText(text, at[0] + w / 2, at[1] + h / 2);
 		g.globalAlpha = 1;
@@ -404,5 +463,17 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number, now = 
 		g.restore();
 		drawToken(g, x, y, s * 0.92, { ...m.who, colour: hue }, m.who.st ? '\u263C' : m.name[0]?.toUpperCase() ?? '?', m.mate);
 	}
+	over?.(g, k);
 	return walking;
+}
+
+/** The name of a thing in the town, on a small slip over it: (x, y) is the middle of its square, in the canvas's pixels. */
+export function paintSign(g: CanvasRenderingContext2D, text: string, x: number, y: number, s: number, k: number) {
+	const u = Math.max(1, Math.round(k)), fs = 14 * k;
+	g.font = `700 ${fs}px "Grimoire Sans",Recursive,system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+	const w = g.measureText(text).width + 16 * u, h = fs + 11 * u, x0 = Math.max(4 * u, Math.min(g.canvas.width - w - 4 * u, x - w / 2)), y0 = y - s * 0.62 - h;
+	plate(g, x0, y0, w, h, '#ece5d4', 2 * u);
+	g.fillStyle = '#a8883f'; g.fillRect(Math.round(x0 + 3 * u), Math.round(y0 + h - 4 * u), Math.round(w - 6 * u), u);
+	g.fillStyle = '#ece5d4'; g.fillRect(Math.round(x - 3 * u), Math.round(y0 + h), 6 * u, 3 * u);
+	g.fillStyle = '#241c17'; g.fillText(text, x0 + w / 2, y0 + h / 2 - u);
 }

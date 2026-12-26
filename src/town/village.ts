@@ -27,8 +27,11 @@ import { seatAngle } from '../ui/pov.ts';
 import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
-import { hideHud, hudShown, paintFaces, paintFolk, showHud, table } from './hud.ts';
+import { hideHud, hudShown, paintFaces, paintFolk, paintSign, showHud, table } from './hud.ts';
 import { drawFace, MANNER, drawPerson } from './letterface.ts';
+import { stage, staging } from './scene.ts';
+import { BEAT, live, paintLife } from './life.ts';
+import { idleWords, signOf } from './signs.ts';
 import { paceFor, slideOf, WALK } from './forms.ts';
 import type { Slide } from './forms.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
@@ -252,6 +255,8 @@ const S = {
 	clock: null as ClockSource | null,
 	status: 'connecting' as LinkStatus,
 	statusDetail: '',
+	/** A thing in the town whose name is shown over it (tapped, or pointed at), and until when. */
+	sign: null as { x: number; y: number; text: string; until: number; /** Where you stood when it was pointed at: walk on, and it is no longer under the pointer. */ from?: string } | null,
 	/** Try the line again now. */
 	retry: null as (() => void) | null,
 	/** The line has been up at least once. */
@@ -269,7 +274,7 @@ const S = {
 	cell: 20,
 	dirty: true,
 	stOpen: false,
-	sheet: null as null | 'people' | 'menu' | 'faces' | 'cams' | 'figure' | 'leave',
+	sheet: null as null | 'people' | 'menu' | 'faces' | 'cams' | 'figure' | 'leave' | 'signs',
 	/** The sheet open was reached through the menu: closing it goes back there. */
 	nested: false,
 	/**
@@ -1081,6 +1086,8 @@ function slide(now: number): boolean {
  * The town under clean controls as it was last lettered: `paint` puts it, and everyone on it, where they are now.
  * It is lettered once a square, and slid the rest of the way.
  */
+/** Whether anything small is alive on the screen (life.ts), and when it was last drawn. */
+let lively = false, lifeAt = 0;
 let afoot: null | { paint: (now: number) => void } = null;
 let slid = { x: 0, y: 0 };
 function slideMap(x: number, y: number, on = true) {
@@ -1214,7 +1221,7 @@ function tickMap() {
 	letteredAt = spot;
 	if (!relight && !S.dirty && settled && !animating && !(between && !afoot) && S.phase !== 'circle' && now - drawnAt < (animated(weatherOf(t.name)) ? 100 : 250)) {
 		// Nothing to letter again: only slide it.
-		if (afoot && (between || striding)) afoot.paint(now);
+		if (afoot && (between || striding || now - lifeAt >= (lively ? BEAT : 900))) afoot.paint(now);
 		return;
 	}
 	// (the new lettering comes with the next frame: this one is not to be missed)
@@ -1299,6 +1306,7 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 	if (S.voice?.mode === 'listen') menu.push(btn(cleanControls() ? 'Listen only' : 'Stop listening', () => act('voice-stop'), { style: 'on' }));
 	else if (!S.voice && !S.voiceBusy) menu.push(btn('Listen only', () => act('voice-listen')));
 	if (p) menu.push(btn('My face', () => act('figure')));
+	if (cleanControls()) menu.push(btn('Signs', () => act('signs')));
 	if (FACES) menu.push(btn('Faces', () => act('faces')));
 	const order = ['Storyteller tools', 'The characters', 'My character', 'My game', 'People', 'My face'], place = (b: Button) => { const i = order.indexOf(b.label); return i < 0 ? order.length : i; };
 	menu.sort((x, y) => place(x) - place(y));
@@ -1502,7 +1510,7 @@ const ringNow = () => (S.ring.length ? S.ring : [...S.people.values()].filter((q
 /** Someone at the council with no face of their own to show just now. */
 function restTile(r: RingSeat): Tile {
 	const q = [...S.people.values()].find((x) => !x.st && x.seat === r.seat), ink = q?.ink ?? r.seat;
-	return { id: q?.id ?? 'seat' + r.seat, name: r.name, who: { look: q?.look ?? defaultLook(ink), colour: colourOf(ink), dead: r.dead, letter: (r.name[0] ?? '').toUpperCase() }, talking: !!q && talking(q) > 0.15, near: 1, kind: 'face', rig: NEUTRAL };
+	return { id: q?.id ?? 'seat' + r.seat, name: r.name, who: { look: q?.look ?? defaultLook(ink), colour: colourOf(ink), dead: r.dead, plated: personInk(ink)[1] > 0, letter: (r.name[0] ?? '').toUpperCase() }, talking: !!q && talking(q) > 0.15, near: 1, kind: 'face', rig: NEUTRAL };
 }
 
 /** How tall the dock is with only its keys on it, in pixels. */
@@ -1536,7 +1544,8 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		when: PHASE_NAME[S.phase] + (time && !circle ? ' ' + time : ''),
 		words: [hearing(t, p), near ? 'near: ' + near : S.voice ? '' : 'voice off'].filter(Boolean),
 		story: stbar ? { text: stbar.text, buttons: stbar.buttons.filter((b) => b.label !== 'Grimoire').map((b) => btn(b.label, b.act, { style: b.primary ? 'primary' : undefined })) } : null,
-		note: banner && banner.until > now ? { title: banner.title, line: banner.line, shut: () => { banner = null; S.dirty = true; } } : null,
+		note: banner && banner.until > now && !staging() ? { title: banner.title, line: banner.line, shut: () => { banner = null; S.dirty = true; } } : null,
+		hint: hintNow(p, now), candle: S.phase === 'night' && !p.st ? { left: 1 - Math.min(1, (now - nightAt) / CANDLE_MS), touch: () => toast(now - nightAt > CANDLE_MS * 0.8 ? 'It is burning low.' : idleWords('Candle')!) } : null,
 		// (at a small screen's council the seats have the room: your own face is not kept beside them)
 		faces: CAMS && S.cams.open && !(circle && innerHeight < 640) ? { place, folded: S.cams.folded, tiles, fold: () => { S.cams.folded = !S.cams.folded; S.dirty = true; redraw(); }, tap: (id) => { if (id === S.me) { S.sheet = 'cams'; S.stOpen = false; drawChrome(); return; } S.named = { id, until: performance.now() + 2500 }; setTimeout(redraw, 2550); S.dirty = true; } } : null,
 		council: circle ? { seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: named?.name ?? '', clock: time, lines: named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3) } : null
@@ -1546,6 +1555,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	if (circle) {
 		grounded();
 		g.fill({ x: 0, y: 0, w: g.cols, h: g.rows }, ' ', 3, 0);
+		stageNominee(named?.name, v?.nominee ?? -1);
 		if (table) councilTable(g, (table.x - b.left) / cw, (table.y - b.top) / lh, table.rx / cw, table.ry / lh, c && c.total > 0 ? 1 - c.left / c.total : 0);
 		paintFolk([], [], lh);
 		return true;
@@ -1559,7 +1569,11 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	folkAt = null;
 	const X = (x: number) => b.left + ((x - x0) * CW + CW / 2) * cw, Y = (y: number) => b.top + (y - y0 + mapY + 0.5) * lh, on = { x: p.x, y: p.y };
 	const edge: Marker[] = marks.map((m) => ({ x: Math.min(innerWidth - off.right - 26, Math.max(26, X(m.x + x0))), y: Math.max(off.top + 26, Math.min(innerHeight - off.bottom - 26, b.top + (m.y + mapY + 0.5) * lh)), angle: m.angle, level: m.level, who: whoOf(m.q), name: m.q.name, mate: m.mate }));
+	const town = lvl(p), lifeless = !!CALM?.matches, see = (x: number, y: number) => x >= 0 && y >= 0 && x < town.w && y < town.h && (visMemo.vis.has(x + y * town.w));
+	const eyeNow = { town, see, walk: (x: number, y: number) => walkable(town, x, y), folk: people, me: p, bright: S.phase !== 'night', x0: x0 + 1, x1: x0 + Math.floor(g.cols / CW) - 2, y0: y0 - mapY + top, y1: y0 - mapY + bottom };
 	const paint = (at: number) => {
+		lifeAt = at;
+		if (!lifeless) lively = live(eyeNow, at);
 		const mine = shownAt.get(p.id) ?? p, px = devicePixelRatio || 1, whole = (v: number) => Math.round(v * px) / px;
 		// The town goes the other way from you by as much of the square as you have still to walk.
 		const dx = whole((on.x - mine.x) * CW * cw), dy = whole((on.y - mine.y) * lh);
@@ -1570,7 +1584,8 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 				id: q.id, name: q.st ? 'Storyteller' : q.name, x: me ? X(on.x) : X(d.x) + dx, y: me ? Y(on.y) : Y(d.y) + dy, who: whoOf(q), me, talking: talking(q) > 0.15, mate: p.with === q.id && !q.st, named: S.named?.id === q.id,
 				near: me ? 0 : bannerStrength(Math.hypot(d.x - mine.x, d.y - mine.y)), glyph: tokenOf(q), cx: q.x, cy: q.y, sx: d.x, sy: d.y
 			};
-		}), edge, lh, at);
+		}), edge, lh, at, lifeless ? undefined : (c, k) => { if (lively) paintLife(c, (x) => (X(x) + dx) * k, (y) => (Y(y) + dy) * k, lh * k, at, see); },
+			S.sign && S.sign.until > at && (!S.sign.from || S.sign.from === p.x + ',' + p.y) ? (c, k) => paintSign(c, S.sign!.text, (X(S.sign!.x) + dx) * k, (Y(S.sign!.y) + dy) * k, lh * k, k) : undefined);
 	};
 	if (!afoot) { afoot = { paint }; slide(now); } else afoot.paint = paint;
 	paint(now);
@@ -1646,6 +1661,12 @@ function personAtScreen(sx: number, sy: number): Person | null {
 setHover((c) => {
 	const q = c && shown ? personAtScreen(c.x, c.y) : null;
 	const id = q?.id ?? null;
+	if (cleanControls()) {
+		const p = me(), t = p && S.town ? lvl(p) : null, x = c ? view.x0 + Math.floor(c.x / CW) : 0, y = c ? view.y0 + c.y : 0, i = t ? x + y * t.w : -1;
+		const sign = c && shown && t && !q && S.phase !== 'circle' && (p!.st || visMemo.vis.has(i)) ? signOf(at(t, x, y)) : null;
+		if (sign && !(S.sign?.x === x && S.sign.y === y)) { S.sign = { x, y, text: sign, until: Infinity, from: p!.x + ',' + p!.y }; S.dirty = true; }
+		else if (!sign && S.sign?.until === Infinity) { S.sign = null; S.dirty = true; }
+	}
 	if ((S.named?.id ?? null) === id) return;
 	S.named = id ? { id, until: Infinity } : null;
 	S.dirty = true;
@@ -1776,6 +1797,10 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 		if (cell.x === p.x && cell.y === p.y && stairGoes(at(t, p.x, p.y))) { stairFrom.delete(p.id); climb(p); sendPos(p); S.dirty = true; return; }
 		const i = cell.x + cell.y * t.w;
 		if (t.locked.has(i) && mayWorkDoor(t, p, i)) { workDoor(i); return; }
+		// Tapping a thing says what it is; by night at home it answers besides.
+		const sign = cleanControls() && (p.st || visMemo.vis.has(i)) ? signOf(at(t, cell.x, cell.y)) : null;
+		if (sign) { S.sign = { x: cell.x, y: cell.y, text: sign, until: performance.now() + 1800 }; setTimeout(redraw, 1850); }
+		if (sign && S.phase === 'night' && !p.st) { const said = idleWords(sign); if (said) toast(said); }
 		walkTo(cell);
 		S.dirty = true;
 	});
@@ -2611,6 +2636,7 @@ const MENU_ABOUT: Record<string, [string, string]> = {
 	'The characters': ['\u2663', 'What each one on this script does'],
 	'My character': ['\u2666', 'Look at who you are'],
 	'My face': ['\u263b', 'Your face and your figure in the village'],
+	Signs: ['\u00b6', 'What the letters on the map are'],
 	'Listen only': ['\u266b', 'Hear others without your microphone'],
 	'Stop listening': ['\u266b', 'Turn the sound off'],
 	Faces: ['\u263b', 'Faces in letters, from each camera']
@@ -2653,6 +2679,17 @@ function sheetRows(): Row[] {
 			? entryRow('\u00a7', 'Back to the grimoire', 'The village stays open for the players', () => act('back-game'), 'primary')
 			: entryRow('\u25c4', 'Leave the village', playerInGame ? 'Go back to the title page' : 'Close it and go home', () => { S.sheet = 'leave'; S.nested = false; drawChrome(); }, 'danger');
 		return [navRow('Close', () => act('sheet-close')), rubric('Menu'), ...(S.room ? prose('Village ' + S.room, 'dim') : []), ...entries, endPanel(), blank(), out, footButtons(btn('\u2039 Close', () => act('sheet-close'), { style: 'quiet' }))];
+	}
+	if (S.sheet === 'signs') {
+		// What stands in this town, each with its letter as the map has it.
+		const t = S.town!, kinds = new Map<string, { ch: string; c: string }>();
+		for (const l of t.levels) l.cells.forEach((c, i) => { const n = signOf(c); if (n && !kinds.has(n)) { const k = lookAt(l, i % l.w, Math.floor(i / l.w)); kinds.set(n, { ch: k.ch, c: `rgb(${k.fg.map((v) => Math.min(255, Math.round(v * 1.15))).join()})` }); } });
+		const rows = [...kinds].sort((a, b) => a[0].localeCompare(b[0])).map(([n, k]) => {
+			const r = listRow(n, undefined, []);
+			if (r.plain?.k === 'list') r.plain.draw = (g) => { g.fillStyle = '#1b1512'; g.fillRect(0, 0, 96, 96); g.fillStyle = k.c; g.font = '700 64px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k.ch, 48, 50); };
+			return r;
+		});
+		return framed('sheet-close', [rubric('Signs'), ...prose('The town is drawn in letters. Tap one to be told what it is.', 'dim'), ...rows]);
 	}
 	if (S.sheet === 'faces') {
 		const rows: Row[] = [rubric('Faces'), ...prose('Faces in ASCII, from each phone’s camera: you see those you can hear, and everyone in the circle. Only small frames of letters are sent, never video.', 'dim')];
@@ -2740,6 +2777,39 @@ function drawChrome() {
 	redraw();
 }
 
+/** A candle's length: by the clock alone, so that it can say nothing of who is awake. */
+const CANDLE_MS = 15 * 60000;
+let nightAt = 0;
+/** Three things worth knowing, each said once ever on this phone, when it is of use. */
+const HINTS: Record<string, string> = {
+	walk: 'Tap anywhere in the town to walk there.',
+	voice: 'Voices carry a few steps and no further. Walk off, or go indoors, to talk unheard.',
+	word: 'For a private word with someone, tap People in the Menu, then Ask.'
+};
+let hinting: { key: string; at: number } | null = null, hintedAt = -5000, walked = false, met = 0;
+const hinted = new Set((store.get('grimoire.hints') ?? '').split(',').filter(Boolean));
+function hintNow(p: Person, now: number): { text: string; shut: () => void } | null {
+	const done = () => { if (!hinting) return; hinted.add(hinting.key); store.set('grimoire.hints', [...hinted].join(',')); hinting = null; hintedAt = now; S.dirty = true; };
+	if (S.route.length) walked = true;
+	if (hinting && (now - hinting.at > 14000 || hinting.key === 'walk' && walked || S.phase !== 'day')) done();
+	if (hinting) return { text: HINTS[hinting.key], shut: done };
+	if (hinted.size >= 3 || p.st || S.phase !== 'day' || banner && banner.until > now || S.asks.length || S.status !== 'open' || now - hintedAt < 9000) return null;
+	const close = [...S.people.values()].filter((q) => q !== p && (q.z ?? 0) === (p.z ?? 0)).some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 4);
+	if (!close) met = 0; else met ||= now;
+	const key = !hinted.has('walk') && !walked ? 'walk' : !hinted.has('voice') && met && now - met > 1500 ? 'voice' : hinted.has('voice') && !hinted.has('word') && met && now - met > 6000 ? 'word' : null;
+	if (!key) return null;
+	hinting = { key, at: now };
+	return { text: HINTS[key], shut: done };
+}
+/** The hour last staged; none yet when this phone comes in. */
+let stagedPhase: Phase | null = null;
+let stagedFor = -1;
+/** A new name put to the vote is stamped on the council's table. */
+function stageNominee(name: string | undefined, seat: number) {
+	if (seat === stagedFor) return;
+	stagedFor = seat;
+	if (name && table) stage({ kind: 'nominated', words: name, line: 'is nominated', at: { x: table.x, y: table.y, w: Math.min(320, 2 * table.rx - 16) } });
+}
 const BANNERS: Record<Phase, { title: string; line: string }> = {
 	day: { title: 'Dawn', line: 'Day. Wander, talk, conspire.' },
 	dusk: { title: 'Dusk falls', line: 'Dusk. Walk to the great hall and take your seat at the round table (My seat shows the way).' },
@@ -2760,6 +2830,10 @@ function toast(text: string) {
 }
 
 function announcePhase() {
+	// (a council sits down to business: its notice is enough)
+	if (cleanControls() && shown && S.phase !== stagedPhase && (S.phase === 'dusk' || S.phase === 'night' || S.phase === 'day' && stagedPhase === 'night')) stage({ kind: S.phase === 'day' ? 'dawn' : S.phase, words: BANNERS[S.phase].title });
+	if (S.phase === 'night' && stagedPhase !== 'night') nightAt = performance.now();
+	stagedPhase = S.phase;
 	document.documentElement.dataset.phase = S.phase === 'night' ? 'night' : 'day';
 	// A town with no council gathers in the square, in the old way.
 	const b = !S.town?.council && S.phase === 'dusk' ? { title: 'Dusk falls', line: 'Dusk. The town gathers round the market cross.' }
@@ -2882,6 +2956,7 @@ function act(a: string, id = '') {
 		case 'leave': if (S.leave && !S.host) S.leave(); else { location.hash = ''; reload(); } break;
 		case 'ears': { const m = me(); if (m?.st) { m.ears = !m.ears; S.dirty = true; drawChrome(); } break; }
 		case 'voice-mic': void voiceOn('mic'); break;
+		case 'signs': S.sheet = 'signs'; S.stOpen = false; drawChrome(); break;
 		case 'retry': S.retry?.(); break;
 		case 'voice-listen': void voiceOn('listen'); break;
 		case 'voice-stop': voiceOff(); break;

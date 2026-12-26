@@ -15,6 +15,8 @@ import { seatAngle } from './pov.ts';
 import { bookKey, themeOf } from './theme.ts';
 import { as, entryRow, footButtons, tickGrid, personInk, COLS, INNER, illuminatedRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, setDynamic, setPalette, txt, wrap } from './ascii.ts';
 import type { Row, Tone } from './ascii.ts';
+import { stageAnnouncement, unstage } from '../town/scene.ts';
+import { theTerm } from './ascii.ts';
 import { joinRoom, trouble } from '../net/link.ts';
 import type { LinkStatus, PlayerLink } from '../net/link.ts';
 import type { Announcement, ClockView, HostMsg, VoteView } from '../net/protocol.ts';
@@ -252,6 +254,7 @@ function receive(msg: HostMsg) {
 				P.trail = same && msg.wake.info ? answered(same, msg.wake, send) : openTrail(msg.wake, send);
 			}
 			P.wake = msg.wake;
+			unstage();
 			told = '';
 			// Your turn in the night comes before any announcement still showing from the day (and the menu).
 			P.announce = null;
@@ -265,6 +268,7 @@ function receive(msg: HostMsg) {
 			break;
 		case 'announce':
 			P.announce = msg.items;
+			if (cleanLook() && P.view && P.view.phase !== 'setup') stageAnnouncement(msg.items, (n) => theTerm()?.palette[n]);
 			buzz([200]);
 			break;
 		case 'bell':
