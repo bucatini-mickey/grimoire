@@ -29,6 +29,7 @@ import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
 import { hideHud, hudShown, paintFaces, paintFolk, showHud, table } from './hud.ts';
 import { drawFace, MANNER, drawPerson } from './letterface.ts';
+import { paceFor, WALK } from './forms.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
 import { cleanLook as cleanControls, hidePage, paragraph, setCleanLook, showPage } from '../ui/page.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
@@ -925,14 +926,19 @@ function climb(p: Person) {
 }
 const stairFrom = new Map<string, string>();
 
+/** When you last took a step, and how long each of this walk's takes. */
+let steppedAt = 0, pace = WALK;
 function step(dx: number, dy: number) {
 	const p = me();
 	const t = p && S.town ? lvl(p) : null;
 	if (!p || !t || !canWalk()) return;
 	S.route = [];
+	// (a key held down repeats faster than anyone walks)
+	if (performance.now() - steppedAt < 120) return;
 	const nx = p.x + dx, ny = p.y + dy;
 	if (!walkable(t, nx, ny, p.st)) return;
 	if (dx && dy && (!walkable(t, p.x + dx, p.y, p.st) || !walkable(t, p.x, p.y + dy, p.st))) return;
+	steppedAt = performance.now();
 	lastAt = { x: p.x, y: p.y };
 	p.x = nx; p.y = ny;
 	climb(p);
@@ -950,6 +956,7 @@ function walkTo(goal: P) {
 	const below = pz > 0 ? t.levels[pz - 1] : null;
 	if (below && isAir(at(t, g.x, g.y)) && walkable(below, g.x, g.y, p.st)) {
 		S.route = byStairs(p, t, below, g);
+		pace = paceFor(S.route.length);
 		return;
 	}
 	if (!walkable(t, g.x, g.y, p.st)) {
@@ -962,6 +969,7 @@ function walkTo(goal: P) {
 		g = near[0];
 	}
 	S.route = path(t, p, g, p.st);
+	pace = paceFor(S.route.length);
 }
 
 /** The way to `goal` on another level: to the nearest stair that goes there, onto it, then on from its foot. */
@@ -984,7 +992,9 @@ function byStairs(p: Person, from: Town, to: Town, goal: P): (P & { z?: number }
 
 setInterval(() => {
 	const p = me();
-	if (!p || !S.town || !S.route.length) return;
+	// (looked at often, stepped when the last step is over: a tap is answered at once)
+	if (!p || !S.town || !S.route.length || performance.now() - steppedAt < pace - 8) return;
+	steppedAt = performance.now();
 	// The next step is on another level and you stand on the stair there: take it first.
 	const nz = S.route[0].z;
 	if (nz !== undefined && nz !== (p.z ?? 0) && stairGoes(at(lvl(p), p.x, p.y)) === Math.sign(nz - (p.z ?? 0))) {
@@ -1004,7 +1014,7 @@ setInterval(() => {
 	sendPos(p);
 	S.dirty = true;
 	drawChromeIfChanged();
-}, 80);
+}, 16);
 
 /** The nearest door you could work from here (standing in it, or within two steps inside), if any. */
 function doorBeside(): number | null {
@@ -1033,7 +1043,7 @@ function glide(id: string, x: number, y: number, dt: number) {
 	let d = shownAt.get(id);
 	// Far (a teleport: home at night, to a seat, a visit): there at once.
 	if (!d || Math.hypot(d.x - x, d.y - y) > 3) { d = { x, y }; shownAt.set(id, d); return d; }
-	const k = 1 - Math.exp(-dt / 30);
+	const k = 1 - Math.exp(-dt / 55);
 	d.x += (x - d.x) * k;
 	d.y += (y - d.y) * k;
 	if (Math.abs(d.x - x) < 0.01 && Math.abs(d.y - y) < 0.01) { d.x = x; d.y = y; } else animating = true;

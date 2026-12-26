@@ -13,8 +13,8 @@ import type { Look } from '../town/avatar.ts';
 import { canDraw } from './glyphs.ts';
 import { letterFigure } from '../town/faces.ts';
 import { BLOCK_NAMES } from '../town/blockface.ts';
-import { FORMS, FORM_NAME } from '../town/forms.ts';
-import type { Form, Way } from '../town/forms.ts';
+import { FORMS, FORM_NAME, HATS, HAT_NAME } from '../town/forms.ts';
+import type { Form, Hat, Way } from '../town/forms.ts';
 import { testShape } from '../town/silhouette.ts';
 import { HAIR, SHIRTS } from '../town/wear.ts';
 import { cleanLook } from './page.ts';
@@ -124,18 +124,21 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	})));
 	// (not a glyph: a surprise should be a figure that walks)
 	const anyForm = (): Form => FORMS[Math.floor(Math.random() * (FORMS.length - 1))];
+	const anyHat = (): Hat => HATS[Math.floor(Math.random() * HATS.length)];
 	const any = (n: number) => Math.floor(Math.random() * n);
 	rows.push(buttonBlock([
-		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), form: anyForm() })),
+		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), form: anyForm(), hat: anyHat() })),
 		btn('Plain face', () => setStyle({ ...PLAIN_STYLE }), { style: 'quiet' })
 	]));
 	if (cleanLook()) {
 		// The figure on the map: a picture of each; the glyphs, only once Glyph is the one picked.
 		const mine = look.form ?? FORMS[0];
 		rows.push(endPanel(), rubric('Figure'), as({ k: 'pictures', items: FORMS.map((form) => ({ w: 96, h: 96, scale: 0.6, label: FORM_NAME[form], cap: FORM_NAME[form], on: form === mine, act: () => set({ ...look, form }), draw: token({ ...look, form }) })) }, blockRow(1, () => {})));
+		const worn = look.hat ?? HATS[0];
+		rows.push(endPanel(), rubric('Hat'), as({ k: 'pictures', items: HATS.map((hat) => ({ w: 96, h: 96, scale: 0.6, label: HAT_NAME[hat], cap: HAT_NAME[hat], on: hat === worn, act: () => set({ ...look, hat }), draw: token({ ...look, hat }) })) }, blockRow(1, () => {})));
 		if (mine !== 'glyph') { rows.push(endPanel()); return rows; }
 	}
-	rows.push(endPanel(), rubric('Figure'), as({ k: 'pictures', items: FIGURES.map((glyph, figure) => ({ glyph, figure })).filter((t) => canDraw(t.glyph)).map(({ figure }) => ({ w: 96, h: 96, scale: 0.5, label: `Figure ${figure + 1}`, on: figure === look.figure, act: () => set({ ...look, figure }), draw: token({ ...look, figure }) })) }, tiles(FIGURES, look.figure, ink, (figure) => set({ ...look, figure }))), endPanel());
+	rows.push(endPanel(), rubric(cleanLook() ? 'Glyph' : 'Figure'), as({ k: 'pictures', items: FIGURES.map((glyph, figure) => ({ glyph, figure })).filter((t) => canDraw(t.glyph)).map(({ figure }) => ({ w: 96, h: 96, scale: 0.5, label: `Figure ${figure + 1}`, on: figure === look.figure, act: () => set({ ...look, figure }), draw: token({ ...look, figure }) })) }, tiles(FIGURES, look.figure, ink, (figure) => set({ ...look, figure }))), endPanel());
 	return rows;
 }
 

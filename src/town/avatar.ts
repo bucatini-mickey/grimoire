@@ -6,8 +6,8 @@
  */
 import { FACES, FIGURES } from './figures.ts';
 import { HAIR, SHIRTS } from './wear.ts';
-import { FORMS } from './forms.ts';
-import type { Form } from './forms.ts';
+import { FORMS, HATS } from './forms.ts';
+import type { Form, Hat } from './forms.ts';
 export { FACES, FIGURES };
 
 export interface Look {
@@ -21,6 +21,8 @@ export interface Look {
 	shirt?: number;
 	/** Their figure on the map (forms.ts); none is the first. */
 	form?: Form;
+	/** What they wear on their head there; none is nothing. */
+	hat?: Hat;
 }
 
 /** What a phone that cannot draw someone's figure or face draws instead. */
@@ -38,6 +40,7 @@ export const cleanLook = (raw: unknown): Look => {
 	if (hair) out.hair = hair;
 	if (shirt) out.shirt = shirt;
 	if (r.form !== FORMS[0] && FORMS.includes(r.form as Form)) out.form = r.form;
+	if (r.hat !== HATS[0] && HATS.includes(r.hat as Hat)) out.hat = r.hat;
 	return out;
 };
 

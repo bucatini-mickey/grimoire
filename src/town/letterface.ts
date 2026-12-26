@@ -4,7 +4,7 @@
  * the token who walks the map (the figure they chose, on a plate of their colour). It draws on a canvas with
  * the terminal's own glyphs, so it belongs with the town in letters around it.
  */
-import { drawForm, FORMS, frameOf, type Form, type Way } from './forms.ts';
+import { drawForm, drawHat, FORMS, frameOf, type Form, type Way } from './forms.ts';
 import { decodeStyle, NEUTRAL } from '../avatar/rig.ts';
 import type { Rig } from '../avatar/rig.ts';
 import { blockFace } from './blockface.ts';
@@ -205,13 +205,14 @@ export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s:
 		g.fillText(body, bx, by);
 		g.fillStyle = pose.talking ? '#ffd873' : mix(tone, LIGHT, how.head);
 		round(r); g.fill();
-		if (who.st) {
+		if (who.st && !who.look?.hat) {
 			// The Storyteller's head is the sun they have always been.
 			g.strokeStyle = mix(tone, LIGHT, how.head * 0.6); g.lineWidth = Math.max(1, s * 0.05); g.beginPath();
 			for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; g.moveTo(Math.cos(a) * r * 1.35, hy + Math.sin(a) * r * 1.35); g.lineTo(Math.cos(a) * r * 1.85, hy + Math.sin(a) * r * 1.85); }
 			g.stroke();
 		}
 	}
+	if (who.look?.hat) drawHat(g, 0, hy, r, who.look.hat, 'down', who.dead ? tone : mix(tone, LIGHT, 0.5));
 	if (pose.talking) {
 		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.25, s * 0.05);
 		for (const k of [1.9, 2.7]) for (const a of [0, Math.PI]) { g.beginPath(); g.arc(0, hy, r * k, a - 0.55, a + 0.55); g.stroke(); }
@@ -223,7 +224,7 @@ function drawOne(g: CanvasRenderingContext2D, x: number, y: number, s: number, w
 	const c = Math.round(s), X = Math.round(x - c / 2), Y = Math.round(y - c * 0.96), hue = who.dead ? '#8b9095' : who.st ? '#e8be60' : mix(who.colour, DARK, 0.04);
 	const flip = !!who.plated && !who.st && !who.dead, ground = flip ? mix(hue, DARK, 0.3) : mix(hue, DARK, 0.8);
 	if (!pose.still || flip) { g.save(); g.globalAlpha *= flip ? 1 : 0.8; g.fillStyle = ground; g.fillRect(X, Y, c, c); g.restore(); }
-	drawForm(g, X, Y, c, { form, frame: frameOf(pose.step ?? 0), way: pose.way ?? 'down', ink: flip ? '#140e0b' : hue, ground, hollow: who.dead, staff: who.st, mono: MONO });
+	drawForm(g, X, Y, c, { form, frame: frameOf(pose.step ?? 0), way: pose.way ?? 'down', ink: flip ? '#140e0b' : hue, ground, hollow: who.dead, staff: who.st, mono: MONO, hat: who.look?.hat, trim: who.dead ? hue : mix(who.st ? hue : who.colour, LIGHT, flip ? 0.6 : 0.5) });
 	if (pose.talking) {
 		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.25, c * 0.07);
 		for (const a of [0, Math.PI]) { g.beginPath(); g.arc(x, Y + c * 0.22, c * 0.56, a - 0.5, a + 0.5); g.stroke(); }
