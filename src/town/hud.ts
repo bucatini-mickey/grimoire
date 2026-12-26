@@ -51,6 +51,7 @@ const STYLES = `
 #town-ui .foot{margin-top:auto;background:var(--dock) var(--paper);background-size:192px;border-top:6px double var(--gold);padding:8px 10px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
 #town-ui .keys{display:flex;align-items:center;gap:8px}
 #town-ui .keys .key{flex:none;width:72px;min-height:58px;padding:5px 2px 9px;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+#town-ui .key.ready{box-shadow:inset 0 0 0 3px var(--gold)}
 #town-ui .four .key{width:64px}#town-ui .four{gap:6px}
 @media (max-width:379px){#town-ui .four{flex-wrap:wrap}#town-ui .four .key{flex:1}#town-ui .four .words{order:-1;flex-basis:100%}}
 #town-ui .words{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;font-size:14px;line-height:1.3;color:var(--dim)}
@@ -63,6 +64,8 @@ const STYLES = `
 #town-ui .story{margin:0;font-weight:700;font-size:16px;line-height:1.35;color:var(--gold);max-height:7em;overflow:auto}
 #town-ui .slip{position:absolute;left:12px;right:12px;margin:0 auto;max-width:25rem;border:0;clip-path:none;z-index:3;text-align:center;--ink:#241c17;color:#241c17;background:#ece5d4;box-shadow:inset 0 0 0 3px #ece5d4,inset 0 0 0 5px #a8883f,inset 0 0 0 8px #ece5d4,inset 0 0 0 9px #a8883f,0 6px 0 rgba(16,10,6,.45);padding:18px 22px 20px;font-weight:400;font-size:16px;line-height:1.4}
 #town-ui .slip b{display:block;font:700 28px/1.15 var(--title);margin-bottom:6px}
+#town-ui .slip.ontable{transform:translateY(-50%);padding:14px 12px 20px;font-size:14px;line-height:1.3}
+#town-ui .slip.ontable b{font-size:22px}#town-ui .slip.brief{font-size:0;padding:12px 8px 18px}#town-ui .slip.brief b{font-size:18px;margin:0}
 #town-ui .slip b::first-letter{color:#a8392c}
 #town-ui .faces{display:flex;gap:6px;pointer-events:none}
 #town-ui .faces.top,#town-ui .faces.bottom{overflow-x:auto;padding:calc(8px + env(safe-area-inset-top)) 8px 4px;scrollbar-width:none}
@@ -197,8 +200,8 @@ export function showHud(s: HudState): Insets {
 
 	const red = [...(s.story?.buttons ?? []), ...s.actions].some((b) => b.style === 'primary');
 	const v = s.voice, live = v.label === 'Mute';
-	// The voice is red only while nothing else is the next step; gold while you are heard.
-	const vb: Button = { ...v, style: live ? 'on' : v.label === 'Unmute' ? undefined : red ? undefined : v.style };
+	// The voice is never red (that is for the thing to do now): gold while you are heard, a gold edge while it waits for you.
+	const vb: Button = { ...v, style: live ? 'on' : v.label === 'Unmute' ? undefined : undefined };
 	const inline = wide && s.actions.length > 0;
 	part('foot', JSON.stringify([s.key?.label, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
 		const keys = el('div', 'keys');
@@ -211,7 +214,7 @@ export function showHud(s: HudState): Insets {
 		const go = s.actions.filter((b) => b.style === 'primary').length === 1 && !s.story?.buttons.some((b) => b.style === 'primary');
 		const row = s.actions.length ? el('div', inline ? 'acts' : 'acts over', ...s.actions.map((b, i) => button('act' + i, b, { go }))) : null;
 		if (inline && row) keys.append(row);
-		keys.append(button('voice', vb, { cls: 'key', icon: v.label === 'Unmute' ? 'mute' : live ? 'mic' : v.label === 'Talk' ? 'mic' : 'ear' }));
+		keys.append(button('voice', vb, { cls: 'key' + (v.style === 'primary' ? ' ready' : ''), icon: v.label === 'Unmute' ? 'mute' : live ? 'mic' : v.label === 'Talk' ? 'mic' : 'ear' }));
 		const story = s.story && el('p', 'story', s.story.text), storyActs = s.story?.buttons.length ? el('div', 'acts', ...s.story.buttons.map((b, i) => button('st' + i, b, { go: s.story!.buttons.filter((x) => x.style === 'primary').length === 1 }))) : null;
 		// With room for it, everything stands on one line and the town keeps the height.
 		if (wide) { if (story) words.prepend(story); if (storyActs) words.after(storyActs); return el('div', 'foot', keys); }
@@ -237,9 +240,15 @@ export function showHud(s: HudState): Insets {
 		}
 	}
 	const note = parts.get('note')?.e;
-	// (at the council it stands under the table, clear of the seats' faces)
-	if (note) { note.style.top = s.council ? 'auto' : insets.top + 14 + 'px'; note.style.bottom = s.council ? insets.bottom + 10 + 'px' : 'auto'; }
 	council(h, s);
+	// (at the council it lies on the table itself, clear of every seat round it)
+	if (note) {
+		const on = s.council && table;
+		note.classList.toggle('ontable', !!on);
+		note.classList.toggle('brief', !!on && (on.ry < 84 || on.rx < 90));
+		note.style.width = on ? Math.min(340, 2 * on.rx - 12) + 'px' : '';
+		note.style.top = (on ? on.y : insets.top + 14) + 'px';
+	}
 	if (moved) { moved = false; size(); }
 	return insets;
 }

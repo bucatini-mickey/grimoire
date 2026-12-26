@@ -19,7 +19,7 @@ import * as G from '../core/index.ts';
 import { FAVOURITES } from '../core/scripts/favourites.ts';
 import { groundOf } from './backdrop.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
-import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, portraitRows, hasPortrait, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, youMark, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
+import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, switchRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, portraitRows, hasPortrait, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, youMark, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
 import { CREDITS, HINTS_SOBER, HOW_TO_PLAY, INTERACTIONS, TIPS, findCharacters } from '../core/codex.ts';
 import { WATCH } from '../core/watch.ts';
 import { EXPERIMENTAL } from '../core/scripts/experimental.ts';
@@ -42,7 +42,7 @@ import * as H from '../net/history.ts';
 import { toKeep, toRestore, type Held, type NightKept, type SentPages } from '../net/nightheld.ts';
 import * as NB from '../net/notebook.ts';
 import { announce } from '../net/announce.ts';
-import { hostRoom, newRoomCode } from '../net/link.ts';
+import { hostRoom, newRoomCode, trouble } from '../net/link.ts';
 import type { HostLink, LinkStatus } from '../net/link.ts';
 import type { Announcement, ClockView, HostMsg, PlayerMsg, VoteView } from '../net/protocol.ts';
 import { startPlayer } from './player.ts';
@@ -957,6 +957,7 @@ function homeScreen(): Row[] {
 	// Shut: the cover alone. Open: the first page, the illuminated G at its head.
 	if (!ui.coverOpen) return [coverRow(() => { ui.coverOpen = true; ui.leaf = 'front'; render(); })];
 	const toLeaf = (l: typeof ui.leaf) => () => { ui.leaf = l; ui.confirm = ''; render(); };
+	if (cleanLook() && (ui.leaf === 'front' || ui.leaf === 'contents')) return frontPage(busy, toLeaf);
 	// The book's head (the illuminated G and its words); on the open book it has the left leaf to itself.
 	const headRow = () => illuminatedRow([
 		{ t: 'the book of the Storyteller' }, { t: 'for Blood on the Clocktower,' }, { t: 'wherein the game is kept,', tone: 'dim' }, { t: 'its nights and its dead.', tone: 'dim' }
@@ -982,6 +983,24 @@ function homeScreen(): Row[] {
 	rows.push(...resumeRows(busy));
 	return besideHead(contentsRows(rows, toLeaf));
 }
+
+/** The first page as real buttons: what is going on, then the ways in, each a single tap. */
+function frontPage(busy: boolean, toLeaf: (l: typeof ui.leaf) => () => void): Row[] {
+	const mine = lastRoom();
+	return [
+		navRow('Close the book', () => { ui.coverOpen = false; render(); }),
+		illuminatedRow([{ t: 'The Storyteller\u2019s book for Blood on the Clocktower.' }]),
+		...resumeRows(busy),
+		...(mine.room && mine.name && !busy ? [buttonBlock([btn(`Back to room ${mine.room} as ${mine.name}`, () => go('#join=' + mine.room), { style: 'primary', width: INNER })])] : []),
+		...choiceRows('Join a game', 'With the four letters the Storyteller gives you.', () => go('#join'), 1),
+		...choiceRows('Run a game', 'You are the Storyteller: round a table, or online.', toLeaf('st'), 0),
+		...choiceRows('Codex', 'How to play, and what every character does.', () => { ui.leaf = 'codex'; ui.codex.page = 'index'; render(); }, 1),
+		...choiceRows('Walk the village', 'Try the online town by yourself.', () => go('#village'), 0),
+		...buttonRows([btn('Credits', toLeaf('credits'), { style: 'quiet' }), btn('Painted pages', () => setLook(false), { style: 'quiet' })])
+	];
+}
+/** The room this phone was last a player in. */
+const lastRoom = () => { try { return { room: localStorage.getItem('grimoire.room') ?? '', name: localStorage.getItem('grimoire.name') ?? '' }; } catch { return { room: '', name: '' }; } };
 
 /** A game going, to pick up from the book's first page or its contents. */
 function resumeRows(busy: boolean): Row[] {
@@ -1059,10 +1078,12 @@ function codexRows(home: () => void): Row[] {
 		const TEAM: Record<string, string> = { townsfolk: 'Townsfolk', outsider: 'Outsider', minion: 'Minion', demon: 'Demon', traveller: 'Traveller', fabled: 'Fabled' };
 		const rows: Row[] = [navRow(sc.name, to('list'))];
 		const arch = miniature(c.id, groundOf(c.team), COLS);
+		// (as real controls the name is the page's own heading)
+		if (cleanLook()) rows.push(rubric(c.name));
 		if (arch) rows.push(arch);
 		// (a long name of two words is lettered on two lines, so each line can be set larger)
 		const lines = nameLines(c.name);
-		rows.push(namePlates(lines) ?? row(txt(center(lines.join(' '), INNER), 'gold', 'heading')));
+		rows.push(as({ k: 'none' }, namePlates(lines) ?? row(txt(center(lines.join(' '), INNER), 'gold', 'heading'))));
 		rows.push(row(txt(center(TEAM[c.team] ?? c.team, INNER), side === 'evil' ? 'evil' : 'good')), blank());
 		const prev = sc.chars[at - 1], next = sc.chars[at + 1];
 		const back = btn(prev ? '< ' + prev.name : '< Back', prev ? to('char', { char: prev.id }) : to('list'), { style: 'quiet' });
@@ -1150,16 +1171,17 @@ function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 		if (sure) rows.push(buttonBlock([btn('End the game going and start?', choose, { style: 'danger', width: INNER })]), ...prose('Your current game will end. Tap again.', 'dim'), blank());
 		else rows.push(...choiceRows(title, sub, choose, ['grimoire', 'table', 'host'].indexOf(key)), choiceGap());
 	};
-	mode('grimoire', 'I. Grimoire', 'You run the game from this one phone, the grimoire. Everyone else plays in person, and comes to you for what they learn at night.', () => go('#grimoire'));
-	mode('table', 'II. Party', 'In person, with every player’s phone linked. They can walk about, talk and mingle in public events; what they need to know, and the call to regroup, arrives on their phone.', hostTable);
-	mode('host', 'III. Village', 'Fully online. Everyone plays virtually: walk a little town on your phone, talk by voice, and gather in the castle hall.', hostNew);
+	const brief = (short: string, long: string) => (cleanLook() ? short : long);
+	mode('grimoire', 'I. Grimoire', brief('Round one table, all on this phone.', 'You run the game from this one phone, the grimoire. Everyone else plays in person, and comes to you for what they learn at night.'), () => go('#grimoire'));
+	mode('table', 'II. Party', brief('In person, with every player\u2019s phone linked.', 'In person, with every player’s phone linked. They can walk about, talk and mingle in public events; what they need to know, and the call to regroup, arrives on their phone.'), hostTable);
+	mode('host', 'III. Village', brief('Online: walk a little town and talk by voice.', 'Fully online. Everyone plays virtually: walk a little town on your phone, talk by voice, and gather in the castle hall.'), hostNew);
 	return rows;
 }
 
 /** The players' leaf: join a game (or rejoin the last one), or walk the village alone. */
 function playersLeaf(back: () => void): Row[] {
 	const rows: Row[] = [navRow('Play', back), mainRubric('For the players'), headingGap()];
-	const mine = (() => { try { return { room: localStorage.getItem('grimoire.room') ?? '', name: localStorage.getItem('grimoire.name') ?? '' }; } catch { return { room: '', name: '' }; } })();
+	const mine = lastRoom();
 	if (mine.room && mine.name) rows.push(buttonBlock([btn('Rejoin room ' + mine.room, () => go('#join=' + mine.room), { style: 'primary', width: INNER })]), ...prose('as ' + mine.name, 'dim'), blank());
 	rows.push(...choiceRows('Join a game', 'Type the four letters the Storyteller gives you.', () => go('#join'), 0, { style: mine.room ? undefined : 'primary' }), choiceGap());
 	rows.push(...choiceRows('Walk the village alone', 'No game: walk any town, as the Storyteller or as a player, to learn the way round.', () => go('#village'), 1));
@@ -1168,7 +1190,7 @@ function playersLeaf(back: () => void): Row[] {
 
 /** The room's code, big and plain to read aloud. */
 function roomCodeRow(room: string): Row {
-	return boxRow([room.split('').join(' ')], 'gold', 20);
+	return as({ k: 'code', text: room }, boxRow([room.split('').join(' ')], 'gold', 20));
 }
 
 /** Someone playing without a phone, added by the Storyteller. */
@@ -1215,8 +1237,8 @@ function hostLobbyPage(): Row[] {
 	const net = saved.net!;
 	const list = lobby();
 	const online = new Set([...phones.entries()].filter(([peer]) => link?.peers.get(peer)?.open).map(([, c]) => c));
-	const status = linkStatus === 'open' ? 'Open: players can join' : linkStatus === 'connecting' ? 'Opening the room...' : 'Trouble: ' + (linkDetail || linkStatus);
-	const rows: Row[] = [...pageHead('Lobby'), rubric('Room code'), roomCodeRow(net.room), row(txt(center(status, INNER), linkStatus === 'open' ? 'good' : 'evil')),
+	const status = linkStatus === 'open' ? 'Open: players can join' : linkStatus === 'connecting' ? 'Opening the room...' : trouble(linkDetail);
+	const rows: Row[] = [...pageHead('Lobby'), rubric('Room code'), roomCodeRow(net.room), ...lineRows(status),
 		...prose('Players open this app, tap Join a game, and type the code and their name.', 'dim'),
 		buttonBlock([btn(ui.copied ? 'Link copied' : 'Invite link', copyInvite)]), endPanel(),
 		rubric('Voice'), ...prose(lobbyVoice.line(), 'dim'), buttonBlock(lobbyVoice.buttons()), endPanel(),
@@ -1773,7 +1795,8 @@ function draftCharacters(back: [string, () => void]): Row[] {
 	const count = (label: string, k: keyof typeof want) =>
 		[txt(`${label} `), txt(`${have[k]}/${want[k]}`, have[k] === want[k] ? 'good' : 'evil'), txt('  ')];
 	rows.push(...prose(`${n} players. Choose who is in play, or take a random set.`, 'dim'));
-	rows.push(row(...count('Town', 'townsfolk'), ...count('Out', 'outsider'), ...count('Min', 'minion'), ...count('Dem', 'demon')));
+	if (cleanLook()) rows.push(...prose(([['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider'], ['Minions', 'minion'], ['Demon', 'demon']] as const).map(([label, k]) => `${label} ${have[k]}/${want[k]}`).join(' \u00b7 '), (['townsfolk', 'outsider', 'minion', 'demon'] as const).every((k) => have[k] === want[k]) ? 'good' : 'evil'));
+	else rows.push(row(...count('Town', 'townsfolk'), ...count('Out', 'outsider'), ...count('Min', 'minion'), ...count('Dem', 'demon')));
 	// A script short of Minions for this table (High Stakes Betting has none) is dealt with good players in
 	// their places: its own rules for those seats are the Storyteller's to apply.
 	const minions = G.charactersOfTeam(sc, 'minion').length, short = G.baseComposition(n).minion - minions;
@@ -1785,7 +1808,7 @@ function draftCharacters(back: [string, () => void]): Row[] {
 		const of = G.charactersOfTeam(sc, team);
 		if (!of.length) continue;
 		rows.push(row(txt(label, 'dim')));
-		rows.push(...tickGrid(of.map((c) => ({ label: c.name, on: d.selected.includes(c.id), act: () => tapDraftCharacter(c.id) }))));
+		rows.push(...tickGrid(of.map((c) => ({ label: c.name, pic: c.id, on: d.selected.includes(c.id), act: () => tapDraftCharacter(c.id) }))));
 	}
 	rows.push(...buttonRows([btn('Random set', randomDraft), btn('Clear', () => { flow().draft = emptyDraft(); save(); render(); }, { style: 'quiet' }), btn('What they do', () => { ui.reading = true; render(); }, { style: 'quiet' })]));
 
@@ -1827,7 +1850,7 @@ function draftSeats(): Row[] {
 	const d = flow().draft!;
 	const sc = script();
 	const n = state.seats.length;
-	const rows: Row[] = [navRow('The characters', () => { ui.setup = 'characters'; clearPicks(); render(); })];
+	const rows: Row[] = [navRow('The characters', () => { ui.setup = 'characters'; clearPicks(); render(); }), ...(cleanLook() ? [rubric('The seats')] : [])];
 	rows.push(...table((id) => {
 		const c = d.placed[id];
 		const flags: Seg[] = [];
@@ -1836,7 +1859,7 @@ function draftSeats(): Row[] {
 		if (d.redHerring === id) flags.push(txt('R', 'gold'));
 		const shown = c === 'drunk' ? d.drunkBelieves ?? 'drunk' : c === 'marionette' ? d.marionetteBelieves ?? 'marionette' : c;
 		return { flags, role: c ? charName(shown) : '?', roleTone: c === 'drunk' ? 'drunk' : c === 'marionette' ? 'evil' : toneFor(c), style: ui.picks.includes(id) ? 'on' : undefined };
-	}, [], 'The seats'));
+	}, [], cleanLook() ? '' : 'The seats'));
 	rows.push(...prose(ui.picks.length ? `${name(ui.picks[0])}: tap another seat to swap the two, or a character below.` : 'Shuffle the characters onto the seats, or place them by hand: tap a seat, then a character. Tap two seats to swap.', 'dim'));
 	rows.push(...buttonRows([btn('Shuffle onto seats', shuffleDraft, { disabled: d.selected.length !== n, style: d.placed.some((c) => !c) ? 'primary' : undefined })]));
 	const unplaced = d.selected.filter((c) => !d.placed.includes(c));
@@ -2311,7 +2334,7 @@ function soundEntry(): Row {
 }
 
 /** How the game's pages look, chosen before it begins as well as during. */
-const lookEntry = (): Row => entryRow('\u00a7', cleanLook() ? 'Look: clean buttons' : 'Look: the painted book', cleanLook() ? 'Once the game begins; tap for painted' : 'All through; tap for clean buttons', () => setLook(!cleanLook()));
+const lookEntry = (): Row => switchRow(entryRow('\u00a7', cleanLook() ? 'Clean buttons' : 'Look: the painted book', cleanLook() ? 'Off: the painted pages' : 'Tap for clean buttons', () => setLook(!cleanLook())), cleanLook());
 
 function clocksEntry(): Row {
 	const st = saved.settings;
@@ -4448,8 +4471,8 @@ function phonesScreen(): Row[] {
 		return rows;
 	}
 	const room = link.room;
-	const status = linkStatus === 'open' ? 'Open' : linkStatus === 'connecting' ? 'Opening...' : `Trouble: ${linkDetail || linkStatus}`;
-	rows.push(roomCodeRow(room), row(txt(center(status), linkStatus === 'open' ? 'good' : 'evil')));
+	const status = linkStatus === 'open' ? 'Open' : linkStatus === 'connecting' ? 'Opening...' : trouble(linkDetail);
+	rows.push(roomCodeRow(room), ...lineRows(status));
 	rows.push(...prose('Players open this app, choose Join a game, and type the code. Or scan:', 'dim'), endPanel());
 	rows.push(row(txt(joinUrl(room).slice(0, INNER), 'gold')), ...prose(joinUrl(room).slice(INNER), 'gold'));
 	rows.push(rubric('The village'));
@@ -4623,6 +4646,8 @@ const root = document.getElementById('app')!;
 const cardRoot = document.createElement('div');
 
 /** Talking in the lobby: everyone in the room hears everyone, until the game begins. */
+/** How the room's line stands, and a way to try it again when it is down. */
+const lineRows = (said: string): Row[] => [...prose(said, linkStatus === 'open' ? 'good' : linkStatus === 'error' ? 'evil' : 'dim'), ...(linkStatus === 'error' ? [buttonBlock([btn('Try again', () => link?.retry())])] : [])];
 const lobbyVoice = new LobbyVoice(() => link?.peer ?? null, () => render());
 
 /** The wake id of the night step in hand, or null by day, at dawn and outside a game. */
@@ -4698,9 +4723,10 @@ function draw() {
 	if (vg && !villageShown) { villageShown = true; village!.open(); }
 	if (!vg && villageShown) { village?.close(); villageShown = false; }
 	if (ui.page === 'home') {
-		hidePage();
-		paint(root, paneled(homeScreen()));
+		const rows = homeScreen();
+		paint(root, paneled(rows));
 		paint(cardRoot, []);
+		if (!cleanLook() || !ui.coverOpen || !showPage(rows, { ...leafPage(ui.leaf + ui.codex.page + ui.codex.char + ui.codex.view), place: ui.leaf + ui.codex.page + ui.codex.char })) hidePage();
 		return;
 	}
 	// In the town the page layer is empty until the drawer is pulled out.
@@ -4732,8 +4758,19 @@ const toldPage = (items: Announcement[]): { rows: Row[]; dock: Row[] } => ({
 	dock: buttonRows([btn('Done', () => { ui.banner = null; render(); }, { style: 'primary' })])
 });
 
+/** A page of the book before a game: vellum, with its margins. */
+const leafPage = (seed: string) => ({
+	day: true, team: (id: string) => G.CATALOG.find((c) => c.id === id)?.team ?? codexEveryone().find((c) => c.id === id)?.team, clock: () => null,
+	shut: () => {}, leaf: { theme: themeOf(ui.scriptId), seed }
+});
+
 function drawControls(under: Row[], paged: boolean, voting: boolean) {
-	if (!cleanLook() || state.phase.kind === 'setup' || !under.length && !paged) return hidePage();
+	if (!cleanLook() || !under.length && !paged) return hidePage();
+	if (state.phase.kind === 'setup' && !paged) {
+		const seed = [ui.setup, ui.scriptView, ui.scriptDetail, ui.tab].join(' ');
+		showPage(under, { ...leafPage(seed), place: seed });
+		return;
+	}
 	const held = !!ui.showing && ui.showing.stage !== 'pick', told = !held && ui.banner;
 	const page = told ? toldPage(told) : voting && !held ? votePage() : null;
 	if (paged && !page) return hidePage();

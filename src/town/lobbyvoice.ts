@@ -69,7 +69,7 @@ export class LobbyVoice {
 	buttons(): Button[] {
 		const v = this.voice;
 		if (this.busy) return [btn('Starting...', () => {}, { disabled: true })];
-		if (!v) return [btn('Talk', () => void this.start('mic'), { style: 'primary' }), btn('Listen', () => void this.start('listen'))];
+		if (!v) return [btn('Talk', () => void this.start('mic')), btn('Listen', () => void this.start('listen'))];
 		return [
 			...(v.mode === 'mic' ? [btn(v.muted ? 'Unmute' : 'Mute', () => { v.setMuted(!v.muted); this.redraw(); }, { style: v.muted ? 'on' : 'primary' })] : []),
 			btn('Voice off', () => this.stop(), { style: 'quiet' })

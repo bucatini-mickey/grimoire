@@ -6,12 +6,14 @@
  *
  * It lies over the painted page, which goes on being drawn beneath it.
  */
-import { as, isButton, portraitOf } from './ascii.ts';
+import { as, beasts, isButton, portraitOf } from './ascii.ts';
 import type { Button, CircleSeat, Plain, Row, Text, Tone } from './ascii.ts';
 import { groundOf } from './backdrop.ts';
 import type { Ground } from './backdrop.ts';
 import { ICONS, controlFaces, controlStyles } from './controls.ts';
 import type { IconName } from './controls.ts';
+import { STONE } from './emblem.ts';
+import { initial, vine, VINE } from './leaf.ts';
 import { seatAngle } from './pov.ts';
 import { breakable } from './sheet.ts';
 
@@ -30,6 +32,8 @@ export interface PageOptions {
 	owner?: 'book' | 'village';
 	/** A sheet over what is behind it (the town), not a page of its own. */
 	sheet?: boolean;
+	/** A leaf of the book itself (before a game): the vine down its margins, and the beasts of this look at its foot. */
+	leaf?: { theme: string; seed: string };
 }
 
 const LOOK_KEY = 'grimoire.controls';
@@ -47,6 +51,42 @@ const STYLES = `
 #clean .top{flex:none;display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:4px solid var(--rule)}
 #clean .top .title{flex:1;font-size:32px;overflow-wrap:normal}
 #clean .top button{padding:0 11px 4px;font-size:15px;min-height:48px}
+#clean.leaf{--vine:14px}
+#clean.leaf .body{padding-left:calc(16px + var(--vine));padding-right:calc(16px + var(--vine))}
+#clean.leaf::before,#clean.leaf::after{content:"";position:absolute;top:0;bottom:0;width:var(--vine);z-index:1;pointer-events:none;image-rendering:pixelated;background:var(--vineL) 0 0/14px 96px repeat-y;box-shadow:3px 0 0 #a8883f}
+#clean.leaf::before{left:2px}#clean.leaf::after{right:2px;background-image:var(--vineR);box-shadow:-3px 0 0 #a8883f}
+#clean.leaf .top,#clean.leaf .dock{padding-left:calc(16px + var(--vine));padding-right:calc(16px + var(--vine))}
+#clean.leaf .in{min-height:100%}
+#clean .beasts{margin-top:auto;padding-top:26px;display:flex;justify-content:space-evenly;align-items:flex-end;border-bottom:4px solid #5a6e3c;pointer-events:none}
+#clean .beasts canvas{image-rendering:pixelated;display:block}
+#clean .bookhead{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+#clean .bookhead svg{width:104px;height:auto;flex:none}
+#clean .bookhead b{font:700 52px/1 var(--title);color:#7d5a1a;padding-bottom:6px}
+#clean .bookhead span{flex:1 1 100%;color:var(--dim)}
+#clean button.door{display:flex;align-items:center;gap:14px;text-align:left;width:100%;padding:10px 14px 15px 10px;min-height:88px}
+#clean button.door svg.initial{flex:none;width:auto;height:62px}
+#clean button.door span{flex:1;min-width:0;font:700 25px/1.1 var(--title)}
+#clean button.door small{display:block;font:400 15px/1.35 var(--sans);margin-top:5px}
+#clean .doors{display:grid;gap:12px}
+#clean .code{align-self:center;font:800 44px/1 var(--sans);letter-spacing:.22em;padding:14px 8px 14px 24px;color:var(--bright);background:var(--field);box-shadow:inset 0 0 0 4px var(--gold);clip-path:var(--notch);user-select:all}
+#clean .portrait{align-self:center;padding:7px;background:#a8883f;clip-path:polygon(0 26%,8% 13%,22% 4%,50% 0,78% 4%,92% 13%,100% 26%,100% 100%,0 100%)}
+#clean .portrait .pic{width:192px;height:192px;clip-path:polygon(0 24%,8% 11%,22% 3%,50% 0,78% 3%,92% 11%,100% 24%,100% 100%,0 100%)}
+#clean .badge-row{display:flex;align-items:center;gap:14px}
+#clean .badge-row b{font:700 28px/1.1 var(--title);color:var(--bright)}
+#clean canvas.stone{flex:none;width:60px;height:60px;image-rendering:pixelated;clip-path:var(--notch2)}
+#clean button.entry canvas.stone{width:44px;height:44px;margin:-2px 0}
+#clean i.switch{flex:none;width:52px;height:28px;background:var(--field);box-shadow:inset 0 0 0 3px var(--dim);position:relative;clip-path:var(--notch2)}
+#clean i.switch::after{content:"";position:absolute;top:6px;left:6px;width:18px;height:16px;background:var(--dim);transition:transform .12s}
+#clean [aria-checked="true"] i.switch{background:var(--gold);box-shadow:inset 0 0 0 3px #6b4a10}
+#clean [aria-checked="true"] i.switch::after{transform:translateX(22px);background:#1b1512}
+@media (prefers-reduced-motion:reduce){#clean i.switch::after{transition:none}}
+#clean .chips{display:flex;flex-wrap:wrap;gap:6px}
+#clean .chips button{width:44px;min-height:44px;padding:0;box-shadow:none}
+#clean .chips button[aria-pressed="true"]{box-shadow:inset 0 0 0 4px #fff7e5,inset 0 0 0 7px #1b1512}
+#clean .seg{display:flex;flex-wrap:wrap;gap:4px}#clean .seg button{flex:1 1 auto}
+#clean .beside{display:flex;gap:10px}#clean .beside>button{flex:1 1 0;min-width:0}
+#clean button.tick .pic{width:36px;height:36px;margin:0 0 0 -4px}#clean button.tick:has(.pic){gap:8px;padding-left:10px;padding-right:4px;font-size:14px}
+@media (min-width:700px){#clean.leaf{--vine:21px}#clean.leaf::before,#clean.leaf::after{background-size:21px 144px}#clean.leaf .in{max-width:46rem}#clean .doors{grid-template-columns:1fr 1fr}#clean.leaf .top>*{position:relative}}
 #clean .body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 24px}
 #clean .in{max-width:40rem;margin:0 auto;display:flex;flex-direction:column;gap:12px}
 #clean section{display:flex;flex-direction:column;gap:12px;border-top:3px solid var(--rule);padding-top:12px}
@@ -183,6 +223,8 @@ let opts: PageOptions;
 let pressing = false;
 let waiting: (() => void) | null = null;
 let written: (() => void) | null = null;
+/** The field just entered: if it comes back empty it is for another of the same (players' names), and is written in next. */
+let entered = '';
 
 /** Put away what was written in a field, then whatever page came meanwhile. */
 function settle() {
@@ -190,7 +232,13 @@ function settle() {
 	const n = waiting; waiting = null; n?.();
 }
 /** Do what a button does, on the page as it stands. */
-const press = (act: () => void) => () => { pressing = false; settle(); act(); };
+const press = (act: () => void) => () => {
+	pressing = false;
+	// (not every browser takes the field's focus when a button is tapped: what it does must not wait for that)
+	if (typing()) (document.activeElement as HTMLElement).blur();
+	settle();
+	act();
+};
 
 function make(b: Button, o: { cls?: string; go?: boolean } = {}): HTMLButtonElement {
 	const e = document.createElement('button');
@@ -222,7 +270,7 @@ function field(p: Extract<Plain, { k: 'field' }>): HTMLElement {
 	i.autocomplete = 'off'; i.enterKeyHint = 'done';
 	i.oninput = () => p.live?.(i.value);
 	i.onchange = () => { written = () => p.set(i.value); };
-	i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); };
+	i.onkeydown = (e) => { if (e.key === 'Enter') { entered = p.id; i.blur(); } };
 	i.onblur = () => { setTimeout(() => { if (!pressing) settle(); }, 0); };
 	return el('label', '', p.label, i);
 }
@@ -285,6 +333,18 @@ function seat(s: CircleSeat): HTMLButtonElement {
 	return e;
 }
 
+/** Pixels, each `scale` of the screen's. */
+function pixels(px: (string | null)[][], scale: number, cls = ''): HTMLCanvasElement {
+	const c = document.createElement('canvas'), g = c.getContext('2d')!;
+	c.width = px[0].length; c.height = px.length; c.className = cls;
+	if (scale) { c.style.width = c.width * scale + 'px'; c.style.height = c.height * scale + 'px'; }
+	c.setAttribute('aria-hidden', 'true');
+	px.forEach((r, y) => r.forEach((ink, x) => { if (ink) { g.fillStyle = ink; g.fillRect(x, y, 1, 1); } }));
+	return c;
+}
+const stone = (art: string[]) => pixels(art.map((r) => [...r].map((ch) => `rgb(${STONE[ch].join()})`)), 0, 'stone');
+const drawn = (svg: string) => { const t = document.createElement('template'); t.innerHTML = svg; return t.content.firstChild; };
+
 function picture(w: number, h: number, scale: number, draw: (g: CanvasRenderingContext2D) => void) {
 	const c = document.createElement('canvas');
 	c.width = w; c.height = h; c.style.width = w * scale + 'px'; c.style.height = h * scale + 'px';
@@ -314,7 +374,19 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		return el('div', 'line', isButton(head) ? '' : each(head), el('div', 'stepper', ...(isButton(head) ? [head, ...rest] : rest).map(each)));
 	}
 	switch (p.k) {
-		case 'none': case 'tabs': case 'nav': return null;
+		case 'none': case 'nav': return null;
+		// (a page's own tabs; those of the game itself are its bar)
+		case 'tabs': return el('div', 'seg', ...p.tabs.map((t) => make({ label: t.label, act: t.act, style: t.on ? 'on' : 'quiet' })));
+		case 'book': return el('div', 'bookhead', drawn(initial('G', 'blue')), el('b', '', 'rimoire'), el('span', '', p.lines.join(' ')));
+		case 'door': {
+			const b = make({ label: '', act: p.act, style: p.style === 'on' ? 'on' : undefined, aria: `${p.label}. ${p.sub}` }, { cls: 'door' });
+			b.append(...[drawn(initial(p.label[0], p.colour)), el('span', '', p.label, p.sub ? el('small', '', p.sub) : null), icon('next')].filter((x): x is HTMLElement => !!x));
+			return b;
+		}
+		case 'code': { const c = el('div', 'code', p.text); c.setAttribute('aria-label', 'Room code ' + [...p.text].join(' ')); return c; }
+		case 'portrait': return el('div', 'portrait', face(p.id, '', p.ground));
+		case 'badge': return el('div', 'badge-row', stone(p.art), el('b', '', p.name));
+		case 'chips': return el('div', 'chips', ...p.items.map((t) => { const b = make({ label: '', act: t.act, style: t.on ? 'on' : undefined, aria: t.hex }); b.style.background = t.hex; return b; }));
 		case 'para': return p.text.trim() ? para(p.text, p.tone) : null;
 		case 'buttons':
 			if (p.answers) return el('div', 'btns', ...p.buttons.map((b) => { const e = make(b, { cls: 'answerhand' + (b.style === 'on' ? ' gold' : '') }); e.removeAttribute('aria-pressed'); return e; }));
@@ -325,13 +397,15 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'hands': return circled ? null : el('div', 'hands', ...p.hands.map((h) => el('span', h.mark, (h.mark === 'up' ? '\u2191 ' : '') + h.name)));
 		case 'ticks': return el('div', 'btns', ...p.items.map((t) => {
 			const b = make({ label: '', act: t.act, style: t.on ? 'on' : undefined }, { cls: 'tick' });
-			b.append(el('i'), el('span', '', t.label));
+			b.append(t.pic && portraitOf(t.pic) ? face(t.pic, t.label, groundOf(opts.team(t.pic))) : el('i'), el('span', '', t.label));
 			b.setAttribute('aria-pressed', String(t.on));
 			return b;
 		}));
 		case 'entry': {
 			const b = make({ label: '', act: p.act, style: p.style }, { cls: 'entry' });
-			b.append(el('span', '', p.label, p.sub ? el('small', '', p.sub) : null), icon('next'));
+			if (p.art) b.append(stone(p.art));
+			b.append(el('span', '', p.label, p.sub ? el('small', '', p.sub) : null), p.on === undefined ? icon('next') : el('i', 'switch'));
+			if (p.on !== undefined) { b.removeAttribute('aria-pressed'); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(p.on)); }
 			return b;
 		}
 		case 'answer': {
@@ -377,6 +451,11 @@ function lay(into: HTMLElement, rows: Row[], circled: boolean) {
 		box.append(e);
 	}
 	for (const s of into.querySelectorAll('section')) if (s.childElementCount === 0) s.remove();
+	for (const d of [...into.querySelectorAll('.door')]) {
+		if (d.parentElement?.classList.contains('doors')) continue;
+		const run = [d]; while (run[run.length - 1].nextElementSibling?.classList.contains('door')) run.push(run[run.length - 1].nextElementSibling!);
+		if (run.length > 1) { const box = el('div', 'doors'); d.before(box); box.append(...run); }
+	}
 }
 
 /** The clocks, moved on without redrawing the page. */
@@ -485,13 +564,15 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const held = document.activeElement instanceof HTMLButtonElement && h.contains(document.activeElement) ? document.activeElement : null;
 	const mark = held && (held.getAttribute('aria-label') ?? held.textContent);
 	const find = <K extends Plain['k']>(k: K) => rows.find((r) => r.plain?.k === k)?.plain as Extract<Plain, { k: K }> | undefined;
-	const tabs = find('tabs'), nav = find('nav'), ring = find('circle'), list = tabs ? find('list') : undefined;
+	const nav = find('nav'), tabs = nav ? undefined : find('tabs'), ring = find('circle'), list = tabs ? find('list') : undefined;
 	const title = nav || opts.sheet ? rows.find((r) => r.title !== undefined)?.title : undefined;
 	const sign = (list ? list.text + tabs!.tabs.find((t) => t.on)?.label : title ?? '') + opts.place;
 	const back = nav ? { label: nav.label, act: nav.act } : undefined;
 	h.hidden = false;
 	h.toggleAttribute('data-day', opts.day);
 	h.classList.toggle('sheet', !!opts.sheet);
+	h.classList.toggle('leaf', !!opts.leaf);
+	if (opts.leaf && !h.style.getPropertyValue('--vineL')) { h.style.setProperty('--vineL', vine(0)); h.style.setProperty('--vineR', vine(1)); }
 	document.getElementById('app')?.setAttribute('inert', '');
 	h.textContent = '';
 	if (opts.sheet) { sheet(h, rows, title ?? '', overAt, sign); return; }
@@ -505,8 +586,8 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const body = el('div', 'body'), inner = el('div', 'in');
 	body.append(inner);
 	h.append(body);
-	const foot = rows.find((r) => r.foot)?.foot;
-	let left = rows.filter((r) => !r.over && !r.foot && r.plain?.k !== 'tabs' && r.plain?.k !== 'nav' && r.plain?.k !== 'circle' && !(list && r.plain === list));
+	const feet = rows.filter((r) => r.foot).map((r) => r.foot!), foot = { back: feet.find((f) => f.back)?.back, on: feet.find((f) => f.on)?.on };
+	let left = rows.filter((r) => !r.over && !r.foot && !(tabs && r.plain === tabs) && r.plain?.k !== 'nav' && r.plain?.k !== 'circle' && !(list && r.plain === list));
 	if (title !== undefined) { const i = left.findIndex((r) => r.title === title); left = [...left.slice(0, i), ...left.slice(i + 1)]; }
 	const rest = ring ? el('div', 'rest in') : inner;
 	if (ring && rest !== inner) inner.append(rest);
@@ -514,7 +595,10 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const fixed = el('section', 'dock');
 	lay(fixed, dock, !!ring);
 	// (the foot's way back is at the head of the page already; a way on is held in reach)
-	if (foot?.on) fixed.append(make(foot.on));
+	// (but the one before, where a page has one, stands beside the next)
+	const before = foot.back && /^</.test(foot.back.label) && !/back$/i.test(foot.back.label) ? foot.back : null;
+	if (before) fixed.append(el('div', 'beside', make(before), foot.on && make(foot.on)));
+	else if (foot.on) fixed.append(make(foot.on));
 	if (ring) {
 		// (what is done to the circle itself comes after what is done next)
 		const tools = rest.firstElementChild;
@@ -546,10 +630,18 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 		h.append(scrim, panel);
 		panel.scrollTop = overAt;
 	}
+	// The beasts stand at the foot of a leaf with room for them.
+	if (opts.leaf && !ring && inner.offsetHeight <= body.clientHeight) {
+		const last = inner.lastElementChild, free = body.getBoundingClientRect().bottom - (last?.getBoundingClientRect().bottom ?? 0);
+		if (free > 150) inner.append(el('div', 'beasts', ...beasts(opts.leaf.theme, opts.leaf.seed).map((m) => pixels(m.px, innerWidth >= 700 ? 4 : 3))));
+	}
 	// (the same page drawn again stays where it was read to)
 	body.scrollTop = sign === shown ? at : 0;
 	shown = sign;
-	if (mark) [...h.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === mark)?.focus({ preventScroll: true });
+	const next = entered && [...h.querySelectorAll<HTMLInputElement>('input')].find((x) => x.dataset.field === entered && !x.value);
+	entered = '';
+	if (next) next.focus({ preventScroll: true });
+	else if (mark) [...h.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === mark)?.focus({ preventScroll: true });
 }
 
 /** Words that stand for a whole paragraph, on the first of the rows it is broken over. */

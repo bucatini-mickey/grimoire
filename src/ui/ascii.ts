@@ -81,8 +81,19 @@ export type Plain =
 	| { k: 'list'; text: string; tone?: Tone; buttons: Button[]; /** A picture before it, drawn 96 pixels square. */ draw?: (g: CanvasRenderingContext2D) => void }
 	| { k: 'tabs'; tabs: Tab[] }
 	| { k: 'nav'; label: string; act: () => void; right?: Button }
-	| { k: 'entry'; label: string; sub: string; act: () => void; style?: Button['style'] }
-	| { k: 'ticks'; items: { label: string; on: boolean; tone?: Tone; act: () => void }[] }
+	| { k: 'entry'; label: string; sub: string; act: () => void; style?: Button['style']; /** A switch, and which way it stands: no page behind it. */ on?: boolean; /** Its badge, a letter to a tone of the stone (emblem.ts). */ art?: string[] }
+	| { k: 'ticks'; items: { label: string; on: boolean; tone?: Tone; /** Whose portrait goes with it. */ pic?: string; act: () => void }[] }
+	/** The book's own name at the head of a leaf, and the words under it. */
+	| { k: 'book'; lines: string[] }
+	/** A way into a part of the book: a painted initial, its name, a line on what it holds. */
+	| { k: 'door'; label: string; sub: string; act: () => void; colour: 'red' | 'blue'; style?: Button['style'] }
+	/** A room's code, large enough to be read across a table. */
+	| { k: 'code'; text: string }
+	/** A character's portrait, large, or a script's badge, with its name. */
+	| { k: 'portrait'; id: string; ground: Ground }
+	| { k: 'badge'; art: string[]; name: string }
+	/** Colours to choose between. */
+	| { k: 'chips'; items: { hex: string; on: boolean; act: () => void }[] }
 	| { k: 'field'; id: string; label: string; value: string; set: (v: string) => void; max: number; placeholder: string; live?: (v: string) => void }
 	| { k: 'answer'; lean: string; tone: Tone; truthful: boolean; text: string; why: string; on: boolean; act: () => void }
 	| { k: 'steps'; steps: ('done' | 'now' | 'later')[] }
@@ -958,7 +969,7 @@ export function miniature(role: string | undefined, ground: Ground, width: numbe
 	if (!pic) return null;
 	const S = (term?.rows ?? 0) >= 60 ? 2 : 1;
 	const aw = 16 * S + 8, ARCH = 10 * S, H = 2 + ARCH / 2 + 16 * S + 2;
-	return blockRow(Math.ceil(H / 2), (c) => {
+	return as({ k: 'portrait', id: role!, ground }, blockRow(Math.ceil(H / 2), (c) => {
 		const ax = c.x + Math.floor((Math.min(c.w, width) - aw) / 2), half = aw / 2;
 		const GOLD = [204, 160, 66];
 		const rise = (i: number) => { const x = Math.min(i + 0.5, aw - i - 0.5); return Math.sqrt(Math.max(0, aw * aw - (aw - x) ** 2)) / (0.866 * aw) * ARCH; };
@@ -980,7 +991,7 @@ export function miniature(role: string | undefined, ground: Ground, width: numbe
 			for (let dy = 0; dy < S; dy++) for (let dx = 0; dx < S; dx++) if (inside(left + i * S + dx, top + j * S + dy)) px[top + j * S + dy][left + i * S + dx] = artInk(hex);
 		}));
 		stampPixels(c.g, ax, c.y, px);
-	});
+	}));
 }
 
 /**
@@ -1019,7 +1030,7 @@ export function chapterRow(title: string, subtitle: string, act: () => void): Ro
 	const t = texturaPixels(title, 0);
 	const lines = wrap(subtitle, INNER - 4);
 	const h = 1 + 6 + 1 + lines.length;
-	return blockRow(h, (c) => {
+	return as({ k: 'door', label: title, sub: subtitle, act, colour: 'red' }, blockRow(h, (c) => {
 		const mid = (s: string) => c.x + Math.floor((c.w - [...s].length) / 2);
 		// A small ornament in red.
 		const head = '~ ♦ ~';
@@ -1036,7 +1047,7 @@ export function chapterRow(title: string, subtitle: string, act: () => void): Ro
 		// The subtitle.
 		lines.forEach((l, k) => c.g.text(mid(l), c.y + 8 + k, l, c.ink('dim')));
 		c.hit({ x: c.x, y: c.y, w: c.w, h }, act);
-	});
+	}));
 }
 
 /**
@@ -1245,7 +1256,7 @@ export function portraitRows(items: { role: string; name: string; ground: Ground
 	for (let k = 0; k < items.length; k += GALLERY_ACROSS) {
 		const of = items.slice(k, k + GALLERY_ACROSS);
 		// (8 rows of portrait, up to 2 of name, 1 between)
-		rows.push(blockRow(11, (c) => {
+		rows.push(as(k ? { k: 'none' } : { k: 'buttons', names: true, buttons: items.map((it) => btn(it.name, it.act, { pic: it.role })) }, blockRow(11, (c) => {
 			// Three of sixteen and two gaps: a column out over the rule at each side where the writing is narrower.
 			const W = 16, gap = 1, x0 = c.x + Math.floor((c.w - (GALLERY_ACROSS * W + (GALLERY_ACROSS - 1) * gap)) / 2);
 			of.forEach((it, n) => {
@@ -1266,7 +1277,7 @@ export function portraitRows(items: { role: string; name: string; ground: Ground
 				});
 				c.hit({ x, y: c.y, w: W, h: 10 }, it.act);
 			});
-		}));
+		})));
 	}
 	return rows;
 }
@@ -1474,6 +1485,9 @@ export function titleForm(title: string, width = COLS, short = false): Block | u
  * on what it does under the name, its numeral ("II.") and a pointer at the foot, and the whole of it tapped.
  */
 export function choiceRows(title: string, sub: string, act: () => void, n = 0, extra: Partial<Button> = {}): Row[] {
+	return choiceRowsPainted(title, sub, act, n, extra).map((r, i) => as(i ? { k: 'none' } : { k: 'door', label: title.replace(/^[IVX]+\.\s+/, ''), sub, act, colour: n % 2 ? 'blue' : 'red', style: extra.style }, r));
+}
+function choiceRowsPainted(title: string, sub: string, act: () => void, n: number, extra: Partial<Button>): Row[] {
 	const [, numeral, name] = /^(?:([IVX]+)\.\s+)?(.*)$/.exec(title)!;
 	const button = buttonBlock([btn(title, act, { width: INNER, ...extra })]).block!;
 	const under = wrap(sub, INNER);
@@ -1521,7 +1535,7 @@ function flourish(c: Ctx, y: number) {
 export const choiceGap = (): Row => ({ ...blank(), spare: { h: 3, draw: (c) => flourish(c, c.y + 1) } });
 
 /** Between a heading and the first choice under it: a line more, where the page has room. */
-export const headingGap = (): Row => ({ ...blockRow(0, () => {}), spare: { h: 1, draw: () => {} } });
+export const headingGap = (): Row => ({ ...blockRow(0, () => {}), plain: { k: 'none' }, spare: { h: 1, draw: () => {} } });
 
 /** The head of the home page: the logo, and the book's name lettered under it. Small screens get the logo at half size. */
 export function titleRow(word = 'Grimoire'): Row {
@@ -1941,7 +1955,7 @@ function drawSpread(g: Grid, key: unknown, L: Layer, rows: Row[], pages: { from:
  * A list to tick, set close: a line an item, in columns, a mark before each (■ on, ○ off), the
  * whole line tapped to tick it. For long lists of choices where a button each would take pages.
  */
-export function tickGrid(items: { label: string; on: boolean; tone?: Tone; act: () => void }[], cols = 0, width = COLS): Row[] {
+export function tickGrid(items: { label: string; on: boolean; tone?: Tone; pic?: string; act: () => void }[], cols = 0, width = COLS): Row[] {
 	// (three columns on a desktop, two on a phone)
 	cols ||= wideScreen() ? 3 : 2;
 	const rows: Row[] = [];
@@ -1980,6 +1994,7 @@ export function seatingRow(seats: { name: string; dim?: boolean }[], picked: num
 	});
 	// (the height is asked for as the page is laid out: by then the screen has been fitted)
 	Object.defineProperty(made.block!, 'h', { get: () => ring().h, enumerable: true });
+	made.plain = { k: 'circle', middle: centre, seats: seats.map((q, id) => ({ id, name: q.name, role: q.dim ? 'away' : '', tone: 'dim' as const, notes: [], dead: false, look: id === picked ? 'on' as const : undefined })), tap };
 	return made;
 }
 
@@ -2118,13 +2133,16 @@ function entryRowPainted(icon: string | string[], label: string, sub: string, ac
 	});
 }
 
+/** An entry that turns something on and off where it stands, and opens nothing: as a real control it is a switch. */
+export const switchRow = (r: Row, on: boolean): Row => { if (r.plain?.k === 'entry') r.plain = { ...r.plain, label: r.plain.label.replace(/: (on|off)$/, ''), style: undefined, on }; return r; };
+
 /** A tile's pixels: its own greys in a book's palette, elsewhere the nearest inks. */
 const emblemPixels = (rows: string[]): number[][] => rows.map((r) => [...r].map((ch) => (isBook() ? STONE_AT + Object.keys(STONE).indexOf(ch) : quant(STONE[ch]))));
 
 /** A script's logo: its badge, and its name beside it in letters twice the size where they will go. */
 export function scriptLogo(art: string[], name: string): Row {
 	const w = art[0].length, h = art.length / 2;
-	return blockRow(h + 1, (c) => {
+	return as({ k: 'badge', art, name }, blockRow(h + 1, (c) => {
 		stampPixels(c.g, c.x, c.y, emblemPixels(art));
 		const x = c.x + w + 2, room = c.x + c.w - x, half = Math.floor(room / 2);
 		const big = wrap(name, half);
@@ -2135,7 +2153,7 @@ export function scriptLogo(art: string[], name: string): Row {
 			if (fits) c.g.big(x + i * 2, top + k * 2, ch, c.ink('gold'));
 			else { c.g.set(x + i, top + k, ch, c.ink('gold')); c.g.bold(x + i, top + k); }
 		}));
-	});
+	}));
 }
 
 /** A run of buttons as one block row (wraps like buttonRows). */
@@ -2226,10 +2244,18 @@ function cover(g: Grid) {
 declare const __MARGINS__: Record<string, { w: number; h: number; px: (string | null)[][] }> | undefined;
 declare const __MARGIN_THEMES__: Record<string, string[]> | undefined;
 
+/** Up to three small beasts for the foot of a page of controls, by the page's name: the same each time it is turned to. */
+export function beasts(theme: string, seed: string): Figure[] {
+	const books = typeof __MARGIN_THEMES__ !== 'undefined' && __MARGIN_THEMES__ ? __MARGIN_THEMES__ : {}, luck = (n: string) => hashOf(seed + n);
+	return (typeof __MARGINS__ !== 'undefined' && __MARGINS__ ? Object.entries(__MARGINS__) : [])
+		.filter(([n]) => n.endsWith('-small') && (!books[n.replace(/-small$/, '')] || books[n.replace(/-small$/, '')].includes(theme)))
+		.sort((a, b) => luck(a[0]) - luck(b[0])).slice(0, 3).map(([n, m]) => (luck(n + 'turn') & 1 ? mirrored(m) : m));
+}
+
 /** How light a colour (#rrggbb) is, 0-255. */
 const darkness = (hex: string) => [0.299, 0.587, 0.114].reduce((k, f, i) => k + f * parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16), 0);
 
-type Figure = { w: number; h: number; px: (string | null)[][] };
+export type Figure = { w: number; h: number; px: (string | null)[][] };
 /** A margin figure turned to face the other way: its own pixels, never another size. */
 const mirrored = (m: Figure): Figure => ({ w: m.w, h: m.h, px: m.px.map((r) => [...r].reverse()) });
 
@@ -2580,7 +2606,10 @@ export function coverRow(open: () => void): Row {
 			y += titleRows + 1;
 		}
 		const hint = '-  tap to open the book  -';
-		g.text(Math.floor((W - hint.length) / 2), Math.min(H - 3, y + 1), hint, 3);
+		// (in the title's own pixels, so that it can be read at the cover's fine cells)
+		const big = texturaPixels('Tap to open', 0);
+		if (big && big.w < CW - 8) stampPixels(g, Math.floor((W - big.w) / 2), Math.min(H - 8, y + 3), big.at.map((r) => r.map((p) => (p ? 6 : -1))));
+		else g.text(Math.floor((W - hint.length) / 2), Math.min(H - 3, y + 1), hint, 3);
 		c.hit({ x: 0, y: 0, w: W, h: H }, open);
 	});
 }
@@ -2602,7 +2631,7 @@ const RIMOIRE = [
  */
 export function illuminatedRow(lines: { t: string; tone?: Tone }[]): Row {
 	const BOX = 21, ROWS = 11;
-	return blockRow(ROWS + 1 + lines.length, (c) => {
+	return as({ k: 'book', lines: lines.map((l) => l.t) }, blockRow(ROWS + 1 + lines.length, (c) => {
 		const g = c.g, T = typeof __TITLE__ !== 'undefined' && __TITLE__ ? __TITLE__ : null;
 		const px: (number | null)[][] = Array.from({ length: ROWS * 2 }, () => Array(BOX).fill(null));
 		for (let y = 0; y < ROWS * 2; y++) for (let x = 0; x < BOX; x++) {
@@ -2637,7 +2666,7 @@ export function illuminatedRow(lines: { t: string; tone?: Tone }[]): Row {
 			else g.set(ox + px, ty + py / 2, '▀', t ?? ground, b ?? ground);
 		}
 		lines.forEach((l, j) => g.text(c.x, ty + ROWS + 1 + j, l.t, c.ink(l.tone)));
-	});
+	}));
 }
 
 /** How far you see by day, and the steps the village fades it over past that edge (SOFT in village.ts): beyond this the map is dark. */
@@ -2829,7 +2858,7 @@ export const bookInks = (theme: Theme): string[] => [...PALETTES[bookKey(theme, 
  */
 export function chipsRow(hexes: string[], on: string, pick: (hex: string) => void): Row {
 	const per = Math.floor(INNER / 3), lines = Math.ceil(hexes.length / per);
-	return blockRow(lines * 3, (c) => {
+	return as({ k: 'chips', items: hexes.map((hex) => ({ hex, on: hex.toLowerCase() === on.toLowerCase(), act: () => pick(hex) })) }, blockRow(lines * 3, (c) => {
 		hexes.forEach((hex, i) => {
 			const x = c.x + (i % per) * 3, y = c.y + Math.floor(i / per) * 3;
 			const bg = quant([1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)));
@@ -2839,7 +2868,7 @@ export function chipsRow(hexes: string[], on: string, pick: (hex: string) => voi
 			if (chosen) c.g.set(x, y, '*', lum > 110 ? 0 : 5, bg);
 			c.hit({ x, y, w: 3, h: 3 }, () => pick(hex));
 		});
-	});
+	}));
 }
 
 /**
@@ -2850,7 +2879,8 @@ export function pixelsRow(render: (size: number) => { w: number; h: number; rgba
 	const [big, ...small] = sizes;
 	const gap = 2, smallW = Math.max(0, ...small), total = big + (small.length ? gap + smallW : 0);
 	const stack = small.reduce((a, s) => a + Math.ceil(s / 2), 0) + Math.max(0, small.length - 1);
-	return blockRow(Math.max(Math.ceil(big / 2), stack), (c) => {
+	const shown = (size: number) => ({ w: size, h: size, scale: size > 100 ? 1 : 2, label: `${size} pixels`, draw: (g: CanvasRenderingContext2D) => { const { w, h, rgba } = render(size); g.putImageData(new ImageData(new Uint8ClampedArray(rgba), w, h), 0, 0); } });
+	return as({ k: 'pictures', items: sizes.map(shown) }, blockRow(Math.max(Math.ceil(big / 2), stack), (c) => {
 		const put = (size: number, x: number, y: number) => {
 			const { w, h, rgba } = render(size);
 			const px = Array.from({ length: h }, (_, j) => Array.from({ length: w }, (_, i) => quant([rgba[(j * w + i) * 4], rgba[(j * w + i) * 4 + 1], rgba[(j * w + i) * 4 + 2]])));
@@ -2861,7 +2891,7 @@ export function pixelsRow(render: (size: number) => { w: number; h: number; rgba
 		put(big, x0, c.y);
 		let y = c.y;
 		for (const s of small) y += put(s, x0 + big + gap, y) + 1;
-	});
+	}));
 }
 
 // ---- what the drawn rows are, for a page of real controls (page.ts) -------------------------------
@@ -2870,7 +2900,7 @@ export const tabStrip = (tabs: Tab[], width = COLS): Row => as({ k: 'tabs', tabs
 export const navRow = (label: string, act: () => void, right?: Button): Row => as({ k: 'nav', label: label.replace(/^[<‹]\s*/, ''), act, right }, navRowPainted(label, act, right));
 export const menuRow = (label: string, act: () => void): Row => as({ k: 'entry', label, sub: '', act }, menuRowPainted(label, act));
 export const entryRow = (icon: string | string[], label: string, sub: string, act: () => void, style?: 'on' | 'primary' | 'danger'): Row =>
-	as({ k: 'entry', label, sub, act, style }, entryRowPainted(icon, label, sub, act, style));
+	as({ k: 'entry', label, sub, act, style, art: typeof icon === 'string' ? undefined : icon }, entryRowPainted(icon, label, sub, act, style));
 export const field = (id: string, label: string, value: string, set: (v: string) => void, max = 14, placeholder = '', live?: (v: string) => void): Row =>
 	as({ k: 'field', id, label, value, set, max, placeholder, live }, fieldPainted(id, label, value, set, max, placeholder, live));
 export const buttonBlock = (buttons: Button[], width = INNER, gap = 1): Row => as({ k: 'buttons', buttons }, buttonBlockPainted(buttons, width, gap));

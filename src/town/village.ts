@@ -34,7 +34,7 @@ import type { Slide } from './forms.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
 import { cleanLook as cleanControls, hidePage, paragraph, setCleanLook, showPage } from '../ui/page.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
-import { as, pageUp, setTownBig, setTownSlides, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, footButtons, blank } from '../ui/ascii.ts';
+import { as, pageUp, setTownBig, setTownSlides, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, switchRow, footButtons, blank } from '../ui/ascii.ts';
 import type { Button, Row } from '../ui/ascii.ts';
 import type { CardVoice } from '../ui/cardvoice.ts';
 import type { Grid } from '../term/pterm.ts';
@@ -252,6 +252,10 @@ const S = {
 	clock: null as ClockSource | null,
 	status: 'connecting' as LinkStatus,
 	statusDetail: '',
+	/** Try the line again now. */
+	retry: null as (() => void) | null,
+	/** The line has been up at least once. */
+	lined: false,
 	town: null as Town | null,
 	townText: '',
 	phase: 'day' as Phase,
@@ -538,9 +542,10 @@ function openVillage(key?: string) {
 			S.people.delete(peerId);
 			S.dirty = true;
 		},
-		status: (s, d) => { S.status = s; S.statusDetail = d ?? ''; drawChrome(); }
+		status: (s, d) => { S.status = s; S.lined ||= s === 'open'; S.statusDetail = d ?? ''; drawChrome(); }
 	}, PREFIX);
-	S.hostWire = { peer: link.peer, send: (id, m) => link.send(id, m), peers: () => [...link.peers.keys()] };
+	S.retry = () => link.retry();
+	S.hostWire = { get peer() { return link.peer; }, send: (id, m) => link.send(id, m), peers: () => [...link.peers.keys()] };
 	S.me = PREFIX + S.room;
 	// Dev mode as a player: the town as a player's phone shows it (walls stop you, you see what is near).
 	if (store.get('grimoire.devAs') === 'player') addPerson(S.me, lobbyName || 'You', { look: loadLook() ?? undefined });
@@ -843,12 +848,14 @@ function joinVillage(code: string, name: string) {
 		message: onPlayerDown,
 		status: (s, d) => {
 			S.status = s;
+			S.lined ||= s === 'open';
 			S.statusDetail = d ?? '';
 			if (s === 'open') link.send({ t: 'hello', name, clientId: clientId! });
 			drawChrome();
 		}
 	}, PREFIX);
-	S.playerWire = { peer: link.peer, send: (m) => link.send(m) };
+	S.playerWire = { get peer() { return link.peer; }, send: (m) => link.send(m) };
+	S.retry = () => link.retry();
 	drawChrome();
 }
 
@@ -1287,8 +1294,9 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 		if (e.label === 'Menu' || e.label === often?.label) continue;
 		if (e.primary) context.push(btn(e.label, e.act, { style: 'primary' })); else menu.push(btn(e.label, e.act));
 	}
+	if (S.status === 'error' && S.retry) context.unshift(btn('Try again', () => act('retry'), { style: 'primary' }));
 	if (S.phase === 'dusk' && (!S.game || S.town?.council) && p && !p.st && S.town && gathering(S.town)) context.push(btn('My seat', () => act('seat'), { style: 'primary' }));
-	if (S.voice?.mode === 'listen') menu.push(btn('Stop listening', () => act('voice-stop')));
+	if (S.voice?.mode === 'listen') menu.push(btn(cleanControls() ? 'Listen only' : 'Stop listening', () => act('voice-stop'), { style: 'on' }));
 	else if (!S.voice && !S.voiceBusy) menu.push(btn('Listen only', () => act('voice-listen')));
 	if (p) menu.push(btn('My face', () => act('figure')));
 	if (FACES) menu.push(btn('Faces', () => act('faces')));
@@ -1442,7 +1450,7 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	const near = hearList().filter((h) => h.loud > 0).sort((a, b) => b.loud - a.loud).slice(0, 3).map((h) => (h.q.st ? 'Storyteller' : h.q.name)).join(', ');
 	const notice = toastMsg && toastMsg.until > now ? toastMsg.text
 		: asker ? nameOf(asker) + ' asks for you'
-		: S.status !== 'open' ? (S.status === 'error' ? S.statusDetail : 'connecting...') : '';
+		: S.status !== 'open' ? lineSaid() : '';
 	dock(u, u.rows - DOCK_H, tools.voice, above.length ? [] : tools.context, notice ? [notice] : [when, hearing(t, p), near ? 'near: ' + near : S.voice ? '' : 'voice off'].filter(Boolean), notice ? 6 : 5);
 	if (banner && banner.until > now) {
 		const w = Math.min(u.cols - 2, Math.max(banner.title.length, banner.line.length) + 4);
@@ -1499,13 +1507,15 @@ function restTile(r: RingSeat): Tile {
 
 /** How tall the dock is with only its keys on it, in pixels. */
 const DOCK_PX = 82;
+/** What the dock says of a line that is not up. */
+const lineSaid = () => (S.status === 'error' ? (/\s/.test(S.statusDetail) ? S.statusDetail : 'No connection. Trying again.') : S.lined ? 'Lost the line. Finding it again...' : 'Joining the village...');
 /** The village with its people and controls laid over it as real things, the town itself in letters beneath. */
 function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	const tools = toolButtons(), circle = S.phase === 'circle', c = S.clock?.get() ?? null, sec = c ? Math.ceil(c.left / 1000) : 0;
 	const time = c ? Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') : '';
 	const asker = S.asks.find((id) => S.people.has(id));
 	const near = hearList().filter((h) => h.loud > 0).sort((a, b) => b.loud - a.loud).slice(0, 3).map((h) => (h.q.st ? 'Storyteller' : h.q.name)).join(', ');
-	const notice = toastMsg && toastMsg.until > now ? toastMsg.text : asker ? nameOf(asker) + ' asks for you' : S.status !== 'open' ? (S.status === 'error' ? S.statusDetail : 'connecting...') : '';
+	const notice = toastMsg && toastMsg.until > now ? toastMsg.text : asker ? nameOf(asker) + ' asks for you' : S.status !== 'open' ? lineSaid() : '';
 	const all = CAMS ? faceTiles(p) : [], ring = circle ? ringNow() : [], v = S.vote;
 	const seats: Seat[] = ring.map((r) => {
 		const q = [...S.people.values()].find((x) => !x.st && x.seat === r.seat), tile = all.find((x) => x.id === q?.id) ?? restTile(r);
@@ -2635,9 +2645,10 @@ function sheetRows(): Row[] {
 		const toGrimoire = S.game && S.host;
 		const entries = tools.filter((b) => !(toGrimoire && b.label === 'Grimoire')).map((b) => {
 			const [glyph, about] = MENU_ABOUT[b.label] ?? ['\u2666', ''];
+			if (cleanControls() && b.label === 'Listen only') return switchRow(entryRow(glyph, b.label, about, () => { b.act(); drawChrome(); }), b.style === 'on');
 			return entryRow(glyph, b.label, about, () => { S.sheet = null; S.nested = true; b.act(); drawChrome(); });
 		});
-		if (!(S.host && S.game)) entries.push(entryRow('\u00a7', cleanControls() ? 'Look: clean buttons' : 'Look: painted', cleanControls() ? 'Tap for the painted book' : 'Tap for clean buttons', () => act('look')));
+		if (!(S.host && S.game)) entries.push(switchRow(entryRow('\u00a7', cleanControls() ? 'Clean buttons' : 'Look: painted', cleanControls() ? 'Off: the painted book' : 'Tap for clean buttons', () => act('look')), cleanControls()));
 		const out = toGrimoire
 			? entryRow('\u00a7', 'Back to the grimoire', 'The village stays open for the players', () => act('back-game'), 'primary')
 			: entryRow('\u25c4', 'Leave the village', playerInGame ? 'Go back to the title page' : 'Close it and go home', () => { S.sheet = 'leave'; S.nested = false; drawChrome(); }, 'danger');
@@ -2698,7 +2709,7 @@ function sheetRows(): Row[] {
 		const rows: Row[] = [rubric('Storyteller')];
 		if (!S.game) rows.push(buttonBlock([ph('day', 'Day'), ph('dusk', 'Dusk'), ph('circle', 'The circle'), ph('night', 'Night')]));
 		const ears = !!me()?.ears;
-		if (me()?.st) rows.push(entryRow('\u266b', 'All ears: ' + (ears ? 'on' : 'off'), 'Hear everyone, wherever they are', () => act('ears'), ears ? 'on' : undefined));
+		if (me()?.st) rows.push(switchRow(entryRow('\u266b', 'All ears: ' + (ears ? 'on' : 'off'), 'Hear everyone, wherever they are', () => act('ears'), ears ? 'on' : undefined), ears));
 		rows.push(entryRow('\u263a', 'Add a test villager', 'A stand-in who walks the town', () => act('bot')));
 		if (S.game) rows.push(entryRow('\u00a7', 'Open the grimoire', 'The village stays open for the players', () => act('back-game'), 'primary'));
 		else rows.push(...prose('Players open ' + location.origin + location.pathname + '#village=' + S.room, 'dim'));
@@ -2721,7 +2732,7 @@ function drawChrome() {
 	// In clean controls the sheet lies over the town, which is seen behind it; the lobby is a page of its own.
 	const shut = () => { if (S.choice) { act('choice-close'); return; } if (S.stOpen) act('st-toggle'); S.nested = false; act('sheet-close'); };
 	const clean = cleanControls() && rows.length > 0 && showPage(rows, {
-		owner: 'village', sheet: !inLobby, day: false, team: () => undefined, clock: () => null, shut,
+		owner: 'village', sheet: !inLobby, day: inLobby, leaf: inLobby ? { theme: themeOfTown(S.townText), seed: 'lobby' } : undefined, team: () => undefined, clock: () => null, shut,
 		place: inLobby ? 'lobby' : S.choice ? 'choice' : S.sheet ?? 'st'
 	});
 	if (!clean) hidePage('village');
@@ -2754,7 +2765,8 @@ function announcePhase() {
 	const b = !S.town?.council && S.phase === 'dusk' ? { title: 'Dusk falls', line: 'Dusk. The town gathers round the market cross.' }
 		: !S.town?.council && S.phase === 'circle' ? { title: 'The circle', line: 'The town gathers. Everyone sees and hears everyone.' } : BANNERS[S.phase];
 	// The Storyteller is not sent home: they go where they like.
-	showBanner(b.title, me()?.st && S.phase === 'night' ? 'The town sleeps behind locked doors. Walk through walls; People, then Visit, takes you to anyone.' : b.line);
+	const seated = S.phase === 'circle' && cleanControls();
+	showBanner(b.title, seated ? 'Nominate, speak and vote here.' : me()?.st && S.phase === 'night' ? 'The town sleeps behind locked doors. Walk through walls; People, then Visit, takes you to anyone.' : b.line);
 
 	S.asks = [];
 	drawChrome();
@@ -2870,6 +2882,7 @@ function act(a: string, id = '') {
 		case 'leave': if (S.leave && !S.host) S.leave(); else { location.hash = ''; reload(); } break;
 		case 'ears': { const m = me(); if (m?.st) { m.ears = !m.ears; S.dirty = true; drawChrome(); } break; }
 		case 'voice-mic': void voiceOn('mic'); break;
+		case 'retry': S.retry?.(); break;
 		case 'voice-listen': void voiceOn('listen'); break;
 		case 'voice-stop': voiceOff(); break;
 		case 'voice-talk': voiceOff(); void voiceOn('mic'); break;
@@ -3184,6 +3197,8 @@ export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: (
 		receive: onPlayerDown,
 		/** The game's buttons may have changed. */
 		refresh: () => drawChrome(),
+		/** How the line to the Storyteller stands. */
+		line: (st: LinkStatus, detail: string, retry: () => void) => { S.status = st; S.statusDetail = detail; S.lined ||= st === 'open'; S.retry = retry; drawChrome(); },
 		/** The game's clock, as this phone last heard it. */
 		clock: (src: ClockSource | null) => { S.clock = src; },
 		toast,

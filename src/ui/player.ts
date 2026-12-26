@@ -15,7 +15,7 @@ import { seatAngle } from './pov.ts';
 import { bookKey, themeOf } from './theme.ts';
 import { as, entryRow, footButtons, tickGrid, personInk, COLS, INNER, illuminatedRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, setDynamic, setPalette, txt, wrap } from './ascii.ts';
 import type { Row, Tone } from './ascii.ts';
-import { joinRoom } from '../net/link.ts';
+import { joinRoom, trouble } from '../net/link.ts';
 import type { LinkStatus, PlayerLink } from '../net/link.ts';
 import type { Announcement, ClockView, HostMsg, VoteView } from '../net/protocol.ts';
 import { MARKS, MARK_LABEL, MARK_SIGN, MAX_LINES, MAX_TEXT, cleanNotebook, hasNote, lineText, toggleMark, writeLine } from '../net/notebook.ts';
@@ -205,6 +205,7 @@ function connect(code: string) {
 			P.status = s;
 			P.detail = detail ?? '';
 			if (s === 'open') P.link?.send({ t: 'hello', clientId: clientId(), name: P.name || undefined, wake: P.wake?.id });
+			village?.line(s, P.detail, () => P.link?.retry());
 			render();
 		}
 	});
@@ -311,7 +312,7 @@ function receive(msg: HostMsg) {
 		case 'village':
 			if (!village && P.link) {
 				const link = P.link;
-				village = villageOnPhone({ peer: link.peer, send: (m) => link.send({ t: 'village', m }) }, villageButtons, leave);
+				village = villageOnPhone({ get peer() { return link.peer; }, send: (m) => link.send({ t: 'village', m }) }, villageButtons, leave);
 				const LABEL: Record<string, string> = { day: 'Talk', nom: 'Nominate', speech: 'Speak' };
 				village.clock({
 					get: () => {
@@ -400,7 +401,7 @@ function lobbyScreen(): Row[] {
 	return [
 		...head('Lobby', ['Leave', leave]),
 		rubric('Room code'),
-		boxRow([P.code.split('').join(' ')], 'gold', 20),
+		as({ k: 'code', text: P.code }, boxRow([P.code.split('').join(' ')], 'gold', 20)),
 		...wrap(dealing ? 'The Storyteller is dealing the characters...' : 'Waiting for the Storyteller to start.', INNER).map((l) => row(txt(l, 'dim'))),
 		endPanel(),
 		// You, as the others will see you on their camera window: make your face while you wait.
@@ -697,8 +698,8 @@ function screen(): Row[] {
 	if (!P.code || P.status === 'closed') return [...rows, ...joinScreen()];
 	if (P.message) rows.push(...wrap(P.message, INNER).map((l) => row(txt(l, 'evil'))), blank());
 	if (linking()) {
-		return [...rows, rubric('Linking'), clockRow(clockStep()), blank(), ...wrap(P.status === 'error' ? P.detail || 'Could not reach the Storyteller’s phone. Still trying.' : 'Finding the Storyteller’s phone...', INNER).map((l) => row(txt(l, 'dim'))),
-			...buttonRows([btn('Different code', leave, { style: 'quiet' })]), endPanel()];
+		return [...rows, rubric('Linking'), clockRow(clockStep()), blank(), ...wrap(P.status === 'error' ? trouble(P.detail) : 'Finding the Storyteller’s phone...', INNER).map((l) => row(txt(l, 'dim'))),
+			...buttonRows([...(P.status === 'error' ? [btn('Try again', () => P.link?.retry(), { style: 'primary' })] : []), btn('Different code', leave, { style: 'quiet' })]), endPanel()];
 	}
 	// Before the first night: the lobby (seated or not); a seat to pick only if the deal missed you.
 	if (P.seat === null && P.seats.length && P.view && P.view.phase !== 'setup') return [...rows, ...seatScreen()];
@@ -765,6 +766,12 @@ function wakePagesRows(t: Trail): Row[] {
 function cleanCards(): boolean {
 	const told = P.bell ? [{ title: 'The bell', big: [], lines: [P.bell.text] }] : P.announce?.map((a) => ({ title: a.title, big: (a.big ?? []).map((b) => b.text), lines: a.lines }));
 	const menu = !told && P.menu && P.menu !== 'me' && !P.wake;
+	// (before the game: joining, the lobby and one's face, as leaves of the book)
+	if (cleanLook() && !P.view && !told && !P.wake && !P.menu) {
+		const rows = screen(), at = rows.find((r) => r.title !== undefined)?.title ?? '';
+		showPage(rows, { place: at, day: true, team: () => undefined, clock: () => null, shut: () => {}, leaf: { theme: themeOf(undefined), seed: at } });
+		return false;
+	}
 	if (!village || !cleanLook() || !P.view || P.view.phase === 'setup' || (!told && !menu)) { hidePage(); return false; }
 	const shut = () => { P.menu = null; render(); };
 	const done = () => { if (P.bell) P.bell = null; else P.announce = null; render(); };
