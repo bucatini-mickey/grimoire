@@ -1,7 +1,7 @@
 /**
  * controls.ts - the look of the pages made of real controls (the script sheet, the Storyteller's night and
- * day): flat buttons with pixel-notched corners and a darker foot, pixel art for people, black-letter for
- * titles and names. Dark, like the village's bar, with the book's vellum for daylight. Only styles: it knows
+ * day): flat buttons with pixel-notched corners and a darker foot, pixel art for people, a scribe's round hand
+ * for titles and names (black-letter is kept for the book's cover). Dark, like the village's bar, with the book's vellum for daylight. Only styles: it knows
  * nothing of any game.
  *
  * Every button is at least 44px tall. Red is the one next step; gold is what is chosen; blue and red
@@ -19,7 +19,7 @@ const TITLE = typeof __FACE_TITLE__ === 'string' ? __FACE_TITLE__ : '';
 /** The two faces as style rules: they travel inside the page, so nothing is asked of the network. */
 export const controlFaces = () =>
 	(SANS ? `@font-face{font-family:"Grimoire Sans";src:url("data:font/woff2;base64,${SANS}") format("woff2");font-weight:400 800}` : '')
-	+ (TITLE ? `@font-face{font-family:"Grimoire Title";src:url("data:font/woff2;base64,${TITLE}") format("woff2")}` : '');
+	+ (TITLE ? `@font-face{font-family:"Grimoire Title";src:url("data:font/woff2;base64,${TITLE}") format("woff2");font-weight:700}` : '');
 
 /** A square of a ring round a person's picture with its corners bitten off, `n` pixels. */
 const notch = (n: number) => `polygon(0 ${n}px,${n}px ${n}px,${n}px 0,calc(100% - ${n}px) 0,calc(100% - ${n}px) ${n}px,100% ${n}px,100% calc(100% - ${n}px),calc(100% - ${n}px) calc(100% - ${n}px),calc(100% - ${n}px) 100%,${n}px 100%,${n}px calc(100% - ${n}px),0 calc(100% - ${n}px))`;
@@ -55,7 +55,7 @@ ${root}[data-day]{color-scheme:light;${DAY};--paper:${vellum()};--ruled:${ruled(
 .gc .row>button.square{flex:none}
 .gc .small{font-size:14px;line-height:1.35;color:var(--dim);margin:0}
 .gc .big{font-weight:800;font-size:20px;line-height:1.25;color:var(--bright);margin:0}
-.gc .title{font:400 34px/1.1 var(--title);color:var(--bright);margin:0;min-width:0;overflow-wrap:anywhere}
+.gc .title{font:700 30px/1.1 var(--title);color:var(--bright);margin:0;min-width:0;overflow-wrap:anywhere}
 /* As a scribe would: the first letter in red, and a ruled ornament under a heading. */
 .gc .title::first-letter,.gc h2::first-letter{color:var(--red)}
 .gc h2::after{content:"";display:block;height:9px;margin-top:5px;background:var(--ruled) left center repeat-x}

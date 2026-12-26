@@ -14,6 +14,6 @@ It is the Latin file of one cut, taken from Google Fonts on 2026-12-03: weight 4
 Storyteller's controls): `MONO` 0, `CASL` 1, `CRSV` 0.5, upright, weights 400 to 800 kept variable, cut down to
 Latin with fontTools from `@fontsource-variable/recursive` 6.0.0.
 
-`jacquard-24.woff2` is **Jacquard 24**, copyright 2023 The Soft Type Project Authors
-(https://github.com/scfried/soft-type-jacquard), under the same licence: a pixel black-letter for titles and
-names, cut down to Latin from `@fontsource/jacquard-24` 6.0.0.
+`almendra-bold.woff2` is **Almendra** Bold, copyright 2011-2012 Ana Sanfelippo, with Reserved Font Name
+'Almendra', under the same licence: a calligrapher's round hand for titles and names, cut down to Latin from
+`@fontsource/almendra` 6.0.0 and without its figures, whose 1 reads as an I: those come from Recursive. (Black-letter is kept for the word on the book's cover, art/title.png.)

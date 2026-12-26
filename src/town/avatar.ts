@@ -6,8 +6,8 @@
  */
 import { FACES, FIGURES } from './figures.ts';
 import { HAIR, SHIRTS } from './wear.ts';
-import { FORMS, HATS } from './forms.ts';
-import type { Form, Hat } from './forms.ts';
+import { DYES, FORMS, HATS } from './forms.ts';
+import type { Dye, Form, Hat } from './forms.ts';
 export { FACES, FIGURES };
 
 export interface Look {
@@ -23,6 +23,8 @@ export interface Look {
 	form?: Form;
 	/** What they wear on their head there; none is nothing. */
 	hat?: Hat;
+	/** Its colour; none is a lighter shade of their own. */
+	dye?: Dye;
 }
 
 /** What a phone that cannot draw someone's figure or face draws instead. */
@@ -41,6 +43,7 @@ export const cleanLook = (raw: unknown): Look => {
 	if (shirt) out.shirt = shirt;
 	if (r.form !== FORMS[0] && FORMS.includes(r.form as Form)) out.form = r.form;
 	if (r.hat !== HATS[0] && HATS.includes(r.hat as Hat)) out.hat = r.hat;
+	if (r.dye !== DYES[0] && DYES.includes(r.dye as Dye)) out.dye = r.dye;
 	return out;
 };
 

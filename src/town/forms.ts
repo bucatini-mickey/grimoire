@@ -43,11 +43,15 @@ export function gaitOf(g: Gait | undefined, x: number, y: number, now: number): 
 }
 
 /** What can be worn on top, as offered; the first is nothing. */
-export const HATS = ['none', 'brim', 'pointed', 'feather', 'crown', 'jester', 'helmet', 'horns'] as const;
+export const HATS = ['none', 'brim', 'pointed', 'feather', 'crown', 'jester', 'helmet', 'horns', 'topper', 'tricorn', 'beret', 'nightcap', 'mitre', 'hennin', 'flowers', 'halo', 'antlers', 'ears', 'mushroom', 'candle'] as const;
 export type Hat = typeof HATS[number];
-export const HAT_NAME: Record<Hat, string> = { none: 'No hat', brim: 'Wide brim', pointed: 'Pointed', feather: 'Feather', crown: 'Crown', jester: 'Jester', helmet: 'Helmet', horns: 'Horns' };
-/** A hat on a head at (x, y) of radius `r`; `side` faces right. */
-export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: number, hat: Hat, way: Way, ink: string) {
+export const HAT_NAME: Record<Hat, string> = { none: 'No hat', brim: 'Wide brim', pointed: 'Pointed', feather: 'Feather', crown: 'Crown', jester: 'Jester', helmet: 'Helmet', horns: 'Horns', topper: 'Top hat', tricorn: 'Tricorn', beret: 'Beret', nightcap: 'Nightcap', mitre: 'Mitre', hennin: 'Hennin', flowers: 'Flowers', halo: 'Halo', antlers: 'Antlers', ears: 'Cat ears', mushroom: 'Mushroom', candle: 'Candle' };
+/** What it can be dyed: the first is a lighter shade of their own colour. */
+export const DYES = ['own', 'bone', 'gold', 'red', 'green', 'blue', 'violet'] as const;
+export type Dye = typeof DYES[number];
+export const DYE: Record<Dye, { name: string; ink?: string }> = { own: { name: 'Your own' }, bone: { name: 'Bone', ink: '#f3e8d0' }, gold: { name: 'Gold', ink: '#f0c04c' }, red: { name: 'Red', ink: '#e2604c' }, green: { name: 'Green', ink: '#86bf5c' }, blue: { name: 'Blue', ink: '#7fb0ea' }, violet: { name: 'Violet', ink: '#c18cf0' } };
+/** A hat on a head at (x, y) of radius `r`; from the side, facing right. `gap` is what shows through it. */
+export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: number, hat: Hat, way: Way, ink: string, gap?: string) {
 	const side = way === 'left' || way === 'right';
 	g.save(); g.translate(x, y); g.scale(r, r); g.fillStyle = g.strokeStyle = ink; g.lineJoin = 'round'; g.lineCap = 'round';
 	const shape = (path: () => void) => { g.beginPath(); path(); g.closePath(); g.fill(); };
@@ -67,6 +71,22 @@ export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: nu
 	} else if (hat === 'horns') for (const s of side ? [1] : [-1, 1]) shape(() => {
 		if (side) { g.moveTo(-0.35, -0.85); g.quadraticCurveTo(-0.2, -1.7, 0.75, -2); g.quadraticCurveTo(0.35, -1.4, 0.4, -0.8); } else { g.moveTo(s * 0.35, -0.85); g.quadraticCurveTo(s * 1.15, -1.1, s * 1.05, -2); g.quadraticCurveTo(s * 1.75, -1.1, s * 0.9, -0.4); }
 	});
+	else if (hat === 'topper') { g.fillRect(-1.45, -0.72, 2.9, 0.3); shape(() => { g.moveTo(-0.85, -0.7); g.lineTo(-0.95, -2.2); g.lineTo(0.95, -2.2); g.lineTo(0.85, -0.7); }); }
+	else if (hat === 'tricorn') shape(() => { g.moveTo(-1.75, -1.15); g.quadraticCurveTo(-0.9, -1, -0.6, -1.55); g.quadraticCurveTo(0, -1.85, 0.6, -1.55); g.quadraticCurveTo(0.9, -1, 1.75, -1.15); g.quadraticCurveTo(1, -0.25, side ? 0.6 : 0, -0.4); g.quadraticCurveTo(-1, -0.25, -1.75, -1.15); });
+	else if (hat === 'beret') { shape(() => { g.moveTo(-1, -0.5); g.quadraticCurveTo(-1.9, -0.75, -1.5, -1.25); g.quadraticCurveTo(-0.6, -1.75, 0.6, -1.4); g.quadraticCurveTo(1.35, -1.1, 1, -0.5); }); g.fillRect(-0.32, -1.85, 0.26, 0.4); }
+	else if (hat === 'nightcap') { shape(() => { g.moveTo(-1.05, -0.45); g.quadraticCurveTo(-0.9, -2, 0.3, -1.95); g.quadraticCurveTo(1.6, -1.8, 1.7, -0.75); g.quadraticCurveTo(1.1, -1.3, 1.05, -0.45); }); ball(1.7, -0.6, 0.36); }
+	else if (hat === 'mitre') { shape(() => { g.moveTo(-0.95, -0.42); g.quadraticCurveTo(-1.25, -1.5, 0, -2.4); g.quadraticCurveTo(1.25, -1.5, 0.95, -0.42); }); if (gap && !side) { g.fillStyle = gap; g.fillRect(-0.12, -1.85, 0.24, 1.1); g.fillRect(-0.4, -1.5, 0.8, 0.24); g.fillStyle = ink; } }
+	else if (hat === 'hennin') {
+		const tip = side ? -1.1 : 0;
+		shape(() => { g.moveTo(-0.95, -0.45); g.lineTo(tip - 0.12, -2.45); g.lineTo(tip + 0.12, -2.45); g.lineTo(0.95, -0.45); });
+		// (its veil)
+		g.lineWidth = 0.2; g.beginPath(); g.moveTo(tip, -2.35); g.quadraticCurveTo(side ? -1.9 : 1.5, -2.1, side ? -1.75 : 1.5, -0.5); g.stroke();
+	} else if (hat === 'flowers') for (const [fx, fy] of [[-1, -0.5], [-0.55, -0.95], [0, -1.12], [0.55, -0.95], [1, -0.5]]) ball(fx, fy, 0.33);
+	else if (hat === 'halo') { g.lineWidth = 0.3; g.beginPath(); g.ellipse(0, -1.65, side ? 0.85 : 1.1, 0.36, 0, 0, 2 * Math.PI); g.stroke(); }
+	else if (hat === 'antlers') { g.lineWidth = 0.25; for (const s of side ? [1] : [-1, 1]) { const f = side ? 0.7 : 1; g.beginPath(); g.moveTo(s * 0.35 * f, -0.85); g.lineTo(s * 0.75 * f, -1.45); g.lineTo(s * 1.5 * f, -1.6); g.lineTo(s * 1.7 * f, -2.2); g.moveTo(s * 0.75 * f, -1.45); g.lineTo(s * 0.65 * f, -2.25); g.moveTo(s * 1.15 * f, -1.53); g.lineTo(s * 1.15 * f, -2.15); g.stroke(); } }
+	else if (hat === 'ears') for (const s of side ? [0.2] : [-1, 1]) shape(() => { g.moveTo(s * 0.98 - (side ? 0.5 : 0), -0.3); g.lineTo(s * 1.02, -1.65); g.lineTo(s * 0.2 + (side ? 0.45 : 0), -0.9); });
+	else if (hat === 'mushroom') { shape(() => { g.moveTo(-1.8, -0.5); g.quadraticCurveTo(-1.6, -1.95, 0, -2); g.quadraticCurveTo(1.6, -1.95, 1.8, -0.5); }); if (gap) { g.fillStyle = gap; for (const [dx, dy, dr] of [[-0.85, -0.98, 0.26], [0.2, -1.42, 0.3], [0.98, -0.9, 0.22]]) { g.beginPath(); g.arc(dx, dy, dr, 0, 2 * Math.PI); g.fill(); } g.fillStyle = ink; } }
+	else if (hat === 'candle') { g.fillRect(-0.85, -0.95, 1.7, 0.28); g.fillRect(-0.32, -1.75, 0.64, 0.9); g.fillStyle = '#ffc94d'; shape(() => { g.moveTo(0, -2.65); g.quadraticCurveTo(0.42, -2.1, 0, -1.8); g.quadraticCurveTo(-0.42, -2.1, 0, -2.65); }); }
 	g.restore();
 }
 
@@ -80,7 +100,7 @@ export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: n
 	g.save();
 	g.translate(x + c / 2, y); g.scale(c * (o.way === 'left' ? -1 : 1), c);
 	// (with a hat they are a little smaller, for it to be on their square too)
-	const hat = o.hat && o.hat !== 'none' ? o.hat : null, wear = (hx: number, hy: number, r: number) => { if (hat) drawHat(g, hx, hy, r, hat, o.way, o.trim ?? o.ink); };
+	const hat = o.hat && o.hat !== 'none' ? o.hat : null, wear = (hx: number, hy: number, r: number) => { if (hat) drawHat(g, hx, hy, r, hat, o.way, o.trim ?? o.ink, o.ground); };
 	if (hat) { g.translate(0, 0.97); g.scale(0.89, 0.89); g.translate(0, -0.97); }
 	g.lineCap = 'butt'; g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = g.fillStyle = o.ink;
 	const line = (...p: number[]) => { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.stroke(); };
@@ -93,15 +113,15 @@ export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: n
 		wear(hx, hy, r);
 	};
 	const foot = (fx: number, base: number, w = 0.17) => g.fillRect(fx - w / 2, base - 0.1, w, 0.1);
-	// Feet under a hem. From the side one goes out before and one behind; from the front or back one comes down
+	// Feet under a hem. From the side they part, no farther than the cloth does; from the front or back one comes down
 	// towards you as the other lifts under the cloth.
 	const feet = () => {
 		if (side) {
-			if (apart) { foot(one < 0 ? 0.24 : 0.17, 0.97); foot(one < 0 ? -0.2 : -0.24, one < 0 ? 0.97 : 0.91); } else if (o.frame) foot(0.02, 0.97); else { foot(-0.06, 0.97); foot(0.08, 0.97); }
+			if (apart) { foot(one < 0 ? 0.15 : 0.12, 0.97); foot(one < 0 ? -0.1 : -0.12, one < 0 ? 0.97 : 0.945, 0.14); } else if (o.frame) foot(0.02, 0.97); else { foot(-0.06, 0.97); foot(0.08, 0.97); }
 		} else for (const s of [-1, 1]) foot(s * 0.105, !apart ? 0.97 : s === one ? 0.99 : 0.945, s === -one ? 0.12 : 0.15);
 	};
 	// (the weight goes over the foot that is down)
-	const sway = side ? 0 : one * 0.022, fore = side && apart ? 0.03 : 0, trail = side && apart ? 0.08 : 0, hem = 0.83;
+	const sway = side ? 0 : one * 0.022, fore = side && apart ? 0.03 : 0, trail = side && apart ? 0.035 : 0, hem = 0.83;
 	if (o.form === 'cloak' || o.form === 'hood') {
 		feet();
 		const hood = o.form === 'hood', t = (hood ? 0.06 : 0.355) - up, w = side ? 0.165 : hood ? 0.18 : 0.2, wide = side ? 0.2 : 0.25, m = fore + sway;
@@ -118,18 +138,25 @@ export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: n
 		if (front && !o.hollow) { g.fillStyle = o.ground; g.beginPath(); g.moveTo(m, hood ? 0.5 : 0.47); g.lineTo(0.035 + sway * 2, hem + 0.01); g.lineTo(-0.035 + sway * 2, hem + 0.01); g.fill(); g.fillStyle = o.ink; }
 		if (hood) wear(m + (side ? -0.01 : 0), t + 0.165, 0.17); else head(m + fore * 0.6, 0.195 - up, 0.145);
 	} else if (o.form === 'walker') {
-		g.lineWidth = 0.084; g.lineCap = 'round';
-		const n = 0.35 - up, m = sway + fore * 0.6;
+		// Shirt and trousers, as solid as the rest: a body with arms at its sides, and legs with a foot on each.
+		g.lineCap = 'round';
+		const m = sway * 0.6 + fore * 0.5, n = 0.355 - up;
+		const leg = (...p: number[]) => { g.lineWidth = 0.115; line(...p); }, arm = (...p: number[]) => { g.lineWidth = 0.08; line(...p); };
 		if (side) {
-			line(m, n, 0, 0.62);
-			if (apart) { const k = one < 0 ? 1 : 0.8; line(-0.19 * k, 0.58, -0.12 * k, 0.5, m, 0.42, 0.1 * k, 0.53, 0.2 * k, 0.5); line(-0.21 * k, one < 0 ? 0.92 : 0.86, -0.07, 0.78, 0, 0.62, 0.11 * k, 0.76, 0.18 * k, 0.94); }
-			else { line(0, 0.42 - up, o.frame ? -0.03 : -0.05, 0.62); line(-0.03, 0.94, 0, 0.62, o.frame ? 0.08 : 0.04, o.frame ? 0.78 : 0.94, o.frame ? 0.02 : 0.04, o.frame ? 0.88 : 0.94); }
+			if (apart) { leg(0.01, 0.64, 0.075, 0.78, 0.125, 0.91); leg(-0.01, 0.64, -0.055, 0.78, -0.135, one < 0 ? 0.9 : 0.87); g.fillRect(0.075, 0.885, 0.17, 0.085); }
+			else if (o.frame) { leg(0, 0.64, 0, 0.91); leg(0.01, 0.64, 0.065, 0.75, 0, 0.83); g.fillRect(-0.055, 0.885, 0.16, 0.085); }
+			else { leg(0, 0.64, 0, 0.91); g.fillRect(-0.055, 0.885, 0.16, 0.085); }
+			if (apart) { arm(m, n + 0.07, 0.13, 0.53, 0.2, 0.5); arm(m, n + 0.07, -0.12, 0.54, -0.15, 0.6); }
+			fill(() => { g.moveTo(m - 0.1, n + 0.05); g.quadraticCurveTo(m - 0.09, n, m, n); g.quadraticCurveTo(m + 0.1, n, m + 0.1, n + 0.06); g.lineTo(0.085, 0.67); g.lineTo(-0.085, 0.67); g.closePath(); });
 		} else {
-			line(m, n, 0, 0.62);
-			// The arm on one side comes forward with the leg on the other.
-			for (const s of [-1, 1]) { line(m, 0.42 - up, s * 0.12 + m, 0.46 - up, s * 0.16 + m, !apart ? 0.63 - up : s === one ? 0.6 : 0.54); line(0, 0.62, s * 0.085, !apart ? 0.94 : s === one ? 0.955 : 0.84); }
+			for (const s of [-1, 1]) {
+				const down = !apart || s === one, base = !apart ? 0.97 : down ? 0.985 : 0.9;
+				leg(s * 0.065, 0.66, s * 0.075, base - 0.06); g.fillRect(s * 0.085 - 0.075, base - 0.08, 0.15, 0.08);
+				arm(s * 0.145 + m, n + 0.06, s * 0.205 + m, 0.5 - up, s * 0.2 + m, !apart ? 0.63 - up : s === one ? 0.6 : 0.55);
+			}
+			fill(() => { g.moveTo(m - 0.155, n + 0.07); g.quadraticCurveTo(m - 0.15, n, m - 0.06, n); g.lineTo(m + 0.06, n); g.quadraticCurveTo(m + 0.15, n, m + 0.155, n + 0.07); g.lineTo(0.12, 0.69); g.lineTo(-0.12, 0.69); g.closePath(); });
 		}
-		head(m * 1.4, 0.185 - up, 0.13);
+		head(m * 1.3, 0.19 - up, 0.14);
 	} else if (o.form === 'tunic') {
 		const n = 0.36 - up, m = sway + fore * 0.6, w = side ? 0.095 : 0.135, b = side ? 0.15 : 0.2;
 		if (side) { if (apart) { line(0.02, 0.7, 0.18, 0.95); line(-0.02, 0.7, -0.18, one < 0 ? 0.95 : 0.89); } else line(0, 0.7, 0, 0.95); } else for (const s of [-1, 1]) line(s * 0.09, 0.7, s * 0.09, !apart ? 0.95 : s === one ? 0.98 : 0.87);

@@ -1,6 +1,6 @@
 # Grimoire
 
-An ASCII Storyteller's companion for **Blood on the Clocktower**, styled as a late-medieval book: vellum and iron-gall ink by day, the same page by candlelight at night. Text is set in Grenze, a book face with a touch of blackletter; headings, timers and the player's big lines in Grenze Gotisch; the page title in UnifrakturCook. Panels are framed with a fine double rule.
+An ASCII Storyteller's companion for **Blood on the Clocktower**, styled as a late-medieval book: vellum and iron-gall ink by day, the same page by candlelight at night. Text is set in Recursive; headings and names in Almendra, a calligrapher's round hand; black-letter is kept for the word on the cover. Panels are framed with a fine double rule.
 
 **Play it:** <https://bucatini-mickey.github.io/grimoire/> (open on a phone, then *Add to Home Screen*). Part of [Bucatini Mickey's game dev](https://bucatini-mickey.github.io/game-dev/), alongside the [Tachyon](https://github.com/bucatini-mickey/tachyon) engine.
 

@@ -212,7 +212,7 @@ body{margin:0;display:flex;flex-direction:column;height:100vh;height:100dvh;over
 .bar button{width:100%}
 .masthead{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .badge.stone{flex:none;width:44px;height:44px;image-rendering:pixelated}
-.lined{display:flex;align-items:center;gap:7px;font:400 28px/1.1 var(--title);color:var(--bright);margin:22px 0 10px}
+.lined{display:flex;align-items:center;gap:7px;font:700 25px/1.15 var(--title);color:var(--bright);margin:22px 0 10px}
 .lined .initial{flex:none;width:auto;height:32px}
 .lined span{min-width:0}
 .lined .fill{display:none}

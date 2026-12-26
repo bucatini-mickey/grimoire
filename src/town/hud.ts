@@ -54,14 +54,14 @@ const STYLES = `
 #town-ui .four .key{width:64px}#town-ui .four{gap:6px}
 @media (max-width:379px){#town-ui .four{flex-wrap:wrap}#town-ui .four .key{flex:1}#town-ui .four .words{order:-1;flex-basis:100%}}
 #town-ui .words{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;font-size:14px;line-height:1.3;color:var(--dim)}
-#town-ui .words b{font:400 22px/1.1 var(--title);color:var(--bright)}
+#town-ui .words b{font:700 20px/1.1 var(--title);color:var(--bright)}
 #town-ui .words b.alert{font:700 15px/1.25 var(--sans);color:var(--gold);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 #town-ui .words span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #town-ui .acts{display:flex;flex-wrap:wrap;gap:8px}
 #town-ui .acts button{flex:1 1 auto}
 #town-ui .story{margin:0;font-weight:700;font-size:16px;line-height:1.35;color:var(--gold);max-height:7em;overflow:auto}
 #town-ui .slip{position:absolute;left:12px;right:12px;margin:0 auto;max-width:25rem;border:0;clip-path:none;z-index:3;text-align:center;--ink:#241c17;color:#241c17;background:#ece5d4;box-shadow:inset 0 0 0 3px #ece5d4,inset 0 0 0 5px #a8883f,inset 0 0 0 8px #ece5d4,inset 0 0 0 9px #a8883f,0 6px 0 rgba(16,10,6,.45);padding:18px 22px 20px;font-weight:400;font-size:16px;line-height:1.4}
-#town-ui .slip b{display:block;font:400 32px/1.1 var(--title);margin-bottom:6px}
+#town-ui .slip b{display:block;font:700 28px/1.15 var(--title);margin-bottom:6px}
 #town-ui .slip b::first-letter{color:#a8392c}
 #town-ui .faces{display:flex;gap:6px;pointer-events:none}
 #town-ui .faces.top,#town-ui .faces.bottom{overflow-x:auto;padding:calc(8px + env(safe-area-inset-top)) 8px 4px;scrollbar-width:none}
@@ -94,7 +94,7 @@ const STYLES = `
 #town-ui .council.many .seat .name{font-size:13px}
 #town-ui .council .seat.at .name{text-shadow:none}
 #town-ui .council .middle{width:auto;max-width:52%}
-#town-ui .council .middle b{font:400 34px/1.05 var(--title);color:var(--bright)}
+#town-ui .council .middle b{font:700 30px/1.05 var(--title);color:var(--bright)}
 #town-ui .council .middle b::first-letter{color:#ef8a76}
 #town-ui .council .middle strong{display:block;font-size:26px;color:var(--gold);font-variant-numeric:tabular-nums}
 @media (max-width:350px){#town-ui .words,#town-ui .words b.alert{font-size:12px}#town-ui .words b{font-size:19px}#town-ui .keys .key{width:64px}}

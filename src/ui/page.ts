@@ -51,7 +51,7 @@ const STYLES = `
 #clean .in{max-width:40rem;margin:0 auto;display:flex;flex-direction:column;gap:12px}
 #clean section{display:flex;flex-direction:column;gap:12px;border-top:3px solid var(--rule);padding-top:12px}
 #clean .in>section:first-child,#clean .ring+section,#clean .rest>section:first-child{border-top:0;padding-top:0}
-#clean h2{font:400 28px/1.1 var(--title);color:var(--bright);margin:0;overflow-wrap:anywhere}
+#clean h2{font:700 25px/1.15 var(--title);color:var(--bright);margin:0;overflow-wrap:anywhere}
 #clean p{margin:0;overflow-wrap:anywhere;white-space:pre-line}
 #clean .t-dim{color:var(--dim);font-size:15px}
 #clean .t-gold{color:var(--bright);font-weight:700;font-size:18px}

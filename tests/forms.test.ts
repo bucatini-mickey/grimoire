@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanLook } from '../src/town/avatar.ts';
-import { FORMS, FORM_NAME, frameOf, gaitOf, HATS, HAT_NAME, paceFor } from '../src/town/forms.ts';
+import { DYE, DYES, FORMS, FORM_NAME, frameOf, gaitOf, HATS, HAT_NAME, paceFor } from '../src/town/forms.ts';
 
 test('a square walked is one pace of four frames, ending with the feet together', () => {
 	assert.deepEqual([0, 0.25, 0.5, 0.75, 1].map(frameOf), [0, 1, 2, 3, 0]);
@@ -54,5 +54,7 @@ test('a short way is strolled and a long one hurried', () => {
 test('every hat has a name and is kept and sent; a made-up one is none', () => {
 	const l = { figure: 1, face: 1 };
 	for (const h of HATS) { assert.ok(HAT_NAME[h]); assert.equal(cleanLook({ ...l, hat: h }).hat ?? 'none', h); }
+	for (const d of DYES) { assert.ok(DYE[d].name); assert.equal(cleanLook({ ...l, dye: d }).dye ?? 'own', d); }
+	assert.equal(cleanLook({ ...l, dye: 'puce' }).dye, undefined);
 	for (const hat of ['fez', 2, null]) assert.equal(cleanLook({ ...l, hat }).hat, undefined);
 });
