@@ -14,13 +14,13 @@ export const FORM_NAME: Record<Form, string> = { cloak: 'Cloak', hood: 'Hood', h
 export type Way = 'down' | 'up' | 'left' | 'right';
 
 /** A square at an easy walk; under `RUN` they are running; and how long after a step the next still belongs to the same walk (others are heard of some six times a second). */
-export const WALK = 180;
+export const WALK = 215;
 const RUN = 130, REST = 330;
 /** How long someone who has stopped goes on facing the way they went, before they turn to whoever is looking. */
 export const TURN = 420;
 const AGAINST: Record<Way, Way> = { up: 'down', down: 'up', left: 'right', right: 'left' };
 /** How long each square of a way `n` squares long takes: a stroll for a few, quicker the farther there is to go. */
-export const paceFor = (n: number) => Math.max(95, WALK - Math.max(0, n - 5) * 7);
+export const paceFor = (n: number) => Math.max(118, WALK - Math.max(0, n - 5) * 7);
 /** Someone on their way between squares: from where they were drawn when they last stepped, to where they stand. */
 export interface Slide { fx: number; fy: number; x: number; y: number; at: number; ms: number }
 /**

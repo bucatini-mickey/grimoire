@@ -931,7 +931,7 @@ const stairFrom = new Map<string, string>();
 let steppedAt = 0, pace = WALK;
 /** The way the key held down goes, and how long a square takes by the keys. */
 let held: { key: string; dx: number; dy: number } | null = null;
-const KEYED = 140;
+const KEYED = 175;
 /** Your next step is due at the end of the last, however late this was looked at: the walk is even. */
 const inTime = () => { const now = performance.now(); steppedAt = now - steppedAt < pace + 40 ? steppedAt + pace : now; };
 function step(dx: number, dy: number) {
@@ -940,7 +940,7 @@ function step(dx: number, dy: number) {
 	if (!p || !t || !canWalk()) return;
 	S.route = [];
 	// (nobody walks faster, however fast the key is tapped)
-	if (performance.now() - steppedAt < 120) return;
+	if (performance.now() - steppedAt < KEYED - 10) return;
 	const nx = p.x + dx, ny = p.y + dy;
 	if (!walkable(t, nx, ny, p.st)) return;
 	if (dx && dy && (!walkable(t, p.x + dx, p.y, p.st) || !walkable(t, p.x, p.y + dy, p.st))) return;
