@@ -179,6 +179,7 @@ const STYLES = `
 #clean .choose button.square{width:44px}
 #clean .choose span{flex:1;text-align:center;font-weight:700}
 #clean .choose small{display:block;font-weight:400;font-size:13px;color:var(--dim)}
+@media (min-width:640px) and (max-width:1099px) and (max-height:519px){#clean .in.two{max-width:92rem;display:grid;grid-template-columns:minmax(0,1fr) 20rem!important;gap:32px;align-items:start}#clean .top{padding-top:6px;padding-bottom:6px}#clean .bar button{min-height:48px}}
 @media (min-width:900px){#clean .in.two{max-width:92rem;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,27rem);gap:32px;align-items:start}#clean .in.two .ring{position:sticky;top:0}#clean .bar{justify-content:center;grid-auto-columns:9rem}#clean .bar button{min-height:56px}}
 #clean .big button.seat{width:120px;min-height:112px;font-size:18px;transform:translate(-50%,-42px)}#clean .big button.seat:active{transform:translate(-50%,-39px)}
 #clean .big .seat .pic,#clean .big .seat .letter{width:66px;height:66px;font-size:30px}#clean .big .seat .under{font-size:15px}#clean .big .seat .badge{left:calc(50% + 24px)}
@@ -306,12 +307,16 @@ export function seatPlaces(n: number, W: number, H: number, many: boolean, me = 
 	return { at, rx, ry, cy };
 }
 
+/** Room for the circle and what is done next side by side: a computer, or a phone on its side. */
+export const beside = () => innerWidth >= 900 || flat();
+const flat = () => innerWidth >= 640 && innerWidth < 1100 && innerHeight < 520;
+
 /** The circle: each player where they sit, evenly spaced round an oval a little square at its shoulders. */
 function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number): HTMLElement {
 	// (a computer has the room for faces and names half as large again)
-	const n = p.seats.length, big = innerWidth >= 900 && width >= 600 && 1.8 * (Math.min(width - 120, 880) + Math.min(room, 960) - 154) >= n * 150, many = !big && (n > 11 || (n > 9 && width < 370));
+	const n = p.seats.length, big = innerWidth >= 900 && width >= 600 && 1.8 * (Math.min(width - 120, 880) + Math.min(room, 960) - 154) >= n * 150, many = !big && (flat() || n > 11 || (n > 9 && width < 370));
 	const ring = el('div', 'ring' + (big ? ' big' : many ? ' many' : ''));
-	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
+	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : flat() ? Math.max(room, n * 30) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
 	ring.style.height = H + 'px';
 	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
 	const { at } = seatPlaces(n, W, H, many, -1, big);
@@ -590,7 +595,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	if (opts.sheet) { sheet(h, rows, title ?? '', overAt, sign); return; }
 
 	const top = el('header', 'top');
-	if (back) { const b = make({ ...back, label: '', aria: back.label }, { cls: 'square' }); b.append(icon('back')); top.append(b); }
+	if (back) { const b = make({ ...back, label: '', aria: back.label }, { cls: 'square back' }); b.append(icon('back')); top.append(b); }
 	top.append(el('h1', 'title', list?.text ?? title ?? ''));
 	for (const b of [...(list?.buttons ?? []), ...(nav?.right ? [nav.right] : [])]) top.append(make(b));
 	if (list && deskbound()) top.append(make({ label: '?', aria: 'Keys', act: showKeys, style: 'quiet' }, { cls: 'square' }));
@@ -616,7 +621,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 		// (what is done to the circle itself comes after what is done next)
 		const tools = rest.firstElementChild;
 		if (tools?.matches('.btns')) rest.insertBefore(tools, rest.querySelector('section:has(.past)'));
-		if (!dock.length && innerWidth < 900) nextStep(rest, fixed);
+		if (!dock.length && !beside()) nextStep(rest, fixed);
 	}
 	if (fixed.childElementCount) h.append(fixed);
 	if (tabs) h.append(el('nav', 'bar', ...tabs.tabs.map((t) => {
@@ -627,7 +632,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	})));
 	if (ring) {
 		if (!dock.length && left.length) inner.classList.add('two');
-		const wide = innerWidth >= 900, w = inner.classList.contains('two') && wide ? inner.clientWidth - 27 * 16 - 32 : inner.clientWidth;
+		const wide = beside(), w = inner.classList.contains('two') && wide ? inner.clientWidth - (flat() ? 20 : 27) * 16 - 32 : inner.clientWidth;
 		const room = wide || dock.length ? body.clientHeight - 36 : body.clientHeight - 20;
 		inner.prepend(circle(ring, w, room));
 	}

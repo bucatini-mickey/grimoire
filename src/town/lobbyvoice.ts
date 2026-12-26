@@ -4,6 +4,7 @@
  * calls as the village's voice (voice.ts), with every phone in earshot.
  * It stops when the game begins and the village's own voice takes over.
  */
+import { tell } from '../ui/tell.ts';
 import type { Peer } from 'peerjs';
 import { audio, startVoice } from './voice.ts';
 import type { Voice, VoiceMode } from './voice.ts';
@@ -36,7 +37,7 @@ export class LobbyVoice {
 			this.timer = setInterval(() => this.update(), 400);
 			this.update();
 		} catch (e) {
-			alert(mode === 'mic' ? 'The microphone could not start. Allow it for this site, or choose Listen to hear the others.' : `Voice could not start: ${e}`);
+			tell(mode === 'mic' ? 'The microphone could not start. Allow it for this site, or choose Listen to hear the others.' : `Voice could not start: ${e}`);
 		}
 		this.busy = false;
 		this.redraw();

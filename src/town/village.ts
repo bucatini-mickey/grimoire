@@ -23,6 +23,8 @@
  * walker and asks the host for the rest.
  */
 import { deskbound, showKeys } from '../ui/keys.ts';
+import { tell } from '../ui/tell.ts';
+import { setAddress } from '../ui/back.ts';
 import { PLAIN_FIGURE, defaultLook, cleanLook, filling, loadLook } from './avatar.ts';
 import { seatAngle } from '../ui/pov.ts';
 import { canDraw } from '../ui/glyphs.ts';
@@ -2872,7 +2874,7 @@ async function voiceOn(mode: VoiceMode) {
 		if (p) p.voice = true;
 		up({ t: 'voice', on: true });
 	} catch (e) {
-		alert(mode === 'mic' ? 'The microphone could not start. Allow it for this site, or choose Listen to hear the others.' : `Voice could not start: ${e}`);
+		tell(mode === 'mic' ? 'The microphone could not start. Allow it for this site, or choose Listen to hear the others.' : `Voice could not start: ${e}`);
 	}
 	S.voiceBusy = false;
 	drawChrome();
@@ -2972,7 +2974,7 @@ function act(a: string, id = '') {
 			if (code.length !== 4 || !lobbyName) { lobbyMsg = 'Enter your name and the four-letter code.'; drawChrome(); return; }
 			audio();
 			inLobby = false;
-			history.replaceState(null, '', `#village=${code}`);
+			setAddress(`#village=${code}`);
 			joinVillage(code, lobbyName);
 			break;
 		}
@@ -2981,7 +2983,7 @@ function act(a: string, id = '') {
 		case 'ears': { const m = me(); if (m?.st) { m.ears = !m.ears; S.dirty = true; drawChrome(); } break; }
 		case 'voice-mic': void voiceOn('mic'); break;
 		case 'signs': S.sheet = 'signs'; S.stOpen = false; drawChrome(); break;
-		case 'retry': S.retry?.(); break;
+		case 'retry': S.retry?.(); tell('Trying again.'); break;
 		case 'voice-listen': void voiceOn('listen'); break;
 		case 'voice-stop': voiceOff(); break;
 		case 'voice-talk': voiceOff(); void voiceOn('mic'); break;

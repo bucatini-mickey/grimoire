@@ -31,8 +31,10 @@ import type { Tab as TabSpec } from './ascii.ts';
 import { COLS, INNER, Canvas, letteredRow, shade, titleRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, rule, segWidth, setDynamic, setExtra, setPalette, txt, wrap } from './ascii.ts';
 import { as } from './ascii.ts';
 import type { Button, CircleSeat, Row, Seg, Tone } from './ascii.ts';
+import { copyText, tell } from './tell.ts';
+import { ownBack, setAddress, wireBack } from './back.ts';
 import { onLift, pageTurned } from './onetap.ts';
-import { cleanLook, hidePage, paragraph, setCleanLook, showPage, tickPage } from './page.ts';
+import { beside, cleanLook, hidePage, paragraph, setCleanLook, showPage, tickPage } from './page.ts';
 import * as T from './timer.ts';
 import * as V from '../net/views.ts';
 import * as SV from '../net/stview.ts';
@@ -267,7 +269,6 @@ const ui = {
 	/** Second taps that confirm ending a game (home: host anew, play in person, end it). */
 	confirm: '' as '' | 'host' | 'grimoire' | 'table' | 'end',
 	showQr: false,
-	copied: false,
 	/** A wake sent to a player's phone and not yet finished: kept as sent, to send again if their phone drops. */
 	remote: null as null | SentPages,
 	/** A player has chosen, or read their pages, and the Storyteller has still to finish that step: its wake id, and whom they chose. */
@@ -326,10 +327,7 @@ const ui = {
 	records: false,
 	/** Showing the shareable setup page (settings). */
 	sharing: false,
-	/** The share page just copied the summary, or the link. */
-	shareCopied: false,
 	shareCircle: true,
-	linkCopied: false,
 	/** A script being looked at or shared that is not the one chosen (its id), or ''. */
 	lookAt: '',
 	/** The clocks, opened from setting the table. */
@@ -434,6 +432,8 @@ function undo() {
 	const mark = saved.marks.pop();
 	if (mark === undefined) return;
 	rec.add('sys', { ev: 'undo' });
+	// (away from the circle there is nothing on the page to show it; what it was is not said, for the slip outlasts the page)
+	if (ui.tab !== 'grimoire' || (ui.drawer && ui.drawer !== 'grimoire' && ui.drawer !== 'actions')) tell('The last step is undone.');
 	saved.events = saved.events.slice(0, mark);
 	state = G.replay(saved.events);
 	// (what was shown on a night that is now undone, or before a deal that may be redone, is not kept)
@@ -1077,7 +1077,12 @@ function codexRows(home: () => void): Row[] {
 	const sc = gallery ? { ...chosen, chars: galleryOrder(chosen.chars) } : chosen;
 	if (cx.page === 'char') {
 		const at = sc.chars.findIndex((c) => c.id === cx.char), c = sc.chars[at];
-		if (!c) return codexRows(home);
+		if (!c) {
+			// (a search written while this one was being chosen leaves them out: the search gives way)
+			if (cx.query) cx.query = '';
+			else { const s = gallery ? undefined : scripts.find((s) => s.chars.some((q) => q.id === cx.char)); if (s) cx.script = s.id; else cx.page = 'list'; }
+			return codexRows(home);
+		}
 		const side = c.team === 'minion' || c.team === 'demon' ? 'evil' : c.team === 'townsfolk' || c.team === 'outsider' ? 'good' : 'other';
 		const TEAM: Record<string, string> = { townsfolk: 'Townsfolk', outsider: 'Outsider', minion: 'Minion', demon: 'Demon', traveller: 'Traveller', fabled: 'Fabled' };
 		const rows: Row[] = [navRow(sc.name, to('list'))];
@@ -1216,7 +1221,7 @@ function copyInvite() {
 	const url = joinUrl(saved.net.room);
 	const nav = navigator as Navigator & { share?: (d: { url: string; title: string }) => Promise<void> };
 	if (nav.share && matchMedia('(pointer: coarse)').matches) { void nav.share({ url, title: 'Join my Grimoire game' }).catch(() => {}); return; }
-	void navigator.clipboard?.writeText(url).then(() => { ui.copied = true; render(); setTimeout(() => { ui.copied = false; render(); }, 2000); });
+	void copyText(url, 'The link is copied. Paste it in a message.');
 }
 
 /** Deal from the lobby: everyone in it gets the seat in its order. */
@@ -1244,7 +1249,7 @@ function hostLobbyPage(): Row[] {
 	const status = linkStatus === 'open' ? 'Open: players can join' : linkStatus === 'connecting' ? 'Opening the room...' : trouble(linkDetail);
 	const rows: Row[] = [...pageHead('Lobby'), rubric('Room code'), roomCodeRow(net.room), ...lineRows(status),
 		...prose('Players open this app, tap Join a game, and type the code and their name.', 'dim'),
-		buttonBlock([btn(ui.copied ? 'Link copied' : 'Invite link', copyInvite)]), endPanel(),
+		buttonBlock([btn('Invite link', copyInvite)]), endPanel(),
 		rubric('Voice'), ...prose(lobbyVoice.line(), 'dim'), buttonBlock(lobbyVoice.buttons()), endPanel(),
 		rubric('Players - ' + list.length)];
 	// (the circle stands straight under its heading, so the two turn the page together)
@@ -1397,7 +1402,7 @@ function editScript(ids: CharacterId[], name: string, own: boolean) {
 }
 
 const lookAtScript = (id: string) => () => { ui.lookAt = id; ui.reading = true; render(); };
-const shareScript = (id: string) => () => { ui.lookAt = id; ui.sharing = true; ui.shareCopied = false; ui.linkCopied = false; render(); };
+const shareScript = (id: string) => () => { ui.lookAt = id; ui.sharing = true; render(); };
 
 /** One script on a page of its own: what it is, and in the corners the way back and the choice of it. */
 function scriptDetail(l: Listed): Row[] {
@@ -1555,7 +1560,7 @@ function seatingRows<T>(list: T[], face: (t: T) => { name: string; dim?: boolean
 		seatingRow(list.map(face), at, ['clockwise', 'from your left'], tap),
 		...prose(at < 0 ? 'Tap a player to move or remove them.' : `${face(list[at]).name}: tap their seat, or step them round.`, at < 0 ? 'dim' : 'gold'),
 		buttonBlock(at < 0 ? [btn('Send the players this circle’s sheet', () => {
-			Object.assign(ui, { sharing: true, shareCircle: true, lookAt: '', shareCopied: false, linkCopied: false });
+			Object.assign(ui, { sharing: true, shareCircle: true, lookAt: '' });
 			render();
 		}, { width: INNER, disabled: n < 5 || n > 15 })] : [
 			btn('Back one', step(-1), { disabled: n < 2 }),
@@ -2093,6 +2098,7 @@ function download(name: string, text: string, type: string) {
 	const a = document.createElement('a');
 	a.href = url; a.download = name;
 	document.body.appendChild(a); a.click(); a.remove();
+	tell('Saving ' + name);
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
@@ -2116,13 +2122,12 @@ function sharePage(): Row[] {
 	const close = () => { ui.sharing = false; ui.lookAt = ''; render(); };
 	const names = circleNames(), seats = ui.shareCircle ? names : [];
 	const html = () => sheetHtml(sc, portraitOf, { seats });
-	const said = (k: 'shareCopied' | 'linkCopied') => { ui[k] = true; render(); setTimeout(() => { ui[k] = false; render(); }, 2000); };
 	const rows: Row[] = [...keptHead('Share the script', 'Back', close)];
 	rows.push(row(txt(sc.name, 'gold', 'heading')), ...prose('The characters, hints and night order, with a page where each player keeps notes round the circle. Nothing secret: no characters in play, no bluffs.', 'dim'), blank());
 	if (names.length) rows.push(...tickGrid([{ label: 'Include the circle (' + names.length + ' names)', on: ui.shareCircle, act: () => { ui.shareCircle = !ui.shareCircle; render(); } }], 1, INNER), blank());
-	rows.push(entryRow('\u2192', ui.linkCopied ? 'Link copied' : 'Send a link', 'Opens the sheet on any phone', () => {
+	rows.push(entryRow('\u2192', 'Send a link', 'Opens the sheet on any phone', () => {
 		const url = sheetLink(location.origin + location.pathname, sc.id, seats);
-		const copy = () => { void navigator.clipboard?.writeText(url).then(() => said('linkCopied')); };
+		const copy = () => { void copyText(url, 'The link is copied. Paste it in a message.'); };
 		if (navigator.share) navigator.share({ title: sc.name, text: 'The script: ' + sc.name, url }).catch((e) => { if (e?.name !== 'AbortError') copy(); });
 		else copy();
 	}, 'primary'));
@@ -2130,7 +2135,7 @@ function sharePage(): Row[] {
 	rows.push(entryRow('\u25a0', 'Save as a web page', 'One file to send or print', () => download(sheetFileName(sc), html(), 'text/html')));
 	rows.push(blank(), row(txt('For other tools', 'dim')), ...prose('The team counts and the script in the official JSON.', 'dim'),
 		buttonBlock([
-			btn(ui.shareCopied ? 'Copied' : 'Copy as text', () => { void navigator.clipboard?.writeText(text).then(() => said('shareCopied')); }, { style: 'quiet' }),
+			btn('Copy as text', () => { void copyText(text, 'The script is copied as text.'); }, { style: 'quiet' }),
 			btn('Download text', () => download(G.summaryFileName(sc), text, 'text/plain'), { style: 'quiet' })
 		]));
 	rows.push(endPanel(), footButtons(backWay(close)));
@@ -2353,7 +2358,7 @@ function settingsScreen(): Row[] {
 	entry('The clocks', 'How long the discussion, nominations and speeches run.', to('options'));
 	entry(link ? 'Players\u2019 phones (room open)' : 'Players\u2019 phones', 'Link each player\u2019s phone, and the village.', to('phones'));
 	entry('The characters', 'What each character of this script does.', () => { ui.reading = true; render(); });
-	entry('Share the script', 'A link or a web page with every character, for your players. Nothing secret.', () => { ui.sharing = true; ui.lookAt = ''; ui.shareCopied = false; ui.linkCopied = false; render(); });
+	entry('Share the script', 'A link or a web page with every character, for your players. Nothing secret.', () => { ui.sharing = true; ui.lookAt = ''; render(); });
 	entry(rec.on ? 'Sound and recording (recording)' : 'Sound and recording (recording off)', 'The bell, the buzz when time is up, and every game written down on this phone, with a summary of each to share. Never sent anywhere.', () => { ui.records = true; void refreshRecords(); render(); });
 	if (state.phase.kind !== 'setup') entry(cleanLook() ? 'Look: clean buttons' : 'Look: the painted book', cleanLook() ? 'Tap for the painted pages of the book.' : 'Tap for clean buttons and portraits.', () => setLook(!cleanLook()));
 	const names = state.seats.map((x) => x.name);
@@ -4538,7 +4543,7 @@ function screen(): Row[] {
 
 /** The last of the chronicle beside the circle, where a wide screen has room for it. */
 function lately(): Row[] {
-	if (!cleanLook() || innerWidth < 900) return [];
+	if (!cleanLook() || !beside()) return [];
 	const lines = saved.events.map(describe).filter((l): l is string => !!l).slice(-9);
 	return lines.length ? [rubric('So far'), as({ k: 'past', lines }, blank()), endPanel()] : [];
 }
@@ -4894,13 +4899,14 @@ if (shared) {
 	forwardOldRoom();
 } else {
 	ui.page = 'home';
-	if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+	if (location.hash) setAddress(location.pathname + location.search);
 	restoreNight(); // (kept while the title page shows)
 	render();
 }
 
 // A different page in the address (typed, a link, back or forward): open that page afresh.
-window.addEventListener('hashchange', () => reload());
+window.addEventListener('hashchange', () => { if (!ownBack()) reload(); });
+wireBack();
 // (a page brought back as it was left, by the browser's back button, is not still loading)
 window.addEventListener('pageshow', (e) => { if (e.persisted) loaded(); });
 // A phone lets a page make a sound only once it has been touched: wake the sound on each tap, for the bell later.

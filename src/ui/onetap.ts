@@ -3,7 +3,7 @@
  * lifts, so a tap that opened a page could also press whatever that page put under the finger. Here a press counts
  * only where it began, and the second half of a double tap is not taken by a page that has only just come.
  */
-const DOUBLE_MS = 350, NEAR_PX = 28;
+const DOUBLE_MS = 260, NEAR_PX = 28;
 type Spot = { x: number; y: number; at: number };
 const far: Spot = { x: -999, y: -999, at: -9999 };
 /** Where this press began, and the one before it. */

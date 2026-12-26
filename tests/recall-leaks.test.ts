@@ -327,7 +327,13 @@ test('only what is built from the script reaches the clipboard or a file from th
 	assert.ok(!/character|claims|history|\blog\b|events|alive|drunk|align/i.test(circle), 'more than names goes round the circle');
 	assert.match(circle, /state\.order\.map\(\(id\) => state\.seats\[id\]\.name\)/);
 	assert.ok(!/saved\b|history|\blog\b|events/i.test(share), 'the share page reads the saved game');
-	assert.deepEqual([...share.matchAll(/writeText\(([^)]*)\)/g)].map((m) => m[1]).sort(), ['text', 'url']);
+	assert.deepEqual([...share.matchAll(/copyText\(([^,)]*)/g)].map((m) => m[1]).sort(), ['text', 'url']);
+	// (the third is the invite's link; and tell.ts, which is given the words, is the only way to the clipboard)
+	assert.deepEqual([...code.matchAll(/copyText\(([^,)]*)/g)].map((m) => m[1]).sort(), ['text', 'url', 'url']);
+	assert.ok(!/clipboard|execCommand/.test(code), 'the clipboard is reached another way');
+	assert.ok(!/^import /m.test(src('src/ui/tell.ts')), 'the slip knows only what it is told');
+	// A slip outlasts the page it came from, and the phone may be handed on: nothing of the game is said on one.
+	assert.deepEqual([...code.matchAll(/\btell\(([^;]*)\);/g)].map((m) => m[1]).sort(), ["'Saving ' + name", "'The last step is undone.'"]);
 	assert.deepEqual([...code.matchAll(/(?<!function )\bdownload\([^,]+(?:\([^)]*\))?, ([^,]+), '/g)].map((m) => m[1]).sort(), ['f.text', 'f.text', 'f.text', 'html()', 'text']);
 	// (f.text, three times: the Storyteller's own record of a game, saved from the Sound and recording page (one game or all) or from a game's summary;
 	// a night's summary saves its games' records the same way, and the summaries' pictures are made in poster.ts, not here)

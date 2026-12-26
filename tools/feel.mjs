@@ -1,5 +1,5 @@
 // How the app feels, measured, with limits: the rules are tested in tests/, this looks after the hands and eyes.
-//   node build.mjs && node tools/feel.mjs [taps] [council] [door] [walk] [still] [once]     (all of them, with none named)
+//   node build.mjs && node tools/feel.mjs [taps] [council] [door] [walk] [still] [once] [back]     (all of them, with none named)
 // Needs Playwright (NODE_PATH=$(npm root -g) where it is installed for everyone). Ends 1 if a limit is passed.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -84,6 +84,18 @@ async function once(fy) {
 	return ok ? null : fy;
 }
 if (on('once')) { const lost = (await Promise.all([0.25, 0.45, 0.55, 0.68, 0.8, 0.92].map(once))).filter((x) => x !== null); say(!lost.length, 'once: a tap on the cover presses nothing beneath it', lost.join(' ')); }
+
+/** The phone's own Back goes back a page, and does not shut the app from the middle of it. */
+if (on('back')) {
+	const p = await open(390, 844, '', 700), words = () => p.evaluate(() => document.querySelector('#clean:not([hidden])')?.innerText ?? '').catch(() => 'left');
+	await p.mouse.click(195, 420); await p.waitForTimeout(400);
+	await p.locator('#clean button', { hasText: 'Codex' }).first().click(); await p.waitForTimeout(300);
+	await p.locator('#clean button', { hasText: 'The characters' }).first().click(); await p.waitForTimeout(300);
+	const back = async () => { await p.evaluate(() => history.back()).catch(() => {}); await p.waitForTimeout(400); return words(); };
+	const one = await back(), two = await back();
+	say(/When abilities meet/.test(one) && /Join a game/.test(two), 'back: the phone\u2019s own Back goes back a page');
+	await p.context().close();
+}
 
 const NAMES = '=Maud,Tobin,Isolde,Wat,Perrin,Agnes,Hob';
 if (on('taps')) for (const [w, h] of [[390, 844], [1440, 900]]) await Promise.all([

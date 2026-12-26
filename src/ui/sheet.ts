@@ -283,7 +283,10 @@ tr.on>*{background:#e8be60;color:#1b1512;font-weight:800}
  * Show a sheet over the app, in a frame of its own that can reach nothing of the app's; its Close button
  * takes it away (and then calls `closed`).
  */
-export function openSheet(html: string, closed: () => void = () => {}, keep: (notes: string) => void = () => {}) {
+let looked: (() => void) | null = null;
+/** Shut a sheet that was only being looked at. False if none is. */
+export function closeSheet(): boolean { const f = looked; looked = null; f?.(); return !!f; }
+export function openSheet(html: string, closed?: () => void, keep: (notes: string) => void = () => {}) {
 	const frame = document.createElement('iframe');
 	frame.setAttribute('sandbox', 'allow-scripts allow-downloads');
 	frame.title = 'The script';
@@ -294,10 +297,11 @@ export function openSheet(html: string, closed: () => void = () => {}, keep: (no
 		// (the frame can keep nothing itself: its notes come out here to be kept)
 		if (ev.data?.grimoire === 'sheet-notes' && typeof ev.data.kept === 'string' && ev.data.kept.length < 300000) keep(ev.data.kept);
 		if (ev.data !== 'grimoire-sheet-close') return;
-		window.removeEventListener('message', heard);
-		frame.remove();
-		closed();
+		shut();
+		closed?.();
 	};
+	const shut = () => { window.removeEventListener('message', heard); frame.remove(); looked = null; };
+	if (!closed) looked = shut;
 	window.addEventListener('message', heard);
 	document.body.appendChild(frame);
 }
