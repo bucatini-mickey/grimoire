@@ -13,7 +13,9 @@ import type { Look } from '../town/avatar.ts';
 import { canDraw } from './glyphs.ts';
 import { letterFigure } from '../town/faces.ts';
 import { HAIR, SHIRTS } from '../town/wear.ts';
-import { blank, blockRow, btn, buttonBlock, endPanel, personInk, rubric, shade, wrap } from './ascii.ts';
+import { drawFace, drawToken } from '../town/letterface.ts';
+import { figureOf } from '../town/faceicon.ts';
+import { as, theTerm, blank, blockRow, btn, buttonBlock, endPanel, personInk, rubric, shade, wrap } from './ascii.ts';
 import type { Row } from './ascii.ts';
 
 /** A tile and the gap after it, across and down. */
@@ -76,7 +78,12 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	const rows: Row[] = [rubric('You')];
 	// The face as the camera window shows it (your letter its nose, your name under it); beside it, you as the
 	// letters camera shows you (your face in a drawn head, with your hair and shirt); then your figure.
-	rows.push(blockRow(6, (c) => {
+	const colour = theTerm()?.palette[ink] ?? '#c8a040', who = (l: Look) => ({ look: l, colour, letter: (name || 'You')[0].toUpperCase() });
+	const token = (l: Look) => (g: CanvasRenderingContext2D) => drawToken(g, 48, 48, 78, who(l), figureOf({ look: l }, n));
+	rows.push(as({ k: 'pictures', items: [
+		{ w: 320, h: 320, scale: 0.5, label: 'Your face', draw: (g) => drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 } }) },
+		{ w: 96, h: 96, scale: 0.75, label: 'You, walking', draw: token(look) }
+	] }, blockRow(6, (c) => {
 		faceTile(c.g, c.x + 1, c.y, style, letter, name || 'You', fg, bg);
 		lettersTile(c.g, c.x + 14, c.y, style, look, bg || fg);
 		const tx = c.x + 28, room = c.x + c.w - tx;
@@ -84,24 +91,24 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 		c.g.text(tx, c.y, 'Walking as', 3);
 		c.g.setWide(tx + 11, c.y, filling(FIGURES[look.figure]), ink, shade(ink, 0));
 		wrap(k === null ? 'Your colour comes with your seat.' : 'Your colour stays: it is how they know you.', room).forEach((l, i) => c.g.text(tx, c.y + 2 + i, l, 3));
-	}));
+	})));
 	// Each part on one line, two to a line: tap the left of a choice for the one before, the right for the next.
-	for (let i = 0; i < SHOWN_PARTS.length; i += 2) rows.push(chooserRow(SHOWN_PARTS.slice(i, i + 2), style, setStyle));
+	for (let i = 0; i < SHOWN_PARTS.length; i += 2) { const two = SHOWN_PARTS.slice(i, i + 2); rows.push(as({ k: 'choose', items: two.map((p) => ({ label: PART_LABEL[p], value: STYLE_NAMES[p][style[p]], step: (d) => setStyle({ ...style, [p]: (style[p] + d + STYLE_NAMES[p].length) % STYLE_NAMES[p].length }) })) }, chooserRow(two, style, setStyle))); }
 	const anyStyle = () => { const st = { ...PLAIN_STYLE }; for (const p of SHOWN_PARTS) st[p] = Math.floor(Math.random() * STYLE_NAMES[p].length); return st; };
 	// The letters figure's hair and shirt (wear.ts), as the face's parts are chosen.
-	rows.push(blockRow(2, (c) => {
+	rows.push(as({ k: 'choose', items: ([['Hair', 'hair', HAIR], ['Shirt', 'shirt', SHIRTS]] as const).map(([label, key, names]) => ({ label, value: names[look[key] ?? 0].name, step: (d: number) => set({ ...look, [key]: ((look[key] ?? 0) + d + names.length) % names.length }) })) }, blockRow(2, (c) => {
 		const half = Math.floor(c.w / 2);
 		([['Hair', 'hair', HAIR], ['Shirt', 'shirt', SHIRTS]] as const).forEach(([label, key, names], i) => {
 			const x = c.x + i * half, at = look[key] ?? 0;
 			chooser(c, x, c.y, label, x + 10, Math.max(12, half - 11), names[at].name, (d) => set({ ...look, [key]: (at + d + names.length) % names.length }));
 		});
-	}));
+	})));
 	const any = (n: number) => Math.floor(Math.random() * n);
 	rows.push(buttonBlock([
 		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length) })),
 		btn('Plain face', () => setStyle({ ...PLAIN_STYLE }), { style: 'quiet' })
 	]));
-	rows.push(endPanel(), rubric('Figure'), tiles(FIGURES, look.figure, ink, (figure) => set({ ...look, figure })), endPanel());
+	rows.push(endPanel(), rubric('Figure'), as({ k: 'pictures', items: FIGURES.map((glyph, figure) => ({ glyph, figure })).filter((t) => canDraw(t.glyph)).map(({ figure }) => ({ w: 96, h: 96, scale: 0.5, label: `Figure ${figure + 1}`, on: figure === look.figure, act: () => set({ ...look, figure }), draw: token({ ...look, figure }) })) }, tiles(FIGURES, look.figure, ink, (figure) => set({ ...look, figure }))), endPanel());
 	return rows;
 }
 

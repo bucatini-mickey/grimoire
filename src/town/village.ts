@@ -22,13 +22,17 @@
  * is talking privately and which doors are locked; each phone moves its own
  * walker and asks the host for the rest.
  */
-import { PLAIN_FIGURE, cleanLook, filling, loadLook } from './avatar.ts';
+import { PLAIN_FIGURE, defaultLook, cleanLook, filling, loadLook } from './avatar.ts';
 import { seatAngle } from '../ui/pov.ts';
 import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
+import { hideHud, hudShown, paintFaces, paintFolk, showHud, table } from './hud.ts';
+import { drawToken } from './letterface.ts';
+import type { Marker, Seat, Tile, Walker } from './hud.ts';
+import { cleanLook as cleanControls, hidePage, paragraph, setCleanLook, showPage } from '../ui/page.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
-import { setTownBig, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, footButtons, blank } from '../ui/ascii.ts';
+import { pageUp, setTownBig, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, footButtons, blank } from '../ui/ascii.ts';
 import type { Button, Row } from '../ui/ascii.ts';
 import type { CardVoice } from '../ui/cardvoice.ts';
 import type { Grid } from '../term/pterm.ts';
@@ -303,6 +307,11 @@ const nameOf = (id: string | null | undefined) => (id && S.people.get(id)?.name)
  * fifteen people never share a look.
  */
 
+/** Someone as letterface.ts draws them, in the colour they have everywhere else. */
+const colourOf = (k: number) => theTerm()?.palette[seatInkOf(k)] ?? INKS[((k % INKS.length) + INKS.length) % INKS.length];
+const whoOf = (q: Person) => ({ look: q.look ?? defaultLook(q.ink), colour: q.st ? ST_INK : colourOf(q.ink), dead: q.dead, st: q.st, letter: q.st ? '' : (q.name[0] ?? '').toUpperCase() });
+/** The glyph who walks for them, where this phone can draw it. */
+const tokenOf = (q: Person) => { const f = figureOf(q, q.ink); return canDraw(f) ? f : PLAIN_FIGURE; };
 const markOf = (q: Person): [number, number] => (q.st ? [6, 0] : personInk(q.ink));
 const glyphOf = (q: Person) => (q.st ? '✦' : q.name[0]?.toUpperCase() ?? '?');
 const privateAllowed = (from: Person) => S.phase === 'day' || S.phase === 'dusk' || (!!from.st && S.phase === 'night');
@@ -1012,6 +1021,8 @@ function glide(id: string, x: number, y: number, dt: number) {
 }
 /** The camera: glides after you, so you stay in the middle of the screen. */
 const cam = { x: 0, y: 0, ready: false };
+/** In clean controls the map leaves its people to hud.ts: who is to be drawn, from which corner, and who is off the edge. */
+let folkAt: null | { people: Person[]; x0: number; y0: number; side: number; marks: { q: Person; x: number; y: number; angle: number; level: number; mate: boolean }[] } = null;
 const GOLD: Rgb = [220, 160, 60];
 const VSHEET = {};
 let shown = false;
@@ -1028,7 +1039,7 @@ function touchesRoom(t: Town, x: number, y: number, rooms: number[]): boolean {
 	return false;
 }
 
-const prose = (text: string, tone?: 'dim'): Row[] => wrap(text, INNER).map((l) => row(txt(l, tone)));
+const prose = (text: string, tone?: 'dim'): Row[] => paragraph(wrap(text, INNER).map((l) => row(txt(l, tone))), text, tone);
 
 const talking = (q: Person) => (q.id === S.me ? S.voice?.myLevel() ?? 0 : S.voice?.level(q.id) ?? 0);
 
@@ -1116,7 +1127,8 @@ function tickMap() {
 	const aim = S.phase === 'circle' && t.council ? t.council.at : p;
 	const settled = Math.abs(cam.x - aim.x) < 0.01 && Math.abs(cam.y - aim.y) < 0.01;
 	// Live tiles in letters move about eight times a second (pictures repaint themselves, camwin.ts).
-	if (camLetters && now - drawnAt >= 125) S.dirty = true;
+	if (hudShown()) { if (now - facesAt >= 80) { facesAt = now; paintFaces(faceTiles(p)); } }
+	else if (camLetters && now - drawnAt >= 125) S.dirty = true;
 	if (!relight && !S.dirty && settled && !animating && S.phase !== 'circle' && now - drawnAt < (animated(weatherOf(t.name)) ? 100 : 250)) return;
 	const dt = Math.min(100, Math.max(1, now - drawnAt));
 	animating = false;
@@ -1184,7 +1196,7 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[] } {
 	const own = S.extra().find((e) => e.label === 'Menu');
 	if (own) menu.push(btn('My game', own.act));
 	const asker = S.asks.map((id) => S.people.get(id)).find(Boolean);
-	if (asker) context.push(btn(asker.st || p?.st ? 'Talk' : 'Meet', () => act('accept'), { style: 'primary' }), btn('Not now', () => act('decline')));
+	if (asker) context.push(btn((asker.st || p?.st ? 'Talk' : 'Meet') + (cleanControls() ? (asker.st || p?.st ? ' to ' : ' ') + (asker.st ? 'the Storyteller' : asker.name) : ''), () => act('accept'), { style: 'primary' }), btn('Not now', () => act('decline')));
 	else {
 		// Beside a door: Lock or Unlock comes first.
 		const door = doorBeside();
@@ -1285,10 +1297,12 @@ function openBand(rows: number, uRows: number, mapY: number, mapH: number): { to
 function villageCells(g: Grid, ui?: Grid): boolean {
 	checkFarFont();
 	const t = S.town, p = me();
-	if (!shown || !t || !p) return false;
+	if (!shown || !t || !p) { hideHud(); return false; }
 	if (!dyn) tickMap();
 	if (!dyn) return false;
 	const now = performance.now();
+	if (cleanControls() && !pageUp()) return cleanVillage(g, t, p, now);
+	hideHud();
 	const u = ui ?? g;
 	const stbar = S.host ? S.stActions : null;
 	const tools = toolButtons();
@@ -1360,6 +1374,120 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 		lines.forEach((l, i) => u.text(bx + 2, mapY + 4 + i, l, ink, ground));
 	}
 	return true;
+}
+
+// ---- the town under clean controls (hud.ts) --------------------------------------------------------
+
+let facesAt = 0;
+/** The faces this phone may show, as hud.ts draws them: by the same rules as the painted window (camWindow). */
+function faceTiles(p: Person): Tile[] {
+	const lettered = facesSeen(p), asker = S.asks.find((id) => S.people.has(id) && id !== S.me) ?? null;
+	const tile = (q: Person): Tile | null => {
+		const self = q.id === S.me, loud = self ? 1 : loudness(lvl(p), p, q, S.phase);
+		const base = { id: q.id, name: self ? 'You' : q.st ? 'Storyteller' : q.name, who: whoOf(q), talking: talking(q) > 0.15, asking: q.id === asker, near: loud };
+		const voiced = (r: ReturnType<typeof decodeRig>) => r && withVoice(r, talking(q));
+		if (self) {
+			if (!myCam.on) return { ...base, name: 'You (off)', kind: 'blank', rig: NEUTRAL };
+			if (S.cams.look === 'video') return myCam.picture ? { ...base, kind: 'video', video: myCam.picture, mirror: true } : { ...base, kind: 'blank', note: 'starting' };
+			const rig = decodeRig(avatar.rig);
+			if (S.cams.look === 'letters') {
+				const still = avatar.tracker ? myCam.lastSnap : null, lum = myCam.lum(FACE_W, FACE_H * 2, still);
+				if (!lum) return { ...base, kind: 'blank', note: 'starting' };
+				const o = rig && still && avatar.box ? faceOver(avatar.box, still.width, still.height, FACE_W, FACE_H, drawRig(rig, 5, 2)) : null;
+				return { ...base, kind: 'letters', frame: toFrame(lum, FACE_W, FACE_H * 2), at: o?.cx, rig: voiced(rig) };
+			}
+			return rig ? { ...base, kind: 'face', rig: voiced(rig) } : { ...base, kind: 'blank', note: avatar.note.startsWith('loading') ? 'loading' : avatar.note === 'error' ? 'error' : 'no face' };
+		}
+		if (q.cam === 'video') { const v = videoLinks?.picture(q.id); return v ? { ...base, kind: 'video', video: v } : S.rigs.has(q.id) || q.id === asker ? { ...base, kind: 'blank', note: 'connecting' } : null; }
+		const got = S.rigs.get(q.id), rig = voiced(got ? decodeRig(got.rig) : null), lf = q.cam === 'letters' ? lettered.get(q.id) : undefined;
+		if (lf) return { ...base, kind: 'letters', frame: lf.f, at: lf.at ? lf.at[0] + 2.5 : undefined, rig };
+		if (rig && got!.detail) return { ...base, kind: 'face', rig };
+		return q.id === asker ? { ...base, near: 1, kind: 'face', rig: NEUTRAL } : null;
+	};
+	const shown = [...S.people.values()].map(tile).filter((x): x is Tile => !!x);
+	// At the council everyone has a face: at rest, where no camera moves it.
+	if (S.phase === 'circle') for (const r of ringNow()) if (!shown.some((x) => S.people.get(x.id)?.seat === r.seat && !S.people.get(x.id)?.st)) shown.push(restTile(r));
+	return shown;
+}
+const ringNow = () => (S.ring.length ? S.ring : [...S.people.values()].filter((q) => !q.st).map((q) => ({ seat: q.seat, name: q.name, dead: !!q.dead })));
+/** Someone at the council with no face of their own to show just now. */
+function restTile(r: RingSeat): Tile {
+	const q = [...S.people.values()].find((x) => !x.st && x.seat === r.seat), ink = q?.ink ?? r.seat;
+	return { id: q?.id ?? 'seat' + r.seat, name: r.name, who: { look: q?.look ?? defaultLook(ink), colour: colourOf(ink), dead: r.dead, letter: (r.name[0] ?? '').toUpperCase() }, talking: !!q && talking(q) > 0.15, near: 1, kind: 'face', rig: NEUTRAL };
+}
+
+/** The village with its people and controls laid over it as real things, the town itself in letters beneath. */
+function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
+	const tools = toolButtons(), circle = S.phase === 'circle', c = S.clock?.get() ?? null, sec = c ? Math.ceil(c.left / 1000) : 0;
+	const time = c ? Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') : '';
+	const asker = S.asks.find((id) => S.people.has(id));
+	const near = hearList().filter((h) => h.loud > 0).sort((a, b) => b.loud - a.loud).slice(0, 3).map((h) => (h.q.st ? 'Storyteller' : h.q.name)).join(', ');
+	const notice = toastMsg && toastMsg.until > now ? toastMsg.text : asker ? nameOf(asker) + ' asks for you' : S.status !== 'open' ? (S.status === 'error' ? S.statusDetail : 'connecting...') : '';
+	const all = CAMS ? faceTiles(p) : [], ring = circle ? ringNow() : [], v = S.vote;
+	const seats: Seat[] = ring.map((r) => {
+		const q = [...S.people.values()].find((x) => !x.st && x.seat === r.seat), tile = all.find((x) => x.id === q?.id) ?? restTile(r);
+		return { id: tile.id, seat: r.seat, name: r.name, dead: r.dead, nominee: v?.nominee === r.seat, up: !!v?.raised.includes(r.seat), counted: !!v?.counted.includes(r.seat), at: v?.at === r.seat, tile };
+	});
+	// You first, then the one who asks, then the nearest: at the council only those with no seat at the table.
+	const rank = (x: Tile) => (x.id === S.me ? 9 : x.asking ? 8 : Math.round(x.near * 4));
+	const tiles = all.filter((x) => !seats.some((s) => s.id === x.id)).filter((x) => x.id === S.me || x.near > 0).sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name)).slice(0, 24);
+	const place = S.cams.place === 'top' || S.cams.place === 'bottom' ? S.cams.place : innerWidth >= 700 && innerWidth > innerHeight ? 'side' : 'top';
+	camSide = 0;
+	camOverlay.show([]);
+	const stbar = S.host ? S.stActions : null, named = v ? ring.find((r) => r.seat === v.nominee) : null;
+	const off = showHud({
+		menuOn: S.sheet === 'menu' || S.stOpen || S.nested, camOn: S.sheet === 'cams', cameras: CAMS, menu: () => act('menu'), camera: () => act('cams'),
+		voice: tools.voice, actions: tools.context, notice,
+		when: PHASE_NAME[S.phase] + (time && !circle ? ' ' + time : ''),
+		words: [hearing(t, p), near ? 'near: ' + near : S.voice ? '' : 'voice off'].filter(Boolean),
+		story: stbar ? { text: stbar.text, buttons: stbar.buttons.filter((b) => b.label !== 'Grimoire').map((b) => btn(b.label, b.act, { style: b.primary ? 'primary' : undefined })) } : null,
+		note: banner && banner.until > now ? { title: banner.title, line: banner.line, shut: () => { banner = null; S.dirty = true; } } : null,
+		// (at a small screen's council the seats have the room: your own face is not kept beside them)
+		faces: CAMS && S.cams.open && !(circle && innerHeight < 640) ? { place, folded: S.cams.folded, tiles, fold: () => { S.cams.folded = !S.cams.folded; S.dirty = true; redraw(); }, tap: (id) => { if (id === S.me) { S.sheet = 'cams'; S.stOpen = false; drawChrome(); return; } S.named = { id, until: performance.now() + 2500 }; setTimeout(redraw, 2550); S.dirty = true; } } : null,
+		council: circle ? { seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: named?.name ?? '', clock: time, lines: named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3) } : null
+	});
+	// Where the town's squares are on the screen.
+	const b = theTerm()!.pre.getBoundingClientRect(), cw = b.width / g.cols, lh = b.height / g.rows;
+	if (circle) {
+		g.fill({ x: 0, y: 0, w: g.cols, h: g.rows }, ' ', 3, 0);
+		if (table) councilTable(g, (table.x - b.left) / cw, (table.y - b.top) / lh, table.rx / cw, table.ry / lh, c && c.total > 0 ? 1 - c.left / c.total : 0);
+		paintFolk([], [], lh);
+		return true;
+	}
+	const top = Math.max(0, Math.ceil((off.top - b.top) / lh)), bottom = Math.min(g.rows - 1, Math.floor((innerHeight - off.bottom - b.top) / lh) - 1);
+	folkAt = { people: [], x0: 0, y0: 0, side: Math.ceil(off.right / cw), marks: [] };
+	// (the town is centred in what the controls leave open of it)
+	const shift = Math.round((top + bottom + 1 - g.rows) / 2), mapH = g.rows + 2 * Math.abs(shift), mapY = shift < 0 ? 2 * shift : 0;
+	const { people, x0, y0, marks } = (mapCells(g, mapY, mapH, p, lvl(p), now, { top: top - mapY, bottom: bottom - mapY }), folkAt);
+	folkAt = null;
+	const X = (x: number) => b.left + ((x - x0) * CW + CW / 2) * cw, Y = (y: number) => b.top + (y - y0 + mapY + 0.5) * lh;
+	const folks: Walker[] = people.map((q) => {
+		const d = shownAt.get(q.id) ?? q;
+		const named = S.named?.id === q.id;
+		return {
+			id: q.id, name: q.st ? 'Storyteller' : q.name, x: X(d.x), y: Y(d.y), who: whoOf(q), me: q.id === S.me, talking: talking(q) > 0.15, mate: p.with === q.id && !q.st, named,
+			near: q.id === S.me ? 0 : bannerStrength(Math.hypot(d.x - p.x, d.y - p.y)), glyph: tokenOf(q)
+		};
+	});
+	const edge: Marker[] = marks.map((m) => ({ x: Math.min(innerWidth - off.right - 26, Math.max(26, X(m.x + x0))), y: Math.max(off.top + 26, Math.min(innerHeight - off.bottom - 26, b.top + (m.y + mapY + 0.5) * lh)), angle: m.angle, level: m.level, who: whoOf(m.q), name: m.q.name, mate: m.mate }));
+	paintFolk(folks, edge, lh);
+	return true;
+}
+
+/** The council's table in letters: its rim, its boards, and twelve marks that go out as the time runs down. */
+function councilTable(g: Grid, cx: number, cy: number, tx: number, ty: number, gone: number) {
+	const inside = (x: number, y: number) => ((x + 0.5 - cx) / tx) ** 2 + ((y + 0.5 - cy) / ty) ** 2 <= 1;
+	for (let y = Math.floor(cy - ty) - 1; y <= cy + ty + 1; y++) for (let x = Math.floor(cx - tx) - 1; x <= cx + tx + 1; x++) {
+		if (!inside(x, y)) continue;
+		if (!inside(x + 1, y) || !inside(x - 1, y) || !inside(x, y + 1) || !inside(x, y - 1)) {
+			const a = Math.atan2((y + 0.5 - cy) / ty, (x + 0.5 - cx) / tx), s = Math.abs(Math.sin(a)), c = Math.abs(Math.cos(a));
+			g.set(x, y, s > 0.92 ? '=' : c > 0.85 ? '|' : (x > cx) === (y > cy) ? '\\' : '/', 6, shade(6, 0));
+		} else g.set(x, y, hash2(x >> 2, y) % 5 || Math.abs(y - cy) < ty * 0.4 && Math.abs(x - cx) < tx * 0.6 ? ' ' : '-', shade(6, 1), shade(6, 0));
+	}
+	for (let k = 0; k < 12; k++) {
+		const a = (k / 12) * 2 * Math.PI;
+		g.set(Math.floor(cx + Math.sin(a) * tx * 0.86), Math.floor(cy - Math.cos(a) * ty * 0.84), k % 3 ? '\u2666' : 'o', k / 12 < gone ? shade(6, 1) : 6, shade(6, 0));
+	}
 }
 
 /** A colour as grey of the same lightness, a touch cool. */
@@ -1723,7 +1851,8 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 		const l = litMap.get(q.x + q.y * t.w);
 		return !!l && (luma(l) * gr.exposure > 0.02 || Math.hypot(q.x - p.x, q.y - p.y) < 2);
 	});
-	for (const q of people) {
+	if (folkAt) { folkAt.people = people; folkAt.x0 = x0; folkAt.y0 = y0; }
+	else for (const q of people) {
 		const d = shownAt.get(q.id) ?? q;
 		const sx = scr(Math.round(d.x)), sy = Math.round(d.y) - y0;
 		if (sy < 0 || sy >= mapH) continue;
@@ -1736,7 +1865,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 		const figure = figureOf(q, q.ink);
 		g.setWide(sx, mapY + sy, filling(canDraw(figure) ? figure : PLAIN_FIGURE), talk ? 5 : hue, shade(hue, mineQ || talk ? 1 : 0));
 	}
-	closeNames(g, mapY, mapH, x0, y0, people, p);
+	if (!folkAt) closeNames(g, mapY, mapH, x0, y0, people, p);
 	if (S.game && (S.phase === 'dusk' || S.phase === 'circle') && gathering(t)) {
 		for (const r of S.ring) {
 			if ([...S.people.values()].some((q) => !q.st && q.seat === r.seat)) continue;
@@ -1751,7 +1880,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 	// pointing the way, so nobody is ever hard to find. Not at night: then the town is shut indoors.
 	if (S.phase !== 'night') {
 		// The visible map: whole squares across, the rows between the bars.
-		const vw = Math.floor(cols / CW), top = Math.max(0, seen.top), bottom = Math.min(mapH - 1, seen.bottom);
+		const vw = Math.floor((cols - (folkAt?.side ?? 0)) / CW), top = Math.max(0, seen.top), bottom = Math.min(mapH - 1, seen.bottom);
 		// From where you stand (the camera's middle square) toward them, out to the edge of what shows.
 		const mx = Math.floor(vw / 2), my = Math.floor(mapH / 2);
 		for (const q of S.people.values()) {
@@ -1770,6 +1899,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 			const k = onScreen ? 1 : Math.min(kx, ky);
 			const ex = Math.max(0, Math.min(vw - 1, Math.round(mx + dx * k))), ey = Math.max(top, Math.min(bottom, Math.round(my + dy * k)));
 			const arrow = dz && onScreen ? (dz > 0 ? '^' : 'v') : Math.abs(dx) > Math.abs(dy) * 2 ? (dx > 0 ? '>' : '<') : dy > 0 ? 'v' : '^';
+			if (folkAt) { folkAt.marks.push({ q, x: ex, y: ey, angle: Math.atan2(dy, dx), level: onScreen ? dz : 0, mate }); continue; }
 			const [fg, bg] = markOf(q);
 			const ink = mate ? 6 : bg || fg;
 			// A marker fills one square: on the left side the arrow leads (<A), elsewhere it follows (A>, Av, A^).
@@ -1781,13 +1911,14 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 		}
 		// On the screen and on your floor: a gold ring round the one you are meeting.
 		const mate = p.with ? S.people.get(p.with) : null;
-		if (mate && !mate.st && (mate.z ?? 0) === (p.z ?? 0)) {
+		if (!folkAt && mate && !mate.st && (mate.z ?? 0) === (p.z ?? 0)) {
 			const d = shownAt.get(mate.id) ?? mate;
 			const sx = (Math.round(d.x) - x0) * CW, sy = Math.round(d.y) - y0;
 			if (sy >= 0 && sy < mapH) { g.set(sx - 1, mapY + sy, '(', 6, 0); g.set(sx + CW, mapY + sy, ')', 6, 0); }
 		}
 	}
-	nameBanner(g, mapY, mapH, x0, y0);
+	if (!folkAt) nameBanner(g, mapY, mapH, x0, y0);
+	else if (S.named && S.named.until < now) S.named = null;
 	if (S.route.length) {
 		const goal = S.route[S.route.length - 1];
 		for (let k = 0; k < CW; k++) {
@@ -2377,13 +2508,14 @@ function sheetRows(): Row[] {
 			const [glyph, about] = MENU_ABOUT[b.label] ?? ['\u2666', ''];
 			return entryRow(glyph, b.label, about, () => { S.sheet = null; S.nested = true; b.act(); drawChrome(); });
 		});
+		if (!S.host) entries.push(entryRow('\u00a7', cleanControls() ? 'Look: clean buttons' : 'Look: painted', cleanControls() ? 'Tap for the painted book' : 'Tap for clean buttons', () => act('look')));
 		const out = toGrimoire
 			? entryRow('\u00a7', 'Back to the grimoire', 'The village stays open for the players', () => act('back-game'), 'primary')
 			: entryRow('\u25c4', 'Leave the village', playerInGame ? 'Go back to the title page' : 'Close it and go home', () => { S.sheet = 'leave'; S.nested = false; drawChrome(); }, 'danger');
 		return [navRow('Close', () => act('sheet-close')), rubric('Menu'), ...(S.room ? prose('Village ' + S.room, 'dim') : []), ...entries, endPanel(), blank(), out, footButtons(btn('\u2039 Close', () => act('sheet-close'), { style: 'quiet' }))];
 	}
 	if (S.sheet === 'faces') {
-		const rows: Row[] = [rubric('Faces'), ...wrap('Faces in ASCII, from each phone’s camera: you see those you can hear, and everyone in the circle. Only small frames of letters are sent, never video.', INNER).map((l) => row(txt(l, 'dim')))];
+		const rows: Row[] = [rubric('Faces'), ...prose('Faces in ASCII, from each phone’s camera: you see those you can hear, and everyone in the circle. Only small frames of letters are sent, never video.', 'dim')];
 		rows.push(buttonBlock([btn(faceCam.on ? 'My camera: on' : 'My camera: off', () => { void faceCamToggle(); }, { style: faceCam.on ? 'on' : undefined, width: INNER })]));
 		rows.push(buttonBlock([btn(S.showFaces ? 'Show faces: on' : 'Show faces: off', () => act('faces-show'), { style: S.showFaces ? 'on' : undefined, width: INNER })]));
 		return framed('sheet-close', rows);
@@ -2404,6 +2536,7 @@ function sheetRows(): Row[] {
 		rows.push(endPanel(), rubric('Window'));
 		rows.push(buttonBlock([
 			b(S.cams.open ? 'Shown' : 'Hidden', 'cams-open', S.cams.open),
+			...(cleanControls() && S.cams.open ? [b(S.cams.folded ? 'Folded' : 'Fold away', 'cams-fold', S.cams.folded)] : []),
 			b('Place: ' + PLACE_SHORT[S.cams.place], 'cams-corner'),
 			...(S.host ? [b(S.cams.places === 'talk' ? 'Show: talking' : 'Show: earshot', 'cams-places', S.cams.places === 'talk')] : [])
 		]));
@@ -2413,16 +2546,18 @@ function sheetRows(): Row[] {
 		const others = (p ? seen(p) : []).filter((q) => q.id !== S.me).sort((a, b) => Number(!!b.st) - Number(!!a.st) || a.name.localeCompare(b.name));
 		const allowed = p && privateAllowed(p);
 		const rows: Row[] = [rubric('People')];
-		rows.push(...wrap(!allowed ? 'Not until the day.'
+		rows.push(...prose(!allowed ? 'Not until the day.'
 			: p.secret ? 'You are talking privately.'
 			: p.with ? 'You are meeting ' + nameOf(p.with) + '. Call it off to ask another; the Storyteller you may always ask.'
 			: p.st ? 'Ask a player for a private word: only you two will hear, wherever you are.'
-			: 'Ask to meet someone: a marker shows you each the way, and what you say carries as usual, so find somewhere quiet. With the Storyteller it is a private word, wherever you are.', INNER).map((l) => row(txt(l, 'dim'))));
+			: 'Ask to meet someone: a marker shows you each the way, and what you say carries as usual, so find somewhere quiet. With the Storyteller it is a private word, wherever you are.', 'dim'));
 		for (const q of others) {
 			const bs: Button[] = [];
 			if (p?.st && !q.st) bs.push(btn('Visit', () => act('visit', q.id), { width: 9 }));
 			if (allowed && p && !p.secret && !q.secret && (p.st || q.st || !p.with)) bs.push(btn('Ask', () => act('ask', q.id), { width: 7 }));
-			rows.push(listRow((q.st ? 'Storyteller' : q.name) + (q.dead ? ' (dead)' : '') + (q.secret ? ' (talking)' : ''), q.dead ? 'dim' : undefined, bs));
+			const r = listRow((q.st ? 'Storyteller' : q.name) + (q.dead ? ' (dead)' : '') + (q.secret ? ' (talking)' : ''), q.dead ? 'dim' : undefined, bs);
+			if (r.plain?.k === 'list') r.plain.draw = (g) => drawToken(g, 48, 48, 84, whoOf(q), tokenOf(q));
+			rows.push(r);
 		}
 		return framed('sheet-close', rows);
 	}
@@ -2450,7 +2585,15 @@ function drawChrome() {
 	const p = me();
 	const near = doorBeside();
 	chromeKey = `${near}|${near !== null && S.town!.locked.has(near)}|${S.town?.locked.size}|${p?.with}|${S.phase}`;
-	paint(VSHEET, paneled(sheetRows()));
+	const rows = sheetRows();
+	// In clean controls the sheet lies over the town, which is seen behind it; the lobby is a page of its own.
+	const shut = () => { if (S.choice) { act('choice-close'); return; } if (S.stOpen) act('st-toggle'); S.nested = false; act('sheet-close'); };
+	const clean = cleanControls() && rows.length > 0 && showPage(rows, {
+		owner: 'village', sheet: !inLobby, day: false, team: () => undefined, clock: () => null, shut,
+		place: inLobby ? 'lobby' : S.choice ? 'choice' : S.sheet ?? 'st'
+	});
+	if (!clean) hidePage('village');
+	paint(VSHEET, clean ? [] : paneled(rows));
 	redraw();
 }
 
@@ -2606,6 +2749,7 @@ function act(a: string, id = '') {
 			break;
 		}
 		case 'figure': S.sheet = S.sheet === 'figure' ? null : 'figure'; S.stOpen = false; drawChrome(); break;
+		case 'look': setCleanLook(!cleanControls()); drawChrome(); break;
 		case 'people': S.sheet = S.sheet === 'people' ? null : 'people'; S.stOpen = false; drawChrome(); break;
 		case 'faces': S.sheet = S.sheet === 'faces' ? null : 'faces'; S.stOpen = false; drawChrome(); break;
 		case 'faces-show': S.showFaces = !S.showFaces; store.set('grimoire.faces', S.showFaces ? 'on' : 'off'); drawChrome(); break;
@@ -2617,6 +2761,7 @@ function act(a: string, id = '') {
 			if (!S.cams.open) myCamOff();
 			store.set('grimoire.cams', S.cams.open ? 'on' : 'off');
 			S.dirty = true; drawChrome(); break;
+		case 'cams-fold': S.cams.folded = !S.cams.folded; drawChrome(); break;
 		case 'cams-cam': void myCamToggle(); break;
 		case 'cams-resync': resyncFace(); S.sheet = null; drawChrome(); break;
 		case 'cams-look':
@@ -2767,6 +2912,8 @@ export interface VillageHost {
 	/** The game's clock (shown in the top bar and on the clock at the cross). */
 	clock(src: ClockSource | null): void;
 	toast(text: string): void;
+	/** The look of the controls was changed. */
+	look(): void;
 	/** The voice, for a page laid over the village: can the player on phone `peer` be spoken to? */
 	voice(peer: string | undefined): CardVoice | null;
 	/** The script being played, which picks the town. */
@@ -2807,6 +2954,7 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 		ring: (seats) => { if (JSON.stringify(seats) !== JSON.stringify(S.ring)) { S.ring = seats; S.dirty = true; } },
 		clock: (src) => { S.clock = src; },
 		toast,
+		look: () => drawChrome(),
 		voice: cardVoice,
 		script: (id) => changeTown(townFor(id)),
 		stop: () => {

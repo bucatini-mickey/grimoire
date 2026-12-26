@@ -31,7 +31,7 @@ import type { Tab as TabSpec } from './ascii.ts';
 import { COLS, INNER, Canvas, letteredRow, shade, titleRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, rule, segWidth, setDynamic, setExtra, setPalette, txt, wrap } from './ascii.ts';
 import { as } from './ascii.ts';
 import type { Button, CircleSeat, Row, Seg, Tone } from './ascii.ts';
-import { hidePage, paragraph, showPage, tickPage } from './page.ts';
+import { cleanLook, hidePage, paragraph, setCleanLook, showPage, tickPage } from './page.ts';
 import * as T from './timer.ts';
 import * as V from '../net/views.ts';
 import * as SV from '../net/stview.ts';
@@ -2324,7 +2324,7 @@ function settingsScreen(): Row[] {
 	entry('The characters', 'What each character of this script does.', () => { ui.reading = true; render(); });
 	entry('Share the script', 'A link or a web page with every character, for your players. Nothing secret.', () => { ui.sharing = true; ui.lookAt = ''; ui.shareCopied = false; ui.linkCopied = false; render(); });
 	entry(rec.on ? 'Sound and recording (recording)' : 'Sound and recording (recording off)', 'The bell, the buzz when time is up, and every game written down on this phone, with a summary of each to share. Never sent anywhere.', () => { ui.records = true; void refreshRecords(); render(); });
-	if (state.phase.kind !== 'setup') entry(cleanLook ? 'Look: clean buttons' : 'Look: the painted book', cleanLook ? 'Tap for the painted pages of the book.' : 'Tap for clean buttons and portraits.', () => setLook(!cleanLook));
+	if (state.phase.kind !== 'setup') entry(cleanLook() ? 'Look: clean buttons' : 'Look: the painted book', cleanLook() ? 'Tap for the painted pages of the book.' : 'Tap for clean buttons and portraits.', () => setLook(!cleanLook()));
 	const names = state.seats.map((x) => x.name);
 	const sure = (k: typeof ui.confirmRestart, label: string, sub: string, run: () => void) =>
 		entry(ui.confirmRestart === k ? label + ': sure? This game ends' : label, ui.confirmRestart === k ? 'Tap again to start again.' : sub, () => { if (ui.confirmRestart === k) { ui.confirmRestart = ''; run(); } else { ui.confirmRestart = k; render(); } }, ui.confirmRestart === k ? 'danger' : undefined);
@@ -4714,13 +4714,11 @@ function draw() {
 // ---- the look of the controls --------------------------------------------------------------------
 //
 // The Storyteller's own pages, once a game is under way, are shown as real buttons with the pixel portraits
-// (page.ts), or painted as pages of the book. Players' pages, setting the table and the town are always painted.
+// (page.ts), or painted as pages of the book. Setting the table is always painted, and so are a player's character and night pages.
 
-const LOOK_KEY = 'grimoire.controls';
-let cleanLook = (() => { try { return localStorage.getItem(LOOK_KEY) !== 'book'; } catch { return true; } })();
 function setLook(clean: boolean) {
-	cleanLook = clean;
-	try { localStorage.setItem(LOOK_KEY, clean ? 'clean' : 'book'); } catch { /* private mode: for this visit only */ }
+	setCleanLook(clean);
+	village?.look();
 	render();
 }
 
@@ -4731,7 +4729,7 @@ const toldPage = (items: Announcement[]): { rows: Row[]; dock: Row[] } => ({
 });
 
 function drawControls(under: Row[], paged: boolean, voting: boolean) {
-	if (!cleanLook || state.phase.kind === 'setup' || !under.length && !paged) return hidePage();
+	if (!cleanLook() || state.phase.kind === 'setup' || !under.length && !paged) return hidePage();
 	const held = !!ui.showing && ui.showing.stage !== 'pick', told = !held && ui.banner;
 	const page = told ? toldPage(told) : voting && !held ? votePage() : null;
 	if (paged && !page) return hidePage();

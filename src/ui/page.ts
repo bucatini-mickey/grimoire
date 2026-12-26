@@ -26,6 +26,19 @@ export interface PageOptions {
 	place: string;
 	/** Shuts what is open over the page (a tapped seat). */
 	shut: () => void;
+	/** Whose page it is: the book's own lies over the village's where both are up. */
+	owner?: 'book' | 'village';
+	/** A sheet over what is behind it (the town), not a page of its own. */
+	sheet?: boolean;
+}
+
+const LOOK_KEY = 'grimoire.controls';
+/** Whether pages are shown as clean controls (the painted book otherwise): a phone's own choice. */
+let clean = (() => { try { return localStorage.getItem(LOOK_KEY) !== 'book'; } catch { return true; } })();
+export const cleanLook = () => clean;
+export function setCleanLook(on: boolean) {
+	clean = on;
+	try { localStorage.setItem(LOOK_KEY, on ? 'clean' : 'book'); } catch { /* private mode */ }
 }
 
 const STYLES = `
@@ -61,7 +74,8 @@ const STYLES = `
 #clean button.target{background:#a8392c;box-shadow:inset 0 -5px 0 #742018;color:#fff7e4}
 #clean button.true:not([aria-pressed]){box-shadow:inset 0 0 0 4px #c99a3c}
 #clean .line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#clean .line>span:first-child{flex:1 1 7em}
+#clean .line>canvas{flex:none}
+#clean .line>span:first-child,#clean .line>canvas+span{flex:1 1 7em}
 #clean .stepper{display:flex;align-items:center;gap:8px}
 #clean .ticker{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--dim)}
 #clean .ticker b{font-size:34px;line-height:1;font-weight:800;color:var(--bright);font-variant-numeric:tabular-nums}
@@ -88,6 +102,7 @@ const STYLES = `
 #clean .dock{max-height:52vh;max-height:52dvh;overflow:auto}
 #clean .dock.next{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 12px}
 #clean .dock.next>*{flex:1 1 100%}
+#clean .dock.next>h2::after,#clean .told h2::after{display:none}
 #clean .dock.next>h2{flex:1 1 auto;font-size:26px}
 #clean .dock.next>.steps,#clean .dock.next>.ticker{flex:0 1 auto}
 #clean .dock.next>.ticker{font-size:0}
@@ -109,8 +124,19 @@ const STYLES = `
 #clean .middle b{color:var(--bright)}
 #clean .middle .small{font-size:15px}
 #clean .bar{border-top:0}
+#clean.sheet{background:none}
+#clean.sheet .panel{gap:12px;display:flex;flex-direction:column}
+#clean .panel .head .title{font-size:36px}
+#clean .canvases{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+#clean .canvases canvas{clip-path:var(--notch2);display:block}
+#clean button.swatch{padding:5px 5px 9px;min-height:0}
+#clean .chooses{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+#clean .choose{display:flex;align-items:center;gap:2px}
+#clean .choose button.square{width:44px}
+#clean .choose span{flex:1;text-align:center;font-weight:700}
+#clean .choose small{display:block;font-weight:400;font-size:13px;color:var(--dim)}
 @media (min-width:900px){#clean .in.two{max-width:76rem;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,27rem);gap:32px;align-items:start}#clean .in.two .ring{position:sticky;top:0}#clean .bar{justify-content:center;grid-auto-columns:9rem}#clean .bar button{min-height:56px}}
-@media (min-width:700px){#clean .panel{bottom:auto;top:8vh;border:4px solid var(--gold)}#clean .dock>*{width:100%;max-width:40rem;margin:0 auto}}
+@media (min-width:700px){#clean .panel{bottom:auto;top:8vh;border:6px double var(--gold)}#clean .dock>*{width:100%;max-width:40rem;margin:0 auto}}
 `;
 
 const BAR_ICONS: Record<string, IconName> = { Grim: 'table', Log: 'notes', Ties: 'more', Settings: 'settings', 'Settings*': 'settings', Town: 'chars', Acts: 'next' };
@@ -199,13 +225,11 @@ function field(p: Extract<Plain, { k: 'field' }>): HTMLElement {
 	return el('label', '', p.label, i);
 }
 
-/** The circle: each player where they sit, evenly spaced round an oval a little square at its shoulders. */
-function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number): HTMLElement {
-	const n = p.seats.length, many = n > 11 || (n > 9 && width < 370);
-	const ring = el('div', 'ring' + (many ? ' many' : ''));
-	const W = Math.min(width, 700), H = Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
-	ring.style.height = H + 'px';
-	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
+/**
+ * Where each of `n` seats goes in a space W by H: evenly along an oval a little square at its shoulders, from the
+ * seat of `me` at the foot where there is one. (x, y) is the middle of the seat's picture.
+ */
+export function seatPlaces(n: number, W: number, H: number, many: boolean, me = -1) {
 	const swell = (x: number) => (x < 0 ? -1 : 1) * Math.pow(Math.abs(x), 0.6);
 	const rx = Math.min(W / 2 - (many ? 33 : 42), 300), top = 38, foot = many ? 60 : 78, ry = (H - top - foot) / 2, cy = top + ry, pts: number[][] = [];
 	let len = 0;
@@ -214,17 +238,32 @@ function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number)
 		if (i) len += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
 		pts.push([x, y, len]);
 	}
+	const at = (i: number): [number, number] => {
+		const a = (((seatAngle(i, n, me) / (2 * Math.PI)) % 1) + 1) % 1;
+		let j = 0;
+		while (j < 720 && pts[j][2] < len * a) j++;
+		return [W / 2 + pts[j][0], cy + pts[j][1]];
+	};
+	return { at, rx, ry, cy };
+}
+
+/** The circle: each player where they sit, evenly spaced round an oval a little square at its shoulders. */
+function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number): HTMLElement {
+	const n = p.seats.length, many = n > 11 || (n > 9 && width < 370);
+	const ring = el('div', 'ring' + (many ? ' many' : ''));
+	const W = Math.min(width, 700), H = Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
+	ring.style.height = H + 'px';
+	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
+	const { at } = seatPlaces(n, W, H, many);
 	const [first, ...rest] = p.middle.filter(Boolean);
 	const mid = el('div', 'middle', el('b', '', first), ...rest.map((l) => el('span', 'small', l, el('br'))));
 	if (p.timer) { const c = el('b', '', opts.clock(p.timer) ?? ''); c.dataset.timer = p.timer; mid.append(c); }
 	ring.append(mid);
 	p.seats.forEach((s, i) => {
-		const at = (((seatAngle(i, n) / (2 * Math.PI)) % 1) + 1) % 1;
-		let j = 0;
-		while (j < 720 && pts[j][2] < len * at) j++;
+		const [x, y] = at(i);
 		const e = seat(s);
 		e.onclick = press(() => p.tap(s.id));
-		e.style.left = W / 2 + pts[j][0] + 'px'; e.style.top = cy + pts[j][1] + 'px';
+		e.style.left = x + 'px'; e.style.top = y + 'px';
 		ring.append(e);
 	});
 	return ring;
@@ -242,6 +281,13 @@ function seat(s: CircleSeat): HTMLButtonElement {
 	e.setAttribute('aria-label', [s.name, s.role, s.dead ? 'dead' : '', s.says ? 'claims ' + s.says : '', ...s.notes].filter(Boolean).join(', '));
 	if (s.look === 'on' || s.look === 'target') e.setAttribute('aria-pressed', 'true');
 	return e;
+}
+
+function picture(w: number, h: number, scale: number, draw: (g: CanvasRenderingContext2D) => void) {
+	const c = document.createElement('canvas');
+	c.width = w; c.height = h; c.style.width = w * scale + 'px'; c.style.height = h * scale + 'px';
+	draw(c.getContext('2d')!);
+	return c;
 }
 
 /** One row's worth of the page, or null where there is nothing to show. */
@@ -271,7 +317,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'buttons':
 			if (p.answers) return el('div', 'btns', ...p.buttons.map((b) => { const e = make(b, { cls: 'answerhand' + (b.style === 'on' ? ' gold' : '') }); e.removeAttribute('aria-pressed'); return e; }));
 			return p.names && circled || !p.buttons.length ? null : buttons(p.buttons, p.names);
-		case 'list': return el('div', 'line', el('span', '', p.text), ...p.buttons.map((b) => make(b)));
+		case 'list': return el('div', 'line', p.draw && picture(96, 96, 0.45, p.draw), el('span', '', p.text), ...p.buttons.map((b) => make(b)));
 		case 'field': return field(p);
 		case 'steps': { const d = el('div', 'steps', ...p.steps.map((s) => el('i', s))); d.setAttribute('role', 'img'); d.setAttribute('aria-label', `${p.steps.filter((s) => s === 'done').length} of ${p.steps.length} done tonight`); return d; }
 		case 'hands': return circled ? null : el('div', 'hands', ...p.hands.map((h) => el('span', h.mark, (h.mark === 'up' ? '\u2191 ' : '') + h.name)));
@@ -293,6 +339,18 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		}
 		case 'told': return el('section', 'told', ...p.items.flatMap((t) => [el('h2', '', t.title), ...t.big.map((b) => el('p', 'huge', b)), ...t.lines.map((l) => para(l))]));
 		case 'circle': return null;
+		case 'pictures': return el('div', 'canvases', ...p.items.map((t) => {
+			const c = picture(t.w, t.h, t.scale, t.draw);
+			if (!t.act) return c;
+			const b = make({ label: '', act: t.act, aria: t.label, style: t.on ? 'on' : undefined }, { cls: 'swatch' });
+			b.append(c);
+			return b;
+		}));
+		case 'choose': return el('div', 'chooses', ...p.items.map((t) => {
+			const less = make({ label: '', act: () => t.step(-1), aria: t.label + ': the one before' }, { cls: 'square' }), more = make({ label: '', act: () => t.step(1), aria: t.label + ': the next' }, { cls: 'square' });
+			less.append(icon('back')); more.append(icon('next'));
+			return el('div', 'choose', less, el('span', '', el('small', '', t.label), t.value), more);
+		}));
 	}
 }
 
@@ -327,7 +385,16 @@ export function tickPage() {
 	}
 }
 
-export function hidePage() {
+type Asked = { rows: Row[]; o: PageOptions; dock: Row[] };
+const asked = new Map<'book' | 'village', Asked>();
+const topmost = () => asked.get('book') ?? asked.get('village');
+
+/** Put away a page of the book's, or of the village's: the other, if it is up, is seen again. */
+export function hidePage(owner: 'book' | 'village' = 'book') {
+	const was = topmost();
+	asked.delete(owner);
+	const next = topmost();
+	if (next) { if (next !== was) draw(next); return; }
 	waiting = null;
 	if (!host || host.hidden) return;
 	host.hidden = true;
@@ -360,13 +427,18 @@ let again: (() => void) | null = null;
  * is one only the painter can draw (the page is hidden then, and the painted one seen).
  */
 export function showPage(rows: Row[], o: PageOptions, dock: Row[] = []): boolean {
-	if (!readable(rows) || !readable(dock)) { hidePage(); return false; }
+	const owner = o.owner ?? 'book', page = { rows, o, dock };
+	if (!readable(rows) || !readable(dock)) { hidePage(owner); return false; }
+	asked.set(owner, page);
+	if (topmost() === page) draw(page);
+	return true;
+}
+function draw({ rows, o, dock }: Asked) {
 	const h = ensure();
 	const go = () => { opts = o; build(h, rows, dock); };
 	again = () => { if (!h.hidden) go(); };
 	if (!h.hidden && (pressing || typing())) waiting = go;
 	else go();
-	return true;
 }
 
 /**
@@ -385,19 +457,41 @@ function nextStep(page: HTMLElement, dock: HTMLElement) {
 	if (!part.childElementCount) part.remove();
 }
 
+/** A sheet over the town: its heading, what is on it, the way back to the menu if it came from there. */
+function sheet(h: HTMLElement, rows: Row[], title: string, at: number, sign: string) {
+	const scrim = el('div', 'scrim'), panel = el('div', 'panel'), nav = rows.find((r) => r.plain?.k === 'nav')?.plain;
+	scrim.onclick = press(opts.shut);
+	const left = rows.filter((r) => !r.foot && r.plain?.k !== 'nav'), i = left.findIndex((r) => r.title === title), head = el('div', 'head');
+	if (i >= 0) left.splice(i, 1);
+	if (nav?.k === 'nav' && !/^close$/i.test(nav.label)) { const b = make({ label: '', act: nav.act, aria: nav.label, style: 'quiet' }, { cls: 'square' }); b.append(icon('back')); head.append(b); }
+	const x = make({ label: '', act: opts.shut, aria: 'Close', style: 'quiet' }, { cls: 'square' });
+	x.append(icon('close'));
+	head.append(el('h1', 'title', title), x);
+	panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', title);
+	lay(panel, left, false);
+	panel.prepend(head);
+	const on = rows.find((r) => r.foot)?.foot?.on;
+	if (on) panel.append(make(on));
+	h.append(scrim, panel);
+	panel.scrollTop = sign === shown ? at : 0;
+	shown = sign;
+}
+
 function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const at = h.querySelector('.body')?.scrollTop ?? 0, overAt = h.querySelector('.panel')?.scrollTop ?? 0;
 	const held = document.activeElement instanceof HTMLButtonElement && h.contains(document.activeElement) ? document.activeElement : null;
 	const mark = held && (held.getAttribute('aria-label') ?? held.textContent);
 	const find = <K extends Plain['k']>(k: K) => rows.find((r) => r.plain?.k === k)?.plain as Extract<Plain, { k: K }> | undefined;
 	const tabs = find('tabs'), nav = find('nav'), ring = find('circle'), list = tabs ? find('list') : undefined;
-	const title = nav ? rows.find((r) => r.title !== undefined)?.title : undefined;
+	const title = nav || opts.sheet ? rows.find((r) => r.title !== undefined)?.title : undefined;
 	const sign = (list ? list.text + tabs!.tabs.find((t) => t.on)?.label : title ?? '') + opts.place;
 	const back = nav ? { label: nav.label, act: nav.act } : undefined;
 	h.hidden = false;
 	h.toggleAttribute('data-day', opts.day);
+	h.classList.toggle('sheet', !!opts.sheet);
 	document.getElementById('app')?.setAttribute('inert', '');
 	h.textContent = '';
+	if (opts.sheet) { sheet(h, rows, title ?? '', overAt, sign); return; }
 
 	const top = el('header', 'top');
 	if (back) { const b = make({ ...back, label: '', aria: back.label }, { cls: 'square' }); b.append(icon('back')); top.append(b); }

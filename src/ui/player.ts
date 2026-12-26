@@ -13,8 +13,8 @@ import { CLOCK_PLACES } from './clock.ts';
 import { reload } from './loading.ts';
 import { seatAngle } from './pov.ts';
 import { bookKey, themeOf } from './theme.ts';
-import { entryRow, footButtons, tickGrid, personInk, COLS, INNER, illuminatedRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, setDynamic, setPalette, txt, wrap } from './ascii.ts';
-import type { Row } from './ascii.ts';
+import { as, entryRow, footButtons, tickGrid, personInk, COLS, INNER, illuminatedRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, setDynamic, setPalette, txt, wrap } from './ascii.ts';
+import type { Row, Tone } from './ascii.ts';
 import { joinRoom } from '../net/link.ts';
 import type { LinkStatus, PlayerLink } from '../net/link.ts';
 import type { Announcement, ClockView, HostMsg, VoteView } from '../net/protocol.ts';
@@ -28,6 +28,7 @@ import { CARD_COLS, CARD_INNER, big, cardButtons, characterRows, note, revealRow
 import { answered, arrive, canGoBack, confirmPick, here, openTrail, tickSeat, turnBack, turnOn } from './wakeflow.ts';
 import type { Trail } from './wakeflow.ts';
 import { WITH_STORYTELLER, voiceHead, voiceKey } from './cardvoice.ts';
+import { cleanLook, hidePage, showPage } from './page.ts';
 import * as T from './timer.ts';
 import { villageOnPhone } from '../town/village.ts';
 import { faceTile, figureRows } from './figure.ts';
@@ -122,6 +123,8 @@ function openNote(id: SeatId, from: 'circle' | 'notebook') {
 	P.noteSeat = id; P.noteFrom = from; P.chatNote = ''; P.menu = 'note';
 	render();
 }
+/** Words set in the card's lines, and one paragraph on a page of real controls. */
+const said = (t: string, tone?: Tone, ind = ''): Row[] => wrap(t, CARD_INNER).map((l, i) => as(i ? { k: 'none' } : { k: 'para', text: t, tone }, row(txt(ind + l, tone))));
 /** Now, as a line of the notebook is stamped: N2 in the second night, D1 in the first day. */
 const stampNow = () => (P.view?.phase === 'night' ? 'N' + P.view.n : P.view?.phase === 'day' ? 'D' + P.view.n : '');
 /** The circle, the script and these notes as a web page of the player's own, to keep (sheet.ts). */
@@ -447,7 +450,18 @@ function ring(noting = false): Row[] {
 	const rx = 16, ry = Math.max(6, Math.min(10, 3 + n / 2));
 	const h = Math.ceil(2 * ry) + 4;
 	const tw = Math.max(5, Math.min(9, Math.floor(2 * rx * Math.sin(Math.PI / Math.max(n, 2)) - 0.5)));
-	return [...frameTop('The town'), { ...blockRow(h, (c) => {
+	const circle: Row['plain'] = {
+		k: 'circle', middle: caption.filter((l) => l && l !== '@clock'), timer: caption.includes('@clock') ? 'clock' : undefined,
+		seats: v.order.map((id) => {
+			const s = v.seats.find((x) => x.id === id), m = mine0[id];
+			return {
+				id, name: id === P.seat ? 'You' : nameOf(id), role: m?.guess ?? '', says: m?.claim, tone: 'dim' as const,
+				notes: (m?.marks ?? []).map((k) => MARK_LABEL[k].toLowerCase()), dead: !(s?.alive ?? true), look: m?.marks?.includes('suspect') ? 'on' as const : undefined
+			};
+		}),
+		tap: (id) => { if (id !== P.seat) openNote(id, 'circle'); }
+	};
+	return [...frameTop('The town'), { plain: circle, ...blockRow(h, (c) => {
 		const cx = c.x + Math.floor(c.w / 2), cy = c.y + Math.floor(h / 2);
 		caption.forEach((line, i) => {
 			const text = line === '@clock' ? clockText() : line;
@@ -536,12 +550,13 @@ function askForChat(about?: SeatId) {
 function notebookRows(): Row[] {
 	const v = P.view, mine = notes();
 	const rows: Row[] = [navRow('Menu', () => { P.menu = 'home'; P.chatNote = ''; render(); }), rubric('Your notebook', CARD_COLS)];
-	rows.push(...wrap('Tap a player to write on them. Nothing is filled in for you, and the Storyteller can read what you write. To be told anything true, ask for a chat.', CARD_INNER).map((l) => row(txt(l, 'dim'))), blank());
+	rows.push(...said('Tap a player to write on them. Nothing is filled in for you, and the Storyteller can read what you write. To be told anything true, ask for a chat.', 'dim'), blank());
 	for (const id of v?.order ?? []) {
 		if (id === P.seat) continue;
 		const n = mine[id] ?? {};
 		const [pf, pb] = personInk(v!.order.indexOf(id));
-		rows.push(blockRow(3, (c) => {
+		const words = [(n.marks ?? []).map((m) => MARK_LABEL[m].toLowerCase()).join(', '), n.claim ? 'claims ' + n.claim : '', n.guess ? 'maybe ' + n.guess : '', n.lines?.length ? lineText(n.lines.at(-1)!) : ''].filter(Boolean).join(' \u00b7 ');
+		rows.push(as({ k: 'entry', label: nameOf(id), sub: words || 'Tap to write', act: () => openNote(id, 'notebook') }, blockRow(3, (c) => {
 			const w = Math.min(c.w, CARD_INNER);
 			c.g.fill({ x: c.x, y: c.y, w, h: 3 }, ' ', 4, 0);
 			const name = [...nameOf(id)].slice(0, 14).join('');
@@ -554,10 +569,10 @@ function notebookRows(): Row[] {
 			const last = n.lines?.at(-1);
 			if (last) c.g.text(c.x + 1, c.y + 2, [...lineText(last)].slice(0, w - 2).join(''), 4, 0);
 			c.hit({ x: c.x, y: c.y, w, h: 3 }, () => openNote(id, 'notebook'));
-		}));
+		})));
 	}
 	rows.push(blank(), rubric('A word with the Storyteller', CARD_COLS), ...buttonRows([btn('Ask for a chat', () => askForChat(), { style: 'primary' })]));
-	if (P.chatNote) rows.push(...wrap(P.chatNote, CARD_INNER).map((l) => row(txt(l, 'dim'))));
+	if (P.chatNote) rows.push(...said(P.chatNote, 'dim'));
 	return rows;
 }
 
@@ -569,13 +584,13 @@ function menuRows(): Row[] {
 	const go = (m: Menu) => () => { P.menu = m; render(); };
 	const back = (label: string, m: Menu) => navRow(label, go(m));
 	const v = P.view;
-	const dim = (s: string) => wrap(s, CARD_INNER).map((l) => row(txt(l, 'dim')));
+	const dim = (s: string) => said(s, 'dim');
 	switch (P.menu) {
 		case 'circle':
 			if (!v) break;
 			return [back('Menu', 'home'), ...ring(true), ...dim('Tap a player to note what they claim, what you think, and what happens. You write all of it; the Storyteller can read it.'),
 				// (the signs, two to a line)
-				...MARKS.flatMap((m, i) => (i % 2 ? [] : [row(txt(pad(MARK_SIGN[m] + ' ' + MARK_LABEL[m].toLowerCase(), 20) + MARK_SIGN[MARKS[i + 1]] + ' ' + MARK_LABEL[MARKS[i + 1]].toLowerCase(), 'dim'))]))];
+				...MARKS.flatMap((m, i) => (i % 2 ? [] : [as({ k: 'none' }, row(txt(pad(MARK_SIGN[m] + ' ' + MARK_LABEL[m].toLowerCase(), 20) + MARK_SIGN[MARKS[i + 1]] + ' ' + MARK_LABEL[MARKS[i + 1]].toLowerCase(), 'dim')))]))];
 		case 'notebook':
 			return notebookRows();
 		case 'note': {
@@ -631,8 +646,8 @@ function menuRows(): Row[] {
 				if (!cs.length) continue;
 				rows.push(rubric(TEAM[team], CARD_COLS));
 				for (const c of cs) {
-					const said = [who('claim', c.name) && 'Claimed: ' + who('claim', c.name), who('guess', c.name) && 'You think: ' + who('guess', c.name)].filter(Boolean);
-					rows.push(row(txt(c.name, team === 'minion' || team === 'demon' ? 'evil' : 'good', 'heading')), ...dim(c.ability), ...said.flatMap((s) => wrap(s, CARD_INNER).map((l) => row(txt(l, 'gold')))));
+					const heard = [who('claim', c.name) && 'Claimed: ' + who('claim', c.name), who('guess', c.name) && 'You think: ' + who('guess', c.name)].filter(Boolean);
+					rows.push(row(txt(c.name, team === 'minion' || team === 'demon' ? 'evil' : 'good', 'heading')), ...dim(c.ability), ...heard.flatMap((s) => said(s, 'gold')));
 				}
 			}
 			if (!P.chars.length) rows.push(...dim('The script comes once the Storyteller has chosen it.'));
@@ -646,7 +661,7 @@ function menuRows(): Row[] {
 		case 'log': {
 			const rows: Row[] = [back('Menu', 'home'), rubric('What you have been told', CARD_COLS)];
 			if (!P.log?.length) rows.push(row(txt('Nothing yet.', 'dim')));
-			for (const e of P.log ?? []) rows.push(row(txt(e.title, 'rubric')), ...e.lines.flatMap((l) => wrap(l, CARD_INNER).map((w) => row(txt('  ' + w)))));
+			for (const e of P.log ?? []) rows.push(row(txt(e.title, 'rubric')), ...e.lines.flatMap((l) => said(l, undefined, '  ')));
 			return rows;
 		}
 	}
@@ -741,6 +756,25 @@ function wakePagesRows(t: Trail): Row[] {
 	});
 }
 
+/**
+ * In the village's clean look, what is told to the town and the player's menu are real controls too. Their
+ * character and the night's pages keep their painted leaf, whose pictures are the point of them.
+ */
+function cleanCards(): boolean {
+	const told = P.bell ? [{ title: 'The bell', big: [], lines: [P.bell.text] }] : P.announce?.map((a) => ({ title: a.title, big: (a.big ?? []).map((b) => b.text), lines: a.lines }));
+	const menu = !told && P.menu && P.menu !== 'me' && !P.wake;
+	if (!village || !cleanLook() || !P.view || P.view.phase === 'setup' || (!told && !menu)) { hidePage(); return false; }
+	const shut = () => { P.menu = null; render(); };
+	const done = () => { if (P.bell) P.bell = null; else P.announce = null; render(); };
+	const rows = told ? [as({ k: 'told', items: told }, row(''))] : menuRows();
+	// (the painted circle's frame has its name on it; here that is the page's heading)
+	if (menu && P.menu === 'circle' && rows[1]) rows[1] = { segs: [], title: 'The town' };
+	return showPage(rows, {
+		place: told ? 'told' : 'menu ' + P.menu + ' ' + (P.noteSeat ?? ''), day: !!told, team: () => undefined, clock: () => clockText(), shut,
+		sheet: !told && P.menu !== 'circle'
+	}, told ? buttonRows([btn(P.bell ? 'Heard' : 'Done', done, { style: 'primary' })]) : []);
+}
+
 function render() {
 	// The game has begun: the village's own voice takes over.
 	if (lobbyVoice.voice && P.view && P.view.phase !== 'setup') lobbyVoice.stop();
@@ -754,7 +788,7 @@ function render() {
 	const nav = rows.findIndex((r) => r.cls === 'nav');
 	if (nav > 0) rows.unshift(...rows.splice(nav, 1));
 	paint(root, village && P.view && P.view.phase !== 'setup' ? [] : paneled(rows));
-	const pages = overlay();
+	const pages = cleanCards() ? [] : overlay();
 	paint(cardRoot, pages.length ? paneled(pages, CARD_COLS) : [], CARD_COLS);
 	tellTurn();
 	tick();

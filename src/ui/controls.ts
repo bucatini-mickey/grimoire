@@ -27,13 +27,16 @@ const notch = (n: number) => `polygon(0 ${n}px,${n}px ${n}px,${n}px 0,calc(100% 
 const NIGHT = '--page:#1b1512;--dock:#2b231c;--up:#4d3f32;--up2:#352a20;--rule:#46382a;--edge:#a08f73;--ink:#f3e8d0;--bright:#fff7e5;--dim:#d3c5ab;--gold:#e8be60;--good:#b9d2ec;--bad:#ffb09d;--field:#1b1512';
 const DAY = '--page:#ece5d4;--dock:#dccfb1;--up:#c4b189;--up2:#9c885e;--rule:#b7a47c;--edge:#86704a;--ink:#241c17;--bright:#241c17;--dim:#54483a;--gold:#8c2a22;--good:#27496b;--bad:#8c2a22;--field:#f8f2e2';
 
+/** The ornament ruled under a heading: a line with a lozenge on it, as the book's painted headings end. */
+const ruled = (c: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="9" shape-rendering="crispEdges"><path fill="${c}" d="M0 4h40v1H0zM56 4h40v1H56zM47 0h2v2h2v2h2v1h-2v2h-2v2h-2V7h-2V5h-2V4h2V2h2z"/></svg>`)}")`;
+
 /** The styles, for a page whose root element is `root`; `data-day` on it turns the page to vellum. */
 export const controlStyles = (root = ':root') => `
-${root}{color-scheme:dark;${NIGHT};--notch:${notch(4)};--notch2:${notch(3)};--sans:"Grimoire Sans",Recursive,"Trebuchet MS",system-ui,sans-serif;--title:"Grimoire Title","Grimoire Sans",Georgia,serif}
-${root}[data-day]{color-scheme:light;${DAY};--paper:${vellum()}}
+${root}{color-scheme:dark;${NIGHT};--paper:${vellum([27, 21, 18])};--ruled:${ruled('#a8883f')};--red:#ef8a76;--notch:${notch(4)};--notch2:${notch(3)};--sans:"Grimoire Sans",Recursive,"Trebuchet MS",system-ui,sans-serif;--title:"Grimoire Title","Grimoire Sans",Georgia,serif}
+${root}[data-day]{color-scheme:light;${DAY};--paper:${vellum()};--ruled:${ruled('#8c6a30')};--red:#a8392c}
 .gc,.gc *{box-sizing:border-box}
 .gc{font:400 16px/1.4 var(--sans);color:var(--ink);background:var(--page);-webkit-text-size-adjust:100%}
-[data-day] .gc,[data-day].gc{background:var(--page) var(--paper);background-size:${VELLUM * 4}px}
+.gc{background:var(--page) var(--paper);background-size:${VELLUM * 4}px}
 .gc [hidden]{display:none!important}
 .gc button{font:700 16px/1.2 var(--sans);color:var(--ink);background:var(--up);border:0;border-radius:0;min-height:50px;min-width:44px;padding:0 12px 4px;box-shadow:inset 0 -5px 0 var(--up2);clip-path:var(--notch);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .gc button:active{transform:translateY(2px)}
@@ -53,13 +56,16 @@ ${root}[data-day]{color-scheme:light;${DAY};--paper:${vellum()}}
 .gc .small{font-size:14px;line-height:1.35;color:var(--dim);margin:0}
 .gc .big{font-weight:800;font-size:20px;line-height:1.25;color:var(--bright);margin:0}
 .gc .title{font:400 34px/1.1 var(--title);color:var(--bright);margin:0;min-width:0;overflow-wrap:anywhere}
+/* As a scribe would: the first letter in red, and a ruled ornament under a heading. */
+.gc .title::first-letter,.gc h2::first-letter{color:var(--red)}
+.gc h2::after{content:"";display:block;height:9px;margin-top:5px;background:var(--ruled) left center repeat-x}
 .gc .bar{flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#101213;padding-bottom:env(safe-area-inset-bottom)}
 .gc .bar button{clip-path:none;background:none;box-shadow:none;color:#d4c5ab;min-height:62px;padding:6px 2px;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
 .gc .bar button[aria-pressed="true"]{background:#e2dcc8;color:#1b1512}
 .gc .bar button:focus-visible{outline-color:#e8be60;outline-offset:-4px}
-.gc .dock{flex:none;background:var(--dock);border-top:4px solid var(--rule);padding:12px 16px 14px;display:flex;flex-direction:column;gap:10px}
+.gc .dock{flex:none;background:var(--dock);border-top:6px double var(--gold);padding:12px 16px 14px;display:flex;flex-direction:column;gap:10px}
 .gc .scrim{position:fixed;inset:0;z-index:4;background:rgba(10,7,5,.62)}
-.gc .panel{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0 auto;max-width:36rem;max-height:86vh;max-height:86dvh;overflow:auto;overscroll-behavior:contain;background:var(--dock);border-top:4px solid var(--gold);padding:12px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.gc .panel{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0 auto;max-width:36rem;max-height:86vh;max-height:86dvh;overflow:auto;overscroll-behavior:contain;background:var(--dock);border-top:6px double var(--gold);padding:12px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
 .gc .panel>*{flex:none}
 .gc .head{display:flex;align-items:center;gap:8px}
 .gc .head .title{flex:1}

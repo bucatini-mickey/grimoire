@@ -78,7 +78,7 @@ export type Plain =
 	| { k: 'none' }
 	| { k: 'para'; text: string; tone?: Tone }
 	| { k: 'buttons'; buttons: Button[]; names?: boolean; answers?: boolean }
-	| { k: 'list'; text: string; tone?: Tone; buttons: Button[] }
+	| { k: 'list'; text: string; tone?: Tone; buttons: Button[]; /** A picture before it, drawn 96 pixels square. */ draw?: (g: CanvasRenderingContext2D) => void }
 	| { k: 'tabs'; tabs: Tab[] }
 	| { k: 'nav'; label: string; act: () => void; right?: Button }
 	| { k: 'entry'; label: string; sub: string; act: () => void; style?: Button['style'] }
@@ -89,6 +89,10 @@ export type Plain =
 	| { k: 'hands'; hands: { name: string; mark: 'up' | 'down' | 'now' | 'none' | 'later' }[] }
 	/** What is read out to the table. */
 	| { k: 'told'; items: { title: string; big: string[]; lines: string[] }[] }
+	/** Pictures drawn on the spot, `scale` screen pixels to one of theirs; those with an act are chosen between. */
+	| { k: 'pictures'; items: { w: number; h: number; scale: number; draw: (g: CanvasRenderingContext2D) => void; label: string; on?: boolean; act?: () => void }[] }
+	/** Things chosen by stepping back and forth through a list. */
+	| { k: 'choose'; items: { label: string; value: string; step: (d: number) => void }[] }
 	| { k: 'circle'; seats: CircleSeat[]; middle: string[]; timer?: string; tap: (id: number) => void };
 
 /** One player on a circle of real controls. */
@@ -655,6 +659,8 @@ export { shade };
 export const theTerm = () => term;
 /** The finer grid laid over the town on a phone held upright (null until first wanted). */
 export const theOverlay = () => overlay;
+/** Whether a painted page lies over the town. */
+export const pageUp = () => order.some((k) => !!layers.get(k)?.rows.length);
 
 const lineH = (r: Row) => (r.cls === 'leaf-break' ? 0 : r.block ? r.block.h : r.segs.some(isButton) ? Math.max(...r.segs.filter(isButton).map(buttonH)) : 1);
 

@@ -35,8 +35,8 @@ const laid = (px: Pixels) => `url("data:image/svg+xml,${drawing(px).replace(/%/g
 export const VELLUM = 48;
 const SKIN = [241, 233, 214];
 
-/** A square of mottled vellum that meets itself on every side. */
-export function vellum(): string {
+/** A square of mottled vellum that meets itself on every side; `skin` for another hide (the dark leather of the night pages). */
+export function vellum(skin: number[] = SKIN): string {
 	// (smooth blotches whose lattice comes round at the square's edge)
 	const blot = (x: number, y: number, cell: number, seed: number) => {
 		const n = VELLUM / cell, xi = Math.floor(x / cell), yi = Math.floor(y / cell), sm = (t: number) => t * t * (3 - 2 * t);
@@ -50,7 +50,7 @@ export function vellum(): string {
 		const fine = luck(x * 5 + 1, y * 9 + 2);
 		const v = (blot(x, y, 12, 1) - 0.5) * 1.1 + (blot(x, y, 4, 2) - 0.5) * 0.55 + (fine - 0.5) * 0.35;
 		const tone = v < -0.42 ? [-5, -7, -10] : v < -0.18 ? [-2, -3, -5] : v < 0.24 ? [0, 0, 0] : v < 0.46 ? [2, 2, 2] : [4, 4, 4];
-		px[y][x] = hex(SKIN.map((c, k) => c + (luck(x + 71, y + 13) < 0.003 ? [-22, -32, -44][k] : tone[k])));
+		px[y][x] = hex(skin.map((c, k) => Math.max(0, c + (luck(x + 71, y + 13) < 0.003 ? (skin === SKIN ? [-22, -32, -44] : [-8, -8, -8])[k] : tone[k]))));
 	}
 	return laid(px);
 }
