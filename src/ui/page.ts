@@ -6,6 +6,7 @@
  *
  * It lies over the painted page, which goes on being drawn beneath it.
  */
+import { deskbound, showKeys } from './keys.ts';
 import { as, beasts, isButton, portraitOf } from './ascii.ts';
 import type { Button, CircleSeat, Plain, Row, Text, Tone } from './ascii.ts';
 import { groundOf } from './backdrop.ts';
@@ -177,8 +178,15 @@ const STYLES = `
 #clean .choose button.square{width:44px}
 #clean .choose span{flex:1;text-align:center;font-weight:700}
 #clean .choose small{display:block;font-weight:400;font-size:13px;color:var(--dim)}
-@media (min-width:900px){#clean .in.two{max-width:76rem;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,27rem);gap:32px;align-items:start}#clean .in.two .ring{position:sticky;top:0}#clean .bar{justify-content:center;grid-auto-columns:9rem}#clean .bar button{min-height:56px}}
+@media (min-width:900px){#clean .in.two{max-width:92rem;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,27rem);gap:32px;align-items:start}#clean .in.two .ring{position:sticky;top:0}#clean .bar{justify-content:center;grid-auto-columns:9rem}#clean .bar button{min-height:56px}}
+#clean .big button.seat{width:120px;min-height:112px;font-size:18px;transform:translate(-50%,-42px)}#clean .big button.seat:active{transform:translate(-50%,-39px)}
+#clean .big .seat .pic,#clean .big .seat .letter{width:66px;height:66px;font-size:30px}#clean .big .seat .under{font-size:15px}#clean .big .seat .badge{left:calc(50% + 24px)}
+#clean .big .middle b:first-child{font-size:40px}#clean .big .middle .small{font-size:18px}
+#clean .past{display:flex;flex-direction:column;gap:7px;font-size:15px;color:var(--dim)}#clean .past p.on{color:var(--ink)}
 @media (min-width:700px){#clean .panel{bottom:auto;top:8vh;border:6px double var(--gold)}#clean .dock>*{width:100%;max-width:40rem;margin:0 auto}}
+/* On a computer a sheet over the town is a leaf at its side: the town is seen beside it. */
+@media (min-width:900px){#clean.sheet .scrim{background:rgba(10,7,5,.18)}#clean.sheet .panel{left:0;right:auto;top:0;bottom:0;width:27rem;max-width:none;max-height:none;margin:0;border:0;border-right:6px double var(--gold)}}
+
 `;
 
 const BAR_ICONS: Record<string, IconName> = { Grim: 'table', Log: 'notes', Ties: 'more', Settings: 'settings', 'Settings*': 'settings', Town: 'chars', Acts: 'next' };
@@ -279,9 +287,9 @@ function field(p: Extract<Plain, { k: 'field' }>): HTMLElement {
  * Where each of `n` seats goes in a space W by H: evenly along an oval a little square at its shoulders, from the
  * seat of `me` at the foot where there is one. (x, y) is the middle of the seat's picture.
  */
-export function seatPlaces(n: number, W: number, H: number, many: boolean, me = -1) {
+export function seatPlaces(n: number, W: number, H: number, many: boolean, me = -1, big = false) {
 	const swell = (x: number) => (x < 0 ? -1 : 1) * Math.pow(Math.abs(x), 0.6);
-	const rx = Math.min(W / 2 - (many ? 33 : 42), 300), top = 38, foot = many ? 60 : 78, ry = (H - top - foot) / 2, cy = top + ry, pts: number[][] = [];
+	const rx = Math.min(W / 2 - (big ? 60 : many ? 33 : 42), big ? 440 : 300), top = big ? 50 : 38, foot = big ? 104 : many ? 60 : 78, ry = (H - top - foot) / 2, cy = top + ry, pts: number[][] = [];
 	let len = 0;
 	for (let i = 0; i <= 720; i++) {
 		const t = (i / 720) * 2 * Math.PI, x = rx * swell(Math.sin(t)), y = -ry * swell(Math.cos(t));
@@ -299,12 +307,13 @@ export function seatPlaces(n: number, W: number, H: number, many: boolean, me = 
 
 /** The circle: each player where they sit, evenly spaced round an oval a little square at its shoulders. */
 function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number): HTMLElement {
-	const n = p.seats.length, many = n > 11 || (n > 9 && width < 370);
-	const ring = el('div', 'ring' + (many ? ' many' : ''));
-	const W = Math.min(width, 700), H = Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
+	// (a computer has the room for faces and names half as large again)
+	const n = p.seats.length, big = innerWidth >= 900 && width >= 600 && 1.8 * (Math.min(width - 120, 880) + Math.min(room, 960) - 154) >= n * 150, many = !big && (n > 11 || (n > 9 && width < 370));
+	const ring = el('div', 'ring' + (big ? ' big' : many ? ' many' : ''));
+	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
 	ring.style.height = H + 'px';
 	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
-	const { at } = seatPlaces(n, W, H, many);
+	const { at } = seatPlaces(n, W, H, many, -1, big);
 	const [first, ...rest] = p.middle.filter(Boolean);
 	const mid = el('div', 'middle', el('b', '', first), ...rest.map((l) => el('span', 'small', l, el('br'))));
 	if (p.timer) { const c = el('b', '', opts.clock(p.timer) ?? ''); c.dataset.timer = p.timer; mid.append(c); }
@@ -377,6 +386,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'none': case 'nav': return null;
 		// (a page's own tabs; those of the game itself are its bar)
 		case 'tabs': return el('div', 'seg', ...p.tabs.map((t) => make({ label: t.label, act: t.act, style: t.on ? 'on' : 'quiet' })));
+		case 'past': return el('div', 'past', ...p.lines.map((l, i) => el('p', i === p.lines.length - 1 ? 'on' : '', l)));
 		case 'book': return el('div', 'bookhead', drawn(initial('G', 'blue')), el('b', '', 'rimoire'), el('span', '', p.lines.join(' ')));
 		case 'door': {
 			const b = make({ label: '', act: p.act, style: p.style === 'on' ? 'on' : undefined, aria: `${p.label}. ${p.sub}` }, { cls: 'door' });
@@ -581,6 +591,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	if (back) { const b = make({ ...back, label: '', aria: back.label }, { cls: 'square' }); b.append(icon('back')); top.append(b); }
 	top.append(el('h1', 'title', list?.text ?? title ?? ''));
 	for (const b of [...(list?.buttons ?? []), ...(nav?.right ? [nav.right] : [])]) top.append(make(b));
+	if (list && deskbound()) top.append(make({ label: '?', aria: 'Keys', act: showKeys, style: 'quiet' }, { cls: 'square' }));
 	if (list || nav) h.append(top);
 
 	const body = el('div', 'body'), inner = el('div', 'in');
@@ -602,7 +613,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	if (ring) {
 		// (what is done to the circle itself comes after what is done next)
 		const tools = rest.firstElementChild;
-		if (tools?.matches('.btns')) rest.append(tools);
+		if (tools?.matches('.btns')) rest.insertBefore(tools, rest.querySelector('section:has(.past)'));
 		if (!dock.length && innerWidth < 900) nextStep(rest, fixed);
 	}
 	if (fixed.childElementCount) h.append(fixed);

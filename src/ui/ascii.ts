@@ -10,6 +10,7 @@
  * Nothing here knows about the game.
  */
 
+import { wireKeys } from './keys.ts';
 import { CLOCK_INKS, CLOCK_SIDE, clockPixels } from './clock.ts';
 import { GROUNDS, glowTone } from './backdrop.ts';
 import type { Ground } from './backdrop.ts';
@@ -85,6 +86,8 @@ export type Plain =
 	| { k: 'ticks'; items: { label: string; on: boolean; tone?: Tone; /** Whose portrait goes with it. */ pic?: string; act: () => void }[] }
 	/** The book's own name at the head of a leaf, and the words under it. */
 	| { k: 'book'; lines: string[] }
+	/** What has happened lately, small, the newest last. */
+	| { k: 'past'; lines: string[] }
 	/** A way into a part of the book: a painted initial, its name, a line on what it holds. */
 	| { k: 'door'; label: string; sub: string; act: () => void; colour: 'red' | 'blue'; style?: Button['style'] }
 	/** A room's code, large enough to be read across a table. */
@@ -2829,6 +2832,7 @@ function ensureTerm(): Term {
 	// For measuring in the browser console: __term.stats has the last frame's timings.
 	(globalThis as { __term?: Term }).__term = term;
 	letter(term);
+	wireKeys();
 	return term;
 }
 

@@ -22,6 +22,7 @@
  * is talking privately and which doors are locked; each phone moves its own
  * walker and asks the host for the rest.
  */
+import { deskbound, showKeys } from '../ui/keys.ts';
 import { PLAIN_FIGURE, defaultLook, cleanLook, filling, loadLook } from './avatar.ts';
 import { seatAngle } from '../ui/pov.ts';
 import { canDraw } from '../ui/glyphs.ts';
@@ -1194,14 +1195,14 @@ function fitInks(t: Town, phase: Phase, w: Weather): Inks {
 }
 
 /** The map's frame: move people and the camera, light the town, and ask for a redraw only when something changed. */
-function tickMap() {
+function tickMap(): boolean {
 	const t = S.town, p = me();
-	if (!shown || !t || !p) return;
+	if (!shown || !t || !p) return false;
 	const now = performance.now();
 	// Relight when someone carrying a lantern moved, else only now and then for the flicker of the flames.
 	const lt = lvl(p);
 	const lamps = (p.z ?? 0) + '|' + (S.phase === 'day' ? '' : seen(p).map((q) => q.x + ',' + q.y + ',' + (q.z ?? 0)).join(';'));
-	const relight = !dyn || lamps !== litFor || now - litAt > 160;
+	const relight = !dyn || lamps !== litFor || now - litAt > (now - stirred < 1500 || !cleanControls() ? 160 : 330);
 	litFor = lamps;
 	if (!cam.ready) Object.assign(cam, { x: p.x, y: p.y, ready: true });
 	const aim = S.phase === 'circle' && t.council ? t.council.at : p;
@@ -1215,14 +1216,15 @@ function tickMap() {
 	// it can wait for that, or a moment: they are drawn over it, and a walk is not to be held up for them.
 	const spot = `${p.x},${p.y},${p.z ?? 0},${S.phase}`;
 	if (afoot && dyn && spot === letteredAt && now - drawnAt < (between ? 320 : 90)) {
-		if (between || striding) afoot.paint(now);
-		return;
+		if (between || striding) { afoot.paint(now); lookAhead(p, now); }
+		return between || striding;
 	}
 	letteredAt = spot;
 	if (!relight && !S.dirty && settled && !animating && !(between && !afoot) && S.phase !== 'circle' && now - drawnAt < (animated(weatherOf(t.name)) ? 100 : 250)) {
 		// Nothing to letter again: only slide it.
+		if (afoot && between) lookAhead(p, now);
 		if (afoot && (between || striding || now - lifeAt >= (lively ? BEAT : 900))) afoot.paint(now);
-		return;
+		return between || striding;
 	}
 	// (the new lettering comes with the next frame: this one is not to be missed)
 	if (afoot && between) afoot.paint(now);
@@ -1239,6 +1241,7 @@ function tickMap() {
 		dyn = lightMap(lt, srcs);
 	}
 	redraw();
+	return between || striding;
 }
 
 /** Talk, Mute or Unmute, whichever the voice offers now (the bar's, and a night page's over it). */
@@ -1307,6 +1310,7 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 	else if (!S.voice && !S.voiceBusy) menu.push(btn('Listen only', () => act('voice-listen')));
 	if (p) menu.push(btn('My face', () => act('figure')));
 	if (cleanControls()) menu.push(btn('Signs', () => act('signs')));
+	if (cleanControls() && deskbound()) menu.push(btn('Keys', () => { S.nested = false; showKeys(); }));
 	if (FACES) menu.push(btn('Faces', () => act('faces')));
 	const order = ['Storyteller tools', 'The characters', 'My character', 'My game', 'People', 'My face'], place = (b: Button) => { const i = order.indexOf(b.label); return i < 0 ? order.length : i; };
 	menu.sort((x, y) => place(x) - place(y));
@@ -1611,6 +1615,16 @@ function councilTable(g: Grid, cx: number, cy: number, tx: number, ty: number, g
 /** A colour as grey of the same lightness, a touch cool. */
 const grey = (c: Rgb): Rgb => { const y = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; return [y * 0.97, y * 0.98, y * 1.04]; };
 const visMemo: { key: string; town: Town | null; vis: Set<number>; all: Set<number> | null; soft: Map<number, number> } = { key: '', town: null, vis: new Set(), all: null, soft: new Map() };
+/** What will be seen from the next square of the walk, worked out on the way to it. */
+let ahead: { key: string; town: Town; vis: Set<number>; soft: Map<number, number> } | null = null;
+function lookAhead(p: Person, now: number) {
+	const q = S.route[0] as (P & { z?: number }) | undefined, t = lvl(p);
+	if (p.st || !q || q.z !== undefined && q.z !== (p.z ?? 0) || now - steppedAt < 35) return;
+	const key = `${p.st}|${q.x},${q.y}|${[...t.locked].join(',')}`;
+	if (ahead?.key === key && ahead.town === t) return;
+	const vis = visibleCells(t, q, 'day');
+	ahead = { key, town: t, vis, soft: softEdge(t, vis) };
+}
 /** How far sight fades past its edge: the cells one, two and three steps beyond what is seen, and how much shows. */
 const SOFT = [0.55, 0.3, 0.12];
 /** The cells just beyond what is seen, and how much of each still shows (sight fades out rather than stopping). */
@@ -1812,10 +1826,11 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 	const lockKey = [...t.locked].join(',');
 	const visKey = `${p.st}|${p.x},${p.y}|${lockKey}`;
 	if (visMemo.key !== visKey || visMemo.town !== t) {
-		visMemo.vis = p.st ? (visMemo.town === t && visMemo.all ? visMemo.all : new Set(t.cells.map((_, i) => i))) : visibleCells(t, p, 'day');
+		const known = !p.st && ahead?.key === visKey && ahead.town === t ? ahead : null;
+		visMemo.vis = p.st ? (visMemo.town === t && visMemo.all ? visMemo.all : new Set(t.cells.map((_, i) => i))) : known?.vis ?? visibleCells(t, p, 'day');
 		if (p.st) visMemo.all = visMemo.vis;
 		for (const i of visMemo.vis) S.seen![i] = 1;
-		visMemo.soft = p.st ? new Map() : softEdge(t, visMemo.vis);
+		visMemo.soft = p.st ? new Map() : known?.soft ?? softEdge(t, visMemo.vis);
 		Object.assign(visMemo, { key: visKey, town: t });
 	}
 	const vis = visMemo.vis;
@@ -1848,7 +1863,9 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 		return l;
 	};
 	// The edges of the screen fall a little into shadow, so the eye goes to the middle.
-	const vig = (sx: number, sy: number) => { const dx = sx / Math.max(1, cols) - 0.5, dy = sy / Math.max(1, mapH) - 0.5; return 1 - 0.32 * Math.min(1, Math.max(0, (Math.hypot(dx * 1.1, dy * 1.25) - 0.32) / 0.42)) ** 1.6; };
+	// (on a map that is slid it is laid over the screen, not lettered in: the squares keep their colours as they pass under it)
+	const veiled = !!folkAt;
+	const vig = (sx: number, sy: number) => { if (veiled) return 1; const dx = sx / Math.max(1, cols) - 0.5, dy = sy / Math.max(1, mapH) - 0.5; return 1 - 0.32 * Math.min(1, Math.max(0, (Math.hypot(dx * 1.1, dy * 1.25) - 0.32) / 0.42)) ** 1.6; };
 	for (let sy = 0; sy < mapH; sy++) {
 		for (let cx = 0; cx * CW < cols; cx++) {
 			const x = x0 + cx, y = y0 + sy, sx = cx * CW;
@@ -2637,6 +2654,7 @@ const MENU_ABOUT: Record<string, [string, string]> = {
 	'My character': ['\u2666', 'Look at who you are'],
 	'My face': ['\u263b', 'Your face and your figure in the village'],
 	Signs: ['\u00b6', 'What the letters on the map are'],
+	Keys: ['\u2756', 'What the keyboard does'],
 	'Listen only': ['\u266b', 'Hear others without your microphone'],
 	'Stop listening': ['\u266b', 'Turn the sound off'],
 	Faces: ['\u263b', 'Faces in letters, from each camera']
@@ -2908,12 +2926,22 @@ function enterMap() {
 	announcePhase();
 	if (looping) return;
 	looping = true;
+	// Every frame while anyone moves; a look now and then while nobody does, which leaves the phone to rest between.
+	let timer: ReturnType<typeof setTimeout> | null = null;
 	const loop = () => {
-		tickMap();
-		requestAnimationFrame(loop);
+		const moving = tickMap();
+		if (moving) stirred = performance.now();
+		if (moving || held || S.route.length || S.dirty || animating || !cleanControls()) requestAnimationFrame(loop);
+		else timer = setTimeout(() => { timer = null; requestAnimationFrame(loop); }, shown ? RESTING : 250);
 	};
+	const wake = () => { if (timer !== null) { clearTimeout(timer); requestAnimationFrame(loop); timer = null; } };
+	for (const k of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(k, wake, true);
 	requestAnimationFrame(loop);
 }
+/** How long between looks at a town where nothing moves, in milliseconds. */
+const RESTING = 45;
+/** When anyone last moved: a town at rest flickers more slowly. */
+let stirred = 0;
 let looping = false;
 
 // ---- the lobby ------------------------------------------------------------------------------------

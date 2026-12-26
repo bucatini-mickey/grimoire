@@ -82,6 +82,9 @@ const STYLES = `
 #town-ui .slip.ontable{transform:translateY(-50%);padding:14px 12px 20px;font-size:14px;line-height:1.3}
 #town-ui .slip.ontable b{font-size:22px}#town-ui .slip.brief{font-size:0;padding:12px 8px 18px}#town-ui .slip.brief b{font-size:18px;margin:0}
 #town-ui .slip b::first-letter{color:#a8392c}
+/* The edges of the screen fall a little into shadow, so the eye goes to the middle. */
+#town-veil{position:fixed;inset:0;z-index:1;pointer-events:none;will-change:transform;background:radial-gradient(ellipse 72% 62% at 50% 46%,rgba(0,0,0,0) 45%,rgba(0,0,0,.34) 100%)}
+#town-veil:has(~#town-ui[hidden]),#town-veil:has(~#town-ui .council){display:none}
 #town-ui .faces{display:flex;gap:6px;pointer-events:none}
 #town-ui .faces.top,#town-ui .faces.bottom{overflow-x:auto;padding:calc(8px + env(safe-area-inset-top)) 8px 4px;scrollbar-width:none}
 #town-ui .faces.bottom{margin-top:auto;padding:4px 8px 8px}
@@ -144,7 +147,8 @@ function ensure(): HTMLElement {
 	document.head.append(style);
 	host = el('div', 'gc'); host.id = 'town-ui';
 	folk = document.createElement('canvas'); folk.id = 'town-folk'; folk.setAttribute('aria-hidden', 'true');
-	document.body.append(folk, host);
+	const veil = el('div'); veil.id = 'town-veil';
+	document.body.append(veil, folk, host);
 	addEventListener('resize', () => { moved = true; });
 	return host;
 }
@@ -159,6 +163,7 @@ function button(key: string, b: Button, o: { cls?: string; icon?: string; go?: b
 	e.append(b.label);
 	if (b.style === 'on') e.setAttribute('aria-pressed', 'true');
 	e.disabled = !!b.disabled;
+	e.dataset.act = key;
 	acts.set(key, b.act);
 	const lock = /^(Lock|Unlock)$/.test(b.label);
 	if (lock) {

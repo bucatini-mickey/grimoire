@@ -4531,8 +4531,15 @@ function screen(): Row[] {
 	if (ui.tab === 'settings') return [...rows, ...settingsScreen()];
 	if (ui.tab === 'options') return [...rows, ...optionsScreen()];
 	if (ui.tab === 'phones') return [...rows, ...phonesScreen()];
-	rows.push(...circleRows(), ...messageRows(), ...inspectRows(), ...actionRows());
+	rows.push(...circleRows(), ...messageRows(), ...inspectRows(), ...actionRows(), ...lately());
 	return rows;
+}
+
+/** The last of the chronicle beside the circle, where a wide screen has room for it. */
+function lately(): Row[] {
+	if (!cleanLook() || innerWidth < 900) return [];
+	const lines = saved.events.map(describe).filter((l): l is string => !!l).slice(-9);
+	return lines.length ? [rubric('So far'), as({ k: 'past', lines }, blank()), endPanel()] : [];
 }
 
 /** The circle of seats, the moving of a seat, the key. */
