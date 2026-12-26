@@ -1,7 +1,7 @@
 /**
  * forms.ts - the people of the village: a body and a head in a single square of the map, in one flat ink and at the
  * weight the map's own letters are drawn, so each reads as one of its characters. Everyone picks theirs (Look.form).
- * They are drawn from the front, the back and the side, and take steps whichever way they go.
+ * They are drawn from the front, the back and the side, and take steps whichever way they go. (blocky.ts lays them out in blocks.)
  */
 /** What can be picked, as offered; the first is everybody's until they do. 'glyph' is a letter of their own (letterface.ts). */
 export const FORMS = ['cloak', 'hood', 'habit', 'tunic', 'halved', 'robe', 'studded', 'plates', 'surcoat', 'pawn', 'bishop', 'letters', 'glyph'] as const;
@@ -84,8 +84,8 @@ export const HAT_NAME: Record<Hat, string> = {
 export const DYES = ['own', 'bone', 'gold', 'red', 'green', 'blue', 'violet'] as const;
 export type Dye = typeof DYES[number];
 export const DYE: Record<Dye, { name: string; ink?: string }> = { own: { name: 'Your own' }, bone: { name: 'Bone', ink: '#f3e8d0' }, gold: { name: 'Gold', ink: '#f0c04c' }, red: { name: 'Red', ink: '#e2604c' }, green: { name: 'Green', ink: '#86bf5c' }, blue: { name: 'Blue', ink: '#7fb0ea' }, violet: { name: 'Violet', ink: '#c18cf0' } };
-/** A hat on a head at (x, y) of radius `r`; from the side, facing right. `gap` is what shows through it. */
-export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: number, hat: Hat, way: Way, ink: string, gap?: string) {
+/** A hat on a head at (x, y) of radius `r`; from the side, facing right. `gap` is what shows through it; `tight` when there are only blocks to draw it in. */
+export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: number, hat: Hat, way: Way, ink: string, gap?: string, tight = false) {
 	const side = way === 'left' || way === 'right';
 	g.save(); g.translate(x, y); g.scale(r, r); g.fillStyle = g.strokeStyle = ink; g.lineJoin = 'round'; g.lineCap = 'round';
 	const shape = (path: () => void) => { g.beginPath(); path(); g.closePath(); g.fill(); };
@@ -107,7 +107,7 @@ export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: nu
 		ball(-1.85, -1.05, 0.32); ball(1.85, -1.05, 0.32);
 	} else if (hat === 'helmet') {
 		shape(() => { g.moveTo(-1.15, -0.25); g.quadraticCurveTo(-1.1, -1.35, 0, -1.6); g.quadraticCurveTo(1.1, -1.35, 1.15, -0.25); });
-		if (way === 'down') g.fillRect(-0.14, -0.3, 0.28, 0.85); else if (side) g.fillRect(0.92, -0.3, 0.26, 0.85);
+		if (way === 'down') { const w = tight ? 0.3 : 0.14; g.fillRect(-w, -0.3, w * 2, 0.85); } else if (side) g.fillRect(0.92, -0.3, 0.26, 0.85);
 	} else if (hat === 'horns') for (const s of side ? [1] : [-1, 1]) shape(() => {
 		if (side) { g.moveTo(-0.35, -0.85); g.quadraticCurveTo(-0.2, -1.7, 0.75, -2); g.quadraticCurveTo(0.35, -1.4, 0.4, -0.8); } else { g.moveTo(s * 0.35, -0.85); g.quadraticCurveTo(s * 1.15, -1.1, s * 1.05, -2); g.quadraticCurveTo(s * 1.75, -1.1, s * 0.9, -0.4); }
 	});
@@ -130,7 +130,7 @@ export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: nu
 	else if (hat === 'pilgrim') {
 		// The brim pinned up in front, with Saint James's shell on it.
 		g.fillRect(-1.8, -0.7, 3.6, 0.3); shape(() => { g.moveTo(-0.95, -0.7); g.quadraticCurveTo(-0.9, -1.9, 0, -1.9); g.quadraticCurveTo(0.9, -1.9, 0.95, -0.7); });
-		if (gap && way !== 'up') { g.fillStyle = gap; const at = side ? 0.45 : 0; shape(() => { g.moveTo(at, -0.78); g.lineTo(at - 0.42, -1.25); g.quadraticCurveTo(at, -1.75, at + 0.42, -1.25); }); g.fillStyle = ink; }
+		if (gap && way !== 'up') { g.fillStyle = gap; const at = side ? 0.45 : 0; if (tight) g.fillRect(at - 0.3, -1.3, 0.6, 0.36); else shape(() => { g.moveTo(at, -0.78); g.lineTo(at - 0.42, -1.25); g.quadraticCurveTo(at, -1.75, at + 0.42, -1.25); }); g.fillStyle = ink; }
 	} else if (hat === 'veil') framed(() => { g.moveTo(-1.7, 1.9); g.quadraticCurveTo(-1.15, 0.9, -1.2, -0.2); g.quadraticCurveTo(-1.1, -1.35, 0, -1.35); g.quadraticCurveTo(1.1, -1.35, 1.2, -0.2); if (side) { g.lineTo(0.6, 1.3); g.lineTo(0.3, 1.9); } else g.quadraticCurveTo(1.15, 0.9, 1.7, 1.9); });
 	else if (hat === 'escoffion') {
 		if (side) shape(() => { g.moveTo(0.95, -0.45); g.quadraticCurveTo(0.5, -2.2, -0.6, -2.2); g.quadraticCurveTo(-1.6, -1.9, -1.05, -0.35); });
@@ -144,22 +144,22 @@ export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: nu
 		shape(() => { g.moveTo(-1.1, 1.05); g.quadraticCurveTo(-1.35, -0.6, -0.9, -1.2); g.lineTo(side ? -0.35 : 0, -2.15); g.quadraticCurveTo(1, -1.4, 1.1, -0.45); if (side) { g.lineTo(2, 0.35); g.lineTo(0.9, 1.05); } else { g.quadraticCurveTo(1.25, 0.3, 1.1, 1.05); g.quadraticCurveTo(0, 1.4, -1.1, 1.05); } });
 		if (gap && way !== 'up') { g.fillStyle = gap; if (side) g.fillRect(0.4, -0.3, 0.75, 0.24); else { g.fillRect(-0.8, -0.3, 0.62, 0.24); g.fillRect(0.18, -0.3, 0.62, 0.24); } for (const dx of side ? [0.75, 1.15] : [-0.4, 0, 0.4]) g.fillRect(dx - 0.09, 0.42, 0.18, 0.18); g.fillStyle = ink; }
 	}
-	else if (hat === 'mitre') { shape(() => { g.moveTo(-0.95, -0.42); g.quadraticCurveTo(-1.25, -1.5, 0, -2.4); g.quadraticCurveTo(1.25, -1.5, 0.95, -0.42); }); if (gap && !side) { g.fillStyle = gap; g.fillRect(-0.12, -1.85, 0.24, 1.1); g.fillRect(-0.4, -1.5, 0.8, 0.24); g.fillStyle = ink; } }
+	else if (hat === 'mitre') { shape(() => { g.moveTo(-0.95, -0.42); g.quadraticCurveTo(-1.25, -1.5, 0, -2.4); g.quadraticCurveTo(1.25, -1.5, 0.95, -0.42); }); if (gap && !side) { g.fillStyle = gap; if (tight) g.fillRect(-0.3, -1.7, 0.6, 0.36); else { g.fillRect(-0.12, -1.85, 0.24, 1.1); g.fillRect(-0.4, -1.5, 0.8, 0.24); } g.fillStyle = ink; } }
 	else if (hat === 'hennin') {
 		const tip = side ? -1.1 : 0;
 		shape(() => { g.moveTo(-0.95, -0.45); g.lineTo(tip - 0.12, -2.45); g.lineTo(tip + 0.12, -2.45); g.lineTo(0.95, -0.45); });
 		// (its veil)
 		g.lineWidth = 0.2; g.beginPath(); g.moveTo(tip, -2.35); g.quadraticCurveTo(side ? -1.9 : 1.5, -2.1, side ? -1.75 : 1.5, -0.5); g.stroke();
 	} else if (hat === 'flowers') for (const [fx, fy] of [[-1, -0.5], [-0.55, -0.95], [0, -1.12], [0.55, -0.95], [1, -0.5]]) ball(fx, fy, 0.33);
-	else if (hat === 'halo') { g.lineWidth = 0.3; g.beginPath(); g.ellipse(0, -1.65, side ? 0.85 : 1.1, 0.36, 0, 0, 2 * Math.PI); g.stroke(); }
+	else if (hat === 'halo') { g.lineWidth = 0.3; g.beginPath(); g.ellipse(0, -1.65, side ? 0.85 : 1.1, tight ? 0.5 : 0.36, 0, 0, 2 * Math.PI); g.stroke(); }
 	else if (hat === 'antlers') { g.lineWidth = 0.25; for (const s of side ? [1] : [-1, 1]) { const f = side ? 0.7 : 1; g.beginPath(); g.moveTo(s * 0.35 * f, -0.85); g.lineTo(s * 0.75 * f, -1.45); g.lineTo(s * 1.5 * f, -1.6); g.lineTo(s * 1.7 * f, -2.2); g.moveTo(s * 0.75 * f, -1.45); g.lineTo(s * 0.65 * f, -2.25); g.moveTo(s * 1.15 * f, -1.53); g.lineTo(s * 1.15 * f, -2.15); g.stroke(); } }
 	else if (hat === 'ears') for (const s of side ? [0.2] : [-1, 1]) shape(() => { g.moveTo(s * 0.98 - (side ? 0.5 : 0), -0.3); g.lineTo(s * 1.02, -1.65); g.lineTo(s * 0.2 + (side ? 0.45 : 0), -0.9); });
 	else if (hat === 'mushroom') { shape(() => { g.moveTo(-1.8, -0.5); g.quadraticCurveTo(-1.6, -1.95, 0, -2); g.quadraticCurveTo(1.6, -1.95, 1.8, -0.5); }); if (gap) { g.fillStyle = gap; for (const [dx, dy, dr] of [[-0.85, -0.98, 0.26], [0.2, -1.42, 0.3], [0.98, -0.9, 0.22]]) { g.beginPath(); g.arc(dx, dy, dr, 0, 2 * Math.PI); g.fill(); } g.fillStyle = ink; } }
-	else if (hat === 'candle') { g.fillRect(-0.85, -0.95, 1.7, 0.28); g.fillRect(-0.32, -1.75, 0.64, 0.9); g.fillStyle = '#ffc94d'; shape(() => { g.moveTo(0, -2.65); g.quadraticCurveTo(0.42, -2.1, 0, -1.8); g.quadraticCurveTo(-0.42, -2.1, 0, -2.65); }); }
+	else if (hat === 'candle') { g.fillRect(-0.85, -0.95, 1.7, 0.28); g.fillRect(-0.32, -1.75, 0.64, 0.9); g.fillStyle = '#ffc94d'; if (tight) g.fillRect(-0.32, -2.5, 0.64, 0.75); else shape(() => { g.moveTo(0, -2.65); g.quadraticCurveTo(0.42, -2.1, 0, -1.8); g.quadraticCurveTo(-0.42, -2.1, 0, -2.65); }); }
 	g.restore();
 }
 
-export interface Stand { form: Exclude<Form, 'glyph'>; /** How far apart the feet are, by which is in front, and which is in the air (gaitOf). */ stride?: number; swing?: number; way: Way; ink: string; /** What is behind them, for eyes and gaps. */ ground: string; /** A darker tone of the ink, for the other half of a tunic. */ shade?: string; /** A softer one: a cord, rivets, a panel. */ soft?: string; /** Dead: outline only. */ hollow?: boolean; /** The Storyteller's staff. */ staff?: boolean; hat?: Hat; /** What the hat is drawn in. */ trim?: string; mono: string }
+export interface Stand { form: Exclude<Form, 'glyph'>; /** How far apart the feet are, by which is in front, and which is in the air (gaitOf). */ stride?: number; swing?: number; way: Way; ink: string; /** What is behind them, for eyes and gaps. */ ground: string; /** A darker tone of the ink, for the other half of a tunic. */ shade?: string; /** A softer one: a cord, rivets, a panel. */ soft?: string; /** Dead: outline only. */ hollow?: boolean; /** The Storyteller's staff. */ staff?: boolean; hat?: Hat; /** What the hat is drawn in. */ trim?: string; mono: string; /** Being laid out in blocks this many dots wide (blocky.ts): small marks and gaps take whole ones. */ block?: number }
 
 /** Draw it in the square `c` wide whose top left is (x, y). */
 export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: number, o: Stand) {
@@ -170,16 +170,26 @@ export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: n
 	g.save();
 	g.translate(x + c / 2, y); g.scale(c * (o.way === 'left' ? -1 : 1), c);
 	// (with a hat they are a little smaller, for it to be on their square too)
-	const hat = o.hat && o.hat !== 'none' ? o.hat : null, wear = (hx: number, hy: number, r: number) => { if (hat) drawHat(g, hx, hy, r, hat, o.way, o.trim ?? o.ink, o.ground); };
+	const hat = o.hat && o.hat !== 'none' ? o.hat : null, wear = (hx: number, hy: number, r: number) => { if (hat) drawHat(g, hx, hy, r, hat, o.way, o.trim ?? o.ink, o.ground, !!o.block); };
 	if (hat) { g.translate(0, 0.97); g.scale(0.89, 0.89); g.translate(0, -0.97); }
 	g.lineCap = 'butt'; g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = g.fillStyle = o.ink;
 	const line = (...p: number[]) => { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.stroke(); };
 	const fill = (path: () => void) => { g.beginPath(); path(); if (o.hollow) { g.save(); g.clip('evenodd'); g.lineWidth = lw * 1.5; g.fillStyle = o.ground; g.fill('evenodd'); g.stroke(); g.restore(); } else g.fill('evenodd'); };
-	const mark = (mx: number, my: number, w: number, h: number) => { g.fillStyle = o.hollow ? o.ink : o.ground; g.fillRect(mx - w / 2, my - h / 2, w, h); g.fillStyle = o.ink; };
+	// A small oblong round (mx, my): in blocks, as many whole ones as it is nearest to. A `gap` is one with nothing in it.
+	const oblong = (mx: number, my: number, w: number, h: number, gap = false) => {
+		const t = g.getTransform(), b = o.block;
+		if (!b || t.b) { if (!gap) g.fillRect(mx - w / 2, my - h / 2, w, h); return; }
+		const W = Math.max(1, Math.round(Math.abs(t.a) * w / b)), H = Math.max(1, Math.round(t.d * h / b)), q = [Math.round((t.a * mx + t.e) / b - W / 2) * b, Math.round((t.d * my + t.f) / b - H / 2) * b, W * b, H * b] as const;
+		g.save(); g.setTransform(1, 0, 0, 1, 0, 0); if (gap) g.clearRect(...q); else g.fillRect(...q); g.restore();
+	};
+	const mark = (mx: number, my: number, w: number, h: number) => { g.fillStyle = o.hollow ? o.ink : o.ground; oblong(mx, my, w, h); g.fillStyle = o.ink; };
+	// (in blocks the neck and the hem would close up)
+	const part = (h: number) => { if (o.block && !o.hollow) oblong(0, h, 0.8, 0.03, true); };
 	// A head tells which way they face: two eyes, one near the edge, or none.
 	const head = (hx: number, hy: number, r: number) => {
-		fill(() => g.arc(hx, hy, r, 0, 2 * Math.PI));
-		if (front) { mark(hx - r * 0.42, hy + 0.01, 0.052, 0.085); mark(hx + r * 0.42, hy + 0.01, 0.052, 0.085); } else if (side) mark(hx + r * 0.5, hy + 0.01, 0.052, 0.085);
+		// (a round one in blocks has a stray one at each side)
+		fill(() => o.block ? g.roundRect(hx - r * 0.93, hy - r, r * 1.86, r * 2, r * 0.62) : g.arc(hx, hy, r, 0, 2 * Math.PI));
+		if (front) { mark(hx - r * 0.42, hy + 0.01, 0.052, 0.085); mark(hx + r * 0.42, hy + 0.01, 0.052, 0.085); } else if (side) mark(hx + r * (o.block ? 0.4 : 0.5), hy + 0.01, 0.052, 0.085);
 		wear(hx, hy, r);
 	};
 	const foot = (fx: number, base: number, w = 0.17) => g.fillRect(fx - w / 2, base - 0.1, w, 0.1);
@@ -200,16 +210,18 @@ export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: n
 			g.moveTo(m + tip, t); g.quadraticCurveTo(w * 0.95 + m, t + 0.02, w + m, hood ? t + 0.33 : 0.58); g.lineTo(wide + fore, R); g.lineTo(-wide - trail, L);
 			g.quadraticCurveTo(-w - 0.02, 0.72, -w + m, hood ? t + 0.33 : 0.58); g.quadraticCurveTo(-w * 0.95 + m, t + 0.02, m + tip, t);
 			// (a hood's face is a gap in it; its back has none)
-			if (hood && o.way !== 'up') g.ellipse(side ? 0.075 + m : m, t + 0.22, side ? 0.075 : 0.105, 0.105, 0, 0, 2 * Math.PI);
+			if (hood && o.way !== 'up') g.ellipse((side ? o.block ? 0.05 : 0.075 : 0) + m, t + 0.22, side ? 0.075 : o.block ? 0.125 : 0.105, 0.105, 0, 0, 2 * Math.PI);
 		});
-		if (hood && front && !o.hollow) { g.fillRect(m - 0.062, t + 0.195, 0.045, 0.06); g.fillRect(m + 0.017, t + 0.195, 0.045, 0.06); }
+		if (hood && front && !o.hollow) for (const s of [-1, 1]) oblong(m + s * (o.block ? 0.0625 : 0.0395), t + 0.225, 0.045, 0.06);
 		// A cloak opens down the front.
 		if (front && !o.hollow) { g.fillStyle = o.ground; g.beginPath(); g.moveTo(m, hood ? 0.5 : 0.47); g.lineTo(0.035 + sway * 2, hem + 0.01); g.lineTo(-0.035 + sway * 2, hem + 0.01); g.fill(); g.fillStyle = o.ink; }
+		if (!hood) part(0.354 - up);
 		if (hood) wear(m + (side ? -0.01 : 0), t + 0.165, 0.17); else head(m + fore * 0.6, 0.195 - up, 0.145);
 	} else if (o.form !== 'pawn' && o.form !== 'bishop' && o.form !== 'letters') {
 		// The rest are one shape of cloth over the feet, told apart by its outline and at most one mark on it.
 		const f = o.form, m = fore * 0.6 + sway * 0.7, k = side ? 0.74 : 1, soft = o.hollow ? o.ink : o.soft ?? o.ink;
 		const at = (h: number) => m * Math.max(0, 1 - h), rise = (h: number) => h - up * Math.max(0, Math.min(1, (0.845 - h) / 0.3));
+		const cloth = (path: () => void) => { fill(path); part(0.854); feet(); };
 		// Half an outline, from the neck to the hem, and its mirror. A third number makes a corner of a point.
 		const cut = (half: number[][], bottom = false) => {
 			const right = half.flatMap(([w, h, corner]) => { const q = [w * k + at(h), rise(h), -w * k + at(h)]; return corner ? [q, q] : [q]; }), end = right[right.length - 1][1];
@@ -219,37 +231,36 @@ export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: n
 			all.forEach(([px, py], i) => { const q = all[(i + 1) % n]; g.quadraticCurveTo(px, py, (px + q[0]) / 2, (py + q[1]) / 2); });
 		};
 		const tint = (ink: string, draw: () => void) => { g.fillStyle = ink; draw(); g.fillStyle = o.ink; };
-		const bar = (mx: number, h: number, w: number, tall: number) => g.fillRect(mx - w / 2, h - tall / 2, w, tall);
+		const bar = oblong;
 		// A shape clear of what is under it, by a line of the ground.
-		const over = (path: () => void) => { if (!o.hollow) { g.strokeStyle = o.ground; g.lineWidth = 0.05; g.beginPath(); path(); g.stroke(); g.strokeStyle = o.ink; } fill(path); };
+		const over = (path: () => void) => { if (!o.hollow) { g.strokeStyle = o.ground; g.lineWidth = o.block ? 0.084 : 0.05; g.beginPath(); path(); g.stroke(); g.strokeStyle = o.ink; } fill(path); };
 		const coat = [[0, 0.36], [0.16, 0.36], [0.17, 0.55], [0.215, 0.845, 1]];
 		const hx = m + (side ? 0.012 : 0), hy = 0.195 - up;
-		feet();
 		if (f === 'habit') {
 			// A monk's: the cowl down round the neck, a cord with its end hanging.
-			fill(() => cut([[0, 0.36], [0.14, 0.36], [0.16, 0.5], [0.17, 0.68], [0.2, 0.845, 1]], true));
+			cloth(() => cut([[0, 0.36], [0.14, 0.36], [0.16, 0.5], [0.17, 0.68], [0.2, 0.845, 1]], true));
 			tint(soft, () => { bar(at(0.6), 0.6, side ? 0.25 : 0.335, 0.03); if (o.way !== 'up') bar(at(0.6) + (side ? 0.06 : 0.05), 0.68, 0.028, 0.14); });
-			over(() => g.ellipse(m, 0.365 - up, side ? 0.15 : 0.195, 0.09, 0, 0, 2 * Math.PI));
+			over(() => { const w = side ? 0.15 : 0.195; if (o.block) g.roundRect(m - w * 0.88, 0.37 - up, w * 1.76, 0.09, 0.03); else g.ellipse(m, 0.365 - up, w, 0.09, 0, 0, 2 * Math.PI); });
 			if (!o.hollow) tint(o.ground, () => { g.beginPath(); g.arc(hx, hy, 0.155, 0, 2 * Math.PI); g.fill(); });
 		} else if (f === 'tunic' || f === 'halved') {
 			const shape = () => cut([[0, 0.35], [0.16, 0.35], [0.15, 0.44], [0.135, 0.58], [0.18, 0.7], [0.225, 0.845, 1]], true);
-			fill(shape);
+			cloth(shape);
 			// (two colours, as a lord's men wore: one down each side)
 			if (f === 'halved') { if (o.hollow) mark(at(0.6), 0.6, 0.03, 0.44); else { g.save(); g.beginPath(); shape(); g.clip(); tint(o.shade ?? o.ink, () => g.fillRect(side ? -0.4 : at(0.6), 0.3, 0.4, 0.6)); g.restore(); } }
-			mark(at(0.585), 0.585, 0.4, 0.028);
+			if (o.block && !o.hollow) part(0.585); else mark(at(0.585), 0.585, 0.4, 0.028);
 		} else if (f === 'robe') {
-			fill(() => cut([[0, 0.345], [0.17, 0.345], [0.17, 0.5], [0.2, 0.7], [0.245, 0.845, 1]], true));
+			cloth(() => cut([[0, 0.345], [0.17, 0.345], [0.17, 0.5], [0.2, 0.7], [0.245, 0.845, 1]], true));
 			if (front) tint(o.hollow ? o.ink : o.ground, () => { g.beginPath(); g.moveTo(m - 0.075, 0.33 - up); g.lineTo(m + 0.075, 0.33 - up); g.lineTo(m * 0.5, 0.55 - up); g.fill(); });
 		} else if (f === 'surcoat') {
-			fill(() => cut([[0, 0.36], [0.19, 0.36, 1], [0.2, 0.6], [0.225, 0.845, 1]], true));
+			cloth(() => cut([[0, 0.36], [0.19, 0.36, 1], [0.2, 0.6], [0.225, 0.845, 1]], true));
 			tint(soft, () => bar(side ? 0.075 + fore * 0.5 : at(0.6), 0.61, side ? 0.06 : 0.13, 0.47));
 			// The helm: flat on top, or round for a hat to sit on; a slit to see by.
 			fill(() => cut(hat ? [[0, 0.055], [0.12, 0.065], [0.14, 0.17], [0.14, 0.322, 1]] : [[0, 0.05], [0.135, 0.05, 1], [0.14, 0.322, 1]]));
 			if (o.way !== 'up') mark(m + (side ? 0.055 : 0), 0.195 - up, side ? 0.1 : 0.2, 0.042);
 			wear(hx, hy, 0.14);
 		} else {
-			fill(() => cut(coat, true));
-			if (f === 'studded') tint(soft, () => { for (const h of [0.47, 0.6, 0.73]) for (const w of side ? [-0.055, 0.055] : [-0.1, 0, 0.1]) { g.beginPath(); g.arc(w + at(h), h - up * 0.5, 0.022, 0, 2 * Math.PI); g.fill(); } });
+			cloth(() => cut(coat, true));
+			if (f === 'studded') tint(soft, () => { for (const h of [0.47, 0.6, 0.73]) for (const w of side ? [-0.055, 0.055] : [-0.1, 0, 0.1]) { if (o.block) oblong(w + at(h), h, 0.04, 0.04); else { g.beginPath(); g.arc(w + at(h), h - up * 0.5, 0.022, 0, 2 * Math.PI); g.fill(); } } });
 			// Plates that cap the shoulders: square above, drawn in below.
 			else for (const s of side ? [0] : [-1, 1]) over(() => {
 				const n = 0.355 - up;
@@ -257,6 +268,7 @@ export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: n
 				else { g.moveTo(m + s * 0.095, n); g.lineTo(m + s * 0.2, n); g.quadraticCurveTo(m + s * 0.255, n, m + s * 0.255, n + 0.055); g.lineTo(m + s * 0.235, n + 0.165); g.lineTo(m + s * 0.125, n + 0.145); g.closePath(); }
 			});
 		}
+		if (f !== 'surcoat') part(0.354 - up);
 		if (f !== 'surcoat') head(hx, hy, 0.137);
 	} else if (o.form === 'pawn' || o.form === 'bishop') {
 		// They have no feet: they rock from edge to edge, or lean into their way.

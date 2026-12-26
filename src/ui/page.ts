@@ -171,6 +171,7 @@ const STYLES = `
 #clean .panel .head .title{font-size:36px}
 #clean .canvases{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
 #clean .canvases canvas{clip-path:var(--notch2);display:block}
+#clean .canvases .capped canvas{margin:0 auto}
 #clean button.swatch{padding:5px 5px 9px;min-height:0}
 #clean button.capped{flex-direction:column;gap:2px;min-width:78px}
 #clean button.capped small{font-size:14px}

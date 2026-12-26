@@ -75,7 +75,7 @@ const stroll = (who: Parameters<typeof drawPerson>[2], glyph: string) => (g: Can
 	const cv = g.canvas, me = {}, ways: Way[] = ['down', 'right', 'up', 'left'];
 	strolls.set(cv, me);
 	// (by the clock, so that a page drawn afresh does not start it again)
-	const draw = () => { const t = performance.now(), a = (t / WALK) * Math.PI; g.clearRect(0, 0, 96, 96); drawWalker(g, 48, 88, 80, who, glyph, { still: true, way: ways[Math.floor(t / (WALK * 8)) % 4], stride: Math.sin(a), swing: Math.cos(a) }); };
+	const draw = () => { const t = performance.now(), a = (t / WALK) * Math.PI; g.clearRect(0, 0, 96, 96); drawWalker(g, 48, 88, 72, who, glyph, { still: true, way: ways[Math.floor(t / (WALK * 8)) % 4], stride: Math.sin(a), swing: Math.cos(a) }); };
 	if (matchMedia('(prefers-reduced-motion: reduce)').matches) { drawPerson(g, 96, who, glyph); return; }
 	draw();
 	const next = () => { if (!cv.isConnected || strolls.get(cv) !== me) return; draw(); requestAnimationFrame(next); };
@@ -101,7 +101,7 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	rows.push(as({ k: 'pictures', items: [
 		{ w: 320, h: 320, scale: 0.5, label: 'Your face', draw: (g) => drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 } }) },
 		{ w: 320, h: 320, scale: 0.3, label: 'You in letters', draw: (g) => { const t = testShape(3, 0); drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 }, frame: t.f, at: t.at }); } },
-		{ w: 96, h: 96, scale: 0.75, label: 'You, walking', draw: stroll(who(look), figureOf({ look }, n)) }
+		{ w: 96, h: 96, scale: 2 / 3, label: 'You, walking', draw: stroll(who(look), figureOf({ look }, n)) }
 	] }, blockRow(6, (c) => {
 		faceTile(c.g, c.x + 1, c.y, style, letter, name || 'You', fg, bg);
 		lettersTile(c.g, c.x + 14, c.y, style, look, bg || fg);
@@ -133,9 +133,9 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	if (cleanLook()) {
 		// The figure on the map: a picture of each; the glyphs, only once Glyph is the one picked.
 		const mine = look.form ?? FORMS[0];
-		rows.push(endPanel(), rubric('Figure'), as({ k: 'pictures', items: FORMS.map((form) => ({ w: 96, h: 96, scale: 0.6, label: FORM_NAME[form], cap: FORM_NAME[form], on: form === mine, act: () => set({ ...look, form }), draw: token({ ...look, form }) })) }, blockRow(1, () => {})));
+		rows.push(endPanel(), rubric('Figure'), as({ k: 'pictures', items: FORMS.map((form) => ({ w: 96, h: 96, scale: 2 / 3, label: FORM_NAME[form], cap: FORM_NAME[form], on: form === mine, act: () => set({ ...look, form }), draw: token({ ...look, form }) })) }, blockRow(1, () => {})));
 		const worn = look.hat ?? HATS[0];
-		const hats = (list: readonly Hat[]) => as({ k: 'pictures', items: list.map((hat) => ({ w: 96, h: 96, scale: 0.6, label: HAT_NAME[hat], cap: HAT_NAME[hat], on: hat === worn, act: () => set({ ...look, hat }), draw: token({ ...look, hat }) })) }, blockRow(1, () => {}));
+		const hats = (list: readonly Hat[]) => as({ k: 'pictures', items: list.map((hat) => ({ w: 96, h: 96, scale: 2 / 3, label: HAT_NAME[hat], cap: HAT_NAME[hat], on: hat === worn, act: () => set({ ...look, hat }), draw: token({ ...look, hat }) })) }, blockRow(1, () => {}));
 		rows.push(endPanel(), rubric('Hat'));
 		const dye = DYES.indexOf(look.dye ?? DYES[0]);
 		if (worn !== 'none') rows.push(as({ k: 'choose', items: [{ label: 'Hat colour', value: DYE[DYES[dye]].name, step: (d) => set({ ...look, dye: DYES[(dye + d + DYES.length) % DYES.length] }) }] }, blockRow(1, () => {})));
