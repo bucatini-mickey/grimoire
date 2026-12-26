@@ -29,7 +29,9 @@ import type { Theme } from './theme.ts';
 import { LobbyVoice } from '../town/lobbyvoice.ts';
 import type { Tab as TabSpec } from './ascii.ts';
 import { COLS, INNER, Canvas, letteredRow, shade, titleRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, rule, segWidth, setDynamic, setExtra, setPalette, txt, wrap } from './ascii.ts';
-import type { Button, Row, Seg, Tone } from './ascii.ts';
+import { as } from './ascii.ts';
+import type { Button, CircleSeat, Row, Seg, Tone } from './ascii.ts';
+import { hidePage, paragraph, showPage, tickPage } from './page.ts';
 import * as T from './timer.ts';
 import * as V from '../net/views.ts';
 import * as SV from '../net/stview.ts';
@@ -524,8 +526,11 @@ function toneFor(character: string | null | undefined): Tone {
 
 /** A sentence or two, wrapped to the grid (inside a panel by default). */
 function prose(text: string, tone?: Tone, width = INNER): Row[] {
-	return wrap(text, width).map((l) => row(txt(l, tone)));
+	return paragraph(wrap(text, width).map((l) => row(txt(l, tone))), text, tone);
 }
+
+/** A character to choose, with their portrait where the page can show one. */
+const ofChar = (id: CharacterId, b: Button): Button => ({ ...b, pic: id });
 
 function infoText(i: Info, role = ''): string {
 	switch (i.kind) {
@@ -567,9 +572,29 @@ interface SeatLook {
 	reminders?: string[];
 	/** What they are heard to claim (the Storyteller's note). */
 	says?: string;
+	/** The character shown, for their portrait. */
+	pic?: CharacterId;
+	/** Cannot be picked now. */
+	off?: boolean;
+	/** A mark by their picture, in place of their first flag. */
+	mark?: string;
 }
 
 const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+
+/** The circle as a page of real controls shows it. */
+function circlePlain(order: SeatId[], look: (id: SeatId) => SeatLook, centre: string[], tap = tapSeat): Row['plain'] {
+	const timer = centre.find((l) => l.startsWith('@timer:'))?.slice(7);
+	const seats = order.map((id): CircleSeat => {
+		const s = state.seats[id], l = look(id), flag = l.flags.find((f) => 't' in f && f.tone !== 'dim');
+		return {
+			id, name: s.name, pic: l.pic, role: l.role, tone: l.roleTone, notes: [...(s.alive ? [] : [s.ghostVote ? 'vote left' : 'no vote']), ...(l.reminders ?? []).filter((x) => x !== 'no vote')], says: l.says,
+			dead: !s.alive, mark: l.mark ?? (flag && 't' in flag ? flag.t : undefined),
+			look: l.off ? 'off' : l.style === 'primary' ? 'now' : l.style === 'target' || l.style === 'split' ? 'target' : l.style === 'on' ? 'on' : undefined
+		};
+	});
+	return { k: 'circle', seats, middle: centre.filter((l) => !l.startsWith('@timer:')), timer, tap };
+}
 
 function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = ''): Row[] {
 	const order = state.order.length ? state.order : state.seats.map((s) => s.id);
@@ -651,7 +676,7 @@ function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = ''
 		})
 	];
 	// (the height is asked for as the page is laid out: by then the screen has been fitted)
-	const body: Row = { ...circle[0], cls: 'frame-mid' };
+	const body: Row = { ...circle[0], cls: 'frame-mid', plain: circlePlain(order, look, centre) };
 	if (big) Object.defineProperty(body.block!, 'h', { get: () => ring().h, enumerable: true });
 	return [...(title ? frameTop(title) : []), body, ...(title ? [frameBottom()] : [])];
 }
@@ -676,7 +701,7 @@ function grimoireLook(id: SeatId): SeatLook {
 	reminders.push(...G.reminders(state, id));
 	if (!s.alive && !s.ghostVote) reminders.push('no vote');
 	const claim = saved.bluffNotes?.[id]?.claim;
-	return { flags, role: charName(shown), roleTone: !s.alive ? 'dim' : s.character === 'drunk' ? 'drunk' : s.character === 'marionette' ? 'evil' : toneFor(s.character), reminders, ...(claim ? { says: charName(claim) } : {}) };
+	return { flags, pic: shown, role: charName(shown), roleTone: !s.alive ? 'dim' : s.character === 'drunk' ? 'drunk' : s.character === 'marionette' ? 'evil' : toneFor(s.character), reminders, ...(claim ? { says: charName(claim) } : {}) };
 }
 
 function legend(): Row[] {
@@ -770,8 +795,10 @@ function header(): Row[] {
 		p.kind === 'day' ? `Day ${p.n}` : 'Game over';
 	const inSettings = ui.tab === 'settings' || ui.tab === 'options' || ui.tab === 'phones';
 	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.sharing = false; ui.records = false; ui.summary = null; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
+	const undoing = btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' });
 	return [
-		listRow(phase, 'rubric', [...(p.kind === 'setup' ? [] : [bluffButton(), showButton()]), btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' })], COLS),
+		as({ k: 'list', text: phase, buttons: [...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), undoing] },
+			listRow(phase, 'rubric', [...(p.kind === 'setup' ? [] : [bluffButton(), showButton()]), undoing], COLS)),
 		tabStrip([
 			tab('grimoire', 'Grim'), tab('log', 'Log'), tab('ties', 'Ties'), tab('settings', link ? 'Settings*' : 'Settings', inSettings),
 			...(village ? [{ label: 'Town', on: false, act: () => village?.open() }] : [])
@@ -1951,7 +1978,7 @@ function bluffsPage(): Row[] {
 		// Choosing what one player claims: the Demon's three to hand, then every good character.
 		const id = b.seat, now = saved.bluffNotes?.[id]?.claim;
 		const back = () => { ui.bluffing = b.list ? { seat: null, list: true } : null; render(); };
-		const claim = (c: CharacterId) => btn(nameLines(charName(c)).join('\n'), () => { ui.bluffing = b.list ? { seat: null, list: true } : null; setBluff(id, { claim: now === c ? undefined : c }); }, { aria: charName(c), style: now === c ? 'on' : undefined });
+		const claim = (c: CharacterId) => ofChar(c, btn(nameLines(charName(c)).join('\n'), () => { ui.bluffing = b.list ? { seat: null, list: true } : null; setBluff(id, { claim: now === c ? undefined : c }); }, { aria: charName(c), style: now === c ? 'on' : undefined }));
 		const rows: Row[] = [...keptHead(`${name(id)} claims`, 'Back', back)];
 		rows.push(...prose('Tap the character they say they are (again to clear it).', 'dim'));
 		if (state.bluffs.length) rows.push(blank(), ...prose('The Demon’s bluffs', 'gold'), buttonBlock(state.bluffs.map(claim)));
@@ -2008,7 +2035,7 @@ function showPickPage(): Row[] {
 		const of = sc.characters.filter((c) => c.team === team);
 		if (!of.length) continue;
 		if (team === 'minion' && twoLeaves()) rows.push(leafBreak());
-		rows.push(blank(), rubric(label), buttonBlock(of.map((c) => btn(nameLines(c.name).join('\n'), hold(c.id), { aria: c.name, style: c.id === own ? 'on' : undefined }))), endPanel());
+		rows.push(blank(), rubric(label), buttonBlock(of.map((c) => ofChar(c.id, btn(nameLines(c.name).join('\n'), hold(c.id), { aria: c.name, style: c.id === own ? 'on' : undefined })))), endPanel());
 	}
 	rows.push(footButtons(backWay(close)));
 	return rows;
@@ -2291,12 +2318,13 @@ function clocksEntry(): Row {
 function settingsScreen(): Row[] {
 	const rows: Row[] = [rubric('Settings')];
 	const to = (t: Tab) => () => { if (villageGame() || ui.drawer) ui.drawer = t; else ui.tab = t; render(); };
-	const entry = (label: string, sub: string, act: () => void, style?: Button['style']) => rows.push(buttonBlock([btn(label, act, { width: INNER, style })]), ...prose(sub, 'dim'), blank());
+	const entry = (label: string, sub: string, act: () => void, style?: Button['style']) => rows.push(as({ k: 'entry', label, sub, act, style }, buttonBlock([btn(label, act, { width: INNER, style })])), ...prose(sub, 'dim').map((l) => as({ k: 'none' }, l)), blank());
 	entry('The clocks', 'How long the discussion, nominations and speeches run.', to('options'));
 	entry(link ? 'Players\u2019 phones (room open)' : 'Players\u2019 phones', 'Link each player\u2019s phone, and the village.', to('phones'));
 	entry('The characters', 'What each character of this script does.', () => { ui.reading = true; render(); });
 	entry('Share the script', 'A link or a web page with every character, for your players. Nothing secret.', () => { ui.sharing = true; ui.lookAt = ''; ui.shareCopied = false; ui.linkCopied = false; render(); });
 	entry(rec.on ? 'Sound and recording (recording)' : 'Sound and recording (recording off)', 'The bell, the buzz when time is up, and every game written down on this phone, with a summary of each to share. Never sent anywhere.', () => { ui.records = true; void refreshRecords(); render(); });
+	if (state.phase.kind !== 'setup') entry(cleanLook ? 'Look: clean buttons' : 'Look: the painted book', cleanLook ? 'Tap for the painted pages of the book.' : 'Tap for clean buttons and portraits.', () => setLook(!cleanLook));
 	const names = state.seats.map((x) => x.name);
 	const sure = (k: typeof ui.confirmRestart, label: string, sub: string, run: () => void) =>
 		entry(ui.confirmRestart === k ? label + ': sure? This game ends' : label, ui.confirmRestart === k ? 'Tap again to start again.' : sub, () => { if (ui.confirmRestart === k) { ui.confirmRestart = ''; run(); } else { ui.confirmRestart = k; render(); } }, ui.confirmRestart === k ? 'danger' : undefined);
@@ -2390,7 +2418,7 @@ function nightPanel(): Row[] {
 	const steps = G.nightSteps(state);
 	const step = G.nextStep(state);
 	// Progress through tonight's wakings, shown inside the panel below.
-	const progress = row(txt(center(steps.map((s) => (s.done ? '·' : s.id === step?.id ? '»' : 'o')).join(' '), INNER), 'dim', 'art'));
+	const progress = as({ k: 'steps', steps: steps.map((s) => (s.done ? 'done' : s.id === step?.id ? 'now' : 'later')) }, row(txt(center(steps.map((s) => (s.done ? '·' : s.id === step?.id ? '»' : 'o')).join(' '), INNER), 'dim', 'art')));
 	if (ui.decision) return [...rows, ...decisionRows()];
 	if (!step) {
 		const deaths = state.night!.deaths;
@@ -2629,12 +2657,14 @@ function chooseRows(kind: string, seat: SeatId | null, handOver: Button): Row[] 
 		// (the Philosopher takes a good character's ability only)
 		const offered = script().characters.filter((c) => kind !== 'philosopher' || G.teamAlignment(c.team) === 'good');
 		rows.push(...buttonRows(offered.map((c) =>
-			btn(c.name, () => { ui.charPick = ui.charPick === c.id ? null : c.id; render(); }, { style: ui.charPick === c.id ? 'on' : undefined }))));
+			ofChar(c.id, btn(c.name, () => { ui.charPick = ui.charPick === c.id ? null : c.id; render(); }, { style: ui.charPick === c.id ? 'on' : undefined })))));
 	}
 	const ready = picks.length === spec.count && (!spec.character || ui.charPick !== null);
+	// (once they have chosen, the one next step is to confirm it)
+	if (ready) handOver.style = undefined;
 	const label = [...picks.map(name), ...(ui.charPick ? [charName(ui.charPick)] : [])].join(', ');
 	rows.push(...buttonRows([
-		btn(ready ? `Confirm: ${label}` : 'Confirm choice', () => act({ type: 'choose', targets: [...picks], ...(ui.charPick ? { character: ui.charPick } : {}) }), { disabled: !ready }),
+		btn(ready ? `Confirm: ${label}` : 'Confirm choice', () => act({ type: 'choose', targets: [...picks], ...(ui.charPick ? { character: ui.charPick } : {}) }), { disabled: !ready, style: ready ? 'primary' : undefined }),
 		...(spec.noneAllowed ? [btn('They choose no one', () => act({ type: 'choose', none: true }), { style: 'quiet' })] : [])
 	]));
 	return rows;
@@ -2690,7 +2720,8 @@ function candidateRow(c: G.Candidate, kind: string): Row {
 	const answer = wrap(infoText(c.info, kind), INNER - 3), why = wrap(c.why, INNER - 3);
 	const on = ui.draftInfo !== null && JSON.stringify(ui.draftInfo) === JSON.stringify(c.info);
 	const h = 1 + answer.length + why.length;
-	return blockRow(h, (cx) => {
+	const take = () => { ui.draftInfo = c.info; ui.draftOverride = false; ui.telling = false; render(); };
+	return as({ k: 'answer', lean: LEAN_LABEL[c.lean], tone: c.lean === 'neutral' ? 'plain' : c.lean, truthful: c.truthful, text: infoText(c.info, kind), why: c.why, on, act: take }, blockRow(h, (cx) => {
 		const lean = cx.ink(c.lean === 'good' ? 'good' : c.lean === 'evil' ? 'evil' : 'plain');
 		for (let k = 0; k < h; k++) cx.g.set(cx.x, cx.y + k, on ? '\u2588' : '\u258c', on ? cx.ink('gold') : lean);
 		const head = LEAN_LABEL[c.lean];
@@ -2699,8 +2730,8 @@ function candidateRow(c: G.Candidate, kind: string): Row {
 		cx.g.text(cx.x + 5 + head.length, cx.y, c.truthful ? 'true' : 'FALSE', cx.ink(c.truthful ? 'good' : 'evil'));
 		answer.forEach((l, k) => cx.g.text(cx.x + 3, cx.y + 1 + k, l, cx.ink('gold')));
 		why.forEach((l, k) => cx.g.text(cx.x + 3, cx.y + 1 + answer.length + k, l, cx.ink('dim')));
-		cx.hit({ x: cx.x, y: cx.y, w: cx.w, h }, () => { ui.draftInfo = c.info; ui.draftOverride = false; ui.telling = false; render(); });
-	});
+		cx.hit({ x: cx.x, y: cx.y, w: cx.w, h }, take);
+	}));
 }
 
 /** The step whose answer is being chosen, if that page may still be open. */
@@ -2738,7 +2769,7 @@ function composeRows(kind: string, to: SeatId): Row[] {
 	const truthful = (info: Info) => G.judgeInfo(afterPicks(kind, to, info), to, kind, info).truthful;
 	const choose = (info: Info) => { ui.draftInfo = info; ui.draftOverride = false; render(); };
 	const pick = (info: Info, label: string) =>
-		btn(label, () => choose(info), { style: JSON.stringify(ui.draftInfo) === JSON.stringify(info) ? 'on' : truthful(info) ? 'primary' : undefined });
+		btn(label, () => choose(info), { style: JSON.stringify(ui.draftInfo) === JSON.stringify(info) ? 'on' : truthful(info) ? 'primary' : undefined, truth: truthful(info) });
 
 	if (kind === 'noble') {
 		const p = ui.picks;
@@ -2773,8 +2804,8 @@ function composeRows(kind: string, to: SeatId): Row[] {
 		const evil = script().characters.filter((c) => G.teamAlignment(c.team) === 'evil');
 		const g = ui.composeChar;
 		rows.push(...prose(g ? `${name(player)} is the ${charName(g)} or... (an evil character; gold is true)` : `${name(player)}: first a good character`, 'dim'));
-		if (!g) rows.push(...buttonRows(good.map((c) => btn(c.name, () => { ui.composeChar = c.id; render(); }))));
-		else rows.push(...buttonRows(evil.map((c) => pick({ kind: 'dream', player, characters: [g, c.id] }, c.name))));
+		if (!g) rows.push(...buttonRows(good.map((c) => ofChar(c.id, btn(c.name, () => { ui.composeChar = c.id; render(); })))));
+		else rows.push(...buttonRows(evil.map((c) => ofChar(c.id, pick({ kind: 'dream', player, characters: [g, c.id] }, c.name)))));
 		return rows;
 	}
 	if (kind === 'godfather-info' || kind === 'godfather') {
@@ -2782,7 +2813,7 @@ function composeRows(kind: string, to: SeatId): Row[] {
 		const now = ui.draftInfo?.kind === 'characters' ? ui.draftInfo.characters : [];
 		const flip = (c: CharacterId): Info => ({ kind: 'characters', characters: now.includes(c) ? now.filter((x) => x !== c) : [...now, c] });
 		rows.push(...prose('Tap the Outsiders to show.', 'dim'));
-		rows.push(...buttonRows(G.charactersOfTeam(script(), 'outsider').map((c) => btn(c.name, () => choose(flip(c.id)), { style: now.includes(c.id) ? 'on' : undefined }))));
+		rows.push(...buttonRows(G.charactersOfTeam(script(), 'outsider').map((c) => ofChar(c.id, btn(c.name, () => choose(flip(c.id)), { style: now.includes(c.id) ? 'on' : undefined })))));
 		rows.push(...buttonRows([pick({ kind: 'characters', characters: [] }, 'No Outsiders')]));
 		return rows;
 	}
@@ -2795,8 +2826,8 @@ function composeRows(kind: string, to: SeatId): Row[] {
 	if (team) {
 		const [a, b] = ui.picks;
 		rows.push(...prose(a === undefined || b === undefined ? 'First tap the two players to show.' : `Showing ${name(a)} and ${name(b)}. Now the ${team}:`, 'dim'));
-		const opts = G.charactersOfTeam(script(), team).map((c) =>
-			a !== undefined && b !== undefined ? pick({ kind: 'pair', players: [a, b], character: c.id }, c.name) : btn(c.name, () => {}, { disabled: true }));
+		const opts = G.charactersOfTeam(script(), team).map((c) => ofChar(c.id,
+			a !== undefined && b !== undefined ? pick({ kind: 'pair', players: [a, b], character: c.id }, c.name) : btn(c.name, () => {}, { disabled: true })));
 		if (kind === 'librarian') opts.push(pick({ kind: 'none' }, 'No Outsiders'));
 		rows.push(...buttonRows(opts));
 		return rows;
@@ -2804,8 +2835,8 @@ function composeRows(kind: string, to: SeatId): Row[] {
 	const target = kind === 'undertaker' ? state.lastExecution?.seat : ui.picks[0];
 	if (target === undefined) return rows;
 	rows.push(...prose(`Show ${name(target)} as... (gold is true)`, 'dim'));
-	rows.push(...buttonRows(script().characters.map((c) =>
-		pick(kind === 'undertaker' ? { kind: 'character', character: c.id } : { kind: 'reveal', player: target, character: c.id }, c.name))));
+	rows.push(...buttonRows(script().characters.map((c) => ofChar(c.id,
+		pick(kind === 'undertaker' ? { kind: 'character', character: c.id } : { kind: 'reveal', player: target, character: c.id }, c.name)))));
 	return rows;
 }
 
@@ -2817,10 +2848,10 @@ function decisionRows(): Row[] {
 	if (ui.decision?.startsWith('believes:')) {
 		// A new Drunk, Lunatic or Marionette: what they are shown that they are.
 		const [, seat, character] = ui.decision.split(':');
-		rows.push(...buttonRows(G.beliefOptions(state, Number(seat), character).map((c) => btn(charName(c), () => {
+		rows.push(...buttonRows(G.beliefOptions(state, Number(seat), character).map((c) => ofChar(c, btn(charName(c), () => {
 			const before = p as { beliefs?: Record<number, CharacterId> };
 			resubmit(p.type === 'adjust' ? { believes: c } : { beliefs: { ...before.beliefs, [Number(seat)]: c } });
-		}))));
+		})))));
 	}
 	if (ui.decision?.startsWith('newTwin:')) {
 		// A new Evil Twin: which good player is their twin.
@@ -3310,7 +3341,7 @@ function juggleRows(day: boolean): Row[] {
 		}
 	} else {
 		rows.push(...prose(`${name(j.player)} is the...`, 'dim'));
-		rows.push(...buttonRows(script().characters.map((c) => btn(c.name, () => { j.guesses.push({ player: j.player!, character: c.id }); j.player = null; render(); }))));
+		rows.push(...buttonRows(script().characters.map((c) => ofChar(c.id, btn(c.name, () => { j.guesses.push({ player: j.player!, character: c.id }); j.player = null; render(); })))));
 	}
 	rows.push(...buttonRows([
 		btn('Done', () => { const g = j.guesses; ui.juggle = null; act({ type: 'juggle', by: j.by, guesses: g }); }, { disabled: !j.guesses.length, style: 'primary' }),
@@ -3320,28 +3351,44 @@ function juggleRows(day: boolean): Row[] {
 }
 
 /**
+ * Whether this seat can be picked now, by day. Everyone stays where they are, round the circle: those who
+ * cannot be picked are greyed, so a name is never where another was a tap ago.
+ */
+function canPick(id: SeatId): boolean {
+	const noms = state.day!.nominations, nominating = ui.dayMode === 'nominate';
+	if (ui.picks.length === 0) return state.seats[id].alive && (!nominating || !noms.some((n) => n.nominator === id));
+	return !nominating || !noms.some((n) => n.nominee === id);
+}
+/** Who acts lit gold, their target red; one who picks themselves, half of each. */
+function pickLook(id: SeatId): Button['style'] | undefined {
+	const [first, second] = ui.picks;
+	return id === first && id === second ? 'split' : id === first ? 'on' : id === second ? 'target' : undefined;
+}
+
+/**
  * Nominating, or the Slayer's shot, right here in the panel: first who acts,
  * then at whom, as a grid of names in circle order. (Tapping the circle
  * still works too.)
  */
+/** Everyone by name, for picking from; a page with the circle on it has them there already. */
+function nameGrid(names: Button[]): Row[] {
+	const rows = buttonRows(names, INNER, 0);
+	if (rows[0]) as({ k: 'buttons', buttons: names, names: true }, rows[0]);
+	return rows;
+}
+
 function dayPicker(): Row[] {
 	const day = state.day!;
 	const nominating = ui.dayMode === 'nominate';
 	const [first, second] = ui.picks;
 	const order = state.order;
-	// Everyone stays where they are, round the circle: the one picked first lit (tap again to take it
-	// back), those who cannot be picked now greyed, so a name is never where another was a tap ago.
-	const can = (id: SeatId) => first === undefined
-		? state.seats[id].alive && (!nominating || !day.nominations.some((n) => n.nominator === id))
-		: nominating ? !day.nominations.some((n) => n.nominee === id) : true;
+	const can = canPick;
 	const whom = (id: SeatId) => (id === first ? 'themselves' : name(id));
 	const prompt = first === undefined
 		? (nominating ? 'Who nominates?' : 'Who takes the shot?')
 		: second === undefined
 			? (nominating ? `${name(first)} nominates... (tap them again for themselves)` : `${name(first)} shoots at... (tap them again for themselves)`)
 			: (nominating ? `${name(first)} nominates ${whom(second)}.` : `${name(first)} shoots at ${whom(second)}.`);
-	// Who acts lit gold, their target red; one who picks themselves, half of each.
-	const look = (id: SeatId) => (id === first && id === second ? 'split' : id === first ? 'on' : id === second ? 'target' : undefined);
 	const confirm = () => {
 		const [a, b] = ui.picks;
 		if (nominating) void act({ type: 'nominate', nominator: a, nominee: b });
@@ -3350,7 +3397,7 @@ function dayPicker(): Row[] {
 	return [
 		rubric(nominating ? 'Nomination' : 'The Slayer\u2019s shot'),
 		...prose(prompt, 'gold'),
-		...buttonRows(order.map((id) => btn(state.seats[id].name, () => tapSeat(id), { width: 10, disabled: !can(id) && id !== first, style: look(id) })), INNER, 0),
+		...nameGrid(order.map((id) => btn(state.seats[id].name, () => tapSeat(id), { width: 10, disabled: !can(id) && id !== first, style: pickLook(id) }))),
 		...buttonRows([
 			...(second !== undefined ? [btn('Confirm', confirm, { style: 'primary' })] : []),
 			btn(first === undefined ? 'Cancel' : 'Back', () => { if (first === undefined) ui.dayMode = 'none'; ui.picks = ui.picks.slice(0, -1); render(); }, { style: 'quiet' })
@@ -3376,6 +3423,54 @@ function skipVoteless() {
 	while (v.index < v.order.length && !G.canVote(state, v.order[v.index])) v.index++;
 }
 
+/** Where the count stands with one voter. */
+const handOf = (id: SeatId, n: number): 'none' | 'up' | 'now' | 'down' | 'later' => {
+	const v = flow().vote!;
+	return !G.canVote(state, id) ? 'none' : v.hands.includes(id) ? 'up' : n === v.index ? 'now' : n < v.index ? 'down' : 'later';
+};
+
+/** One step back in the count, past anyone who cannot vote. */
+function backVote() {
+	const v = flow().vote!;
+	v.index = Math.max(0, v.index - 1);
+	while (v.index > 0 && !G.canVote(state, v.order[v.index])) v.index--;
+	save();
+	render();
+}
+
+/**
+ * The count as a page of real controls: the circle, hands lit as they go up, and the one to answer for at the
+ * foot with the two answers under the thumbs. A tap on a seat goes to them.
+ */
+function votePage(): { rows: Row[]; dock: Row[] } {
+	const v = flow().vote!, nom = openNomination()!, needed = G.votesNeeded(state), highest = state.day!.highest;
+	const to = highest ? Math.max(needed, highest + 1) : needed, n = v.hands.length;
+	const small = () => { ui.voteSmall = true; ui.voteBig = false; render(); };
+	const seats = circlePlain(state.order, (id) => {
+		const at = v.order.indexOf(id), hand = handOf(id, at), s = state.seats[id];
+		return { flags: [], pic: undefined, role: hand === 'up' ? 'Hand up' : hand === 'down' ? 'No' : hand === 'none' ? 'No vote' : s.alive ? '' : 'Last vote', roleTone: hand === 'up' ? 'gold' : 'dim',
+			style: at === v.index ? 'primary' : hand === 'up' ? 'on' : undefined, off: hand === 'none', mark: hand === 'up' ? '\u2191' : undefined };
+	}, [`${n} up`, `${needed} needed`, highest ? `${highest + 1} to pass the block` : ''], (id) => {
+		const at = v.order.indexOf(id);
+		if (at < 0 || !G.canVote(state, id)) return;
+		v.index = at; save(); render();
+	});
+	const rows: Row[] = [as({ k: 'nav', label: 'Small view', act: small }, row('')), rubric(`Vote on ${name(nom.nominee)}`), as(seats!, row(''))];
+	const back = btn('Back one', backVote, { style: 'quiet', disabled: v.index === 0 });
+	const phones = link && v.index < v.order.length ? [btn(autoCount ? 'Stop counting' : 'Count by phones', countByPhones, { style: autoCount ? 'danger' : 'quiet' })] : [];
+	if (v.index >= v.order.length) {
+		return { rows, dock: [...prose(n >= to ? `${name(nom.nominee)} goes on the block.` : n === highest && n >= needed ? 'A tie: nobody is on the block.' : 'Not enough votes.'), ...buttonRows([btn(`Record ${n} vote${n === 1 ? '' : 's'}`, recordVote, { style: 'primary' })]), ...buttonRows([back])] };
+	}
+	const id = v.order[v.index], s = state.seats[id], hand = phoneHand(id), master = G.butlerMaster(state, id);
+	const notes = [
+		hand === null ? '' : hand ? 'Hand up on their phone.' : 'Hand down on their phone.',
+		!s.alive && !G.voudonVoting(state) ? 'Spends their last vote.' : '',
+		G.hasWorkingAbility(state, id, 'butler') && master !== null ? `Butler: only if ${name(master)} votes.` : ''
+	].filter(Boolean).join(' ');
+	return { rows, dock: [rubric(s.name), ...(notes ? prose(notes, 'dim') : []),
+		as({ k: 'buttons', buttons: [btn('\u2191 Hand up', () => answerVote(true), { style: 'on' }), btn('\u2193 No hand', () => answerVote(false))], answers: true }, row('')), ...buttonRows([back, ...phones])] };
+}
+
 function voteRows(nominee: SeatId, needed: number): Row[] {
 	const v = flow().vote!;
 	const rows: Row[] = [];
@@ -3387,7 +3482,7 @@ function voteRows(nominee: SeatId, needed: number): Row[] {
 		const mark = !G.canVote(state, id) ? '-' : v.hands.includes(id) ? '+' : i < v.index ? '.' : i === v.index ? '?' : ' ';
 		return [txt(mark, mark === '+' ? 'good' : mark === '?' ? 'gold' : 'dim'), txt(pad(s.name.slice(0, 3), 4), s.alive ? undefined : 'dim')];
 	});
-	for (let i = 0; i < marks.length; i += 8) rows.push(row(...marks.slice(i, i + 8).flat()));
+	for (let i = 0; i < marks.length; i += 8) rows.push(as(i ? { k: 'none' } : { k: 'hands', hands: v.order.map((id, n) => ({ name: name(id), mark: handOf(id, n) })) }, row(...marks.slice(i, i + 8).flat())));
 	rows.push(row(txt(`  ${v.hands.length} hand${v.hands.length === 1 ? '' : 's'} up`, 'gold')));
 	rows.push(blank());
 	if (v.index < v.order.length) {
@@ -3417,7 +3512,7 @@ function voteRows(nominee: SeatId, needed: number): Row[] {
 		}, { style: 'primary' })]));
 	}
 	rows.push(...buttonRows([
-		btn('Back', () => { v.index = Math.max(0, v.index - 1); while (v.index > 0 && !G.canVote(state, v.order[v.index])) v.index--; save(); render(); }, { style: 'quiet', disabled: v.index === 0 }),
+		btn('Back', backVote, { style: 'quiet', disabled: v.index === 0 }),
 		btn('Big view', () => { ui.voteSmall = false; render(); }, { style: 'primary' })
 	]));
 	return rows;
@@ -3487,7 +3582,7 @@ function voteStage(): Row[] {
 			...cardButtons([btn('Record the vote', recordVote, { style: 'primary' })]));
 	}
 	rows.push(blank(), ...cardButtons([
-		btn('Back', () => { v.index = Math.max(0, v.index - 1); while (v.index > 0 && !G.canVote(state, v.order[v.index])) v.index--; save(); render(); }, { style: 'quiet', disabled: v.index === 0 }),
+		btn('Back', backVote, { style: 'quiet', disabled: v.index === 0 }),
 		btn('Small view', () => { ui.voteSmall = true; ui.voteBig = false; render(); }, { style: 'quiet' })
 	]));
 	if (link && v.index < v.order.length) rows.push(...cardButtons([btn(autoCount ? 'Stop counting' : 'Count by phones', countByPhones, { style: autoCount ? 'danger' : 'primary' })]));
@@ -3512,20 +3607,20 @@ function inspectRows(): Row[] {
 	const edit = (cmd: Command) => { const keep = id; if (act(cmd)) { ui.inspect = keep; render(); } };
 	const rows: Row[] = [rubric(`${s.name}, seat ${id + 1}`)];
 	rows.push(...prose(`The ${charName(s.character)}${s.character !== s.believes ? `, thinks they are the ${charName(s.believes)}` : ''}. ${s.alignment === 'evil' ? 'Evil' : 'Good'}. ${s.alive ? 'Alive.' : s.ghostVote ? 'Dead, ghost vote unused.' : 'Dead, vote spent.'}`));
-	for (const f of flagsText(id).filter((f) => !f.startsWith('DRUNK'))) rows.push(...prose(f[0].toUpperCase() + f.slice(1) + '.', 'evil'));
+	for (const f of flagsText(id).filter((f) => !f.startsWith('DRUNK'))) rows.push(...prose(f[0].toUpperCase() + f.slice(1).replace(/\.$/, '') + '.', 'evil'));
 	if (G.butlerMaster(state) === id) rows.push(...prose('The Butler’s master.', 'dim'));
 	rows.push(...prose(G.charDef(script(), s.character).ability, 'dim'));
 
 	if (ui.retoken === 'character') {
 		rows.push(blank(), ...prose('New token:', 'gold'));
-		rows.push(...buttonRows(script().characters.map((c) => btn(c.name, () => {
+		rows.push(...buttonRows(script().characters.map((c) => ofChar(c.id, btn(c.name, () => {
 			if (G.isMisled(c.id)) { ui.retoken = 'believes'; ui.retokenTo = c.id; render(); }
 			else edit({ type: 'adjust', seat: id, character: c.id });
-		}))));
+		})))));
 	} else if (ui.retoken === 'believes') {
 		const to = ui.retokenTo ?? 'drunk';
 		rows.push(blank(), ...prose(`The ${charName(to)} thinks they are:`, 'gold'));
-		rows.push(...buttonRows(G.beliefOptions(state, id, to).map((c) => btn(charName(c), () => edit({ type: 'adjust', seat: id, character: to, believes: c })))));
+		rows.push(...buttonRows(G.beliefOptions(state, id, to).map((c) => ofChar(c, btn(charName(c), () => edit({ type: 'adjust', seat: id, character: to, believes: c }))))));
 	} else {
 		// A Cannibal poisoned by an evil meal: the Storyteller may show them a good ability (false, they are poisoned), or none.
 		if (s.character === 'cannibal' && s.eaten?.evil) {
@@ -3562,6 +3657,7 @@ function inspectRows(): Row[] {
 		]));
 	}
 	rows.push(...buttonRows([btn('Close', () => { ui.inspect = null; ui.retoken = null; render(); }, { style: 'quiet' })]), endPanel());
+	for (const r of rows) r.over = true;
 	return rows;
 }
 
@@ -3605,14 +3701,14 @@ function logScreen(): Row[] {
 	const rows: Row[] = [rubric('The Chronicle')];
 	// What players wrote in their notebooks and asked for, where it falls among the events (notebook.ts).
 	const written = NB.chronicleLines(saved.notebooks, saved.events.length, name);
-	const inked = (at: number) => (written.get(at) ?? []).flatMap((t) => wrap('✎ ' + t).map((l) => row(txt(l, 'gold'))));
+	const inked = (at: number) => (written.get(at) ?? []).flatMap((t) => prose('✎ ' + t, 'gold'));
 	rows.push(...inked(0));
 	saved.events.forEach((e, i) => {
 		const d = describe(e);
 		if (d) {
 			const heading = e.type === 'night-began' || e.type === 'day-began';
 			if (heading) rows.push(blank());
-			rows.push(...wrap(d).map((l) => row(txt(l, heading ? 'rubric' : e.type === 'died' || e.type === 'game-over' ? 'evil' : undefined))));
+			rows.push(...prose(d, heading ? 'rubric' : e.type === 'died' || e.type === 'game-over' ? 'evil' : undefined));
 		}
 		rows.push(...inked(i + 1));
 	});
@@ -4429,9 +4525,11 @@ function circleRows(): Row[] {
 	} else if (p.kind === 'over') {
 		caption.push(p.winner === 'good' ? 'Good wins' : 'Evil wins');
 	}
+	const picking = p.kind === 'day' && ui.dayMode !== 'none' && !flow().vote;
 	rows.push(...table((id) => ({
 		...grimoireLook(id),
-		style: ui.picks.includes(id) || (ui.rearrange && ui.moving === id) ? 'on' : step?.seat === id ? 'primary' : voteLook(id)
+		...(picking ? { off: !canPick(id) && !ui.picks.includes(id), mark: ui.picks[1] === id ? '2' : ui.picks[0] === id ? '1' : undefined } : {}),
+		style: picking && pickLook(id) ? pickLook(id) : ui.picks.includes(id) || (ui.rearrange && ui.moving === id) ? 'on' : step?.seat === id ? 'primary' : voteLook(id)
 	}), caption));
 	if (ui.rearrange) {
 		const m = ui.moving;
@@ -4490,13 +4588,13 @@ function drawerScreen(): Row[] {
 	const phase = p.kind === 'setup' ? 'Setting the Table' : p.kind === 'night' ? `Night ${p.n}` : p.kind === 'day' ? `Day ${p.n}` : 'Game over';
 	const tab = ui.drawer ?? 'actions';
 	const inSettings = tab === 'settings' || tab === 'options' || tab === 'phones';
+	const toTown = () => { ui.drawer = null; render(); };
+	const tools = [...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' })];
+	const tabs = DRAWER_TABS.map(([t, l]) => ({ label: l, on: t === 'settings' ? inSettings : ui.drawer === t, act: () => { ui.drawer = t; ui.confirmRestart = ''; render(); } }));
 	const rows: Row[] = [
-		listRow(phase, 'rubric', [
-			...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]),
-			btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' }),
-			btn('To town', () => { ui.drawer = null; render(); }, { style: 'primary' })
-		], COLS),
-		tabStrip(DRAWER_TABS.map(([t, l]) => ({ label: l, on: t === 'settings' ? inSettings : ui.drawer === t, act: () => { ui.drawer = t; ui.confirmRestart = ''; render(); } })))
+		as({ k: 'list', text: phase, buttons: tools }, listRow(phase, 'rubric', [...tools, btn('To town', toTown, { style: 'primary' })], COLS)),
+		// (a page of controls has the way to the town on its bar)
+		as({ k: 'tabs', tabs: [...tabs, { label: 'Town', on: false, act: toTown }] }, tabStrip(tabs))
 	];
 	if (tab === 'log') return [...rows, ...logScreen()];
 	if (tab === 'ties') return [...rows, ...tiesScreen()];
@@ -4596,18 +4694,55 @@ function draw() {
 	if (vg && !villageShown) { villageShown = true; village!.open(); }
 	if (!vg && villageShown) { village?.close(); villageShown = false; }
 	if (ui.page === 'home') {
+		hidePage();
 		paint(root, paneled(homeScreen()));
 		paint(cardRoot, []);
 		return;
 	}
 	// In the town the page layer is empty until the drawer is pulled out.
-	paint(root, vg && !ui.drawer ? [] : paneled(vg ? drawerScreen() : screen()));
+	const under = vg && !ui.drawer ? [] : vg ? drawerScreen() : screen();
+	paint(root, paneled(under));
 	const voting = state.phase.kind === 'day' && !!flow().vote && !!openNomination() && (villageGame() ? ui.voteBig : !ui.voteSmall);
 	const pages = ui.showing && ui.showing.stage !== 'pick' ? heldRows() : ui.banner ? bannerRows() : voting ? voteStage() : ui.show ? showRows() : ui.recall ? recallScreen() : ui.watching ? watchRows() : [];
 	paint(cardRoot, pages.length ? paneled(pages, CARD_COLS) : [], CARD_COLS);
+	drawControls(under, pages.length > 0, voting);
 	updatePhones();
 	syncVillage();
 	tick();
+}
+
+// ---- the look of the controls --------------------------------------------------------------------
+//
+// The Storyteller's own pages, once a game is under way, are shown as real buttons with the pixel portraits
+// (page.ts), or painted as pages of the book. Players' pages, setting the table and the town are always painted.
+
+const LOOK_KEY = 'grimoire.controls';
+let cleanLook = (() => { try { return localStorage.getItem(LOOK_KEY) !== 'book'; } catch { return true; } })();
+function setLook(clean: boolean) {
+	cleanLook = clean;
+	try { localStorage.setItem(LOOK_KEY, clean ? 'clean' : 'book'); } catch { /* private mode: for this visit only */ }
+	render();
+}
+
+/** What has just happened, to be read out to the table: large, in the middle, with the one way on. */
+const toldPage = (items: Announcement[]): { rows: Row[]; dock: Row[] } => ({
+	rows: [as({ k: 'told', items: items.map((t) => ({ title: t.title, lines: t.lines, big: (t.big ?? []).map((b) => b.text) })) }, row(''))],
+	dock: buttonRows([btn('Done', () => { ui.banner = null; render(); }, { style: 'primary' })])
+});
+
+function drawControls(under: Row[], paged: boolean, voting: boolean) {
+	if (!cleanLook || state.phase.kind === 'setup' || !under.length && !paged) return hidePage();
+	const held = !!ui.showing && ui.showing.stage !== 'pick', told = !held && ui.banner;
+	const page = told ? toldPage(told) : voting && !held ? votePage() : null;
+	if (paged && !page) return hidePage();
+	const step = state.phase.kind === 'night' ? G.nextStep(state)?.id ?? 'dawn' : `${state.day?.stage} ${ui.dayMode} ${openNomination() ? flow().speech?.stage : ''}`;
+	showPage(page ? page.rows : under, {
+		place: `${state.phase.kind} ${step}`,
+		day: state.phase.kind !== 'night',
+		team: (id) => G.CATALOG.find((c) => c.id === id)?.team,
+		clock: (timer) => dynamicText({ timer }),
+		shut: () => { ui.inspect = null; ui.retoken = null; render(); }
+	}, page?.dock);
 }
 
 /** The bell at a clock's end (silently nothing where a page may not make a sound). */
@@ -4663,7 +4798,7 @@ function tick() {
 			if (buzzOn || sound) toPlayers({ t: 'bell', id: Date.now(), text: 'Time is up.', hold: false, sound, buzz: buzzOn });
 		}
 	}
-	if (running && moved) redraw();
+	if (running && moved) { redraw(); tickPage(); }
 	// (the look's Talk or Mute and its line follow the village's voice)
 	if (ui.watching && ui.shown && voiceKey(watchVoice()) !== voiceDrawn) { voiceDrawn = voiceKey(watchVoice()); render(); }
 }

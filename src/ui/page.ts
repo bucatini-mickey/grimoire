@@ -1,0 +1,459 @@
+/**
+ * page.ts - the Storyteller's night and day as a page of real controls, in the look of controls.ts. It is
+ * given the same rows the book is painted from (ascii.ts), each saying what it is (Row.plain), and lays them
+ * out as headings, words, buttons, fields and the circle of seats: so every ability, however rare, is here
+ * with nothing written twice. Rows it cannot read are left to the painter: showPage says so by returning false.
+ *
+ * It lies over the painted page, which goes on being drawn beneath it.
+ */
+import { as, isButton, portraitOf } from './ascii.ts';
+import type { Button, CircleSeat, Plain, Row, Text, Tone } from './ascii.ts';
+import { groundOf } from './backdrop.ts';
+import type { Ground } from './backdrop.ts';
+import { ICONS, controlFaces, controlStyles } from './controls.ts';
+import type { IconName } from './controls.ts';
+import { seatAngle } from './pov.ts';
+import { breakable } from './sheet.ts';
+
+export interface PageOptions {
+	/** Vellum by day, dark by night. */
+	day: boolean;
+	/** The ground behind a character's portrait. */
+	team: (id: string) => string | undefined;
+	/** What a clock reads now. */
+	clock: (timer: string) => string | null;
+	/** Which step of the game this is: a new one is shown from its top. */
+	place: string;
+	/** Shuts what is open over the page (a tapped seat). */
+	shut: () => void;
+}
+
+const STYLES = `
+#clean{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;overflow:hidden}
+#clean[hidden]{display:none}
+#clean .top{flex:none;display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:4px solid var(--rule)}
+#clean .top .title{flex:1;font-size:32px;overflow-wrap:normal}
+#clean .top button{padding:0 11px 4px;font-size:15px;min-height:48px}
+#clean .body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 24px}
+#clean .in{max-width:40rem;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+#clean section{display:flex;flex-direction:column;gap:12px;border-top:3px solid var(--rule);padding-top:12px}
+#clean .in>section:first-child,#clean .ring+section,#clean .rest>section:first-child{border-top:0;padding-top:0}
+#clean h2{font:400 28px/1.1 var(--title);color:var(--bright);margin:0;overflow-wrap:anywhere}
+#clean p{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+#clean .t-dim{color:var(--dim);font-size:15px}
+#clean .t-gold{color:var(--bright);font-weight:700;font-size:18px}
+#clean .t-evil,#clean .t-rubric,#clean .t-poison{color:var(--bad);font-weight:700}
+#clean .t-good{color:var(--good);font-weight:700}
+#clean .t-drunk{color:var(--good)}
+#clean .btns{display:flex;flex-wrap:wrap;gap:10px}
+#clean .btns>button{flex:1 1 auto}
+#clean .btns>button.go{flex:1 1 100%}
+#clean .btns.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr))}
+#clean .btns.names>button{padding:0 6px 4px;overflow:hidden;text-overflow:ellipsis}
+#clean .btns.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}
+#clean .btns.pics>button{display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 4px 10px;font-size:14px;hyphens:manual}
+#clean .btns .pic,#clean .btns .letter{width:48px;height:48px}
+#clean .letter{background:var(--rule);color:var(--ink)}
+#clean button.quiet{background:rgba(150,128,96,.24);box-shadow:inset 0 -5px 0 rgba(150,128,96,.22)}
+#clean button.danger{color:var(--bad)}
+#clean button.danger.go{color:#fff7e4}
+#clean button.split{background:linear-gradient(90deg,#e8be60 50%,#a8392c 50%);box-shadow:none;color:#fff7e5;text-shadow:0 0 3px #000,0 0 3px #000}
+#clean button.target{background:#a8392c;box-shadow:inset 0 -5px 0 #742018;color:#fff7e4}
+#clean button.true:not([aria-pressed]){box-shadow:inset 0 0 0 4px #c99a3c}
+#clean .line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#clean .line>span:first-child{flex:1 1 7em}
+#clean .stepper{display:flex;align-items:center;gap:8px}
+#clean .ticker{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--dim)}
+#clean .ticker b{font-size:34px;line-height:1;font-weight:800;color:var(--bright);font-variant-numeric:tabular-nums}
+#clean button.entry{display:flex;align-items:center;gap:12px;text-align:left;padding:10px 14px 14px;width:100%}
+#clean button.entry span{flex:1;min-width:0}
+#clean button.entry small{display:block;font-weight:400;font-size:14px;margin-top:3px;line-height:1.35}
+#clean button.answer{display:block;width:100%;text-align:left;padding:10px 14px 15px;font-size:18px;line-height:1.3}
+#clean button.answer small{display:block;font-weight:400;font-size:14px;line-height:1.35}
+#clean button.answer small.tag{font-weight:700;margin-bottom:3px}
+#clean button.tick{display:flex;align-items:center;gap:10px;text-align:left;flex:1 1 45%}
+#clean button.tick i{flex:none;width:18px;height:18px;border:3px solid currentColor}
+#clean button.tick[aria-pressed="true"] i{background:currentColor}
+#clean label{display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:15px;color:var(--dim)}
+#clean pre{margin:0;overflow:auto;font:700 14px/1.6 ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace}
+#clean .steps{display:flex;gap:6px;flex-wrap:wrap}
+#clean .steps i{width:14px;height:14px;background:var(--up)}
+#clean .steps i.done{background:var(--rule);opacity:.6}
+#clean .steps i.now{background:#d4543f;width:28px}
+#clean .hands{display:flex;flex-wrap:wrap;gap:6px}
+#clean .hands span{padding:4px 9px;background:var(--rule);font-weight:700;font-size:14px}
+#clean .hands .up{background:#e8be60;color:#1b1512}
+#clean .hands .now{background:#a8392c;color:#fff7e4}
+#clean .hands .none{opacity:.55;text-decoration:line-through}
+#clean .dock{max-height:52vh;max-height:52dvh;overflow:auto}
+#clean .dock.next{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 12px}
+#clean .dock.next>*{flex:1 1 100%}
+#clean .dock.next>h2{flex:1 1 auto;font-size:26px}
+#clean .dock.next>.steps,#clean .dock.next>.ticker{flex:0 1 auto}
+#clean .dock.next>.ticker{font-size:0}
+#clean .dock.next>.ticker b{font-size:28px}
+#clean .dock .btns>button.answerhand{flex:1 1 40%;min-height:76px;font-size:21px}
+#clean .panel{max-width:40rem}
+#clean .panel section,#clean .dock section{border:0;padding:0}
+#clean .told{flex:1;justify-content:center;text-align:center;align-items:center;gap:14px}
+#clean .in:has(.told){min-height:100%}
+#clean .told h2{font-size:40px}
+#clean .told .huge{font-size:34px;line-height:1.15;font-weight:800;color:var(--bright)}
+#clean .told p{font-size:19px}
+#clean .panel>button.x{position:absolute;right:12px;top:10px}
+#clean .panel h2{padding-right:60px;min-height:44px;font-size:34px}
+#clean .seat .under.gold{color:var(--gold)}
+#clean .seat.now .frame{--line:#d4543f}
+#clean .seat.now .name{color:var(--bad)}
+#clean .seat.off{opacity:.45}
+#clean .middle b{color:var(--bright)}
+#clean .middle .small{font-size:15px}
+#clean .bar{border-top:0}
+@media (min-width:900px){#clean .in.two{max-width:76rem;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,27rem);gap:32px;align-items:start}#clean .in.two .ring{position:sticky;top:0}#clean .bar{justify-content:center;grid-auto-columns:9rem}#clean .bar button{min-height:56px}}
+@media (min-width:700px){#clean .panel{bottom:auto;top:8vh;border:4px solid var(--gold)}#clean .dock>*{width:100%;max-width:40rem;margin:0 auto}}
+`;
+
+const BAR_ICONS: Record<string, IconName> = { Grim: 'table', Log: 'notes', Ties: 'more', Settings: 'settings', 'Settings*': 'settings', Town: 'chars', Acts: 'next' };
+const BAR_NAMES: Record<string, string> = { Grim: 'Circle', Acts: 'Now', 'Settings*': 'Settings \u2022' };
+
+const el = (tag: string, cls = '', ...kids: (Node | string | null | undefined | false)[]): HTMLElement => {
+	const e = document.createElement(tag);
+	if (cls) e.className = cls;
+	for (const k of kids) if (k) e.append(k);
+	return e;
+};
+const icon = (n: IconName) => { const t = document.createElement('template'); t.innerHTML = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`; return t.content.firstChild!; };
+
+const pictures = new Map<string, string>();
+/** A character's portrait at its own size (the page shows it larger, its pixels square), or their first letter. */
+export function face(id: string | undefined, name: string, ground: Ground | undefined): HTMLElement {
+	const px = portraitOf(id);
+	if (!id || !px) return el('span', 'letter', [...name][0] ?? '?');
+	if (!pictures.has(id)) {
+		const c = document.createElement('canvas');
+		c.width = px[0].length; c.height = px.length;
+		const g = c.getContext('2d')!;
+		px.forEach((r, y) => r.forEach((ink, x) => { if (ink) { g.fillStyle = ink; g.fillRect(x, y, 1, 1); } }));
+		pictures.set(id, c.toDataURL());
+	}
+	const img = document.createElement('img');
+	img.src = pictures.get(id)!; img.alt = ''; img.className = 'pic'; img.draggable = false;
+	if (ground) img.dataset.g = ground;
+	return img;
+}
+
+/** Whether every row can be shown as real controls. */
+export const readable = (rows: Row[]) => rows.every((r) => r.plain || r.foot || r.title !== undefined || !r.block);
+
+const said = (r: Row) => r.segs.map((s) => (isButton(s) ? '' : s.t)).join('').trim();
+const words = (label: string) => breakable(label.replace(/\n/g, ' ').replace(/^[‹<]\s*/, '').replace(/\s*[›>►]$/, ''));
+
+let host: HTMLElement | null = null;
+let shown = '';
+let opts: PageOptions;
+/** A finger is down on the page, or a field is being written in: a page redrawn then would take the button from under it. */
+let pressing = false;
+let waiting: (() => void) | null = null;
+let written: (() => void) | null = null;
+
+/** Put away what was written in a field, then whatever page came meanwhile. */
+function settle() {
+	const w = written; written = null; w?.();
+	const n = waiting; waiting = null; n?.();
+}
+/** Do what a button does, on the page as it stands. */
+const press = (act: () => void) => () => { pressing = false; settle(); act(); };
+
+function make(b: Button, o: { cls?: string; go?: boolean } = {}): HTMLButtonElement {
+	const e = document.createElement('button');
+	e.type = 'button';
+	const style = b.style === 'primary' ? (o.go === false ? '' : 'go') : b.style === 'on' ? '' : b.style ?? '';
+	e.className = [style, b.truth ? 'true' : '', o.cls ?? ''].filter(Boolean).join(' ');
+	if (b.pic) e.append(face(b.pic, b.label, groundOf(opts.team(b.pic))));
+	e.append(words(b.label));
+	if (b.aria) e.setAttribute('aria-label', b.aria);
+	if (b.style === 'on') e.setAttribute('aria-pressed', 'true');
+	e.disabled = !!b.disabled;
+	e.onclick = press(b.act);
+	return e;
+}
+
+function buttons(list: Button[], names = false): HTMLElement {
+	// (one red button at most: where several are offered as equals, none of them is the next step)
+	const go = list.filter((b) => b.style === 'primary').length === 1;
+	const pics = list.length > 1 && list.every((b) => b.pic);
+	const even = names || (list.length > 3 && list.every((b) => b.width && b.width <= 12)) || (list.length > 5 && list.every((b) => b.label.length < 11));
+	return el('div', 'btns' + (pics ? ' pics' : even ? ' names' : ''), ...list.map((b) => make(pics ? b : { ...b, pic: undefined }, { go })));
+}
+
+const para = (text: string, tone?: Tone) => el('p', tone ? 't-' + tone : '', text);
+
+function field(p: Extract<Plain, { k: 'field' }>): HTMLElement {
+	const i = document.createElement('input');
+	i.value = p.value; i.maxLength = p.max; i.placeholder = p.placeholder; i.dataset.field = p.id;
+	i.autocomplete = 'off'; i.enterKeyHint = 'done';
+	i.oninput = () => p.live?.(i.value);
+	i.onchange = () => { written = () => p.set(i.value); };
+	i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); };
+	i.onblur = () => { setTimeout(() => { if (!pressing) settle(); }, 0); };
+	return el('label', '', p.label, i);
+}
+
+/** The circle: each player where they sit, evenly spaced round an oval a little square at its shoulders. */
+function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number): HTMLElement {
+	const n = p.seats.length, many = n > 11 || (n > 9 && width < 370);
+	const ring = el('div', 'ring' + (many ? ' many' : ''));
+	const W = Math.min(width, 700), H = Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
+	ring.style.height = H + 'px';
+	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
+	const swell = (x: number) => (x < 0 ? -1 : 1) * Math.pow(Math.abs(x), 0.6);
+	const rx = Math.min(W / 2 - (many ? 33 : 42), 300), top = 38, foot = many ? 60 : 78, ry = (H - top - foot) / 2, cy = top + ry, pts: number[][] = [];
+	let len = 0;
+	for (let i = 0; i <= 720; i++) {
+		const t = (i / 720) * 2 * Math.PI, x = rx * swell(Math.sin(t)), y = -ry * swell(Math.cos(t));
+		if (i) len += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
+		pts.push([x, y, len]);
+	}
+	const [first, ...rest] = p.middle.filter(Boolean);
+	const mid = el('div', 'middle', el('b', '', first), ...rest.map((l) => el('span', 'small', l, el('br'))));
+	if (p.timer) { const c = el('b', '', opts.clock(p.timer) ?? ''); c.dataset.timer = p.timer; mid.append(c); }
+	ring.append(mid);
+	p.seats.forEach((s, i) => {
+		const at = (((seatAngle(i, n) / (2 * Math.PI)) % 1) + 1) % 1;
+		let j = 0;
+		while (j < 720 && pts[j][2] < len * at) j++;
+		const e = seat(s);
+		e.onclick = press(() => p.tap(s.id));
+		e.style.left = W / 2 + pts[j][0] + 'px'; e.style.top = cy + pts[j][1] + 'px';
+		ring.append(e);
+	});
+	return ring;
+}
+
+function seat(s: CircleSeat): HTMLButtonElement {
+	const e = document.createElement('button');
+	e.type = 'button';
+	e.className = ['seat', s.dead ? 'gone' : '', s.look === 'target' ? 'suspect' : s.look ?? ''].filter(Boolean).join(' ');
+	const tone = s.tone === 'evil' ? ' evil' : s.tone === 'dim' ? ' dim' : '';
+	const under = [el('span', 'under' + tone, breakable(s.role)), s.says ? el('span', 'under gold', '\u201c' + breakable(s.says) + '\u201d') : null, s.notes.length ? el('span', 'under dim', s.notes.join(', ')) : null];
+	e.append(el('span', 'frame', face(s.pic, s.name, groundOf(s.pic ? opts.team(s.pic) : undefined))));
+	if (s.mark) e.append(el('span', 'badge' + (s.look === 'target' || s.look === 'now' ? ' red' : ''), s.mark));
+	e.append(el('span', 'name', s.name), ...under.filter((x): x is HTMLElement => !!x));
+	e.setAttribute('aria-label', [s.name, s.role, s.dead ? 'dead' : '', s.says ? 'claims ' + s.says : '', ...s.notes].filter(Boolean).join(', '));
+	if (s.look === 'on' || s.look === 'target') e.setAttribute('aria-pressed', 'true');
+	return e;
+}
+
+/** One row's worth of the page, or null where there is nothing to show. */
+function piece(r: Row, circled: boolean): HTMLElement | null {
+	const p = r.plain;
+	if (!p) {
+		const texts = r.segs.filter((s): s is Text => !isButton(s) && !!s.t.trim()), bs = r.segs.filter(isButton);
+		const clock = texts.find((s) => s.data?.timer) ?? r.segs.find((s): s is Text => !isButton(s) && !!s.data?.timer);
+		if (clock) {
+			const b = el('b', '', opts.clock(clock.data!.timer) ?? '');
+			b.dataset.timer = clock.data!.timer;
+			return el('div', 'ticker', texts.filter((s) => s !== clock).map((s) => s.t.trim()).join(' '), b);
+		}
+		if (!bs.length) {
+			if (!texts.length) return null;
+			if (texts.length === 1) return para(texts[0].t.trim(), texts[0].tone);
+			return el('div', 'line', ...texts.map((s) => el('span', s.tone ? 't-' + s.tone : '', s.t.trim())));
+		}
+		// (words with buttons among them keep their order: less, a length, more)
+		const [head, ...rest] = r.segs.filter((s) => isButton(s) || s.t.trim());
+		const each = (s: Button | Text) => (isButton(s) ? make(s, { cls: s.label.length === 1 ? 'square' : '' }) : el('span', s.tone ? 't-' + s.tone : '', s.t.trim()));
+		return el('div', 'line', isButton(head) ? '' : each(head), el('div', 'stepper', ...(isButton(head) ? [head, ...rest] : rest).map(each)));
+	}
+	switch (p.k) {
+		case 'none': case 'tabs': case 'nav': return null;
+		case 'para': return p.text.trim() ? para(p.text, p.tone) : null;
+		case 'buttons':
+			if (p.answers) return el('div', 'btns', ...p.buttons.map((b) => { const e = make(b, { cls: 'answerhand' + (b.style === 'on' ? ' gold' : '') }); e.removeAttribute('aria-pressed'); return e; }));
+			return p.names && circled || !p.buttons.length ? null : buttons(p.buttons, p.names);
+		case 'list': return el('div', 'line', el('span', '', p.text), ...p.buttons.map((b) => make(b)));
+		case 'field': return field(p);
+		case 'steps': { const d = el('div', 'steps', ...p.steps.map((s) => el('i', s))); d.setAttribute('role', 'img'); d.setAttribute('aria-label', `${p.steps.filter((s) => s === 'done').length} of ${p.steps.length} done tonight`); return d; }
+		case 'hands': return circled ? null : el('div', 'hands', ...p.hands.map((h) => el('span', h.mark, (h.mark === 'up' ? '\u2191 ' : '') + h.name)));
+		case 'ticks': return el('div', 'btns', ...p.items.map((t) => {
+			const b = make({ label: '', act: t.act, style: t.on ? 'on' : undefined }, { cls: 'tick' });
+			b.append(el('i'), el('span', '', t.label));
+			b.setAttribute('aria-pressed', String(t.on));
+			return b;
+		}));
+		case 'entry': {
+			const b = make({ label: '', act: p.act, style: p.style }, { cls: 'entry' });
+			b.append(el('span', '', p.label, p.sub ? el('small', '', p.sub) : null), icon('next'));
+			return b;
+		}
+		case 'answer': {
+			const b = make({ label: '', act: p.act, style: p.on ? 'on' : undefined }, { cls: 'answer' });
+			b.append(el('small', 'tag t-' + p.tone, `${p.lean} \u00b7 ${p.truthful ? 'true' : 'FALSE'}`), p.text, el('small', '', p.why));
+			return b;
+		}
+		case 'told': return el('section', 'told', ...p.items.flatMap((t) => [el('h2', '', t.title), ...t.big.map((b) => el('p', 'huge', b)), ...t.lines.map((l) => para(l))]));
+		case 'circle': return null;
+	}
+}
+
+/** Lay rows out one under another, each heading opening a part of its own. */
+function lay(into: HTMLElement, rows: Row[], circled: boolean) {
+	let box = into, pre: HTMLElement | null = null, red = false;
+	for (const r of rows) {
+		if (r.title !== undefined) { box = el('section', '', el('h2', '', r.title)); into.append(box); pre = null; red = false; continue; }
+		if (r.cls === 'end-panel') { box = into; pre = null; continue; }
+		// (a table drawn in letters keeps its columns)
+		if (!r.plain && r.segs.some((s) => !isButton(s) && s.face === 'art')) {
+			if (!pre) box.append((pre = el('pre')));
+			pre.append(r.segs.map((s) => (isButton(s) ? '' : s.t)).join('').trimEnd() + '\n');
+			continue;
+		}
+		const e = piece(r, circled);
+		if (!e) continue;
+		pre = null;
+		// (one red button to a part of the page: the first is the next step, what follows it another way)
+		for (const b of e.matches('button.go') ? [e] : [...e.querySelectorAll('button.go')]) { if (red) b.classList.remove('go'); red = true; }
+		box.append(e);
+	}
+	for (const s of into.querySelectorAll('section')) if (s.childElementCount === 0) s.remove();
+}
+
+/** The clocks, moved on without redrawing the page. */
+export function tickPage() {
+	if (!host || host.hidden) return;
+	for (const e of host.querySelectorAll<HTMLElement>('[data-timer]')) {
+		const t = opts.clock(e.dataset.timer!) ?? '';
+		if (e.textContent !== t) e.textContent = t;
+	}
+}
+
+export function hidePage() {
+	waiting = null;
+	if (!host || host.hidden) return;
+	host.hidden = true;
+	host.textContent = '';
+	document.getElementById('app')?.removeAttribute('inert');
+}
+
+function ensure(): HTMLElement {
+	if (host) return host;
+	const style = document.createElement('style');
+	style.textContent = controlFaces() + controlStyles('#clean') + STYLES;
+	document.head.append(style);
+	host = el('div', 'gc');
+	host.id = 'clean';
+	host.hidden = true;
+	host.addEventListener('pointerdown', () => { pressing = true; });
+	// (the click comes after the finger lifts, and is done first)
+	for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => { if (pressing) setTimeout(() => { pressing = false; if (!typing()) settle(); }, 80); });
+	addEventListener('keydown', (e) => { if (e.key === 'Escape' && host && !host.hidden && host.querySelector('.panel')) opts.shut(); });
+	let w = innerWidth;
+	addEventListener('resize', () => { if (innerWidth !== w && again) { w = innerWidth; again(); } });
+	document.body.append(host);
+	return host;
+}
+const typing = () => !!host && host.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement;
+let again: (() => void) | null = null;
+
+/**
+ * Show these rows as a page of controls. `dock` rows are held at the foot, always in reach. False if any row
+ * is one only the painter can draw (the page is hidden then, and the painted one seen).
+ */
+export function showPage(rows: Row[], o: PageOptions, dock: Row[] = []): boolean {
+	if (!readable(rows) || !readable(dock)) { hidePage(); return false; }
+	const h = ensure();
+	const go = () => { opts = o; build(h, rows, dock); };
+	again = () => { if (!h.hidden) go(); };
+	if (!h.hidden && (pressing || typing())) waiting = go;
+	else go();
+	return true;
+}
+
+/**
+ * On a phone the next step is held at the foot, under the thumb, however far the page runs: the heading, where the
+ * night or the clock stands, what is asked, and its one button. The other ways stay on the page below the circle.
+ */
+function nextStep(page: HTMLElement, dock: HTMLElement) {
+	const parts = [...page.querySelectorAll('section')];
+	const part = parts.find((s) => s.querySelector('button.go')) ?? parts.find((s) => s.querySelector('.t-gold'));
+	if (!part) return;
+	const go = part.querySelector('button.go'), runs = part.querySelectorAll('.btns');
+	const take = [part.querySelector('h2'), part.querySelector('.steps,.ticker'), ...part.querySelectorAll('.t-gold'), go ?? (runs.length === 1 ? runs[0] : null)];
+	for (const e of take) if (e) dock.append(e);
+	dock.classList.add('next');
+	for (const b of part.querySelectorAll('.btns')) if (!b.childElementCount) b.remove();
+	if (!part.childElementCount) part.remove();
+}
+
+function build(h: HTMLElement, rows: Row[], dock: Row[]) {
+	const at = h.querySelector('.body')?.scrollTop ?? 0, overAt = h.querySelector('.panel')?.scrollTop ?? 0;
+	const held = document.activeElement instanceof HTMLButtonElement && h.contains(document.activeElement) ? document.activeElement : null;
+	const mark = held && (held.getAttribute('aria-label') ?? held.textContent);
+	const find = <K extends Plain['k']>(k: K) => rows.find((r) => r.plain?.k === k)?.plain as Extract<Plain, { k: K }> | undefined;
+	const tabs = find('tabs'), nav = find('nav'), ring = find('circle'), list = tabs ? find('list') : undefined;
+	const title = nav ? rows.find((r) => r.title !== undefined)?.title : undefined;
+	const sign = (list ? list.text + tabs!.tabs.find((t) => t.on)?.label : title ?? '') + opts.place;
+	const back = nav ? { label: nav.label, act: nav.act } : undefined;
+	h.hidden = false;
+	h.toggleAttribute('data-day', opts.day);
+	document.getElementById('app')?.setAttribute('inert', '');
+	h.textContent = '';
+
+	const top = el('header', 'top');
+	if (back) { const b = make({ ...back, label: '', aria: back.label }, { cls: 'square' }); b.append(icon('back')); top.append(b); }
+	top.append(el('h1', 'title', list?.text ?? title ?? ''));
+	for (const b of [...(list?.buttons ?? []), ...(nav?.right ? [nav.right] : [])]) top.append(make(b));
+	if (list || nav) h.append(top);
+
+	const body = el('div', 'body'), inner = el('div', 'in');
+	body.append(inner);
+	h.append(body);
+	const foot = rows.find((r) => r.foot)?.foot;
+	let left = rows.filter((r) => !r.over && !r.foot && r.plain?.k !== 'tabs' && r.plain?.k !== 'nav' && r.plain?.k !== 'circle' && !(list && r.plain === list));
+	if (title !== undefined) { const i = left.findIndex((r) => r.title === title); left = [...left.slice(0, i), ...left.slice(i + 1)]; }
+	const rest = ring ? el('div', 'rest in') : inner;
+	if (ring && rest !== inner) inner.append(rest);
+	lay(rest, left, !!ring);
+	const fixed = el('section', 'dock');
+	lay(fixed, dock, !!ring);
+	// (the foot's way back is at the head of the page already; a way on is held in reach)
+	if (foot?.on) fixed.append(make(foot.on));
+	if (ring) {
+		// (what is done to the circle itself comes after what is done next)
+		const tools = rest.firstElementChild;
+		if (tools?.matches('.btns')) rest.append(tools);
+		if (!dock.length && innerWidth < 900) nextStep(rest, fixed);
+	}
+	if (fixed.childElementCount) h.append(fixed);
+	if (tabs) h.append(el('nav', 'bar', ...tabs.tabs.map((t) => {
+		const b = make({ label: '', act: t.act });
+		b.append(icon(BAR_ICONS[t.label] ?? 'more'), BAR_NAMES[t.label] ?? t.label);
+		b.setAttribute('aria-pressed', String(t.on));
+		return b;
+	})));
+	if (ring) {
+		if (!dock.length && left.length) inner.classList.add('two');
+		const wide = innerWidth >= 900, w = inner.classList.contains('two') && wide ? inner.clientWidth - 27 * 16 - 32 : inner.clientWidth;
+		const room = wide || dock.length ? body.clientHeight - 36 : body.clientHeight - 20;
+		inner.prepend(circle(ring, w, room));
+	}
+	const over = rows.filter((r) => r.over);
+	if (over.length) {
+		const scrim = el('div', 'scrim'), panel = el('div', 'panel');
+		scrim.onclick = press(opts.shut);
+		const x = make({ label: '', act: opts.shut, aria: 'Close', style: 'quiet' }, { cls: 'square x' });
+		x.append(icon('close'));
+		panel.setAttribute('role', 'dialog');
+		lay(panel, over, false);
+		panel.append(x);
+		h.append(scrim, panel);
+		panel.scrollTop = overAt;
+	}
+	// (the same page drawn again stays where it was read to)
+	body.scrollTop = sign === shown ? at : 0;
+	shown = sign;
+	if (mark) [...h.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === mark)?.focus({ preventScroll: true });
+}
+
+/** Words that stand for a whole paragraph, on the first of the rows it is broken over. */
+export const paragraph = (rows: Row[], text: string, tone?: Tone): Row[] => rows.map((r, i) => as(i ? { k: 'none' } : { k: 'para', text, tone }, r));

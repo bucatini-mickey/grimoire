@@ -50,6 +50,10 @@ export interface Button {
 	/** Exact width in columns (label is padded/cut to fit). Used inside art. */
 	width?: number;
 	aria?: string;
+	/** The character it stands for: a page of real controls (page.ts) shows their portrait. */
+	pic?: string;
+	/** On a list of answers: this one is true. */
+	truth?: boolean;
 }
 
 export type Seg = Text | Button;
@@ -69,7 +73,43 @@ export interface Block {
 	draw: (c: Ctx) => void;
 }
 
+/** What a row is, for a page of real controls (page.ts), where the row itself says only how it is painted. */
+export type Plain =
+	| { k: 'none' }
+	| { k: 'para'; text: string; tone?: Tone }
+	| { k: 'buttons'; buttons: Button[]; names?: boolean; answers?: boolean }
+	| { k: 'list'; text: string; tone?: Tone; buttons: Button[] }
+	| { k: 'tabs'; tabs: Tab[] }
+	| { k: 'nav'; label: string; act: () => void; right?: Button }
+	| { k: 'entry'; label: string; sub: string; act: () => void; style?: Button['style'] }
+	| { k: 'ticks'; items: { label: string; on: boolean; tone?: Tone; act: () => void }[] }
+	| { k: 'field'; id: string; label: string; value: string; set: (v: string) => void; max: number; placeholder: string; live?: (v: string) => void }
+	| { k: 'answer'; lean: string; tone: Tone; truthful: boolean; text: string; why: string; on: boolean; act: () => void }
+	| { k: 'steps'; steps: ('done' | 'now' | 'later')[] }
+	| { k: 'hands'; hands: { name: string; mark: 'up' | 'down' | 'now' | 'none' | 'later' }[] }
+	/** What is read out to the table. */
+	| { k: 'told'; items: { title: string; big: string[]; lines: string[] }[] }
+	| { k: 'circle'; seats: CircleSeat[]; middle: string[]; timer?: string; tap: (id: number) => void };
+
+/** One player on a circle of real controls. */
+export interface CircleSeat {
+	id: number;
+	name: string;
+	pic?: string;
+	role: string;
+	tone: Tone;
+	notes: string[];
+	says?: string;
+	dead: boolean;
+	mark?: string;
+	look?: 'on' | 'now' | 'off' | 'target';
+}
+
 export interface Row {
+	/** What it is, for a page of real controls. */
+	plain?: Plain;
+	/** Part of what is opened over the page (a tapped seat), there. */
+	over?: boolean;
 	segs: Seg[];
 	cls?: string;
 	/** Set on a rubric row: the title of the panel it opens (see paneled). */
@@ -94,6 +134,8 @@ export const txt = (t: string, tone?: Tone, face?: Text['face']): Text => (face 
 export const btn = (label: string, act: () => void, extra: Partial<Button> = {}): Button => ({ label, act, ...extra });
 export const row = (...segs: (Seg | string)[]): Row => ({ segs: segs.map((s) => (typeof s === 'string' ? txt(s) : s)) });
 export const blank = (): Row => row('');
+/** A row, and what it is for a page of real controls. */
+export const as = (plain: Plain, r: Row): Row => { r.plain = plain; return r; };
 export const blockRow = (h: number, draw: Block['draw'], cls?: string): Row => ({ segs: [], cls, block: { h, draw } });
 
 /** The symbols buttons carry, by what they do: the same one everywhere in the app (all CP437). */
@@ -240,6 +282,8 @@ export function buttonRows(buttons: Button[], width = INNER, gap = 1): Row[] {
 		used += w;
 	}
 	if (cur.length) rows.push({ segs: cur });
+	// (the first of its lines stands for the whole run)
+	rows.forEach((r, i) => { r.plain = i ? { k: 'none' } : { k: 'buttons', buttons }; });
 	return rows;
 }
 
@@ -1552,7 +1596,7 @@ function scriptTitle(g: Grid, x0: number, w: number, y: number) {
  * A text field: tap it to type; the hidden input echoes into these cells. With `live`, every
  * keystroke is handed on as it is typed (a search that narrows as you go), not only the last.
  */
-export function field(id: string, label: string, value: string, set: (v: string) => void, max = 14, placeholder = '', live?: (v: string) => void): Row {
+function fieldPainted(id: string, label: string, value: string, set: (v: string) => void, max = 14, placeholder = '', live?: (v: string) => void): Row {
 	if (live) liveFields.set(id, live); else liveFields.delete(id);
 	return blockRow(3, (c) => {
 		const active = term?.editing && fieldId === id;
@@ -1906,6 +1950,7 @@ export function tickGrid(items: { label: string; on: boolean; tone?: Tone; act: 
 			});
 		}));
 	}
+	rows.forEach((r, i) => { r.plain = i ? { k: 'none' } : { k: 'ticks', items }; });
 	return rows;
 }
 
@@ -1937,12 +1982,12 @@ export function youMark(g: Grid, cx: number, y: number, fg: number) {
 
 /** A line of text on the middle of a 3-high row, with buttons at its right end. */
 export function listRow(text: string, tone: Tone | undefined, buttons: Button[], width = INNER): Row {
-	return blockRow(3, (c) => {
+	return as({ k: 'list', text, tone, buttons }, blockRow(3, (c) => {
 		const bw = buttons.reduce((a, b) => a + segWidth(b) + 1, 0);
 		c.g.text(c.x, c.y + 1, [...text].slice(0, Math.max(0, Math.min(width, c.w) - bw)).join(''), c.ink(tone));
 		let x = c.x + c.w - bw + 1;
 		for (const b of buttons) { drawButton(c, x, c.y, segWidth(b), b); x += segWidth(b) + 1; }
-	});
+	}));
 }
 
 export interface Tab { label: string; on: boolean; act: () => void }
@@ -1952,7 +1997,7 @@ export interface Tab { label: string; on: boolean; act: () => void }
  * thumb finds them. The open tab is a rubric plate in a gold rule whose foot
  * opens into the page; the others are vellum, their first letters in red.
  */
-export function tabStrip(tabs: Tab[], width = COLS): Row {
+function tabStripPainted(tabs: Tab[], width = COLS): Row {
 	return blockRow(3, (c) => {
 		const g = c.g;
 		const w = Math.min(width, c.w);
@@ -2007,7 +2052,7 @@ export function tabStrip(tabs: Tab[], width = COLS): Row {
  * The way back (Home, Back, Close): always the same button, the same size, at the top left of
  * the page, so a thumb finds it in one place on every screen.
  */
-export function navRow(label: string, act: () => void, right?: Button): Row {
+function navRowPainted(label: string, act: () => void, right?: Button): Row {
 	const text = '‹ ' + label.replace(/^[<‹]\s*/, '');
 	const lw = Math.max(10, segWidth(btn(text, act)) + 2);
 	if (!right) return { ...buttonBlock([btn(text, act, { style: 'quiet', width: lw })]), cls: 'nav' };
@@ -2020,7 +2065,7 @@ export function navRow(label: string, act: () => void, right?: Button): Row {
 }
 
 /** An entry in a menu: its symbol and words, a dotted leader and a pointer; three lines tall, the whole of it tapped. */
-export function menuRow(label: string, act: () => void): Row {
+function menuRowPainted(label: string, act: () => void): Row {
 	return blockRow(3, (c) => {
 		const face = faceOf({ label, act })[0];
 		const text = face === label ? '  ' + label : face;
@@ -2036,7 +2081,7 @@ export function menuRow(label: string, act: () => void): Row {
  * its name, a line or two on what it is, and a pointer. `on` marks the one chosen; `danger` one to think
  * twice about.
  */
-export function entryRow(icon: string | string[], label: string, sub: string, act: () => void, style?: 'on' | 'primary' | 'danger'): Row {
+function entryRowPainted(icon: string | string[], label: string, sub: string, act: () => void, style?: 'on' | 'primary' | 'danger'): Row {
 	// (with words under the name, a line more: both lie across the middle of the plate)
 	const badge = typeof icon === 'string' ? null : icon;
 	// (a badge's tile, and a line of page to part it from the next)
@@ -2085,7 +2130,7 @@ export function scriptLogo(art: string[], name: string): Row {
 }
 
 /** A run of buttons as one block row (wraps like buttonRows). */
-export function buttonBlock(buttons: Button[], width = INNER, gap = 1): Row {
+function buttonBlockPainted(buttons: Button[], width = INNER, gap = 1): Row {
 	const lines = buttonRows(buttons, width, gap);
 	// (a run is as tall as its tallest button: a name that wraps makes its run taller)
 	const hs = lines.map((r) => Math.max(3, ...r.segs.filter(isButton).map(buttonH)));
@@ -2100,7 +2145,7 @@ export function buttonBlock(buttons: Button[], width = INNER, gap = 1): Row {
 }
 
 /** A bordered box with a few centred lines (a room code, a banner). */
-export function boxRow(lines: string[], tone: Tone = 'gold', width = INNER): Row {
+function boxRowPainted(lines: string[], tone: Tone = 'gold', width = INNER): Row {
 	return blockRow(lines.length + 2, (c) => {
 		const w = Math.min(width, c.w), x0 = c.x + Math.floor((c.w - w) / 2);
 		c.g.box({ x: x0, y: c.y, w, h: lines.length + 2 }, 2, 0, '', 2, 'double');
@@ -2808,3 +2853,15 @@ export function pixelsRow(render: (size: number) => { w: number; h: number; rgba
 		for (const s of small) y += put(s, x0 + big + gap, y) + 1;
 	});
 }
+
+// ---- what the drawn rows are, for a page of real controls (page.ts) -------------------------------
+
+export const tabStrip = (tabs: Tab[], width = COLS): Row => as({ k: 'tabs', tabs }, tabStripPainted(tabs, width));
+export const navRow = (label: string, act: () => void, right?: Button): Row => as({ k: 'nav', label: label.replace(/^[<‹]\s*/, ''), act, right }, navRowPainted(label, act, right));
+export const menuRow = (label: string, act: () => void): Row => as({ k: 'entry', label, sub: '', act }, menuRowPainted(label, act));
+export const entryRow = (icon: string | string[], label: string, sub: string, act: () => void, style?: 'on' | 'primary' | 'danger'): Row =>
+	as({ k: 'entry', label, sub, act, style }, entryRowPainted(icon, label, sub, act, style));
+export const field = (id: string, label: string, value: string, set: (v: string) => void, max = 14, placeholder = '', live?: (v: string) => void): Row =>
+	as({ k: 'field', id, label, value, set, max, placeholder, live }, fieldPainted(id, label, value, set, max, placeholder, live));
+export const buttonBlock = (buttons: Button[], width = INNER, gap = 1): Row => as({ k: 'buttons', buttons }, buttonBlockPainted(buttons, width, gap));
+export const boxRow = (lines: string[], tone: Tone = 'gold', width = INNER): Row => as({ k: 'para', text: lines.join('\n'), tone }, boxRowPainted(lines, tone, width));
