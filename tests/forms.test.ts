@@ -12,7 +12,8 @@ test('a square walked is one pace of four frames, ending with the feet together'
 test('every figure has a name, and the one picked is kept and sent; a made-up one is the first', () => {
 	const l = { figure: 1, face: 1 };
 	for (const f of FORMS) { assert.ok(FORM_NAME[f]); assert.equal(cleanLook({ ...l, form: f }).form ?? FORMS[0], f); }
-	for (const form of ['dragon', 3, null, undefined]) assert.equal(cleanLook({ ...l, form }).form, undefined);
+	assert.equal(cleanLook({ ...l, form: 'walker' }).form, 'doublet');
+	for (const form of ['dragon', 'toString', 3, null, undefined]) assert.equal(cleanLook({ ...l, form }).form, undefined);
 });
 
 test('they face the way they go, on the stairs too, and end facing the way of their last step', () => {

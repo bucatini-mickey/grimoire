@@ -6,7 +6,7 @@
  */
 import { FACES, FIGURES } from './figures.ts';
 import { HAIR, SHIRTS } from './wear.ts';
-import { DYES, FORMS, HATS } from './forms.ts';
+import { DYES, FORMERLY, FORMS, HATS } from './forms.ts';
 import type { Dye, Form, Hat } from './forms.ts';
 export { FACES, FIGURES };
 
@@ -41,7 +41,8 @@ export const cleanLook = (raw: unknown): Look => {
 	const hair = inRange(r.hair, HAIR.length), shirt = inRange(r.shirt, SHIRTS.length);
 	if (hair) out.hair = hair;
 	if (shirt) out.shirt = shirt;
-	if (r.form !== FORMS[0] && FORMS.includes(r.form as Form)) out.form = r.form;
+	const form = Object.hasOwn(FORMERLY, String(r.form)) ? FORMERLY[String(r.form)] : r.form;
+	if (form !== FORMS[0] && FORMS.includes(form as Form)) out.form = form;
 	if (r.hat !== HATS[0] && HATS.includes(r.hat as Hat)) out.hat = r.hat;
 	if (r.dye !== DYES[0] && DYES.includes(r.dye as Dye)) out.dye = r.dye;
 	return out;
