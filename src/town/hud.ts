@@ -57,6 +57,7 @@ const STYLES = `
 #town-ui .words b{font:700 20px/1.1 var(--title);color:var(--bright)}
 #town-ui .words b.alert{font:700 15px/1.25 var(--sans);color:var(--gold);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 #town-ui .words span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#town-ui .foot{position:relative}#town-ui .foot>.acts.over{position:absolute;left:0;right:0;bottom:calc(100% + 6px);padding:10px;pointer-events:none}
 #town-ui .acts{display:flex;flex-wrap:wrap;gap:8px}
 #town-ui .acts button{flex:1 1 auto}
 #town-ui .story{margin:0;font-weight:700;font-size:16px;line-height:1.35;color:var(--gold);max-height:7em;overflow:auto}
@@ -208,7 +209,7 @@ export function showHud(s: HudState): Insets {
 		words.setAttribute('role', 'status');
 		keys.append(words);
 		const go = s.actions.filter((b) => b.style === 'primary').length === 1 && !s.story?.buttons.some((b) => b.style === 'primary');
-		const row = s.actions.length ? el('div', 'acts', ...s.actions.map((b, i) => button('act' + i, b, { go }))) : null;
+		const row = s.actions.length ? el('div', inline ? 'acts' : 'acts over', ...s.actions.map((b, i) => button('act' + i, b, { go }))) : null;
 		if (inline && row) keys.append(row);
 		keys.append(button('voice', vb, { cls: 'key', icon: v.label === 'Unmute' ? 'mute' : live ? 'mic' : v.label === 'Talk' ? 'mic' : 'ear' }));
 		const story = s.story && el('p', 'story', s.story.text), storyActs = s.story?.buttons.length ? el('div', 'acts', ...s.story.buttons.map((b, i) => button('st' + i, b, { go: s.story!.buttons.filter((x) => x.style === 'primary').length === 1 }))) : null;
@@ -226,7 +227,10 @@ export function showHud(s: HudState): Insets {
 		const fe = parts.get('faces')?.e, fo = parts.get('foot')?.e;
 		if (fe && fo && fe.nextElementSibling !== fo) h.insertBefore(fe, fo);
 		const foot = fo ? fo.offsetHeight : 0;
-		insets = { top: 0, bottom: foot, right: 0 };
+		// (what can be done here stands over the town, clear of the dock: neither moves for it)
+		const over = fo?.querySelector<HTMLElement>('.acts.over')?.offsetHeight ?? 0;
+		insets = { top: 0, bottom: foot + over, right: 0 };
+		if (fe) fe.style.marginBottom = over && f?.place === 'bottom' && !f.folded ? over + 'px' : '';
 		if (fe && f) {
 			if (f.place === 'side') { fe.style.maxHeight = innerHeight - foot - 20 + 'px'; if (!f.folded) insets.right = fe.offsetWidth + 14; }
 			else if (!f.folded) insets[f.place] += fe.offsetHeight;
@@ -243,10 +247,15 @@ export function showHud(s: HudState): Insets {
 /** Where the council's table is, in pixels: the town's letters draw it there. */
 export let table: { x: number; y: number; rx: number; ry: number } | null = null;
 let ringAt = '';
+/** The room kept at the foot while the council sits, for the most it has had to hold: its seats stay put as buttons come and go. */
+let kept = { at: '', foot: 0 };
 function council(h: HTMLElement, s: HudState) {
 	const c = s.council;
-	if (!c) { part('council', '', () => null); table = null; ringAt = ''; return; }
-	const tiny = innerHeight - insets.top - insets.bottom < 440, top = insets.top + 6, H = innerHeight - insets.top - insets.bottom - 12, n = c.seats.length, many = n > 11 || (n > 9 && innerWidth < 370);
+	if (!c) { part('council', '', () => null); table = null; ringAt = ''; kept.at = ''; return; }
+	const at = innerWidth + 'x' + innerHeight, dock = parts.get('foot')?.e?.offsetHeight ?? 0;
+	kept = { at, foot: Math.max(kept.at === at ? kept.foot : innerHeight < 640 ? 0 : dock + 74, insets.bottom) };
+	const low = kept.foot;
+	const tiny = innerHeight - insets.top - low < 440, top = insets.top + 6, H = innerHeight - insets.top - low - 12, n = c.seats.length, many = n > 11 || (n > 9 && innerWidth < 370);
 	const W = Math.min(innerWidth - 2 * insets.right, 860);
 	const sign = JSON.stringify([top, H, W, c.me, c.seats.map((q) => [q.id, q.name, q.dead])]);
 	if (sign !== ringAt) {

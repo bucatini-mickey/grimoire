@@ -1483,6 +1483,8 @@ function restTile(r: RingSeat): Tile {
 	return { id: q?.id ?? 'seat' + r.seat, name: r.name, who: { look: q?.look ?? defaultLook(ink), colour: colourOf(ink), dead: r.dead, letter: (r.name[0] ?? '').toUpperCase() }, talking: !!q && talking(q) > 0.15, near: 1, kind: 'face', rig: NEUTRAL };
 }
 
+/** How tall the dock is with only its keys on it, in pixels. */
+const DOCK_PX = 82;
 /** The village with its people and controls laid over it as real things, the town itself in letters beneath. */
 function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	const tools = toolButtons(), circle = S.phase === 'circle', c = S.clock?.get() ?? null, sec = c ? Math.ceil(c.left / 1000) : 0;
@@ -1526,8 +1528,9 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	}
 	const top = Math.max(0, Math.ceil((off.top - b.top) / lh)), bottom = Math.min(g.rows - 1, Math.floor((innerHeight - off.bottom - b.top) / lh) - 1);
 	folkAt = { people: [], x0: 0, y0: 0, side: Math.ceil(off.right / cw), spare: theTerm()!.spare, marks: [] };
-	// (the town is centred in what the controls leave open of it)
-	const shift = Math.round((top + bottom + 1 - g.rows) / 2), mapH = g.rows + 2 * Math.abs(shift), mapY = shift < 0 ? 2 * shift : 0;
+	// The town is centred over the dock at its plainest, whatever else stands on it just now: what comes and goes
+	// (a door's button, faces, a question) lies over the scene and never moves it.
+	const shift = Math.round(((innerHeight - DOCK_PX) / 2 - b.top) / lh - g.rows / 2), mapH = g.rows + 2 * Math.abs(shift), mapY = shift < 0 ? 2 * shift : 0;
 	const { people, x0, y0, marks } = (mapCells(g, mapY, mapH, p, lvl(p), now, { top: top - mapY, bottom: bottom - mapY }), folkAt);
 	folkAt = null;
 	const X = (x: number) => b.left + ((x - x0) * CW + CW / 2) * cw, Y = (y: number) => b.top + (y - y0 + mapY + 0.5) * lh, on = { x: p.x, y: p.y };
