@@ -929,11 +929,13 @@ const stairFrom = new Map<string, string>();
 
 /** When you last took a step, and how long each of this walk's takes. */
 let steppedAt = 0, pace = WALK;
+/** How long the step being taken takes: one across a corner is longer, so it takes longer, and the speed is even. */
+let due = WALK;
 /** The way the key held down goes, and how long a square takes by the keys. */
 let held: { key: string; dx: number; dy: number } | null = null;
 const KEYED = 175;
 /** Your next step is due at the end of the last, however late this was looked at: the walk is even. */
-const inTime = () => { const now = performance.now(); steppedAt = now - steppedAt < pace + 40 ? steppedAt + pace : now; };
+const inTime = () => { const now = performance.now(); steppedAt = now - steppedAt < due + 40 ? steppedAt + due : now; };
 function step(dx: number, dy: number) {
 	const p = me();
 	const t = p && S.town ? lvl(p) : null;
@@ -944,8 +946,8 @@ function step(dx: number, dy: number) {
 	const nx = p.x + dx, ny = p.y + dy;
 	if (!walkable(t, nx, ny, p.st)) return;
 	if (dx && dy && (!walkable(t, p.x + dx, p.y, p.st) || !walkable(t, p.x, p.y + dy, p.st))) return;
-	pace = KEYED;
 	inTime();
+	due = KEYED * (dx && dy ? 1.35 : 1);
 	lastAt = { x: p.x, y: p.y };
 	p.x = nx; p.y = ny;
 	climb(p);
@@ -999,9 +1001,9 @@ function byStairs(p: Person, from: Town, to: Town, goal: P): (P & { z?: number }
 
 setInterval(() => {
 	const p = me();
-	if (held && !S.route.length && performance.now() - steppedAt >= KEYED - 8) step(held.dx, held.dy);
+	if (held && !S.route.length && performance.now() - steppedAt >= due - 8) step(held.dx, held.dy);
 	// (looked at often, stepped when the last step is over: a tap is answered at once)
-	if (!p || !S.town || !S.route.length || performance.now() - steppedAt < pace - 8) return;
+	if (!p || !S.town || !S.route.length || performance.now() - steppedAt < due - 8) return;
 	inTime();
 	// The next step is on another level and you stand on the stair there: take it first.
 	const nz = S.route[0].z;
@@ -1016,6 +1018,7 @@ setInterval(() => {
 	const t = lvl(next.z === undefined ? p : next);
 	// A door shut in your face: stop. (A step on another level waits for the stair to take you there.)
 	if ((next.z ?? p.z ?? 0) !== (p.z ?? 0) || !walkable(t, next.x, next.y, p.st)) { S.route = []; return; }
+	due = pace * (next.x !== p.x && next.y !== p.y ? 1.35 : 1);
 	lastAt = { x: p.x, y: p.y };
 	p.x = next.x; p.y = next.y;
 	climb(p);
@@ -1041,6 +1044,8 @@ function doorBeside(): number | null {
 
 let dyn: Float32Array | null = null;
 let litAt = 0, drawnAt = 0, litFor = '';
+/** Where you were when the map was last lettered. */
+let letteredAt = '';
 /** Where each person is drawn: on their way to where they are, so steps slide instead of jump. */
 const shownAt = new Map<string, { x: number; y: number }>();
 const slides = new Map<string, Slide>();
@@ -1056,7 +1061,7 @@ function slide(now: number): boolean {
 		const mine = q.id === S.me;
 		// (a painted map moves a whole square at a time, and you are fixed in the middle of it)
 		if (CALM?.matches || (mine && !afoot)) { slides.delete(q.id); shownAt.set(q.id, { x: q.x, y: q.y }); continue; }
-		const r = slideOf(slides.get(q.id), q.x, q.y, now, mine ? pace : undefined);
+		const r = slideOf(slides.get(q.id), q.x, q.y, now, mine ? due : undefined);
 		slides.set(q.id, r.slide);
 		// (you are never more than a square behind yourself: that is all the map has to spare at its edges)
 		shownAt.set(q.id, mine ? { x: Math.max(q.x - 1, Math.min(q.x + 1, r.x)), y: Math.max(q.y - 1, Math.min(q.y + 1, r.y)) } : { x: r.x, y: r.y });
@@ -1188,9 +1193,18 @@ function tickMap() {
 	const aim = S.phase === 'circle' && t.council ? t.council.at : p;
 	const settled = Math.abs(cam.x - aim.x) < 0.01 && Math.abs(cam.y - aim.y) < 0.01;
 	// Live tiles in letters move about eight times a second (pictures repaint themselves, camwin.ts).
-	if (hudShown()) { if (now - facesAt >= 80) { facesAt = now; paintFaces(faceTiles(p)); } }
+	// (not in the same breath as the map: each is a frame's work)
+	if (hudShown()) { if (now - facesAt >= (now - drawnAt > 34 ? 80 : 130)) { facesAt = now; paintFaces(faceTiles(p)); } }
 	else if (camLetters && now - drawnAt >= 125) S.dirty = true;
 	const between = slide(now);
+	// The map is lettered at once for a step of your own; for all else (others' steps, voices, the flicker of a flame)
+	// it can wait for that, or a moment: they are drawn over it, and a walk is not to be held up for them.
+	const spot = `${p.x},${p.y},${p.z ?? 0},${S.phase}`;
+	if (afoot && dyn && spot === letteredAt && now - drawnAt < (between ? 320 : 90)) {
+		if (between || striding) afoot.paint(now);
+		return;
+	}
+	letteredAt = spot;
 	if (!relight && !S.dirty && settled && !animating && !(between && !afoot) && S.phase !== 'circle' && now - drawnAt < (animated(weatherOf(t.name)) ? 100 : 250)) {
 		// Nothing to letter again: only slide it.
 		if (afoot && (between || striding)) afoot.paint(now);

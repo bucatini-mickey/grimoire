@@ -17,6 +17,8 @@
  * the two identical. Edit it here.
  */
 
+import { Brush } from './brush.ts';
+
 export type Palette = readonly string[];
 
 /** Same 16 inks as `src/draw/palette.rs`. */
@@ -238,7 +240,10 @@ export class Term extends Grid {
 		this.raw = p;
 		this.pal = expand(p);
 		this.rowHtml = [];
+		this.brush?.forget();
 	}
+	/** What paints the cells instead of the <pre>, while the grid is a map that slides. */
+	private brush: Brush | null = null;
 	readonly pre: HTMLPreElement;
 	private input: HTMLInputElement;
 	private opts: TermOptions;
@@ -448,6 +453,20 @@ export class Term extends Grid {
 		this.pre.style.setProperty('--pt-fig', `${figurePx(font, this.lh)}px`);
 		this.pre.style.height = `${rows * this.lh}px`;
 		this.resize(cols, rows);
+		if (this.spare) {
+			if (!this.brush) {
+				this.brush = new Brush(doc);
+				this.pre.style.position = 'relative';
+				// (a face that comes late is lettered in when it does)
+				doc.fonts?.addEventListener?.('loadingdone', () => { if (this.brush) { this.brush.forget(); this.draw(); } });
+			}
+			const k = Math.min(3, win.devicePixelRatio || 1);
+			this.brush.fit(cols, rows, this.cw, this.lh, this.pre.style.fontFamily, font, figurePx(font, this.lh), k);
+			this.pre.replaceChildren(this.brush.canvas);
+			// On whole pixels of the screen, wherever the middle falls.
+			const left = (W - cols * this.cw) / 2;
+			this.brush.canvas.style.left = `${Math.round(left * k) / k - left}px`;
+		} else if (this.brush) { this.brush = null; this.pre.textContent = ''; }
 		this.draw();
 	}
 
@@ -470,6 +489,7 @@ export class Term extends Grid {
 	/** Write the cells to the <pre> as runs of one colour pair, rewriting only the rows that changed. */
 	flush() {
 		const p = this.palette;
+		if (this.brush) { this.stats.rows = this.brush.paint(this.cells, (i) => p[i] ?? p[4]); return; }
 		if (this.rowEls.length !== this.rows) {
 			const doc = this.pre.ownerDocument;
 			this.pre.textContent = '';
