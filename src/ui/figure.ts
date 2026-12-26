@@ -13,7 +13,7 @@ import type { Look } from '../town/avatar.ts';
 import { canDraw } from './glyphs.ts';
 import { letterFigure } from '../town/faces.ts';
 import { BLOCK_NAMES } from '../town/blockface.ts';
-import { DYE, DYES, FANCY, FORMS, FORM_NAME, HATS, HAT_NAME, WORN } from '../town/forms.ts';
+import { DYE, DYES, FANCY, FORMS, FORM_NAME, HATS, HAT_NAME, WALK, WORN } from '../town/forms.ts';
 import type { Form, Hat, Way } from '../town/forms.ts';
 import { testShape } from '../town/silhouette.ts';
 import { HAIR, SHIRTS } from '../town/wear.ts';
@@ -75,11 +75,11 @@ const stroll = (who: Parameters<typeof drawPerson>[2], glyph: string) => (g: Can
 	const cv = g.canvas, me = {}, ways: Way[] = ['down', 'right', 'up', 'left'];
 	strolls.set(cv, me);
 	// (by the clock, so that a page drawn afresh does not start it again)
-	const draw = () => { const i = Math.floor(performance.now() / 130); g.clearRect(0, 0, 96, 96); drawWalker(g, 48, 88, 80, who, glyph, { still: true, way: ways[Math.floor(i / 12) % 4], step: [0.25, 0.5, 0.75, 0.5][i % 4] }); };
+	const draw = () => { const t = performance.now(), a = (t / WALK) * Math.PI; g.clearRect(0, 0, 96, 96); drawWalker(g, 48, 88, 80, who, glyph, { still: true, way: ways[Math.floor(t / (WALK * 8)) % 4], stride: Math.sin(a), swing: Math.cos(a) }); };
 	if (matchMedia('(prefers-reduced-motion: reduce)').matches) { drawPerson(g, 96, who, glyph); return; }
 	draw();
-	const next = () => { if (!cv.isConnected || strolls.get(cv) !== me) return; draw(); setTimeout(next, 130); };
-	setTimeout(next, 130);
+	const next = () => { if (!cv.isConnected || strolls.get(cv) !== me) return; draw(); requestAnimationFrame(next); };
+	requestAnimationFrame(next);
 };
 
 /** `k`: their colour's number (a seat), or null if they have no seat yet. `changed` hears each new look. */

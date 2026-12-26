@@ -29,11 +29,12 @@ import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
 import { hideHud, hudShown, paintFaces, paintFolk, showHud, table } from './hud.ts';
 import { drawFace, MANNER, drawPerson } from './letterface.ts';
-import { paceFor, WALK } from './forms.ts';
+import { paceFor, slideOf, WALK } from './forms.ts';
+import type { Slide } from './forms.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
 import { cleanLook as cleanControls, hidePage, paragraph, setCleanLook, showPage } from '../ui/page.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
-import { as, pageUp, setTownBig, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, footButtons, blank } from '../ui/ascii.ts';
+import { as, pageUp, setTownBig, setTownSlides, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, footButtons, blank } from '../ui/ascii.ts';
 import type { Button, Row } from '../ui/ascii.ts';
 import type { CardVoice } from '../ui/cardvoice.ts';
 import type { Grid } from '../term/pterm.ts';
@@ -928,17 +929,23 @@ const stairFrom = new Map<string, string>();
 
 /** When you last took a step, and how long each of this walk's takes. */
 let steppedAt = 0, pace = WALK;
+/** The way the key held down goes, and how long a square takes by the keys. */
+let held: { key: string; dx: number; dy: number } | null = null;
+const KEYED = 140;
+/** Your next step is due at the end of the last, however late this was looked at: the walk is even. */
+const inTime = () => { const now = performance.now(); steppedAt = now - steppedAt < pace + 40 ? steppedAt + pace : now; };
 function step(dx: number, dy: number) {
 	const p = me();
 	const t = p && S.town ? lvl(p) : null;
 	if (!p || !t || !canWalk()) return;
 	S.route = [];
-	// (a key held down repeats faster than anyone walks)
+	// (nobody walks faster, however fast the key is tapped)
 	if (performance.now() - steppedAt < 120) return;
 	const nx = p.x + dx, ny = p.y + dy;
 	if (!walkable(t, nx, ny, p.st)) return;
 	if (dx && dy && (!walkable(t, p.x + dx, p.y, p.st) || !walkable(t, p.x, p.y + dy, p.st))) return;
-	steppedAt = performance.now();
+	pace = KEYED;
+	inTime();
 	lastAt = { x: p.x, y: p.y };
 	p.x = nx; p.y = ny;
 	climb(p);
@@ -992,9 +999,10 @@ function byStairs(p: Person, from: Town, to: Town, goal: P): (P & { z?: number }
 
 setInterval(() => {
 	const p = me();
+	if (held && !S.route.length && performance.now() - steppedAt >= KEYED - 8) step(held.dx, held.dy);
 	// (looked at often, stepped when the last step is over: a tap is answered at once)
 	if (!p || !S.town || !S.route.length || performance.now() - steppedAt < pace - 8) return;
-	steppedAt = performance.now();
+	inTime();
 	// The next step is on another level and you stand on the stair there: take it first.
 	const nz = S.route[0].z;
 	if (nz !== undefined && nz !== (p.z ?? 0) && stairGoes(at(lvl(p), p.x, p.y)) === Math.sign(nz - (p.z ?? 0))) {
@@ -1033,26 +1041,48 @@ function doorBeside(): number | null {
 
 let dyn: Float32Array | null = null;
 let litAt = 0, drawnAt = 0, litFor = '';
-/** Where each person is drawn: gliding after where they are, so steps slide instead of jump. */
+/** Where each person is drawn: on their way to where they are, so steps slide instead of jump. */
 const shownAt = new Map<string, { x: number; y: number }>();
-/** Something is still gliding: draw the next frame too. */
+const slides = new Map<string, Slide>();
+/** Something is still changing: draw the next frame too. */
 let animating = false;
-/** Someone's feet are moving: draw again when they next would. */
+/** Someone is walking, or has yet to turn round: draw them again. */
 let striding = false;
-function glide(id: string, x: number, y: number, dt: number) {
-	let d = shownAt.get(id);
-	// Far (a teleport: home at night, to a seat, a visit): there at once.
-	if (!d || Math.hypot(d.x - x, d.y - y) > 3) { d = { x, y }; shownAt.set(id, d); return d; }
-	const k = 1 - Math.exp(-dt / 55);
-	d.x += (x - d.x) * k;
-	d.y += (y - d.y) * k;
-	if (Math.abs(d.x - x) < 0.01 && Math.abs(d.y - y) < 0.01) { d.x = x; d.y = y; } else animating = true;
-	return d;
+const CALM = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+/** Move everyone on to where they are drawn now. True while anybody is between two squares. */
+function slide(now: number): boolean {
+	let on = false;
+	for (const q of S.people.values()) {
+		const mine = q.id === S.me;
+		// (a painted map moves a whole square at a time, and you are fixed in the middle of it)
+		if (CALM?.matches || (mine && !afoot)) { slides.delete(q.id); shownAt.set(q.id, { x: q.x, y: q.y }); continue; }
+		const r = slideOf(slides.get(q.id), q.x, q.y, now, mine ? pace : undefined);
+		slides.set(q.id, r.slide);
+		// (you are never more than a square behind yourself: that is all the map has to spare at its edges)
+		shownAt.set(q.id, mine ? { x: Math.max(q.x - 1, Math.min(q.x + 1, r.x)), y: Math.max(q.y - 1, Math.min(q.y + 1, r.y)) } : { x: r.x, y: r.y });
+		if (r.x !== q.x || r.y !== q.y) on = true;
+	}
+	for (const id of [...shownAt.keys()]) if (!S.people.has(id)) { shownAt.delete(id); slides.delete(id); }
+	return on;
 }
-/** The camera: glides after you, so you stay in the middle of the screen. */
+/**
+ * The town under clean controls as it was last lettered: `paint` puts it, and everyone on it, where they are now.
+ * It is lettered once a square, and slid the rest of the way.
+ */
+let afoot: null | { paint: (now: number) => void } = null;
+let slid = { x: 0, y: 0 };
+function slideMap(x: number, y: number, on = true) {
+	const st = theTerm()?.pre.style;
+	if (!st) return;
+	slid = { x, y };
+	const to = on ? `translate3d(${x}px,${y}px,0)` : '';
+	if (st.transform !== to) { st.transform = to; st.willChange = on ? 'transform' : ''; }
+}
+const grounded = () => { if (afoot) { afoot = null; slideMap(0, 0, false); } };
+/** The camera: goes with you, so you stay in the middle of the screen. */
 const cam = { x: 0, y: 0, ready: false };
 /** In clean controls the map leaves its people to hud.ts: who is to be drawn, from which corner, and who is off the edge. */
-let folkAt: null | { people: Person[]; x0: number; y0: number; side: number; marks: { q: Person; x: number; y: number; angle: number; level: number; mate: boolean }[] } = null;
+let folkAt: null | { people: Person[]; x0: number; y0: number; side: number; /** Squares off the screen all round, for the town to slide by. */ spare: number; marks: { q: Person; x: number; y: number; angle: number; level: number; mate: boolean }[] } = null;
 const GOLD: Rgb = [220, 160, 60];
 const VSHEET = {};
 let shown = false;
@@ -1061,6 +1091,7 @@ let toastMsg: { text: string; until: number } | null = null;
 setExtra(villageCells, () => shown);
 // The town in big cells on a desktop; the council room in the finer ones, so its table and lettering fit.
 setTownBig(() => S.phase !== 'circle');
+setTownSlides(() => cleanControls());
 function touchesRoom(t: Town, x: number, y: number, rooms: number[]): boolean {
 	for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
 		const nx = x + dx, ny = y + dy;
@@ -1159,15 +1190,16 @@ function tickMap() {
 	// Live tiles in letters move about eight times a second (pictures repaint themselves, camwin.ts).
 	if (hudShown()) { if (now - facesAt >= 80) { facesAt = now; paintFaces(faceTiles(p)); } }
 	else if (camLetters && now - drawnAt >= 125) S.dirty = true;
-	if (!relight && !S.dirty && settled && !animating && !(striding && now - drawnAt >= 45) && S.phase !== 'circle' && now - drawnAt < (animated(weatherOf(t.name)) ? 100 : 250)) return;
-	const dt = Math.min(100, Math.max(1, now - drawnAt));
+	const between = slide(now);
+	if (!relight && !S.dirty && settled && !animating && !(between && !afoot) && S.phase !== 'circle' && now - drawnAt < (animated(weatherOf(t.name)) ? 100 : 250)) {
+		// Nothing to letter again: only slide it.
+		if (afoot && (between || striding)) afoot.paint(now);
+		return;
+	}
+	// (the new lettering comes with the next frame: this one is not to be missed)
+	if (afoot && between) afoot.paint(now);
 	animating = false;
-	for (const q of S.people.values()) glide(q.id, q.x, q.y, dt);
-	for (const id of [...shownAt.keys()]) if (!S.people.has(id)) shownAt.delete(id);
-	// On a grid of cells a glide only blurs the step: you stay fixed in the middle and the town
-	// moves under you a whole cell at a time, in the same frame as your step (no lag, no wobble).
 	const me0 = S.phase === 'circle' && t.council ? t.council.at : p;
-	shownAt.set(p.id, { x: p.x, y: p.y });
 	Object.assign(cam, { x: me0.x, y: me0.y });
 	S.dirty = false;
 	drawnAt = now;
@@ -1331,11 +1363,12 @@ function openBand(rows: number, uRows: number, mapY: number, mapH: number): { to
 function villageCells(g: Grid, ui?: Grid): boolean {
 	checkFarFont();
 	const t = S.town, p = me();
-	if (!shown || !t || !p) { hideHud(); return false; }
+	if (!shown || !t || !p) { grounded(); hideHud(); return false; }
 	if (!dyn) tickMap();
 	if (!dyn) return false;
 	const now = performance.now();
 	if (cleanControls() && !pageUp()) return cleanVillage(g, t, p, now);
+	grounded();
 	hideHud();
 	const u = ui ?? g;
 	const stbar = S.host ? S.stActions : null;
@@ -1483,30 +1516,37 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		council: circle ? { seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: named?.name ?? '', clock: time, lines: named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3) } : null
 	});
 	// Where the town's squares are on the screen.
-	const b = theTerm()!.pre.getBoundingClientRect(), cw = b.width / g.cols, lh = b.height / g.rows;
+	const box = theTerm()!.pre.getBoundingClientRect(), b = { left: box.left - slid.x, top: box.top - slid.y }, cw = box.width / g.cols, lh = box.height / g.rows;
 	if (circle) {
+		grounded();
 		g.fill({ x: 0, y: 0, w: g.cols, h: g.rows }, ' ', 3, 0);
 		if (table) councilTable(g, (table.x - b.left) / cw, (table.y - b.top) / lh, table.rx / cw, table.ry / lh, c && c.total > 0 ? 1 - c.left / c.total : 0);
 		paintFolk([], [], lh);
 		return true;
 	}
 	const top = Math.max(0, Math.ceil((off.top - b.top) / lh)), bottom = Math.min(g.rows - 1, Math.floor((innerHeight - off.bottom - b.top) / lh) - 1);
-	folkAt = { people: [], x0: 0, y0: 0, side: Math.ceil(off.right / cw), marks: [] };
+	folkAt = { people: [], x0: 0, y0: 0, side: Math.ceil(off.right / cw), spare: theTerm()!.spare, marks: [] };
 	// (the town is centred in what the controls leave open of it)
 	const shift = Math.round((top + bottom + 1 - g.rows) / 2), mapH = g.rows + 2 * Math.abs(shift), mapY = shift < 0 ? 2 * shift : 0;
 	const { people, x0, y0, marks } = (mapCells(g, mapY, mapH, p, lvl(p), now, { top: top - mapY, bottom: bottom - mapY }), folkAt);
 	folkAt = null;
-	const X = (x: number) => b.left + ((x - x0) * CW + CW / 2) * cw, Y = (y: number) => b.top + (y - y0 + mapY + 0.5) * lh;
-	const folks: Walker[] = people.map((q) => {
-		const d = shownAt.get(q.id) ?? q;
-		const named = S.named?.id === q.id;
-		return {
-			id: q.id, name: q.st ? 'Storyteller' : q.name, x: X(d.x), y: Y(d.y), who: whoOf(q), me: q.id === S.me, talking: talking(q) > 0.15, mate: p.with === q.id && !q.st, named,
-			near: q.id === S.me ? 0 : bannerStrength(Math.hypot(d.x - p.x, d.y - p.y)), glyph: tokenOf(q), cx: q.x, cy: q.y
-		};
-	});
+	const X = (x: number) => b.left + ((x - x0) * CW + CW / 2) * cw, Y = (y: number) => b.top + (y - y0 + mapY + 0.5) * lh, on = { x: p.x, y: p.y };
 	const edge: Marker[] = marks.map((m) => ({ x: Math.min(innerWidth - off.right - 26, Math.max(26, X(m.x + x0))), y: Math.max(off.top + 26, Math.min(innerHeight - off.bottom - 26, b.top + (m.y + mapY + 0.5) * lh)), angle: m.angle, level: m.level, who: whoOf(m.q), name: m.q.name, mate: m.mate }));
-	striding = paintFolk(folks, edge, lh);
+	const paint = (at: number) => {
+		const mine = shownAt.get(p.id) ?? p, px = devicePixelRatio || 1, whole = (v: number) => Math.round(v * px) / px;
+		// The town goes the other way from you by as much of the square as you have still to walk.
+		const dx = whole((on.x - mine.x) * CW * cw), dy = whole((on.y - mine.y) * lh);
+		slideMap(dx, dy);
+		striding = paintFolk(people.map((q): Walker => {
+			const d = shownAt.get(q.id) ?? q, me = q.id === S.me;
+			return {
+				id: q.id, name: q.st ? 'Storyteller' : q.name, x: me ? X(on.x) : X(d.x) + dx, y: me ? Y(on.y) : Y(d.y) + dy, who: whoOf(q), me, talking: talking(q) > 0.15, mate: p.with === q.id && !q.st, named: S.named?.id === q.id,
+				near: me ? 0 : bannerStrength(Math.hypot(d.x - mine.x, d.y - mine.y)), glyph: tokenOf(q), cx: q.x, cy: q.y, sx: d.x, sy: d.y
+			};
+		}), edge, lh, at);
+	};
+	if (!afoot) { afoot = { paint }; slide(now); } else afoot.paint = paint;
+	paint(now);
 	return true;
 }
 
@@ -1920,9 +1960,9 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 	// pointing the way, so nobody is ever hard to find. Not at night: then the town is shut indoors.
 	if (S.phase !== 'night') {
 		// The visible map: whole squares across, the rows between the bars.
-		const vw = Math.floor((cols - (folkAt?.side ?? 0)) / CW), top = Math.max(0, seen.top), bottom = Math.min(mapH - 1, seen.bottom);
+		const spare = folkAt?.spare ?? 0, vw = Math.floor((cols - (folkAt?.side ?? 0)) / CW) - spare, top = Math.max(0, seen.top), bottom = Math.min(mapH - 1, seen.bottom);
 		// From where you stand (the camera's middle square) toward them, out to the edge of what shows.
-		const mx = Math.floor(vw / 2), my = Math.floor(mapH / 2);
+		const mx = Math.floor((vw + spare) / 2), my = Math.floor(mapH / 2);
 		for (const q of S.people.values()) {
 			if (q.id === S.me || (q.st && !p.st && S.phase !== 'day')) continue;
 			// The one you are meeting is marked in gold, so the two of you find each other.
@@ -1930,14 +1970,14 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 			const d = shownAt.get(q.id) ?? q;
 			const cx = Math.round(d.x) - x0, cy = Math.round(d.y) - y0;
 			const dz = (q.z ?? 0) - (p.z ?? 0);
-			const onScreen = cx >= 0 && cx < vw && cy >= top && cy <= bottom;
+			const onScreen = cx >= spare && cx < vw && cy >= top && cy <= bottom;
 			if (onScreen && !dz) continue;
 			const dx = cx - mx, dy = cy - my;
 			// How far along the way the edge is: the nearer of the side and the top or bottom it heads for.
-			const kx = dx > 0 ? (vw - 1 - mx) / dx : dx < 0 ? -mx / dx : Infinity;
+			const kx = dx > 0 ? (vw - 1 - mx) / dx : dx < 0 ? (spare - mx) / dx : Infinity;
 			const ky = dy > 0 ? (bottom - my) / dy : dy < 0 ? (top - my) / dy : Infinity;
 			const k = onScreen ? 1 : Math.min(kx, ky);
-			const ex = Math.max(0, Math.min(vw - 1, Math.round(mx + dx * k))), ey = Math.max(top, Math.min(bottom, Math.round(my + dy * k)));
+			const ex = Math.max(spare, Math.min(vw - 1, Math.round(mx + dx * k))), ey = Math.max(top, Math.min(bottom, Math.round(my + dy * k)));
 			const arrow = dz && onScreen ? (dz > 0 ? '^' : 'v') : Math.abs(dx) > Math.abs(dy) * 2 ? (dx > 0 ? '>' : '<') : dy > 0 ? 'v' : '^';
 			if (folkAt) { folkAt.marks.push({ q, x: ex, y: ey, angle: Math.atan2(dy, dx), level: onScreen ? dz : 0, mate }); continue; }
 			const [fg, bg] = markOf(q);
@@ -2918,8 +2958,13 @@ function wire() {
 		const v = d[ev.key];
 		if (!v) return;
 		ev.preventDefault();
+		// (held, it walks on in even steps, not by the keyboard's own repeats)
+		if (ev.repeat && held?.key === ev.key) return;
+		held = { key: ev.key, dx: v[0], dy: v[1] };
 		step(v[0], v[1]);
 	});
+	window.addEventListener('keyup', (ev) => { if (held?.key === ev.key) held = null; });
+	for (const k of ['blur', 'pagehide']) window.addEventListener(k, () => { held = null; });
 }
 
 /** The demo: #village. */

@@ -10,38 +10,64 @@ export type Form = typeof FORMS[number];
 export const FORMERLY: Record<string, Form> = { walker: 'tunic' };
 export const FORM_NAME: Record<Form, string> = { cloak: 'Cloak', hood: 'Hood', habit: 'Habit', tunic: 'Tunic', halved: 'Halved tunic', robe: 'Robe', studded: 'Studded coat', plates: 'Armour', surcoat: 'Surcoat', pawn: 'Pawn', bishop: 'Bishop', letters: 'o and \u039B', glyph: 'Glyph' };
 
-/** Two paces in four frames, as a character would be changed for another: 0 stood still, 1 one foot out, 2 passing, 3 the other out. */
-export const frameOf = (step: number) => ((Math.round(step * 4) % 4) + 4) % 4;
 /** The way someone faces: down the map is towards whoever is looking at it. */
 export type Way = 'down' | 'up' | 'left' | 'right';
 
-/** How someone is walking: the square they were last seen on, when they came to it, how many they have walked, how long each takes them, the way they face and the way of their last step. */
-export interface Gait { x: number; y: number; at: number; n: number; each: number; way: Way; last: Way }
 /** A square at an easy walk; under `RUN` they are running; and how long after a step the next still belongs to the same walk (others are heard of some six times a second). */
 export const WALK = 180;
 const RUN = 130, REST = 330;
+/** How long someone who has stopped goes on facing the way they went, before they turn to whoever is looking. */
+export const TURN = 420;
 const AGAINST: Record<Way, Way> = { up: 'down', down: 'up', left: 'right', right: 'left' };
 /** How long each square of a way `n` squares long takes: a stroll for a few, quicker the farther there is to go. */
 export const paceFor = (n: number) => Math.max(95, WALK - Math.max(0, n - 5) * 7);
+/** Someone on their way between squares: from where they were drawn when they last stepped, to where they stand. */
+export interface Slide { fx: number; fy: number; x: number; y: number; at: number; ms: number }
 /**
- * The frame to draw someone in now, from the squares they stand on: one square is one step, with the other foot each
- * time, as fast as they are walking and no faster. (They are drawn a square at a time, so no slide could show it.)
+ * Where to draw someone who stands on (x, y): on their way there, at an even speed, as fast as they are walking
+ * (`each`, if it is known; else as long as their last step took to come). Far off (home at night, a seat) is there at once.
  */
-export function gaitOf(g: Gait | undefined, x: number, y: number, now: number): { gait: Gait; frame: number } {
-	if (!g) return { gait: { x, y, at: -1e9, n: 0, each: WALK, way: 'down', last: 'down' }, frame: 0 };
+export function slideOf(s: Slide | undefined, x: number, y: number, now: number, each?: number): { slide: Slide; x: number; y: number } {
+	if (!s) return { slide: { fx: x, fy: y, x, y, at: -1e9, ms: 1 }, x, y };
+	const spot = (t: Slide) => { const k = Math.max(0, Math.min(1, (now - t.at) / t.ms)); return { x: t.fx + (t.x - t.fx) * k, y: t.fy + (t.y - t.fy) * k }; };
+	if (s.x !== x || s.y !== y) {
+		const from = spot(s), far = Math.max(Math.abs(x - from.x), Math.abs(y - from.y)), since = now - s.at;
+		if (far > 3) return { slide: { fx: x, fy: y, x, y, at: now, ms: 1 }, x, y };
+		// (a little over, so that a next step that comes late does not find them stopped)
+		const ms = (each ?? (since > REST ? WALK : Math.max(80, Math.min(260, since)))) * Math.max(1.08, far * 0.9);
+		s = { fx: from.x, fy: from.y, x, y, at: now, ms };
+	}
+	return { slide: s, ...spot(s) };
+}
+
+/** How someone is walking: the square they stand on, when they came to it and how long each takes them; the way they face, and of their last step; where they were last drawn, and when they last moved; and how far through a pace they are, and how fully. */
+export interface Gait { x: number; y: number; at: number; each: number; way: Way; last: Way; sx: number; sy: number; seen: number; moved: number; phase: number; full: number }
+/**
+ * How to draw someone now who stands on (x, y) and is drawn at (sx, sy). Their feet go by the ground they have
+ * covered, a step to a square and the other foot each time, so they neither slip nor march on the spot. `stride`
+ * is how far apart the feet are (-1 to 1, by which is in front), `swing` which is in the air. Stopped, they turn to you.
+ */
+export function gaitOf(g: Gait | undefined, x: number, y: number, sx: number, sy: number, now: number): { gait: Gait; stride: number; swing: number; busy: boolean } {
+	if (!g) return { gait: { x, y, at: -1e9, each: WALK, way: 'down', last: 'down', sx, sy, seen: now, moved: -1e9, phase: 0, full: 0 }, stride: 0, swing: 0, busy: false };
+	g = { ...g };
 	if (g.x !== x || g.y !== y) {
 		const dx = x - g.x, dy = y - g.y, since = now - g.at, fresh = since > REST;
 		const last: Way = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
 		// A way that goes like stairs is walked facing one way: a corner is turned at the second step round it.
-		const way = fresh || last === g.last || last === AGAINST[g.way] ? last : g.way;
-		g = { x, y, at: now, n: g.n + 1, each: fresh ? WALK : Math.max(80, Math.min(260, since)), way, last };
-	} else if (now - g.at > REST && g.way !== g.last) g = { ...g, way: g.last };
-	const t = now - g.at;
-	// (a little over, for a next step that comes late)
-	if (t > g.each + 70) return { gait: g, frame: 0 };
-	// Running, a square is too short for two pictures: each has one of the four.
-	if (g.each < RUN) return { gait: g, frame: [2, 1, 2, 3][g.n % 4] };
-	return { gait: g, frame: t < g.each * 0.6 ? (g.n % 2 ? 1 : 3) : 2 };
+		if (fresh || last === g.last || last === AGAINST[g.way]) g.way = last;
+		Object.assign(g, { x, y, at: now, each: fresh ? WALK : since, last });
+	}
+	const gone = Math.hypot(sx - g.sx, sy - g.sy), dt = Math.max(0, now - g.seen);
+	if (gone > 0.001 && gone < 2) {
+		// (each walk sets off on the foot the last did not; running, the paces are longer)
+		if (!g.full) g.phase = Math.round(g.phase / Math.PI) * Math.PI;
+		g.phase += gone * Math.PI * (g.each < RUN ? 0.62 : 1);
+		g.full = Math.min(1, g.full + dt / 60); g.moved = now;
+	} else g.full = Math.max(0, g.full - dt / 90);
+	Object.assign(g, { sx, sy, seen: now });
+	const still = now - Math.max(g.at, g.moved);
+	if (still > TURN) g.way = g.last = 'down';
+	return { gait: g, stride: Math.sin(g.phase) * g.full, swing: Math.cos(g.phase) * g.full, busy: still <= TURN || g.full > 0 };
 }
 
 /** What can be worn on top, as offered: what was worn in Europe in the 1400s (the first is nothing), then fancy dress. */
@@ -133,13 +159,14 @@ export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: nu
 	g.restore();
 }
 
-export interface Stand { form: Exclude<Form, 'glyph'>; /** 0 and 2 have the feet together. */ frame: number; way: Way; ink: string; /** What is behind them, for eyes and gaps. */ ground: string; /** A darker tone of the ink, for the other half of a tunic. */ shade?: string; /** A softer one: a cord, rivets, a panel. */ soft?: string; /** Dead: outline only. */ hollow?: boolean; /** The Storyteller's staff. */ staff?: boolean; hat?: Hat; /** What the hat is drawn in. */ trim?: string; mono: string }
+export interface Stand { form: Exclude<Form, 'glyph'>; /** How far apart the feet are, by which is in front, and which is in the air (gaitOf). */ stride?: number; swing?: number; way: Way; ink: string; /** What is behind them, for eyes and gaps. */ ground: string; /** A darker tone of the ink, for the other half of a tunic. */ shade?: string; /** A softer one: a cord, rivets, a panel. */ soft?: string; /** Dead: outline only. */ hollow?: boolean; /** The Storyteller's staff. */ staff?: boolean; hat?: Hat; /** What the hat is drawn in. */ trim?: string; mono: string }
 
 /** Draw it in the square `c` wide whose top left is (x, y). */
 export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: number, o: Stand) {
 	const side = o.way === 'left' || o.way === 'right', front = o.way === 'down', lw = 0.092;
-	// `one`: which foot is forward (-1 the left of the picture, 1 the right); 0 with them together.
-	const one = o.frame === 1 ? -1 : o.frame === 3 ? 1 : 0, apart = one !== 0, up = o.frame === 2 ? 0.035 : 0;
+	// `one`: which foot is forward (towards -1 the left of the picture, 1 the right); 0 with them together. They are
+	// a little lower the farther `apart` the feet are.
+	const one = o.stride ?? 0, swing = o.swing ?? 0, apart = Math.abs(one), up = -0.022 * apart;
 	g.save();
 	g.translate(x + c / 2, y); g.scale(c * (o.way === 'left' ? -1 : 1), c);
 	// (with a hat they are a little smaller, for it to be on their square too)
@@ -156,20 +183,19 @@ export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: n
 		wear(hx, hy, r);
 	};
 	const foot = (fx: number, base: number, w = 0.17) => g.fillRect(fx - w / 2, base - 0.1, w, 0.1);
-	// Feet under a hem. From the side they part, no farther than the cloth does; from the front or back one comes down
-	// towards you as the other lifts under the cloth.
+	// Feet under a hem. From the side they pass each other, the one coming forward clear of the ground, no farther apart than
+	// the cloth goes; from the front or back one comes down towards you as the other lifts under the cloth.
 	const feet = () => {
-		if (side) {
-			if (apart) { foot(one < 0 ? 0.15 : 0.12, 0.97); foot(one < 0 ? -0.1 : -0.12, one < 0 ? 0.97 : 0.945, 0.14); } else if (o.frame) foot(0.02, 0.97); else { foot(-0.06, 0.97); foot(0.08, 0.97); }
-		} else for (const s of [-1, 1]) foot(s * 0.105, !apart ? 0.97 : s === one ? 0.99 : 0.945, s === -one ? 0.12 : 0.15);
+		if (side) for (const s of [-1, 1]) g.fillRect(0.015 + s * one * 0.12 - 0.0775, 0.87, 0.155, 0.1 - 0.03 * Math.max(0, s * swing));
+		else for (const s of [-1, 1]) { const f = s * one; foot(s * 0.105, 0.97 + (f > 0 ? 0.02 : 0.025) * f, 0.15 + 0.03 * Math.min(0, f)); }
 	};
 	// (the weight goes over the foot that is down)
-	const sway = side ? 0 : one * 0.022, fore = side && apart ? 0.03 : 0, trail = side && apart ? 0.035 : 0, hem = 0.83;
+	const sway = side ? 0 : one * 0.022, fore = side ? 0.03 * apart : 0, trail = side ? 0.035 * apart : 0, hem = 0.83;
 	if (o.form === 'cloak' || o.form === 'hood') {
 		feet();
 		const hood = o.form === 'hood', t = (hood ? 0.06 : 0.355) - up, w = side ? 0.165 : hood ? 0.18 : 0.2, wide = side ? 0.2 : 0.25, m = fore + sway;
 		// The hem: the cloth blows out behind, or lifts over the foot that comes forward.
-		const L = hem - (one < 0 && !side ? 0.02 : one && !side ? 0.03 : 0), R = hem - (one > 0 && !side ? 0.02 : one && !side ? 0.03 : 0), tip = hood && side ? -0.07 : 0;
+		const L = hem - (side ? 0 : apart * (one < 0 ? 0.02 : 0.03)), R = hem - (side ? 0 : apart * (one > 0 ? 0.02 : 0.03)), tip = hood && side ? -0.07 : 0;
 		fill(() => {
 			g.moveTo(m + tip, t); g.quadraticCurveTo(w * 0.95 + m, t + 0.02, w + m, hood ? t + 0.33 : 0.58); g.lineTo(wide + fore, R); g.lineTo(-wide - trail, L);
 			g.quadraticCurveTo(-w - 0.02, 0.72, -w + m, hood ? t + 0.33 : 0.58); g.quadraticCurveTo(-w * 0.95 + m, t + 0.02, m + tip, t);
@@ -234,7 +260,7 @@ export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: n
 		if (f !== 'surcoat') head(hx, hy, 0.137);
 	} else if (o.form === 'pawn' || o.form === 'bishop') {
 		// They have no feet: they rock from edge to edge, or lean into their way.
-		g.translate(0, 0.95); g.rotate(side ? (apart ? 0.11 : o.frame ? 0.03 : 0) : one * 0.085); g.translate(0, -0.95 - (o.frame !== 2 ? 0 : o.form === 'bishop' && !hat ? 0.01 : 0.05));
+		g.translate(0, 0.95); g.rotate(side ? apart * 0.11 : one * 0.085); g.translate(0, -0.95 - apart * (o.form === 'bishop' && !hat ? 0 : 0.03));
 		if (o.form === 'pawn') fill(() => { g.moveTo(-0.16, 0.39); g.lineTo(0.16, 0.39); g.lineTo(0.16, 0.47); g.lineTo(0.1, 0.47); g.quadraticCurveTo(0.12, 0.72, 0.24, 0.8); g.lineTo(0.24, 0.95); g.lineTo(-0.24, 0.95); g.lineTo(-0.24, 0.8); g.quadraticCurveTo(-0.12, 0.72, -0.1, 0.47); g.lineTo(-0.16, 0.47); g.closePath(); });
 		else {
 			fill(() => { g.moveTo(-0.16, 0.395); g.lineTo(0.16, 0.395); g.lineTo(0.16, 0.45); g.lineTo(0.098, 0.45); g.quadraticCurveTo(0.1, 0.68, 0.165, 0.8); g.quadraticCurveTo(0.25, 0.82, 0.25, 0.95); g.lineTo(-0.25, 0.95); g.quadraticCurveTo(-0.25, 0.82, -0.165, 0.8); g.quadraticCurveTo(-0.1, 0.68, -0.098, 0.45); g.lineTo(-0.16, 0.45); g.closePath(); });
@@ -256,9 +282,9 @@ export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: n
 		if (o.way === 'up' && !o.hollow) { g.beginPath(); g.ellipse(m, 0.27 - up, 0.125, 0.15, 0, 0, 2 * Math.PI); g.fill(); }
 		wear(m, 0.27 - up, 0.14);
 		// (from the side the legs open wide and shut; from the front each in turn is the short one)
-		if (side) put(apart ? (one < 0 ? '\u039B' : '\u03BB') : '\u039B', 0, 0.95 - up, 0.68, apart ? 1.2 : o.frame ? 0.55 : 0.75);
-		else put(apart ? '\u03BB' : '\u039B', 0, 0.95 - up, 0.68, one > 0 ? -1 : 1);
+		if (side) put(one > 0.5 ? '\u03BB' : '\u039B', 0, 0.95, 0.68, 0.7 + 0.5 * apart);
+		else put(apart > 0.4 ? '\u03BB' : '\u039B', 0, 0.95, 0.68, one > 0 ? -1 : 1);
 	}
-	if (o.staff) { const s = side ? 0.34 : 0.37, base = 0.96 - (apart ? 0.05 : 0); g.fillRect(s - lw * 0.4, base - 0.76, lw * 0.8, 0.76); g.beginPath(); g.arc(s, base - 0.79, 0.075, 0, 7); g.fill(); }
+	if (o.staff) { const s = side ? 0.34 : 0.37, base = 0.96 - apart * 0.05; g.fillRect(s - lw * 0.4, base - 0.76, lw * 0.8, 0.76); g.beginPath(); g.arc(s, base - 0.79, 0.075, 0, 7); g.fill(); }
 	g.restore();
 }

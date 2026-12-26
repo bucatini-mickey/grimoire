@@ -316,7 +316,7 @@ export function paintFaces(tiles: Tile[]) {
 
 // ---- the walkers ------------------------------------------------------------------------------------
 
-export interface Walker { id: string; name: string; x: number; y: number; who: Who; me: boolean; talking: boolean; mate: boolean; named: boolean; near: number; glyph: string; /** The square of the town they stand on: when it changes, they step. */ cx: number; cy: number }
+export interface Walker { id: string; name: string; x: number; y: number; who: Who; me: boolean; talking: boolean; mate: boolean; named: boolean; near: number; glyph: string; /** The square of the town they stand on: when it changes, they step. */ cx: number; cy: number; /** Where on it they are drawn, on their way there. */ sx: number; sy: number }
 /** Someone off the edge: where on it, which way they are, and which letter arrow if they are a floor away. */
 export interface Marker { x: number; y: number; angle: number; level: number; who: Who; name: string; mate: boolean }
 
@@ -330,9 +330,8 @@ function size() {
 
 const gaits = new Map<string, Gait>();
 /** Draw everyone in sight: (x, y) is the middle of the square they stand on, `cell` its size, in pixels. Says whether anyone is mid-stride. */
-export function paintFolk(folks: Walker[], marks: Marker[], cell: number): boolean {
+export function paintFolk(folks: Walker[], marks: Marker[], cell: number, now = performance.now()): boolean {
 	if (!folk || !host || host.hidden) return false;
-	const now = performance.now();
 	let walking = false;
 	const g = folk.getContext('2d')!, k = dpr(), s = Math.round(cell * k * 1.08), taken: [number, number, number, number][] = [];
 	g.setTransform(1, 0, 0, 1, 0, 0);
@@ -347,11 +346,11 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number): boole
 			const w = Math.max(s * 1.3, tall * 1.2), u = Math.max(1, Math.round(s / 16)), c = q.mate ? '#e8be60' : '#fff7e5', len = w * 0.26;
 			for (const [cx, sx] of [[x - w / 2, 1], [x + w / 2, -1]]) for (const [cy, sy] of [[mid - w / 2, 1], [mid + w / 2, -1]]) { R(sx > 0 ? cx : cx - len, sy > 0 ? cy : cy - u, len, u, c); R(sx > 0 ? cx : cx - u, sy > 0 ? cy : cy - len, u, len, c); }
 		}
-		const { gait, frame } = gaitOf(gaits.get(q.id), q.cx, q.cy, now);
+		const { gait, stride, swing, busy } = gaitOf(gaits.get(q.id), q.cx, q.cy, q.sx, q.sy, now);
 		gaits.set(q.id, gait);
-		if (frame) walking = true;
+		if (busy) walking = true;
 		g.globalAlpha = q.who.dead ? 0.85 : 1;
-		drawWalker(g, x, feet, tall, q.who, q.glyph, { step: frame / 4, talking: q.talking, way: gait.way });
+		drawWalker(g, x, feet, tall, q.who, q.glyph, { stride, swing, talking: q.talking, way: gait.way });
 		g.globalAlpha = 1;
 		taken.push([x - s / 2, feet - tall, s, tall]);
 	}

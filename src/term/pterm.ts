@@ -399,6 +399,14 @@ export class Term extends Grid {
 		this.fit();
 	}
 
+	/** Squares (two columns by a row) drawn off every edge of the screen, for a map that slides by as much. */
+	spare = 0;
+	setSpare(n: number) {
+		if (this.spare === n) return;
+		this.spare = n;
+		this.fit();
+	}
+
 	/** Change the largest font and the fewest rows (a screen that wants bigger cells); refits when they change. */
 	setScale(maxFont: number, rows: number) {
 		if ((this.opts.maxFont ?? 24) === maxFont && (this.opts.rows ?? 24) === rows) return;
@@ -427,8 +435,11 @@ export class Term extends Grid {
 		font = Math.max(this.opts.minFont ?? 8, Math.min(font, Math.floor(H / ((this.opts.rows ?? 24) * 1.2))));
 		this.cw = font * ratio;
 		this.lh = Math.round(font * 1.2);
-		const cols = Math.max(20, Math.floor(W / this.cw));
-		const rows = Math.max(10, Math.floor(H / this.lh));
+		const cols = Math.max(20, Math.floor(W / this.cw)) + 4 * this.spare;
+		// (with some to spare, the sliver under the last whole row is covered too)
+		const rows = this.spare ? Math.max(10, Math.ceil(H / this.lh)) + 2 * this.spare : Math.max(10, Math.floor(H / this.lh));
+		this.pre.style.flex = 'none';
+		this.pre.style.marginTop = `${-this.spare * this.lh}px`;
 		this.pre.style.fontSize = `${font}px`;
 		this.pre.style.lineHeight = `${this.lh}px`;
 		this.rowEls = [];

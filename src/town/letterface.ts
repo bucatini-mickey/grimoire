@@ -4,7 +4,7 @@
  * the token who walks the map (the figure they chose, on a plate of their colour). It draws on a canvas with
  * the terminal's own glyphs, so it belongs with the town in letters around it.
  */
-import { drawForm, drawHat, DYE, DYES, FORMS, frameOf, type Form, type Way } from './forms.ts';
+import { drawForm, drawHat, DYE, DYES, FORMS, type Form, type Way } from './forms.ts';
 import { decodeStyle, NEUTRAL } from '../avatar/rig.ts';
 import type { Rig } from '../avatar/rig.ts';
 import { blockFace } from './blockface.ts';
@@ -174,8 +174,8 @@ export interface Manner {
 /** Quiet: a square of the map each, on a dark square as its own marks have. (Tried and put by: larger, outlined, no square.) */
 export const MANNER: Manner = { tall: 0.98, edge: 0, edgeInk: 0, mute: 0.08, head: 0.3, bold: 0, weight: 600, shadow: 0, plate: 0.85, rock: 0.4, slip: 0.45, name: 0.88 };
 
-/** How someone stands: `step` is how far through a pace they are (whole numbers are both feet down). */
-export interface Pose { step?: number; talking?: boolean; still?: boolean; /** Which way they face; towards you if not said. */ way?: Way }
+/** How someone stands: how far apart their feet are and which is in the air (gaitOf in forms.ts). */
+export interface Pose { stride?: number; swing?: number; talking?: boolean; still?: boolean; /** Which way they face; towards you if not said. */ way?: Way }
 /**
  * Someone as a little person made of their glyph, standing on (x, y), about `s` tall: the letter is the body, in
  * their colour, and its dot is a head. Walking, they rock from foot to foot. The dead are hollow.
@@ -184,7 +184,7 @@ export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s:
 	const form = who.look?.form ?? FORMS[0];
 	if (form !== 'glyph') { drawOne(g, x, y, s, who, pose, form); return; }
 	const { body } = who.st ? { body: ROBE } : parts(glyph), st = stance(body), hue = who.dead ? '#9aa0a6' : who.st ? '#e8be60' : who.colour;
-	const pace = Math.sin((pose.step ?? 0) * 2 * Math.PI), out = how.edge * s, tone = how.mute < 0 ? mix(hue, LIGHT, -how.mute) : mix(hue, DARK, how.mute);
+	const pace = pose.stride ?? 0, out = how.edge * s, tone = how.mute < 0 ? mix(hue, LIGHT, -how.mute) : mix(hue, DARK, how.mute);
 	if (!pose.still && how.plate) { const c = s / how.tall; g.fillStyle = mix(hue, DARK, 0.78); g.globalAlpha *= how.plate; g.fillRect(Math.round(x - c / 2), Math.round(y - c * 0.96), Math.round(c), Math.round(c)); g.globalAlpha /= how.plate; }
 	if (!pose.still && how.shadow) { g.fillStyle = `rgba(8,6,5,${how.shadow})`; g.beginPath(); g.ellipse(x, y, s * 0.34, s * 0.09, 0, 0, 2 * Math.PI); g.fill(); }
 	g.save();
@@ -224,7 +224,7 @@ function drawOne(g: CanvasRenderingContext2D, x: number, y: number, s: number, w
 	const c = Math.round(s), X = Math.round(x - c / 2), Y = Math.round(y - c * 0.96), hue = who.dead ? '#8b9095' : who.st ? '#e8be60' : mix(who.colour, DARK, 0.04);
 	const flip = !!who.plated && !who.st && !who.dead, ground = flip ? mix(hue, DARK, 0.3) : mix(hue, DARK, 0.8);
 	if (!pose.still || flip) { g.save(); g.globalAlpha *= flip ? 1 : 0.8; g.fillStyle = ground; g.fillRect(X, Y, c, c); g.restore(); }
-	drawForm(g, X, Y, c, { form, frame: frameOf(pose.step ?? 0), way: pose.way ?? 'down', ink: flip ? '#140e0b' : hue, ground, shade: mix(flip ? '#140e0b' : hue, ground, 0.45), soft: flip ? mix('#140e0b', ground, 0.3) : mix(hue, '#fff7e5', 0.24), hollow: who.dead, staff: who.st, mono: MONO, hat: who.look?.hat, trim: who.dead ? hue : DYE[who.look?.dye ?? DYES[0]].ink ?? mix(who.st ? hue : who.colour, LIGHT, flip ? 0.6 : 0.5) });
+	drawForm(g, X, Y, c, { form, stride: pose.stride, swing: pose.swing, way: pose.way ?? 'down', ink: flip ? '#140e0b' : hue, ground, shade: mix(flip ? '#140e0b' : hue, ground, 0.45), soft: flip ? mix('#140e0b', ground, 0.3) : mix(hue, '#fff7e5', 0.24), hollow: who.dead, staff: who.st, mono: MONO, hat: who.look?.hat, trim: who.dead ? hue : DYE[who.look?.dye ?? DYES[0]].ink ?? mix(who.st ? hue : who.colour, LIGHT, flip ? 0.6 : 0.5) });
 	if (pose.talking) {
 		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.25, c * 0.07);
 		for (const a of [0, Math.PI]) { g.beginPath(); g.arc(x, Y + c * 0.22, c * 0.56, a - 0.5, a + 0.5); g.stroke(); }
