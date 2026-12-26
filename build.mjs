@@ -203,8 +203,8 @@ function ornaments() {
 }
 
 /** The lettering (art/fonts), as base64 (src/ui/typeface.ts). */
-function face() {
-	try { return readFileSync('art/fonts/recursive-casual.woff2').toString('base64'); } catch { return null; }
+function face(file = 'recursive-casual') {
+	try { return readFileSync(`art/fonts/${file}.woff2`).toString('base64'); } catch { return null; }
 }
 
 /** The title: art/title.png, its alpha (0-255) by pixel; the page gilds and stains it. */
@@ -229,7 +229,7 @@ const options = {
 	write: false,
 	outdir: 'dist/.js',
 	loader: { '.tbp': 'text' },
-	define: { __LOGO__: JSON.stringify(logoPixels()), __TITLE__: JSON.stringify(titleAlpha()), __MARGINS__: JSON.stringify(margins()), __MARGIN_THEMES__: JSON.stringify(marginThemes()), __PORTRAITS__: JSON.stringify(portraits()), __ORNAMENTS__: JSON.stringify(ornaments()), __FACE__: JSON.stringify(face()) },
+	define: { __LOGO__: JSON.stringify(logoPixels()), __TITLE__: JSON.stringify(titleAlpha()), __MARGINS__: JSON.stringify(margins()), __MARGIN_THEMES__: JSON.stringify(marginThemes()), __PORTRAITS__: JSON.stringify(portraits()), __ORNAMENTS__: JSON.stringify(ornaments()), __FACE__: JSON.stringify(face()), __FACE_SANS__: JSON.stringify(face('recursive-sans')), __FACE_TITLE__: JSON.stringify(face('jacquard-24')) },
 	plugins: [inline],
 	logLevel: 'warning'
 };

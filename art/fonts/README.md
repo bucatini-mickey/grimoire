@@ -9,3 +9,11 @@ It is the Latin file of one cut, taken from Google Fonts on 2026-12-03: weight 4
 (`https://fonts.googleapis.com/css2?family=Recursive:wght,CASL,CRSV,MONO@400,1,1,1`).
 
 `build.mjs` puts it into the page; `src/ui/typeface.ts` says how it is used.
+
+`recursive-sans.woff2` is the same Recursive, for real buttons and running words (the script sheet, the
+Storyteller's controls): `MONO` 0, `CASL` 1, `CRSV` 0.5, upright, weights 400 to 800 kept variable, cut down to
+Latin with fontTools from `@fontsource-variable/recursive` 6.0.0.
+
+`jacquard-24.woff2` is **Jacquard 24**, copyright 2023 The Soft Type Project Authors
+(https://github.com/scfried/soft-type-jacquard), under the same licence: a pixel black-letter for titles and
+names, cut down to Latin from `@fontsource/jacquard-24` 6.0.0.

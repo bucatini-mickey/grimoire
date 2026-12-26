@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../src/core/index.ts';
+import { controlStyles } from '../src/ui/controls.ts';
 import { SECTION_EMBLEMS, scriptEmblem } from '../src/ui/emblem.ts';
 import { scriptOfLink, seatsOfLink, sheetFileName, sheetHtml, sheetLink } from '../src/ui/sheet.ts';
 import { extend, forTheLiving, justRanOut, newTimer, pause, restart, runKey, start, stepLength } from '../src/ui/timer.ts';
@@ -26,7 +27,7 @@ test('the sheet names every character with its ability and the night order, and 
 	assert.ok(!/Show hints|data-mark="|class="mark"/.test(html));
 	for (const team of ['townsfolk', 'outsider', 'minion', 'demon']) assert.ok(html.includes(`<button type="button" class="${team}" data-team="${team}"`), team);
 	assert.ok(!html.includes('data-team="traveller"'), 'no tab for a team the script has none of');
-	// (headed as the book heads a leaf, on its own vellum, light whatever the phone prefers)
+	// (headed with a painted initial; dark, with the book's vellum for daylight, whatever the phone prefers)
 	assert.match(html, /<h1 class="lined" aria-label="Trouble Brewing"><svg [^>]*class='initial'/);
 	assert.match(html, /<span>rouble Brewing<\/span>/);
 	assert.ok(!html.includes('prefers-color-scheme') && html.includes('url("data:image/svg+xml,'));
@@ -106,4 +107,24 @@ test('every script of the book has a stone tile of its own, ten pixels square', 
 	}
 	for (const art of Object.values(SECTION_EMBLEMS)) assert.ok(art.length === 10 && art.every((r) => /^[lsgdc]{10}$/.test(r)));
 	assert.deepEqual(scriptEmblem(G.customScriptId(['imp'], 'Ours')), scriptEmblem(G.customScriptId(['imp', 'chef'], 'Ours')), 'a custom script keeps its badge while its name stays');
+});
+
+test('what the sheet does is written into it whole, and uses nothing outside itself', () => {
+	const html = sheetHtml(G.getScript('trouble-brewing'), () => null, { seats: ['Ada', 'Bram'] });
+	const code = html.slice(html.indexOf('<script>') + 8, html.indexOf('</script>'));
+	// (a saved copy writes the notes over the last such mark: the page's own code must not hold one after it)
+	assert.ok(code.lastIndexOf('/*kept*/') > code.indexOf('"roster"'));
+	assert.equal(code.indexOf('/*end*/', code.lastIndexOf('/*kept*/')), code.lastIndexOf('/*end*/'));
+	// Notes in the older shape (a box of words to each player) are handed in as they were: the page reads them line by line.
+	const old = JSON.stringify({ at: 1, now: 3, players: [{ n: 'Ada', words: 'N1 saw a pair\nD2 lied' }] });
+	assert.ok(sheetHtml(G.getScript('trouble-brewing'), () => null, { kept: old }).includes('N1 saw a pair\\nD2 lied'));
+	// Everything it looks for by name is on the page.
+	for (const m of code.matchAll(/\$\('([\w-]+)'\)/g)) assert.ok(html.includes(`id="${m[1]}"`), m[1]);
+	for (const v of ['table', 'notes', 'who', 'more']) assert.ok(html.includes(`data-view="${v}"`), v);
+});
+
+test('the controls’ buttons are big enough to press', () => {
+	const css = controlStyles();
+	assert.match(css, /\.gc button\{[^}]*min-height:50px;min-width:44px/);
+	for (const m of css.matchAll(/button[^{]*\{[^}]*min-height:(\d+)px/g)) assert.ok(Number(m[1]) >= 44, m[0]);
 });
