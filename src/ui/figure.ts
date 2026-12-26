@@ -13,7 +13,7 @@ import type { Look } from '../town/avatar.ts';
 import { canDraw } from './glyphs.ts';
 import { letterFigure } from '../town/faces.ts';
 import { BLOCK_NAMES } from '../town/blockface.ts';
-import { DYE, DYES, FORMS, FORM_NAME, HATS, HAT_NAME } from '../town/forms.ts';
+import { DYE, DYES, FANCY, FORMS, FORM_NAME, HATS, HAT_NAME, WORN } from '../town/forms.ts';
 import type { Form, Hat, Way } from '../town/forms.ts';
 import { testShape } from '../town/silhouette.ts';
 import { HAIR, SHIRTS } from '../town/wear.ts';
@@ -135,9 +135,11 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 		const mine = look.form ?? FORMS[0];
 		rows.push(endPanel(), rubric('Figure'), as({ k: 'pictures', items: FORMS.map((form) => ({ w: 96, h: 96, scale: 0.6, label: FORM_NAME[form], cap: FORM_NAME[form], on: form === mine, act: () => set({ ...look, form }), draw: token({ ...look, form }) })) }, blockRow(1, () => {})));
 		const worn = look.hat ?? HATS[0];
-		rows.push(endPanel(), rubric('Hat'), as({ k: 'pictures', items: HATS.map((hat) => ({ w: 96, h: 96, scale: 0.6, label: HAT_NAME[hat], cap: HAT_NAME[hat], on: hat === worn, act: () => set({ ...look, hat }), draw: token({ ...look, hat }) })) }, blockRow(1, () => {})));
+		const hats = (list: readonly Hat[]) => as({ k: 'pictures', items: list.map((hat) => ({ w: 96, h: 96, scale: 0.6, label: HAT_NAME[hat], cap: HAT_NAME[hat], on: hat === worn, act: () => set({ ...look, hat }), draw: token({ ...look, hat }) })) }, blockRow(1, () => {}));
+		rows.push(endPanel(), rubric('Hat'));
 		const dye = DYES.indexOf(look.dye ?? DYES[0]);
 		if (worn !== 'none') rows.push(as({ k: 'choose', items: [{ label: 'Hat colour', value: DYE[DYES[dye]].name, step: (d) => set({ ...look, dye: DYES[(dye + d + DYES.length) % DYES.length] }) }] }, blockRow(1, () => {})));
+		rows.push(hats(WORN), endPanel(), rubric('Fancy dress'), hats(FANCY));
 		if (mine !== 'glyph') { rows.push(endPanel()); return rows; }
 	}
 	rows.push(endPanel(), rubric(cleanLook() ? 'Glyph' : 'Figure'), as({ k: 'pictures', items: FIGURES.map((glyph, figure) => ({ glyph, figure })).filter((t) => canDraw(t.glyph)).map(({ figure }) => ({ w: 96, h: 96, scale: 0.5, label: `Figure ${figure + 1}`, on: figure === look.figure, act: () => set({ ...look, figure }), draw: token({ ...look, figure }) })) }, tiles(FIGURES, look.figure, ink, (figure) => set({ ...look, figure }))), endPanel());
