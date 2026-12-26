@@ -224,7 +224,7 @@ function drawOne(g: CanvasRenderingContext2D, x: number, y: number, s: number, w
 	const c = Math.round(s), X = Math.round(x - c / 2), Y = Math.round(y - c * 0.96), hue = who.dead ? '#8b9095' : who.st ? '#e8be60' : mix(who.colour, DARK, 0.04);
 	const flip = !!who.plated && !who.st && !who.dead, ground = flip ? mix(hue, DARK, 0.3) : mix(hue, DARK, 0.8);
 	if (!pose.still || flip) { g.save(); g.globalAlpha *= flip ? 1 : 0.8; g.fillStyle = ground; g.fillRect(X, Y, c, c); g.restore(); }
-	drawForm(g, X, Y, c, { form, frame: frameOf(pose.step ?? 0), way: pose.way ?? 'down', ink: flip ? '#140e0b' : hue, ground, shade: mix(flip ? '#140e0b' : hue, ground, flip ? 0.5 : 0.42), hollow: who.dead, staff: who.st, mono: MONO, hat: who.look?.hat, trim: who.dead ? hue : DYE[who.look?.dye ?? DYES[0]].ink ?? mix(who.st ? hue : who.colour, LIGHT, flip ? 0.6 : 0.5) });
+	drawForm(g, X, Y, c, { form, frame: frameOf(pose.step ?? 0), way: pose.way ?? 'down', ink: flip ? '#140e0b' : hue, ground, shade: mix(flip ? '#140e0b' : hue, ground, 0.45), soft: flip ? mix('#140e0b', ground, 0.3) : mix(hue, '#fff7e5', 0.24), hollow: who.dead, staff: who.st, mono: MONO, hat: who.look?.hat, trim: who.dead ? hue : DYE[who.look?.dye ?? DYES[0]].ink ?? mix(who.st ? hue : who.colour, LIGHT, flip ? 0.6 : 0.5) });
 	if (pose.talking) {
 		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.25, c * 0.07);
 		for (const a of [0, Math.PI]) { g.beginPath(); g.arc(x, Y + c * 0.22, c * 0.56, a - 0.5, a + 0.5); g.stroke(); }
