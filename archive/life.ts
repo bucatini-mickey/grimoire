@@ -3,8 +3,11 @@
  * smoke off the fires, a shop's sign swinging, grass that bends where someone has just walked. Each phone has its
  * own; they are never sent, mean nothing to the game, and are drawn over the lettered map without it being
  * lettered again. Only what is in sight, a few at a time, and on a slow beat.
+ *
+ * Put away on 26 Dec 2026: with everything else on the map it was too much. Not built into the app. To bring it (or
+ * a part of it) back, move this to src/town/ and undo the changes to village.ts in the commit that put it here.
  */
-import type { Town } from './map.ts';
+import type { Town } from '../src/town/map.ts';
 
 /** What is before the eye now: `see` says whether a square is in sight. */
 export interface Eye { town: Town; see: (x: number, y: number) => boolean; walk: (x: number, y: number) => boolean; folk: { id: string; x: number; y: number }[]; me: { x: number; y: number }; bright: boolean; x0: number; x1: number; y0: number; y1: number }

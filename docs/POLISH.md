@@ -31,7 +31,7 @@ How it was looked at: the real app driven in a browser at phone (390 x 844) and 
 - [x] **P7. The big moments.** Dusk, night, dawn, a nomination, a vote counted, a death, the end. *Found:* most arrive as the same paper box. *Do:* a second or two of staging in letters: light draining from the town, hands rising one by one round the table, the count stamped in, a name struck through. Any tap skips it; none for those who ask for less motion. **Large.** *Done:* `src/town/scene.ts`.
 - [x] **P8. Night is an empty room.** *Found:* a player waits in the dark with nothing to do. *Do:* a candle that burns down as the night goes on (never showing who is awake), your notes one tap away, small idle things to touch: the bed, the window, the fire. Nothing may give the game away. **Medium.** *Done:* the candle, idle things to touch, and Notes on the dock. The candle goes by the clock alone.
 - [x] **P9. Buttons that answer.** A press that sinks, a tick of sound, a short buzz where the phone has one; the Lock button turning a key. **Small.** *Done:* without the sounds, which wait for P6.
-- [x] **P10. A living town.** Smoke, birds that scatter as you pass, a cat, a sign swinging, grass bending. A few, and only what is on the screen. **Medium.** *Done:* `src/town/life.ts`.
+- [x] **P10. A living town.** Smoke, birds that scatter as you pass, a cat, a sign swinging, grass bending. A few, and only what is on the screen. **Medium.** *Done, then put away:* it was too much on the map. Kept in `archive/life.ts`, which says how to bring it back.
 
 ## Batch C: knowing what to do
 

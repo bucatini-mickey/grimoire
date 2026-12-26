@@ -31,7 +31,6 @@ import { figureRows } from '../ui/figure.ts';
 import { hideHud, hudShown, paintFaces, paintFolk, paintSign, showHud, table } from './hud.ts';
 import { drawFace, MANNER, drawPerson } from './letterface.ts';
 import { stage, staging } from './scene.ts';
-import { BEAT, live, paintLife } from './life.ts';
 import { idleWords, signOf } from './signs.ts';
 import { paceFor, slideOf, WALK } from './forms.ts';
 import type { Slide } from './forms.ts';
@@ -1087,8 +1086,8 @@ function slide(now: number): boolean {
  * The town under clean controls as it was last lettered: `paint` puts it, and everyone on it, where they are now.
  * It is lettered once a square, and slid the rest of the way.
  */
-/** Whether anything small is alive on the screen (life.ts), and when it was last drawn. */
-let lively = false, lifeAt = 0;
+/** When everyone was last painted where they stand. */
+let paintedAt = 0;
 let afoot: null | { paint: (now: number) => void } = null;
 let slid = { x: 0, y: 0 };
 function slideMap(x: number, y: number, on = true) {
@@ -1223,7 +1222,7 @@ function tickMap(): boolean {
 	if (!relight && !S.dirty && settled && !animating && !(between && !afoot) && S.phase !== 'circle' && now - drawnAt < (animated(weatherOf(t.name)) ? 100 : 250)) {
 		// Nothing to letter again: only slide it.
 		if (afoot && between) lookAhead(p, now);
-		if (afoot && (between || striding || now - lifeAt >= (lively ? BEAT : 900))) afoot.paint(now);
+		if (afoot && (between || striding || now - paintedAt >= (S.sign ? 300 : 900))) afoot.paint(now);
 		return between || striding;
 	}
 	// (the new lettering comes with the next frame: this one is not to be missed)
@@ -1573,11 +1572,8 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	folkAt = null;
 	const X = (x: number) => b.left + ((x - x0) * CW + CW / 2) * cw, Y = (y: number) => b.top + (y - y0 + mapY + 0.5) * lh, on = { x: p.x, y: p.y };
 	const edge: Marker[] = marks.map((m) => ({ x: Math.min(innerWidth - off.right - 26, Math.max(26, X(m.x + x0))), y: Math.max(off.top + 26, Math.min(innerHeight - off.bottom - 26, b.top + (m.y + mapY + 0.5) * lh)), angle: m.angle, level: m.level, who: whoOf(m.q), name: m.q.name, mate: m.mate }));
-	const town = lvl(p), lifeless = !!CALM?.matches, see = (x: number, y: number) => x >= 0 && y >= 0 && x < town.w && y < town.h && (visMemo.vis.has(x + y * town.w));
-	const eyeNow = { town, see, walk: (x: number, y: number) => walkable(town, x, y), folk: people, me: p, bright: S.phase !== 'night', x0: x0 + 1, x1: x0 + Math.floor(g.cols / CW) - 2, y0: y0 - mapY + top, y1: y0 - mapY + bottom };
 	const paint = (at: number) => {
-		lifeAt = at;
-		if (!lifeless) lively = live(eyeNow, at);
+		paintedAt = at;
 		const mine = shownAt.get(p.id) ?? p, px = devicePixelRatio || 1, whole = (v: number) => Math.round(v * px) / px;
 		// The town goes the other way from you by as much of the square as you have still to walk.
 		const dx = whole((on.x - mine.x) * CW * cw), dy = whole((on.y - mine.y) * lh);
@@ -1588,7 +1584,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 				id: q.id, name: q.st ? 'Storyteller' : q.name, x: me ? X(on.x) : X(d.x) + dx, y: me ? Y(on.y) : Y(d.y) + dy, who: whoOf(q), me, talking: talking(q) > 0.15, mate: p.with === q.id && !q.st, named: S.named?.id === q.id,
 				near: me ? 0 : bannerStrength(Math.hypot(d.x - mine.x, d.y - mine.y)), glyph: tokenOf(q), cx: q.x, cy: q.y, sx: d.x, sy: d.y
 			};
-		}), edge, lh, at, lifeless ? undefined : (c, k) => { if (lively) paintLife(c, (x) => (X(x) + dx) * k, (y) => (Y(y) + dy) * k, lh * k, at, see); },
+		}), edge, lh, at, undefined,
 			S.sign && S.sign.until > at && (!S.sign.from || S.sign.from === p.x + ',' + p.y) ? (c, k) => paintSign(c, S.sign!.text, (X(S.sign!.x) + dx) * k, (Y(S.sign!.y) + dy) * k, lh * k, k) : undefined);
 	};
 	if (!afoot) { afoot = { paint }; slide(now); } else afoot.paint = paint;
