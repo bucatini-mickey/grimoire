@@ -305,6 +305,20 @@ export class FaceCam {
 	/** The last copy snap() made (null before the first, or once the camera is off). */
 	get lastSnap(): HTMLCanvasElement | null { return this.stream ? this.still : null; }
 
+	/** A square of the copy `from`, mirrored, as n x n colours (r, g, b each). */
+	square(from: HTMLCanvasElement, v: { sx: number; sy: number; side: number }, n: number): Uint8ClampedArray {
+		const cv = (this.cv ??= document.createElement('canvas'));
+		if (cv.width !== n) cv.width = n;
+		if (cv.height !== n) cv.height = n;
+		const g = cv.getContext('2d', { willReadFrequently: true })!;
+		g.save(); g.translate(n, 0); g.scale(-1, 1);
+		g.drawImage(from, v.sx, v.sy, v.side, v.side, 0, 0, n, n);
+		g.restore();
+		const px = g.getImageData(0, 0, n, n).data, out = new Uint8ClampedArray(n * n * 3);
+		for (let i = 0; i < n * n; i++) for (let k = 0; k < 3; k++) out[i * 3 + k] = px[i * 4 + k];
+		return out;
+	}
+
 	/**
 	 * The picture now (or the copy `from`) as w x h brightness samples (0..255), cropped to that shape,
 	 * mirrored; null while off.

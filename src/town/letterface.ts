@@ -7,9 +7,10 @@
 import { drawForm, frameOf, savedForm, type Form } from './forms.ts';
 import { decodeStyle, drawRig, NEUTRAL } from '../avatar/rig.ts';
 import type { Rig } from '../avatar/rig.ts';
+import { eyeCells, mouthRows, signed } from '../avatar/rigface.ts';
 import type { Look } from './avatar.ts';
-import { cellOf, quietCell } from './faces.ts';
-import { HAIR } from './wear.ts';
+import { SIL } from './silhouette.ts';
+import type { FaceAt } from './silhouette.ts';
 
 const DARK = '#15100d', LIGHT = '#fff7e5';
 const MONO = '"Recursive Mono","Recursive Mono Casual",ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace';
@@ -18,119 +19,93 @@ const rgb = (h: string) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16))
 export const mix = (a: string, b: string, k: number) => { const A = rgb(a), B = rgb(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join(''); };
 
 export interface Who { look?: Look; colour: string; dead?: boolean; st?: boolean; /** Their letter, worn as a nose by those who chose no other. */ letter?: string; /** Drawn dark on a square of their colour: the second half of the seats. */ plated?: boolean }
-/** The figure's grid: twice as many columns as rows, so it is square. */
-export const COLS = 12, ROWS = 6;
+/** What to draw in someone's square: their face over all of it, or (with `frame`) their outline in letters, wearing it. */
+export interface FaceDraw { who: Who; rig?: Rig | null; /** Their outline (silhouette.ts), and where in it the face goes. */ frame?: string; at?: FaceAt }
 
-export interface FaceDraw { who: Who; rig?: Rig | null; /** A coarse picture behind (hex levels, COLS x 2 ROWS), and the column the face is at in it. */ frame?: string; at?: number; /** The head alone, larger. */ close?: boolean; /** The picture by itself: no face has been found in it yet. */ bare?: boolean }
-
-/** What each cell of the figure is, for its ink and its ground. */
-export type Part = 'room' | 'skin' | 'edge' | 'hair' | 'cloth' | 'seam';
-export interface FaceCell { ch: string; part: Part }
-export interface Feature { ch: string; x: number; y: number; part: 'eye' | 'mouth' | 'nose' | 'brow'; /** How far a brow is raised, and its thickness. */ up?: number; thick?: number }
-
-/** What each shirt (wear.ts SHIRTS, in order) shows at its breast. */
-const BREAST = ['  \\_/  ', '  ╰─╯  ', '   V   ', '  \\▼/  ', '   o   ', '   X   ', '═══════', ' \\ │ / ', ' ( │ ) ', ' / ♦ \\ '];
-
-/**
- * The figure: a head, neck and shoulders ruled in joined lines like the town's walls, their hair over it; and
- * the face's own glyphs, which slide with the head as it turns and tips (so they are placed between cells).
- */
-export function figure(d: FaceDraw): { cells: FaceCell[][]; face: Feature[] } {
-	const rig = d.rig ?? NEUTRAL, look = d.who.look, hair = HAIR[look?.hair ?? 0] ?? HAIR[0], lean = (v: number) => Math.max(-7, Math.min(7, v - 8)) / 7;
-	const left = Math.max(0, Math.min(COLS - 9, Math.round((d.at ?? COLS / 2) - 4.5)));
-	const cells: FaceCell[][] = Array.from({ length: ROWS }, (_, y) => Array.from({ length: COLS }, (_, x): FaceCell => ({ ch: d.frame ? quietCell(cellOf(d.frame, x, y, COLS).level) : ' ', part: 'room' })));
-	const put = (x: number, y: number, ch: string, part: Part) => { if (cells[y]?.[left + x]) cells[y][left + x] = { ch, part }; };
-	const lay = (art: string, y: number, line: Part, within: Part) => { const a = art.search(/\S/), b = art.trimEnd().length - 1; for (let i = a; i <= b; i++) put(i, y, art[i], art[i] === ' ' ? within : line); };
-	lay(' │     │ ', 1, 'edge', 'skin');
-	lay(' │     │ ', 2, 'edge', 'skin');
-	lay(' ╰─────╯ ', 3, 'edge', 'skin');
-	lay('╭─╯   ╰─╮', 4, 'seam', 'skin');
-	lay('│' + (BREAST[look?.shirt ?? 0] ?? BREAST[0]) + '│', 5, 'seam', 'cloth');
-	// (a storyteller is hooded; a plain head of hair is the head's own line)
-	if (d.who.st) { lay('╔═══════╗', 0, 'hair', 'hair'); for (const y of [1, 2, 3]) { put(0, y, '║', 'hair'); put(8, y, '║', 'hair'); } }
-	else {
-		lay(hair === HAIR[0] ? ' ╭─────╮ ' : hair.top.replace('.', '╭').replace(/\.(\s*)$/, '╮$1').replace(/-/g, '─'), 0, 'hair', 'hair');
-		for (const [y, x, ch] of hair.sides ?? []) put(x, y, ch, 'hair');
-	}
-	const style = decodeStyle(look?.style), face: Feature[] = [], dx = lean(rig.yaw) * 0.9, dy = -lean(rig.pitch) * 0.3, roll = lean(rig.roll) * 0.3;
-	drawRig(rig, 5, 2, style).forEach((r, y) => r.forEach((c, x) => {
-		if (c.ch === ' ') return;
-		// (the small face sets its own lean by whole cells: put back to the middle, and leaned smoothly here)
-		face.push({ ch: c.ch === '-' && y ? '─' : c.ch, x: left + 2 + x, y: 1 + y, part: y ? 'mouth' : 'eye' });
-	}));
-	for (const part of ['eye', 'mouth'] as const) {
-		const row = face.filter((f) => f.part === part);
-		if (!row.length) continue;
-		const mid = (Math.min(...row.map((f) => f.x)) + Math.max(...row.map((f) => f.x))) / 2;
-		for (const f of row) {
-			// Eyes stand a little wider than the small face has them.
-			const off = (f.x - mid) * (part === 'eye' ? 1.2 : 1);
-			f.x = left + 4 + off + dx - (part === 'mouth' ? roll : 0);
-			f.y += dy + (part === 'eye' ? 0.1 + Math.sign(off) * roll * 0.4 : 0.12);
-		}
-	}
-	const nose = [d.who.letter ?? '', 'v', 'L', '^', 'J'][style.nose] ?? '';
-	if (nose) face.push({ ch: nose, x: left + 4 + dx * 1.25, y: 1.62 + dy, part: 'nose' });
-	const thick = [0.09, 0.17, 0.09, 0.2, 0.05, 0][style.brow] ?? 0.09;
-	if (thick) for (const [side, v] of [[-1, rig.browL], [1, rig.browR]] as const) face.push({ ch: '', x: left + 4 + side * 1.35 + dx, y: 0.62 + dy - lean(v) * 0.16 + side * roll * 0.4, part: 'brow', up: lean(v) * side, thick });
-	return { cells, face };
-}
-
-/** Draw the head and shoulders over the whole of a canvas `S` pixels square. */
+const hueOf = (w: Who) => (w.dead ? '#8b8f94' : w.colour);
+/** Draw their face, or their outline, over the whole of a canvas `S` pixels square. */
 export function drawFace(g: CanvasRenderingContext2D, S: number, d: FaceDraw) {
-	const hue = d.who.dead ? '#8b8f94' : d.who.colour, room = mix(hue, DARK, 0.88);
-	const ground: Record<Part, string> = { room, skin: mix(hue, DARK, 0.66), edge: mix(hue, DARK, 0.66), hair: mix(hue, DARK, 0.4), cloth: mix(hue, DARK, 0.2), seam: mix(hue, DARK, 0.2) };
-	const ink: Record<Part, string> = { room: mix(hue, DARK, 0.6), skin: hue, edge: mix(hue, LIGHT, 0.2), hair: mix(hue, LIGHT, 0.5), cloth: hue, seam: mix(hue, DARK, 0.82) };
-	// (close: the head's own nine columns and four rows and a half fill the frame)
-	const k = d.close ? 1.24 : 1, w = (S / COLS) * k, h = (S / ROWS) * k, ox = d.close ? -w * 1.16 : 0, oy = d.close ? h * 0.05 : 0;
-	g.fillStyle = room; g.fillRect(0, 0, S, S);
 	g.textAlign = 'center'; g.textBaseline = 'middle';
-	if (d.bare && d.frame) {
-		g.font = `700 ${h * 0.84}px ${MONO}`;
-		for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) { const c = cellOf(d.frame, x, y, COLS); g.fillStyle = mix(mix(hue, DARK, 0.7), mix(hue, LIGHT, 0.5), c.level / 15); g.fillText(c.ch, (x + 0.5) * w, (y + 0.5) * h); }
-		return;
-	}
-	const { cells, face } = figure(d);
-	const open = (x: number, y: number) => (cells[y]?.[x]?.part ?? 'room') === 'room';
-	cells.forEach((r, y) => r.forEach((c, x) => {
-		if (c.part === 'room') return;
-		// Filled from the middle of the outline inwards, so the line itself is the edge.
-		const l = open(x - 1, y) ? 0.5 : 0, rr = open(x + 1, y) ? 0.5 : 0, t = y === 0 || y === 4 && c.part === 'seam' ? 0.5 : 0, b = y === 3 && c.part === 'edge' && (cells[4][x].part !== 'skin') ? 0.5 : 0;
-		g.fillStyle = ground[c.part];
-		g.fillRect(Math.floor(ox + (x + l) * w), Math.floor(oy + (y + t) * h), Math.ceil((1 - l - rr) * w) + 1, Math.ceil((1 - t - b) * h) + (b ? 0 : 1));
-	}));
-	const font = (z: number) => { g.font = `700 ${h * z}px ${MONO}`; };
-	font(0.84);
-	const stroke = Math.max(2, h * 0.085);
-	cells.forEach((r, y) => r.forEach((c, x) => {
-		if (c.ch === ' ') return;
-		g.fillStyle = g.strokeStyle = ink[c.part];
-		const X = ox + (x + 0.5) * w, Y = oy + (y + 0.5) * h, way = LINES[c.ch];
-		if (!way) { g.fillText(c.ch, X, Y + h * 0.04); return; }
-		// Lines are ruled, not typed, so they meet whatever font this phone has.
-		g.lineWidth = stroke; g.beginPath();
-		if (way.length === 2 && !(way[0][0] + way[1][0] === 0 && way[0][1] + way[1][1] === 0)) { g.moveTo(X + (way[0][0] * w) / 2, Y + (way[0][1] * h) / 2); g.quadraticCurveTo(X, Y, X + (way[1][0] * w) / 2, Y + (way[1][1] * h) / 2); }
-		else for (const [i, j] of way) { g.moveTo(X, Y); g.lineTo(X + (i * w) / 2, Y + (j * h) / 2); }
-		g.stroke();
-	}));
-	for (const f of face) {
-		const X = ox + (f.x + 0.5) * w, Y = oy + (f.y + 0.5) * h;
-		if (f.part === 'brow') {
-			// Lowered, the inner end drops: a frown.
-			g.strokeStyle = ink.hair; g.lineWidth = f.thick! * h; g.beginPath();
-			g.moveTo(X - w * 0.62, Y - f.up! * h * 0.12); g.lineTo(X + w * 0.62, Y + f.up! * h * 0.12); g.stroke();
-			continue;
-		}
-		if (f.part === 'nose') { g.fillStyle = mix(hue, LIGHT, 0.45); font(0.5); g.fillText(f.ch, X, Y); continue; }
-		g.fillStyle = f.part === 'eye' ? LIGHT : d.who.dead ? LIGHT : '#ffb09d';
-		if (f.ch === '─') { g.fillRect(X - w / 2 - 0.5, Y - stroke * 0.7, w + 1, stroke * 1.4); continue; }
-		font(f.part === 'eye' ? 1.12 : 0.95);
-		g.fillText(f.ch, X, Y);
-	}
+	if (d.frame && d.at) drawShape(g, S, d, d.frame, d.at); else drawWhole(g, S, d);
 }
-const UP = [0, -1], DOWN = [0, 1], LEFT = [-1, 0], RIGHT = [1, 0];
-/** The lines each joined glyph is made of, from its middle. */
-const LINES: Record<string, number[][]> = { '─': [LEFT, RIGHT], '│': [UP, DOWN], '╭': [DOWN, RIGHT], '╮': [LEFT, DOWN], '╰': [UP, RIGHT], '╯': [UP, LEFT], '┬': [LEFT, RIGHT, DOWN], '═': [LEFT, RIGHT], '║': [UP, DOWN], '╔': [DOWN, RIGHT], '╗': [LEFT, DOWN] };
+
+/** Face mode: the square is the face. Its features alone, as large as they go: thick brows, eyes that look about, a nose, a mouth. */
+function drawWhole(g: CanvasRenderingContext2D, S: number, d: FaceDraw) {
+	const hue = hueOf(d.who), rig = d.rig ?? NEUTRAL, style = decodeStyle(d.who.look?.style), lean = (v: number) => Math.max(-7, Math.min(7, v - 8)) / 7;
+	g.fillStyle = mix(hue, DARK, 0.3); g.fillRect(0, 0, S, S);
+	// The face turns by sliding over its square, tips by rising, and leans; a shade is left on the side turned from.
+	const dx = lean(rig.yaw) * S * 0.075, dy = -lean(rig.pitch) * S * 0.05, dark = '#140e0b';
+	g.fillStyle = mix(hue, DARK, 0.42); g.fillRect(dx > 0 ? 0 : S + dx * 1.6, 0, Math.abs(dx) * 1.6, S);
+	g.save(); g.translate(S / 2 + dx, S / 2 + dy); g.rotate(lean(rig.roll) * 0.2);
+	const w = S * 0.142, h = S * 0.3;
+	/** A row of glyphs `cw` wide each about (x, y): level strokes are ruled so they join. */
+	const lay = (row: string, x: number, y: number, cw: number, size: number, ink: (ch: string, i: number) => string) => [...row].forEach((ch, i) => {
+		if (ch === ' ') return;
+		const X = x + (i - (row.length - 1) / 2) * cw;
+		g.fillStyle = ink(ch, i);
+		if (ch === '-' || ch === '_') { g.fillRect(X - cw / 2 - 0.5, y + (ch === '_' ? size * 0.3 : 0) - size * 0.075, cw + 1, size * 0.15); return; }
+		g.font = `800 ${size}px ${MONO}`; g.fillText(ch, X, y);
+	});
+	for (const side of [-1, 1]) {
+		const open = side < 0 ? rig.eyeL : rig.eyeR, x = side * S * 0.235, y = -S * 0.13;
+		const eye = eyeCells(open, signed(rig.gazeX), signed(rig.gazeY), 3, style.eye, style.glasses).row;
+		// The whites, where there is an eye open to show them.
+		if (open > 3 && style.glasses !== 3) { g.fillStyle = LIGHT; const t = h * (open > 12 ? 0.86 : open > 7 ? 0.7 : 0.4); g.fillRect(x - w * 1.05, y - t / 2, w * 2.1, t); }
+		// (the pupil goes where they look, not to the nearest letter)
+		const px = signed(rig.gazeX) / 7 * w * 0.5;
+		lay(eye[0] + ' ' + eye[2], x, y, w, h * 1.05, () => dark);
+		if (style.glasses === 3) { g.fillStyle = dark; g.fillRect(x - w * 1.25, y - h * 0.36, w * 2.5, h * 0.72); g.fillStyle = mix(hue, LIGHT, 0.3); g.fillRect(x - w * 0.9, y - h * 0.24, w * 0.7, h * 0.1); }
+		else lay(eye[1], x + (open > 3 ? px : 0), y, w * (open <= 3 ? 1.6 : 1), h * (open > 12 ? 1.05 : 0.95), () => dark);
+		const v = lean(side < 0 ? rig.browL : rig.browR), thick = [0.05, 0.085, 0.05, 0.1, 0.03, 0][style.brow] ?? 0.05, by = -S * 0.345 - v * S * 0.055, tilt = v * side * S * 0.035;
+		if (thick) { g.strokeStyle = dark; g.lineWidth = S * thick; g.beginPath(); g.moveTo(x - w * 1.35, by - tilt); g.lineTo(x + w * 1.35, by + tilt); g.stroke(); }
+	}
+	if (style.glasses) { g.fillStyle = dark; g.fillRect(-w * 0.35, -S * 0.15, w * 0.7, S * 0.035); }
+	const nose = [d.who.letter ?? '', 'v', 'L', '^', 'J'][style.nose] ?? '';
+	if (nose) lay(nose, dx * 0.35, S * 0.09, w, h * 0.72, () => mix(hue, LIGHT, 0.55));
+	const rows = mouthRows(rig.mouth, signed(rig.smile), 5, 2), mw = S * 0.115, mh = S * 0.2;
+	if (rows.length > 1) { g.fillStyle = '#5c1b16'; g.fillRect(-mw * 2, S * 0.3 - mh * 0.45, mw * 4, mh * 1.0); }
+	rows.forEach((r, i) => lay(r, 0, S * 0.3 + (i - (rows.length - 1) / 2) * mh * 0.86, mw, mh * 1.15, () => dark));
+	g.restore();
+}
+
+/** Letters mode: the outline of whoever is at the camera, cut from the dark and filled with letters, a pale mask for a face. */
+function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: string, [fx, fy, fw]: FaceAt) {
+	const hue = hueOf(d.who), n = SIL, u = S / n, on = (x: number, y: number) => x >= 0 && x < n && y >= 0 && (y >= n || f[x + y * n] !== '0'), E = Math.ceil(u);
+	g.fillStyle = mix(hue, DARK, 0.92); g.fillRect(0, 0, S, S);
+	for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+		if (!on(x, y)) continue;
+		// The edge is a bright line of squares: the outline is the likeness.
+		const rim = !on(x - 1, y) && x > 0 || !on(x + 1, y) && x < n - 1 || !on(x, y - 1) && y > 0;
+		g.fillStyle = rim ? mix(hue, LIGHT, 0.12) : mix(hue, DARK, 0.7);
+		g.fillRect(Math.floor(x * u), Math.floor(y * u), E, E);
+	}
+	// Two samples to a letter: what is lit is dense and bright, what is dark is thin.
+	g.font = `700 ${u * 1.9}px ${MONO}`;
+	for (let y = 0; y < n / 2; y++) for (let x = 0; x < n; x++) {
+		const t = parseInt(f[x + 2 * y * n], 16), b = parseInt(f[x + (2 * y + 1) * n], 16);
+		if (t < 2 || b < 2) continue;
+		const v = (t + b - 4) / 26;
+		g.fillStyle = mix(mix(hue, DARK, 0.45), mix(hue, LIGHT, 0.35), v);
+		g.fillText(INKS[Math.min(INKS.length - 1, Math.floor(v * INKS.length))], (x + 0.5) * u, (2 * y + 1) * u);
+	}
+	// The mask, over where the face was: never less than can be read.
+	const m = Math.min(n * 0.44, Math.max(fw * 0.94, n * 0.28)) * u, cx = Math.max(m * 0.5, Math.min(S - m * 0.5, fx * u)), cy = Math.max(m * 0.6, fy * u), rig = d.rig ?? NEUTRAL, lean = (v: number) => Math.max(-7, Math.min(7, v - 8)) / 7;
+	g.save(); g.translate(cx, cy); g.rotate(lean(rig.roll) * 0.3);
+	const face = (r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.moveTo(-m * r, -m * 0.5 * r / 0.5 * 0.9); g.lineTo(m * r, -m * 0.5 * r / 0.5 * 0.9); g.quadraticCurveTo(m * r * 1.08, m * r * 0.7, 0, m * r * 1.3); g.quadraticCurveTo(-m * r * 1.08, m * r * 0.7, -m * r, -m * r * 0.9); g.fill(); };
+	face(0.5 + u / m * 0.55, DARK); face(0.5, d.who.dead ? '#c9ccd0' : mix(hue, LIGHT, 0.78));
+	const w = m / 5.6, h = m * 0.36, style = decodeStyle(d.who.look?.style), dx = lean(rig.yaw) * w * 0.8, dy = -lean(rig.pitch) * h * 0.25;
+	g.fillStyle = DARK;
+	drawRig({ ...rig, yaw: 8, roll: 8 }, 5, 2, style).forEach((r, y) => r.forEach((c, x) => {
+		if (c.ch === ' ') return;
+		const X = (x - 2) * w * (y ? 1 : 1.12) + dx, Y = (y ? 0.36 : -0.12) * m + dy;
+		if (c.ch === '-' || c.ch === '_') { g.fillRect(X - w / 2 - 0.5, Y - h * 0.09, w + 1, h * 0.18); return; }
+		g.font = `800 ${h * (y ? 0.95 : 1.15)}px ${MONO}`; g.fillText(c.ch, X, Y);
+	}));
+	for (const [side, v] of [[-1, rig.browL], [1, rig.browR]] as const) { const y = -m * 0.33 + dy - lean(v) * h * 0.22, t = lean(v) * side * h * 0.12; g.lineWidth = h * 0.14; g.strokeStyle = DARK; g.beginPath(); g.moveTo(side * w * 1.3 - w * 0.75 + dx, y - t); g.lineTo(side * w * 1.3 + w * 0.75 + dx, y + t); g.stroke(); }
+	g.restore();
+}
+/** Thin to dense. */
+const INKS = ".:;+=xoa*%#&@";
 
 const boxes = new Map<string, { size: number; dx: number; dy: number }>();
 /** Draw one glyph to fill a square `s` wide about (x, y), whatever its alphabet makes of its size. */
@@ -234,7 +209,7 @@ export interface Pose { step?: number; talking?: boolean; still?: boolean; /** W
 export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, glyph: string, pose: Pose = {}, how: typeof MANNER = MANNER) {
 	if (how.form !== 'glyph') { drawOne(g, x, y, s, who, pose, how.form); return; }
 	const { body } = who.st ? { body: ROBE } : parts(glyph), st = stance(body), hue = who.dead ? '#9aa0a6' : who.st ? '#e8be60' : who.colour;
-	const pace = Math.sin((pose.step ?? 0) * Math.PI), out = how.edge * s, tone = how.mute < 0 ? mix(hue, LIGHT, -how.mute) : mix(hue, DARK, how.mute);
+	const pace = Math.sin((pose.step ?? 0) * 2 * Math.PI), out = how.edge * s, tone = how.mute < 0 ? mix(hue, LIGHT, -how.mute) : mix(hue, DARK, how.mute);
 	if (!pose.still && how.plate) { const c = s / how.tall; g.fillStyle = mix(hue, DARK, 0.78); g.globalAlpha *= how.plate; g.fillRect(Math.round(x - c / 2), Math.round(y - c * 0.96), Math.round(c), Math.round(c)); g.globalAlpha /= how.plate; }
 	if (!pose.still && how.shadow) { g.fillStyle = `rgba(8,6,5,${how.shadow})`; g.beginPath(); g.ellipse(x, y, s * 0.34, s * 0.09, 0, 0, 2 * Math.PI); g.fill(); }
 	g.save();

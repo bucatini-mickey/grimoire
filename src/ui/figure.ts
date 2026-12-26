@@ -12,6 +12,7 @@ import type { FaceStyle } from '../avatar/rig.ts';
 import type { Look } from '../town/avatar.ts';
 import { canDraw } from './glyphs.ts';
 import { letterFigure } from '../town/faces.ts';
+import { testShape } from '../town/silhouette.ts';
 import { HAIR, SHIRTS } from '../town/wear.ts';
 import { cleanLook } from './page.ts';
 import { MANNER, drawFace, drawPerson } from '../town/letterface.ts';
@@ -83,6 +84,7 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	const token = (l: Look) => (g: CanvasRenderingContext2D) => drawPerson(g, 96, who(l), figureOf({ look: l }, n));
 	rows.push(as({ k: 'pictures', items: [
 		{ w: 320, h: 320, scale: 0.5, label: 'Your face', draw: (g) => drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 } }) },
+		{ w: 320, h: 320, scale: 0.3, label: 'You in letters', draw: (g) => { const t = testShape(3, 0); drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 }, frame: t.f, at: t.at }); } },
 		{ w: 96, h: 96, scale: 0.75, label: 'You, walking', draw: token(look) }
 	] }, blockRow(6, (c) => {
 		faceTile(c.g, c.x + 1, c.y, style, letter, name || 'You', fg, bg);
@@ -96,8 +98,8 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	// Each part on one line, two to a line: tap the left of a choice for the one before, the right for the next.
 	for (let i = 0; i < SHOWN_PARTS.length; i += 2) { const two = SHOWN_PARTS.slice(i, i + 2); rows.push(as({ k: 'choose', items: two.map((p) => ({ label: PART_LABEL[p], value: STYLE_NAMES[p][style[p]], step: (d) => setStyle({ ...style, [p]: (style[p] + d + STYLE_NAMES[p].length) % STYLE_NAMES[p].length }) })) }, chooserRow(two, style, setStyle))); }
 	const anyStyle = () => { const st = { ...PLAIN_STYLE }; for (const p of SHOWN_PARTS) st[p] = Math.floor(Math.random() * STYLE_NAMES[p].length); return st; };
-	// The letters figure's hair and shirt (wear.ts), as the face's parts are chosen.
-	rows.push(as({ k: 'choose', items: ([['Hair', 'hair', HAIR], ['Shirt', 'shirt', SHIRTS]] as const).map(([label, key, names]) => ({ label, value: names[look[key] ?? 0].name, step: (d: number) => set({ ...look, [key]: ((look[key] ?? 0) + d + names.length) % names.length }) })) }, blockRow(2, (c) => {
+	// The painted letters figure's hair and shirt (wear.ts), as the face's parts are chosen. (In clean controls Letters is your own outline.)
+	if (!cleanLook()) rows.push(as({ k: 'choose', items: ([['Hair', 'hair', HAIR], ['Shirt', 'shirt', SHIRTS]] as const).map(([label, key, names]) => ({ label, value: names[look[key] ?? 0].name, step: (d: number) => set({ ...look, [key]: ((look[key] ?? 0) + d + names.length) % names.length }) })) }, blockRow(2, (c) => {
 		const half = Math.floor(c.w / 2);
 		([['Hair', 'hair', HAIR], ['Shirt', 'shirt', SHIRTS]] as const).forEach(([label, key, names], i) => {
 			const x = c.x + i * half, at = look[key] ?? 0;

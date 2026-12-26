@@ -76,6 +76,8 @@ const P = {
 	finished: null as null | { send: string; picks: SeatId[] | null },
 	/** The village is up on this phone (a night wake then has Back on its pages). */
 	inVillage: false,
+	/** The page was opened straight from the village: its way back is the town, not the menu. */
+	direct: false,
 	announce: null as Announcement[] | null,
 	/** A call the Storyteller rang that is still up: until this player has heard it, or the Storyteller puts it away. */
 	bell: null as { id: number; text: string } | null,
@@ -153,7 +155,7 @@ function setNote(seat: SeatId, f: (n: SeatNote) => SeatNote) {
  * Nominate (the Storyteller accepts it); during a vote, their hand.
  */
 function villageButtons(): Extra[] {
-	const out: Extra[] = [{ label: 'My character', act: () => { P.cardOpen = !P.cardOpen; render(); } }, { label: 'Menu', act: () => { P.menu = P.menu ? null : 'home'; render(); } }];
+	const out: Extra[] = [{ label: 'Notes', key: true, act: () => { const on = P.direct && !!P.menu; P.direct = !on; P.menu = on ? null : 'notebook'; P.chatNote = ''; render(); } }, { label: 'The characters', act: () => { P.direct = true; P.menu = 'chars'; render(); } }, { label: 'My character', act: () => { P.cardOpen = !P.cardOpen; render(); } }, { label: 'Menu', act: () => { P.direct = false; P.menu = P.menu ? null : 'home'; render(); } }];
 	const v = P.view, me = P.seat;
 	if (!v || me === null || v.phase !== 'day') return out;
 	const mine = v.seats.find((s) => s.id === me);
@@ -549,7 +551,7 @@ function askForChat(about?: SeatId) {
  */
 function notebookRows(): Row[] {
 	const v = P.view, mine = notes();
-	const rows: Row[] = [navRow('Menu', () => { P.menu = 'home'; P.chatNote = ''; render(); }), rubric('Your notebook', CARD_COLS)];
+	const rows: Row[] = [navRow(P.direct ? 'Town' : 'Menu', () => { P.menu = P.direct ? null : 'home'; P.direct = false; P.chatNote = ''; render(); }), rubric('Your notebook', CARD_COLS)];
 	rows.push(...said('Tap a player to write on them. Nothing is filled in for you, and the Storyteller can read what you write. To be told anything true, ask for a chat.', 'dim'), blank());
 	for (const id of v?.order ?? []) {
 		if (id === P.seat) continue;
@@ -582,7 +584,7 @@ function notebookRows(): Row[] {
  */
 function menuRows(): Row[] {
 	const go = (m: Menu) => () => { P.menu = m; render(); };
-	const back = (label: string, m: Menu) => navRow(label, go(m));
+	const back = (label: string, m: Menu) => (P.direct && m === 'home' ? navRow('Town', () => { P.direct = false; P.menu = null; render(); }) : navRow(label, go(m)));
 	const v = P.view;
 	const dim = (s: string) => said(s, 'dim');
 	switch (P.menu) {

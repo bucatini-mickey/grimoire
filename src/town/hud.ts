@@ -11,6 +11,9 @@ import type { Button } from '../ui/ascii.ts';
 import { seatPlaces } from '../ui/page.ts';
 import { drawFace, drawToken, drawWalker, MANNER, mix, plate } from './letterface.ts';
 import type { Who } from './letterface.ts';
+import { gaitOf } from './forms.ts';
+import type { Gait } from './forms.ts';
+import type { FaceAt } from './silhouette.ts';
 import { crop } from './faces.ts';
 
 export interface Tile {
@@ -20,14 +23,14 @@ export interface Tile {
 	near: number;
 	kind: 'face' | 'letters' | 'video' | 'blank';
 	rig?: Rig | null;
-	/** A letters picture (hex levels, FACE_W x 2 FACE_H) and the column the drawn face goes at. */
-	frame?: string; at?: number;
+	/** An outline (silhouette.ts), and where the drawn face goes in it. */
+	frame?: string; at?: FaceAt;
 	video?: HTMLVideoElement; mirror?: boolean;
 	note?: string;
 }
 export interface Seat { id: string; seat: number; name: string; dead: boolean; nominee: boolean; up: boolean; counted: boolean; at: boolean; tile: Tile }
 export interface HudState {
-	menuOn: boolean; camOn: boolean; cameras: boolean; menu: () => void; camera: () => void;
+	menuOn: boolean; /** What this person goes to most (their notes, the grimoire), on the bar itself. */ key: Button | null; camOn: boolean; cameras: boolean; menu: () => void; camera: () => void;
 	voice: Button;
 	/** The hour and who hears you; or, in gold, a notice that takes their place. */
 	when: string; words: string[]; notice: string;
@@ -48,6 +51,8 @@ const STYLES = `
 #town-ui .foot{margin-top:auto;background:var(--dock) var(--paper);background-size:192px;border-top:6px double var(--gold);padding:8px 10px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
 #town-ui .keys{display:flex;align-items:center;gap:8px}
 #town-ui .keys .key{flex:none;width:72px;min-height:58px;padding:5px 2px 9px;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+#town-ui .four .key{width:64px}#town-ui .four{gap:6px}
+@media (max-width:379px){#town-ui .four{flex-wrap:wrap}#town-ui .four .key{flex:1}#town-ui .four .words{order:-1;flex-basis:100%}}
 #town-ui .words{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;font-size:14px;line-height:1.3;color:var(--dim)}
 #town-ui .words b{font:400 22px/1.1 var(--title);color:var(--bright)}
 #town-ui .words b.alert{font:700 15px/1.25 var(--sans);color:var(--gold);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
@@ -64,8 +69,8 @@ const STYLES = `
 #town-ui .faces.bottom+.foot{margin-top:0}
 #town-ui .faces.top>:first-child,#town-ui .faces.bottom>:first-child{margin-left:auto}#town-ui .faces.top>:last-child,#town-ui .faces.bottom>:last-child{margin-right:auto}
 #town-ui .faces.side{position:absolute;right:10px;top:10px;flex-direction:column;align-items:flex-end;overflow-y:auto;scrollbar-width:none}
-#town-ui .tile{--line:#0f0b08;flex:none;width:76px;min-height:0;padding:3px 3px 5px;background:var(--line);box-shadow:none;clip-path:var(--notch);display:block;color:var(--bright);font-size:13px;line-height:1.2}
-#town-ui .side .tile{width:104px;font-size:14px}
+#town-ui .tile{--line:#0f0b08;flex:none;width:90px;min-height:0;padding:3px 3px 5px;background:var(--line);box-shadow:none;clip-path:var(--notch);display:block;color:var(--bright);font-size:13px;line-height:1.2}
+#town-ui .side .tile{width:124px;font-size:14px}
 #town-ui .tile canvas{display:block;width:100%;aspect-ratio:1;clip-path:var(--notch2)}
 #town-ui .tile span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 3px 0;border-bottom:3px solid var(--hue)}
 #town-ui .tile.talking{--line:#e8be60;color:#1b1512}
@@ -194,10 +199,11 @@ export function showHud(s: HudState): Insets {
 	// The voice is red only while nothing else is the next step; gold while you are heard.
 	const vb: Button = { ...v, style: live ? 'on' : v.label === 'Unmute' ? undefined : red ? undefined : v.style };
 	const inline = wide && s.actions.length > 0;
-	part('foot', JSON.stringify([s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
+	part('foot', JSON.stringify([s.key?.label, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
 		const keys = el('div', 'keys');
 		keys.append(button('menu', { label: 'Menu', act: s.menu, style: s.menuOn ? 'on' : undefined }, { cls: 'key', icon: 'menu' }));
 		if (s.cameras) keys.append(button('camera', { label: 'Camera', act: s.camera, style: s.camOn ? 'on' : undefined }, { cls: 'key', icon: 'camera' }));
+		if (s.key) { keys.append(button('key', s.key, { cls: 'key', icon: s.key.label === 'Notes' ? 'notes' : 'table' })); keys.classList.add('four'); }
 		const words = el('div', 'words', el('b', s.notice ? 'alert' : '', s.notice || s.when), ...(s.notice ? [] : s.words).map((w) => el('span', '', w)));
 		words.setAttribute('role', 'status');
 		keys.append(words);
@@ -210,7 +216,7 @@ export function showHud(s: HudState): Insets {
 		if (wide) { if (story) words.prepend(story); if (storyActs) words.after(storyActs); return el('div', 'foot', keys); }
 		return el('div', 'foot', story, storyActs, row, keys);
 	});
-	acts.set('menu', s.menu); acts.set('camera', s.camera); acts.set('voice', v.act);
+	acts.set('menu', s.menu); if (s.key) acts.set('key', s.key.act); acts.set('camera', s.camera); acts.set('voice', v.act);
 	refresh('act', s.actions); refresh('st', s.story?.buttons ?? []);
 
 	for (const k of ['faces', 'foot', 'note']) { const e = parts.get(k)?.e; if (e) order.push(e); }
@@ -304,13 +310,13 @@ export function paintFaces(tiles: Tile[]) {
 			if (t.mirror) { g.translate(S, 0); g.scale(-1, 1); }
 			g.drawImage(v, r.sx, r.sy, r.sw, r.sh, 0, 0, S, S);
 			g.restore();
-		} else drawFace(g, S, { who: t.who, rig: t.rig, frame: t.kind === 'letters' ? t.frame : undefined, at: t.at, close: close && t.kind !== 'letters', bare: t.kind === 'letters' && t.at === undefined });
+		} else drawFace(g, S, { who: t.who, rig: t.rig, frame: t.kind === 'letters' ? t.frame : undefined, at: t.at });
 	}
 }
 
 // ---- the walkers ------------------------------------------------------------------------------------
 
-export interface Walker { id: string; name: string; x: number; y: number; who: Who; me: boolean; talking: boolean; mate: boolean; named: boolean; near: number; glyph: string; /** How far they have come, in squares: they rock as they pace. */ step: number; /** Where they are across the town. */ east: number }
+export interface Walker { id: string; name: string; x: number; y: number; who: Who; me: boolean; talking: boolean; mate: boolean; named: boolean; near: number; glyph: string; /** The square of the town they stand on: when it changes, they step. */ cx: number; cy: number }
 /** Someone off the edge: where on it, which way they are, and which letter arrow if they are a floor away. */
 export interface Marker { x: number; y: number; angle: number; level: number; who: Who; name: string; mate: boolean }
 
@@ -322,17 +328,12 @@ function size() {
 	folk!.style.width = innerWidth + 'px'; folk!.style.height = innerHeight + 'px';
 }
 
-/** Draw everyone in sight: (x, y) is the middle of the square they stand on, `cell` its size, in pixels. */
-const ways = new Map<string, { at: number; face: number }>();
-/** Which way someone last went. */
-function facing(q: Walker): number {
-	const w = ways.get(q.id) ?? { at: q.east, face: 1 };
-	if (Math.abs(q.east - w.at) > 0.02) { w.face = q.east > w.at ? 1 : -1; w.at = q.east; }
-	ways.set(q.id, w);
-	return w.face;
-}
-export function paintFolk(folks: Walker[], marks: Marker[], cell: number) {
-	if (!folk || !host || host.hidden) return;
+const gaits = new Map<string, Gait>();
+/** Draw everyone in sight: (x, y) is the middle of the square they stand on, `cell` its size, in pixels. Says whether anyone is mid-stride. */
+export function paintFolk(folks: Walker[], marks: Marker[], cell: number): boolean {
+	if (!folk || !host || host.hidden) return false;
+	const now = performance.now();
+	let walking = false;
 	const g = folk.getContext('2d')!, k = dpr(), s = Math.round(cell * k * 1.08), taken: [number, number, number, number][] = [];
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.clearRect(0, 0, folk.width, folk.height);
@@ -346,8 +347,11 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number) {
 			const w = Math.max(s * 1.3, tall * 1.2), u = Math.max(1, Math.round(s / 16)), c = q.mate ? '#e8be60' : '#fff7e5', len = w * 0.26;
 			for (const [cx, sx] of [[x - w / 2, 1], [x + w / 2, -1]]) for (const [cy, sy] of [[mid - w / 2, 1], [mid + w / 2, -1]]) { R(sx > 0 ? cx : cx - len, sy > 0 ? cy : cy - u, len, u, c); R(sx > 0 ? cx : cx - u, sy > 0 ? cy : cy - len, u, len, c); }
 		}
+		const { gait, frame } = gaitOf(gaits.get(q.id), q.cx, q.cy, now);
+		gaits.set(q.id, gait);
+		if (frame) walking = true;
 		g.globalAlpha = q.who.dead ? 0.85 : 1;
-		drawWalker(g, x, feet, tall, q.who, q.glyph, { step: q.step, talking: q.talking, face: facing(q) });
+		drawWalker(g, x, feet, tall, q.who, q.glyph, { step: frame / 4, talking: q.talking, face: gait.face });
 		g.globalAlpha = 1;
 		taken.push([x - s / 2, feet - tall, s, tall]);
 	}
@@ -383,4 +387,5 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number) {
 		g.restore();
 		drawToken(g, x, y, s * 0.92, { ...m.who, colour: hue }, m.who.st ? '\u263C' : m.name[0]?.toUpperCase() ?? '?', m.mate);
 	}
+	return walking;
 }

@@ -394,7 +394,8 @@ export const MP_VERSION = '0.10.35';
 export const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
 export const MODEL_URL = {
 	landmarker: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
-	blazeface: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite'
+	blazeface: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',
+	person: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite'
 };
 
 /** 'mesh' is the fallback where WebGL is off (not offered as a choice, so not in TRACKER_NAMES). */
@@ -596,6 +597,31 @@ export class LandmarkerTracker implements Tracker {
 	}
 	relearn() { this.centre.reset(); }
 	close() { this.fl.close(); }
+}
+
+/** Which of the picture is the person in it (Letters' outline): a 250 KB model on the runtime the faces already use. */
+export class PersonFinder {
+	private seg: any = null;
+	private at = 0;
+	async load(): Promise<void> {
+		const gl = webgl2();
+		if (!gl.offscreen && !gl.page) throw new Error('WebGL is off in this browser');
+		const { mod, fileset } = await visionRuntime(), model = await fetchModel(MODEL_URL.person);
+		this.seg = await mod.ImageSegmenter.createFromOptions(fileset, {
+			baseOptions: { modelAssetBuffer: model, delegate: 'CPU' }, runningMode: 'VIDEO', outputCategoryMask: false, outputConfidenceMasks: true,
+			...(gl.offscreen ? {} : { canvas: document.createElement('canvas') })
+		});
+	}
+	/** How surely each point is the person, 0..1, `w` x `h` of them; null when it cannot say. */
+	find(src: HTMLCanvasElement, t: number): { data: Float32Array; w: number; h: number } | null {
+		if (!this.seg) return null;
+		this.at = Math.max(this.at + 1, t);
+		const r = this.seg.segmentForVideo(src, this.at), m = r?.confidenceMasks?.at(-1);
+		const out = m ? { data: Float32Array.from(m.getAsFloat32Array() as Float32Array), w: m.width as number, h: m.height as number } : null;
+		r?.close?.();
+		return out;
+	}
+	close() { try { this.seg?.close?.(); } catch { /* gone */ } this.seg = null; }
 }
 
 /** BlazeFace: a box and six points from MediaPipe; eyes and mouth from the pixels. */

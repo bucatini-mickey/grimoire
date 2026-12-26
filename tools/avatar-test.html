@@ -1003,7 +1003,8 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
   var MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
   var MODEL_URL = {
     landmarker: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-    blazeface: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite"
+    blazeface: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+    person: "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite"
   };
   var TRACKER_NAMES = ["landmarker", "blazeface", "pixel"];
   var TRACKER_LABEL = { landmarker: "Face Landmarker", blazeface: "BlazeFace + pixels", pixel: "Pixels only", mesh: "Face mesh (no WebGL)" };

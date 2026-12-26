@@ -1242,6 +1242,7 @@ function hostLobbyPage(): Row[] {
 		endPanel(),
 		clocksEntry(),
 		soundEntry(),
+		lookEntry(),
 		buttonBlock([btn(ok ? 'Choose the characters - ' + n + ' players' : n < 5 ? 'Need ' + (5 - n) + ' more player' + (5 - n === 1 ? '' : 's') : 'Too many players (15 at most)', dealFromLobby, { style: 'primary', disabled: !ok, width: INNER })])
 	];
 }
@@ -1565,7 +1566,7 @@ function playersPage(): Row[] {
 	const n = names.length;
 	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); keep([...names, ...add]); }, 14, 'tap to type a name'));
 		rows.push(...namesAgain(names, (nm) => keep([...names, nm]), names.length > 1 ? [btn(ui.clearAsk ? 'Sure? Clear all' : 'Clear the table', () => { if (ui.clearAsk) keep([]); else { ui.clearAsk = true; render(); } }, { style: ui.clearAsk ? 'danger' : 'quiet' })] : []));
-	rows.push(...messageRows(), ...recordingNote(), endPanel(), clocksEntry(), soundEntry());
+	rows.push(...messageRows(), ...recordingNote(), endPanel(), clocksEntry(), soundEntry(), lookEntry());
 	rows.push(onward(n < 5 ? `Need ${5 - n} more` : n > 15 ? 'Too many (15 at most)' : 'Next: the characters', () => {
 		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; render(); }
 	}, n < 5 || n > 15, toScript));
@@ -2308,6 +2309,9 @@ function soundEntry(): Row {
 	const st = saved.settings;
 	return entryRow('\u266a', 'Sound and recording', `${st.buzz !== false ? 'Buzz' : 'No buzz'}${st.bell ? ', bell' : ''}; ${rec.on ? 'recording on' : 'recording off'}`, () => { ui.records = true; void refreshRecords(); render(); });
 }
+
+/** How the game's pages look, chosen before it begins as well as during. */
+const lookEntry = (): Row => entryRow('\u00a7', cleanLook() ? 'Look: clean buttons' : 'Look: the painted book', cleanLook() ? 'Once the game begins; tap for painted' : 'All through; tap for clean buttons', () => setLook(!cleanLook()));
 
 function clocksEntry(): Row {
 	const st = saved.settings;

@@ -28,12 +28,12 @@ import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
 import { hideHud, hudShown, paintFaces, paintFolk, showHud, table } from './hud.ts';
-import { MANNER, drawPerson } from './letterface.ts';
+import { drawFace, MANNER, drawPerson } from './letterface.ts';
 import { FORMS, FORM_NAME, saveForm } from './forms.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
 import { cleanLook as cleanControls, hidePage, paragraph, setCleanLook, showPage } from '../ui/page.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
-import { pageUp, setTownBig, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, footButtons, blank } from '../ui/ascii.ts';
+import { as, pageUp, setTownBig, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, footButtons, blank } from '../ui/ascii.ts';
 import type { Button, Row } from '../ui/ascii.ts';
 import type { CardVoice } from '../ui/cardvoice.ts';
 import type { Grid } from '../term/pterm.ts';
@@ -50,6 +50,8 @@ import type { Rgb } from './look.ts';
 import { audio, startVoice } from './voice.ts';
 import { startVideoLinks } from './videocalls.ts';
 import type { VideoLinks } from './videocalls.ts';
+import { SIL, boxIn, guessPerson, isFaceAt, packShape, shapeOf, soundMask, testShape, unpackShape, viewOf } from './silhouette.ts';
+import type { FaceAt } from './silhouette.ts';
 import { FACE_H, FACE_SAMPLES, FACE_W, FaceCam, cellOf, faceOver, hideFace, hideHead, overAt, resample, testFace, toFrame } from './faces.ts';
 
 /**
@@ -72,7 +74,7 @@ import type { Corner, PictureTile, Place, TileView } from './camwin.ts';
  */
 import { decodeRig, decodeStyle, DETAIL_SIZE, detailThatFits, drawRig, encodeRig, FAR_GLYPHS, idleRig, NEUTRAL, planRigs, setFarAscii, withVoice } from '../avatar/rig.ts';
 import type { AvatarPlaces, Detail, RigFrom, RigSent } from '../avatar/rig.ts';
-import { GAINS, makeTracker, NO_FLIPS, NO_NEUTRAL, Resync, RigSmoother, rigOf, TRACKER_LABEL, webgl2 } from '../avatar/trackers.ts';
+import { GAINS, makeTracker, NO_FLIPS, PersonFinder, NO_NEUTRAL, Resync, RigSmoother, rigOf, TRACKER_LABEL, webgl2 } from '../avatar/trackers.ts';
 import type { Neutral, Track, Tracker, TrackerName } from '../avatar/trackers.ts';
 /** The village's trackers: BlazeFace was tried and dropped (Lavender, 14 Nov: "terrible"). */
 const TRACKER_NAMES: TrackerName[] = ['landmarker', 'pixel'];
@@ -135,7 +137,7 @@ export interface Person {
 }
 
 /** A button a game puts in the village. */
-export interface Extra { label: string; act: () => void; primary?: boolean; }
+export interface Extra { label: string; act: () => void; primary?: boolean; /** Used so often that it stands on the bar itself. */ key?: boolean }
 
 /** A clock the village shows: time left of how long, whether it runs; the Storyteller may start or pause it. */
 export interface ClockSource {
@@ -155,6 +157,22 @@ export interface VoteDraw { nominee: number; at: number | null; raised: number[]
  */
 export type CamLook = 'avatar' | 'letters' | 'video';
 const CAM_LOOKS: CamLook[] = ['avatar', 'letters', 'video'];
+const CAM_NAME: Record<CamLook, string> = { avatar: 'Face', letters: 'Letters', video: 'Video' };
+/** A way of being seen, as a picture of itself with its name under it. */
+function drawLook(g: CanvasRenderingContext2D, l: CamLook, p: Person) {
+	const S = 216, who = whoOf(p), rig = { ...NEUTRAL, smile: 13 };
+	if (l === 'video') {
+		// (a plain likeness: a room with a light in it, and someone there)
+		g.fillStyle = '#6d7f86'; g.fillRect(0, 0, S, S);
+		g.fillStyle = '#e9d9a6'; g.fillRect(S * 0.08, S * 0.1, S * 0.26, S * 0.34);
+		g.fillStyle = '#3c4a63'; g.beginPath(); g.ellipse(S / 2, S * 1.02, S * 0.36, S * 0.34, 0, 0, 7); g.fill();
+		g.fillStyle = '#c99773'; g.fillRect(S * 0.43, S * 0.54, S * 0.14, S * 0.2); g.beginPath(); g.ellipse(S / 2, S * 0.42, S * 0.16, S * 0.21, 0, 0, 7); g.fill();
+		g.fillStyle = '#4a2f22'; g.beginPath(); g.ellipse(S / 2, S * 0.3, S * 0.175, S * 0.13, 0, Math.PI, 0); g.fill();
+		g.fillStyle = '#c8402c'; g.beginPath(); g.arc(S * 0.88, S * 0.12, S * 0.045, 0, 7); g.fill();
+	} else { const t = l === 'letters' ? testShape(3, 0) : null; drawFace(g, S, { who, rig, frame: t?.f, at: t?.at }); }
+	g.fillStyle = '#1b1512'; g.fillRect(0, S, S, 40);
+	g.fillStyle = '#fff7e5'; g.font = '700 28px "Grimoire Sans",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(CAM_NAME[l], S / 2, S + 17);
+}
 const isCamLook = (c: unknown): c is CamLook => CAM_LOOKS.includes(c as CamLook);
 
 /** Every seat in the game, for the circle (some may have no phone). */
@@ -179,7 +197,7 @@ type Down =
 	| { t: 'asked'; from: string }
 	| { t: 'notice'; text: string }
 	/** The faces this phone may see now (faces.ts): those in earshot, or everyone in the circle. */
-	| { t: 'faces'; faces: [string, string, [number, number] | null][] }
+	| { t: 'faces'; faces: [string, string, FaceAt | null][] }
 	/** Avatars this phone may draw (rig.ts): [who, nine hex digits, detail]; detail 0 drops them. */
 	| { t: 'rigs'; rigs: [string, string, Detail][] };
 type Up =
@@ -195,7 +213,7 @@ type Up =
 	/** How everyone is to see me (null: camera off). */
 	| { t: 'cam'; cam: CamLook | null }
 	/** My letters picture now (faces.ts), my face already blanked, and where my drawn face goes; null: none. */
-	| { t: 'face'; f: string | null; at?: [number, number] | null }
+	| { t: 'face'; f: string | null; at?: FaceAt | null }
 	/** My avatar's rig now (rig.ts); null when my camera goes off. */
 	| { t: 'rig'; r: string | null };
 
@@ -270,7 +288,7 @@ const S = {
 	/** Faces as cell frames, by person (the host: everyone's; a phone: the ones it may see). */
 	faces: new Map<string, string>(),
 	/** Where each letters picture's drawn face goes (its top left, in FACE_W x FACE_H cells). */
-	faceAt: new Map<string, [number, number] | null>(),
+	faceAt: new Map<string, FaceAt | null>(),
 	/** Faces drawn over the map (the menu's Faces page turns them off). */
 	showFaces: true,
 	/** Whose full name shows as a banner over their letter (hovered, or tapped), and until when. */
@@ -420,8 +438,7 @@ function onUp(from: string, msg: Up) {
 	}
 	else if (msg.t === 'face') {
 		const at = msg.at;
-		const okAt = at == null || (Array.isArray(at) && at.length === 2 && at.every((v) => Number.isInteger(v) && v >= -4 && v <= FACE_W));
-		if (p.cam === 'letters' && msg.f && msg.f.length === FACE_SAMPLES && /^[0-9a-f]+$/.test(msg.f) && okAt) { S.faces.set(from, msg.f); S.faceAt.set(from, at ?? null); }
+		if (p.cam === 'letters' && unpackShape(msg.f) && isFaceAt(at)) { S.faces.set(from, msg.f!); S.faceAt.set(from, at); }
 		else { S.faces.delete(from); S.faceAt.delete(from); }
 	}
 	else if (msg.t === 'rig') {
@@ -550,8 +567,9 @@ function startTicker() {
 		for (const id of S.bots.keys()) {
 			const q = S.people.get(id);
 			if (q?.cam !== 'letters') { k++; continue; }
-			S.faces.set(id, testFace(k++, performance.now(), talking(q) > 0.15));
-			S.faceAt.set(id, [3, 2]);
+			const shape = testShape(k++, performance.now());
+			S.faces.set(id, packShape(shape.f));
+			S.faceAt.set(id, shape.at);
 		}
 		for (const id of [...S.faces.keys()]) if (!S.people.has(id)) { S.faces.delete(id); S.faceAt.delete(id); }
 		for (const id of S.hostWire?.peers() ?? []) {
@@ -603,9 +621,9 @@ function together(t: Town, a: Person, b: Person): boolean {
 }
 
 /** The faces someone may see: their own, and those of whoever they can hear (everyone, in the circle). Not at night. */
-function facesFor(r: Person): [string, string, [number, number] | null][] {
-	const out: [string, string, [number, number] | null][] = [];
-	const one = (id: string): [string, string, [number, number] | null] => [id, S.faces.get(id)!, S.faceAt.get(id) ?? null];
+function facesFor(r: Person): [string, string, FaceAt | null][] {
+	const out: [string, string, FaceAt | null][] = [];
+	const one = (id: string): [string, string, FaceAt | null] => [id, S.faces.get(id)!, S.faceAt.get(id) ?? null];
 	if (S.phase === 'night' && !r.st) return S.faces.has(r.id) ? [one(r.id)] : [];
 	for (const id of S.faces.keys()) {
 		const q = S.people.get(id);
@@ -1010,6 +1028,8 @@ let litAt = 0, drawnAt = 0, litFor = '';
 const shownAt = new Map<string, { x: number; y: number }>();
 /** Something is still gliding: draw the next frame too. */
 let animating = false;
+/** Someone's feet are moving: draw again when they next would. */
+let striding = false;
 function glide(id: string, x: number, y: number, dt: number) {
 	let d = shownAt.get(id);
 	// Far (a teleport: home at night, to a seat, a visit): there at once.
@@ -1130,7 +1150,7 @@ function tickMap() {
 	// Live tiles in letters move about eight times a second (pictures repaint themselves, camwin.ts).
 	if (hudShown()) { if (now - facesAt >= 80) { facesAt = now; paintFaces(faceTiles(p)); } }
 	else if (camLetters && now - drawnAt >= 125) S.dirty = true;
-	if (!relight && !S.dirty && settled && !animating && S.phase !== 'circle' && now - drawnAt < (animated(weatherOf(t.name)) ? 100 : 250)) return;
+	if (!relight && !S.dirty && settled && !animating && !(striding && now - drawnAt >= 45) && S.phase !== 'circle' && now - drawnAt < (animated(weatherOf(t.name)) ? 100 : 250)) return;
 	const dt = Math.min(100, Math.max(1, now - drawnAt));
 	animating = false;
 	for (const q of S.people.values()) glide(q.id, q.x, q.y, dt);
@@ -1185,12 +1205,12 @@ function cardVoice(peer?: string): CardVoice | null {
  * What the village offers just now: the voice; the actions of the moment, which stand above the dock; and
  * everything else, nested under the menu.
  */
-function toolButtons(): { voice: Button; context: Button[]; menu: Button[] } {
+function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key: Button | null } {
 	const p = me();
 	const context: Button[] = [];
 	const menu: Button[] = [btn('People', () => act('people'))];
 	if (S.host) {
-		if (S.game) menu.push(btn('Grimoire', () => act('back-game')));
+		if (S.game && !cleanControls()) menu.push(btn('Grimoire', () => act('back-game')));
 		menu.push(btn('Storyteller tools', () => act('st-toggle')));
 	}
 	// The game's own menu (a player's circle, notes and characters).
@@ -1206,16 +1226,20 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[] } {
 		const mate = p?.with ? S.people.get(p.with) : null;
 		if (mate && !mate.st && !p?.st) context.push(btn('Find ' + mate.name.slice(0, 8), () => act('find'), { style: 'primary' }));
 	}
+	const often = cleanControls() ? S.extra().find((e) => e.key) : null;
+	const key = S.host && S.game ? btn('Grimoire', () => act('back-game')) : often ? btn(often.label, often.act) : null;
 	for (const e of S.extra()) {
-		if (e.label === 'Menu') continue;
+		if (e.label === 'Menu' || e.label === often?.label) continue;
 		if (e.primary) context.push(btn(e.label, e.act, { style: 'primary' })); else menu.push(btn(e.label, e.act));
 	}
 	if (S.phase === 'dusk' && (!S.game || S.town?.council) && p && !p.st && S.town && gathering(S.town)) context.push(btn('My seat', () => act('seat'), { style: 'primary' }));
 	if (S.voice?.mode === 'listen') menu.push(btn('Stop listening', () => act('voice-stop')));
 	else if (!S.voice && !S.voiceBusy) menu.push(btn('Listen only', () => act('voice-listen')));
-	if (p && !p.st) menu.push(btn('My face', () => act('figure')));
+	if (p) menu.push(btn('My face', () => act('figure')));
 	if (FACES) menu.push(btn('Faces', () => act('faces')));
-	return { voice: voiceButton(), context, menu };
+	const order = ['Storyteller tools', 'The characters', 'My character', 'My game', 'People', 'My face'], place = (b: Button) => { const i = order.indexOf(b.label); return i < 0 ? order.length : i; };
+	menu.sort((x, y) => place(x) - place(y));
+	return { voice: voiceButton(), context, menu, key };
 }
 
 // ---- the dock -------------------------------------------------------------------------------------
@@ -1325,13 +1349,14 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	const tileSz = camTile();
 	// A strip of its own only when there are faces enough to fill most of it: with just yours (or a few) the
 	// window is a small one in the corner over the map, not a long empty band (Lavender, 16 Nov).
-	const nCams = CAMS && S.cams.open ? camTileCount(p) : 0;
+	const camsShown = CAMS && S.cams.open && !facesIdle(p);
+	const nCams = camsShown ? camTileCount(p) : 0;
 	camOnOverlay = !!ui;
 	const strip = stripFor(place, nCams, tileSz, u.cols, fullH);
 	const fullSide = strip.side, fullBar = strip.bar;
 	camPlace = strip.corner;
-	camSide = CAMS && S.cams.open && fullSide && !S.cams.folded ? sideWidth(tileSz) : 0;
-	const barH = CAMS && S.cams.open && fullBar ? barHeight(u.cols, S.cams.folded, tileSz) : 0;
+	camSide = camsShown && fullSide && !S.cams.folded ? sideWidth(tileSz) : 0;
+	const barH = camsShown && fullBar ? barHeight(u.cols, S.cams.folded, tileSz) : 0;
 	const bar = barH && fullH - barH >= 6 ? barH : 0;
 	const mapY = fullY + (place === 'top' ? bar : 0), mapH = fullH - bar;
 	// Split: the bars are solid, so a tap on them (not on a button) does not fall through and walk you there.
@@ -1392,16 +1417,15 @@ function faceTiles(p: Person): Tile[] {
 			if (S.cams.look === 'video') return myCam.picture ? { ...base, kind: 'video', video: myCam.picture, mirror: true } : { ...base, kind: 'blank', note: 'starting' };
 			const rig = decodeRig(avatar.rig);
 			if (S.cams.look === 'letters') {
-				const still = avatar.tracker ? myCam.lastSnap : null, lum = myCam.lum(FACE_W, FACE_H * 2, still);
-				if (!lum) return { ...base, kind: 'blank', note: 'starting' };
-				const o = rig && still && avatar.box ? faceOver(avatar.box, still.width, still.height, FACE_W, FACE_H, drawRig(rig, 5, 2)) : null;
-				return { ...base, kind: 'letters', frame: toFrame(lum, FACE_W, FACE_H * 2), at: o?.cx, rig: voiced(rig) };
+				// (just what the others are sent: you see yourself as they do)
+				const at = avatar.shape;
+				return at ? { ...base, kind: 'letters', frame: at.f, at: at.at, rig: voiced(rig) } : { ...base, kind: 'blank', note: avatar.note.startsWith('loading') ? 'loading' : avatar.note === 'error' ? 'error' : 'no face' };
 			}
 			return rig ? { ...base, kind: 'face', rig: voiced(rig) } : { ...base, kind: 'blank', note: avatar.note.startsWith('loading') ? 'loading' : avatar.note === 'error' ? 'error' : 'no face' };
 		}
 		if (q.cam === 'video') { const v = videoLinks?.picture(q.id); return v ? { ...base, kind: 'video', video: v } : S.rigs.has(q.id) || q.id === asker ? { ...base, kind: 'blank', note: 'connecting' } : null; }
 		const got = S.rigs.get(q.id), rig = voiced(got ? decodeRig(got.rig) : null), lf = q.cam === 'letters' ? lettered.get(q.id) : undefined;
-		if (lf) return { ...base, kind: 'letters', frame: lf.f, at: lf.at ? lf.at[0] + 2.5 : undefined, rig };
+		if (lf) return { ...base, kind: 'letters', frame: unpackShape(lf.f) ?? undefined, at: lf.at ?? undefined, rig };
 		if (rig && got!.detail) return { ...base, kind: 'face', rig };
 		return q.id === asker ? { ...base, near: 1, kind: 'face', rig: NEUTRAL } : null;
 	};
@@ -1432,12 +1456,14 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	// You first, then the one who asks, then the nearest: at the council only those with no seat at the table.
 	const rank = (x: Tile) => (x.id === S.me ? 9 : x.asking ? 8 : Math.round(x.near * 4));
 	const tiles = all.filter((x) => !seats.some((s) => s.id === x.id)).filter((x) => x.id === S.me || x.near > 0).sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name)).slice(0, 24);
+	if (myCam.on || tiles.some((x) => x.id !== S.me)) facesAtLast = now;
+	if (now - facesAtLast > 1500 || (!myCam.on && circle)) { for (let i = tiles.length; i--;) if (tiles[i].id === S.me && !myCam.on) tiles.splice(i, 1); }
 	const place = S.cams.place === 'top' || S.cams.place === 'bottom' ? S.cams.place : innerWidth >= 700 && innerWidth > innerHeight ? 'side' : 'top';
 	camSide = 0;
 	camOverlay.show([]);
 	const stbar = S.host ? S.stActions : null, named = v ? ring.find((r) => r.seat === v.nominee) : null;
 	const off = showHud({
-		menuOn: S.sheet === 'menu' || S.stOpen || S.nested, camOn: S.sheet === 'cams', cameras: CAMS, menu: () => act('menu'), camera: () => act('cams'),
+		menuOn: S.sheet === 'menu' || S.stOpen || S.nested, camOn: S.sheet === 'cams', cameras: CAMS, key: tools.key, menu: () => act('menu'), camera: () => act('cams'),
 		voice: tools.voice, actions: tools.context, notice,
 		when: PHASE_NAME[S.phase] + (time && !circle ? ' ' + time : ''),
 		words: [hearing(t, p), near ? 'near: ' + near : S.voice ? '' : 'voice off'].filter(Boolean),
@@ -1467,11 +1493,11 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		const named = S.named?.id === q.id;
 		return {
 			id: q.id, name: q.st ? 'Storyteller' : q.name, x: X(d.x), y: Y(d.y), who: whoOf(q), me: q.id === S.me, talking: talking(q) > 0.15, mate: p.with === q.id && !q.st, named,
-			near: q.id === S.me ? 0 : bannerStrength(Math.hypot(d.x - p.x, d.y - p.y)), glyph: tokenOf(q), step: d.x + d.y, east: d.x
+			near: q.id === S.me ? 0 : bannerStrength(Math.hypot(d.x - p.x, d.y - p.y)), glyph: tokenOf(q), cx: q.x, cy: q.y
 		};
 	});
 	const edge: Marker[] = marks.map((m) => ({ x: Math.min(innerWidth - off.right - 26, Math.max(26, X(m.x + x0))), y: Math.max(off.top + 26, Math.min(innerHeight - off.bottom - 26, b.top + (m.y + mapY + 0.5) * lh)), angle: m.angle, level: m.level, who: whoOf(m.q), name: m.q.name, mate: m.mate }));
-	paintFolk(folks, edge, lh);
+	striding = paintFolk(folks, edge, lh);
 	return true;
 }
 
@@ -1629,8 +1655,12 @@ function camTileCount(p: Person): number {
 	if (S.asks.some((id) => S.people.has(id) && id !== S.me && !S.rigs.has(id) && !faces.has(id))) n++;
 	return n;
 }
+/** Nothing to show in the camera's place: your own is off and nobody else's is near. It is put away until there is. */
+const facesIdle = (p: Person) => !myCam.on && camTileCount(p) <= 1;
+/** When someone else last had a face to show: the row of faces waits a moment before it goes, so it does not blink as you pass people. */
+let facesAtLast = -1e9;
 /** The letters pictures this phone may show, and where each one's drawn face goes (the host works its own out). */
-function facesSeen(p: Person): Map<string, { f: string; at: [number, number] | null }> {
+function facesSeen(p: Person): Map<string, { f: string; at: FaceAt | null }> {
 	if (S.host) return new Map(facesFor(p).map(([id, fr, at]) => [id, { f: fr, at }]));
 	return new Map([...S.faces].map(([id, fr]) => [id, { f: fr, at: S.faceAt.get(id) ?? null }]));
 }
@@ -2037,6 +2067,9 @@ const avatar = {
 	box: null as { x: number; y: number; w: number; h: number } | null,
 	/** When my letters picture was last sent, and whether one has been (so its end is said). */
 	faceSentAt: 0,
+	/** My outline as last drawn (Letters), and when. */
+	shape: null as { f: string; at: FaceAt } | null,
+	shapeAt: 0,
 	faceSent: false,
 	/** When a face was last found, and whether "no face found" has been said since the camera came on. */
 	seenAt: 0,
@@ -2072,6 +2105,7 @@ function resyncFace() {
 /** Whether the look in use needs my face tracked: Faces, and Letters (my face goes over the picture). */
 const tracked = () => S.cams.look === 'avatar' || S.cams.look === 'letters';
 async function avatarOn() {
+	if (S.cams.look === 'letters') findPeople();
 	if (avatar.timer) return;
 	avatar.onAt = performance.now();
 	avatar.timer = setInterval(avatarTick, 66);
@@ -2111,6 +2145,7 @@ function trackerFailed(t: Tracker, why: string) {
 }
 /** My letters picture is no longer shown: say so, so no phone keeps the last one. */
 function stopLetters() {
+	avatar.shape = null;
 	if (avatar.faceSent) up({ t: 'face', f: null });
 	avatar.faceSent = false;
 }
@@ -2126,15 +2161,39 @@ function tellCam() {
 	camTold = { cam: want, at: now };
 	up({ t: 'cam', cam: want });
 }
-/**
- * My letters picture to send (FACE_W x FACE_H): from the frame the face was found in, with the face
- * blanked here, before it goes anywhere; and where the drawn face goes.
- */
-function lettersOut(src: HTMLCanvasElement, box: { x: number; y: number; w: number; h: number }): { f: string; at: [number, number] } | null {
-	const lum = myCam.lum(FACE_W, FACE_H * 2, src);
-	if (!lum) return null;
-	const o = faceOver(box, src.width, src.height, FACE_W, FACE_H, [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]);
-	return { f: hideHead(hideFace(toFrame(lum, FACE_W, FACE_H * 2), FACE_W, FACE_H, o), FACE_W, FACE_H, o.cx), at: [o.x, o.y] };
+/** Who in the picture is me: loaded with Letters, and done without where it cannot be. */
+let person: PersonFinder | null = null, personAt: Promise<void> | null = null;
+function findPeople() {
+	personAt ??= (async () => {
+		const f = new PersonFinder();
+		try { await f.load(); person = f; } catch (e) { personAt = null; console.warn('Letters: the outline is guessed (' + String((e as Error)?.message ?? e).slice(0, 80) + ')'); }
+	})();
+}
+/** My outline to show and send, from the frame the face was found in: the room and my face are left out here, before it goes anywhere. */
+function myShape(src: HTMLCanvasElement, box: { x: number; y: number; w: number; h: number }, t: number): { f: string; at: FaceAt } {
+	const view = viewOf(src.width, src.height, box), rgb = myCam.square(src, view, SIL), face = boxIn(view, src.width, src.height, box);
+	let mask: Float32Array | null = null;
+	if (person) try {
+		const m = person.find(src, t);
+		if (m) {
+			mask = new Float32Array(SIL * SIL);
+			for (let i = 0; i < mask.length; i++) {
+				// (the mean of what each sample covers, mirrored as the picture is)
+				let sum = 0;
+				for (let j = 0; j < 9; j++) {
+					const x = src.width - 1 - (view.sx + ((i % SIL) + (j % 3) / 3 + 1 / 6) * (view.side / SIL)) , y = view.sy + (Math.floor(i / SIL) + Math.floor(j / 3) / 3 + 1 / 6) * (view.side / SIL);
+					sum += m.data[Math.min(m.h - 1, Math.floor((y / src.height) * m.h)) * m.w + Math.max(0, Math.min(m.w - 1, Math.floor((x / src.width) * m.w)))];
+				}
+				mask[i] = sum / 9;
+			}
+			if (!soundMask(mask, face)) mask = null;
+		}
+	} catch (e) { console.warn('Letters: the outline is guessed (' + String((e as Error)?.message ?? e).slice(0, 80) + ')'); person.close(); person = null; }
+	const lum = Array.from({ length: SIL * SIL }, (_, i) => 0.3 * rgb[i * 3] + 0.59 * rgb[i * 3 + 1] + 0.11 * rgb[i * 3 + 2]);
+	if (mask) return shapeOf(lum, mask, face);
+	// Guessed: where it is not sure of you the shape is plain, so nothing of the room shows through its edges.
+	const guess = guessPerson(rgb, face);
+	return shapeOf(lum.map((v, i) => (guess[i] < 0.95 ? 0 : v)), guess, face);
 }
 function avatarOff() {
 	if (avatar.timer) clearInterval(avatar.timer);
@@ -2195,10 +2254,11 @@ function tracked1(t: Tracker, v: HTMLVideoElement | HTMLCanvasElement, tr: Track
 	const box = { ...tr.box };
 	avatar.box = box;
 	avatar.seenAt = t0;
-	// Letters: my picture a few times a second, only ever with a face found (so it is always blanked).
-	if (S.cams.look === 'letters' && v instanceof HTMLCanvasElement && t0 - avatar.faceSentAt >= 300) {
-		const out = lettersOut(v, box);
-		if (out) { avatar.faceSentAt = t0; avatar.faceSent = true; up({ t: 'face', f: out.f, at: out.at }); }
+	// Letters: my outline about eight times a second here and three to the others, only ever with a face found (so it is always left out).
+	if (S.cams.look === 'letters' && v instanceof HTMLCanvasElement && t0 - avatar.shapeAt >= 120) {
+		avatar.shapeAt = t0;
+		avatar.shape = myShape(v, box, t0);
+		if (t0 - avatar.faceSentAt >= 300) { avatar.faceSentAt = t0; avatar.faceSent = true; up({ t: 'face', f: packShape(avatar.shape.f), at: avatar.shape.at }); }
 	}
 	const rest = avatar.resync?.push(raw, t0);
 	if (rest) {
@@ -2224,7 +2284,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && myC
 function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }, p: Person, now: number) {
 	camLetters = false;
 	camOverlay.show([]);
-	if (!S.cams.open) return;
+	if (!S.cams.open || facesIdle(p)) return;
 	// Only those whose numbers or picture the host passed on (it applies the distance, place and night rules).
 	const faces = facesSeen(p);
 	const video = videoLinks;
@@ -2296,8 +2356,8 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 		if (lf) {
 			// Their letters picture (their face already blanked on their phone), their drawn face over it.
 			const theirs = got ? decodeRig(got.rig) : null;
-			const over = lf.at ? { ...overAt(lf.at, FACE_W, FACE_H, tw, th, small(theirs)), yaw: theirs?.yaw, pitch: theirs?.pitch, hair: q.look?.hair, shirt: q.look?.shirt } : undefined;
-			return { ...base, kind: 'letters' as const, frame: resample(lf.f, FACE_W, FACE_H, tw, th), over };
+			const over = lf.at ? { ...overAt([Math.round((lf.at[0] / SIL) * FACE_W - 2.5), Math.round((lf.at[1] / SIL) * FACE_H - 1)], FACE_W, FACE_H, tw, th, small(theirs)), yaw: theirs?.yaw, pitch: theirs?.pitch, hair: q.look?.hair, shirt: q.look?.shirt } : undefined;
+			return { ...base, kind: 'letters' as const, frame: resample(unpackShape(lf.f) ?? '0'.repeat(SIL * SIL), SIL, SIL / 2, tw, th), over };
 		}
 		// Someone asking from out of sight: their face at rest, so the mark shows.
 		const rig = got ? decodeRig(got.rig) : id === asker ? NEUTRAL : null;
@@ -2470,7 +2530,9 @@ const MENU_ABOUT: Record<string, [string, string]> = {
 	People: ['\u263a', 'Who is near; ask for a word'],
 	Grimoire: ['\u00a7', 'Back to the book'],
 	'Storyteller tools': ['\u2660', 'The hour, your hearing, the town'],
-	'My game': ['\u2663', 'Your character, notes, what you were told'],
+	'My game': ['\u2663', 'What you were told, the circle, the bell'],
+	Notes: ['\u263a', 'What you think of everyone'],
+	'The characters': ['\u2663', 'What each one on this script does'],
 	'My character': ['\u2666', 'Look at who you are'],
 	'My face': ['\u263b', 'How you look in the village'],
 	'Listen only': ['\u266b', 'Hear others without your microphone'],
@@ -2509,7 +2571,7 @@ function sheetRows(): Row[] {
 			const [glyph, about] = MENU_ABOUT[b.label] ?? ['\u2666', ''];
 			return entryRow(glyph, b.label, about, () => { S.sheet = null; S.nested = true; b.act(); drawChrome(); });
 		});
-		if (!S.host) entries.push(entryRow('\u00a7', cleanControls() ? 'Look: clean buttons' : 'Look: painted', cleanControls() ? 'Tap for the painted book' : 'Tap for clean buttons', () => act('look')));
+		if (!(S.host && S.game)) entries.push(entryRow('\u00a7', cleanControls() ? 'Look: clean buttons' : 'Look: painted', cleanControls() ? 'Tap for the painted book' : 'Tap for clean buttons', () => act('look')));
 		if (cleanControls()) entries.push(entryRow('\u263A', 'Figures: ' + FORM_NAME[MANNER.form], 'How everyone is drawn on this phone; tap for the next', () => act('figures')));
 		const out = toGrimoire
 			? entryRow('\u00a7', 'Back to the grimoire', 'The village stays open for the players', () => act('back-game'), 'primary')
@@ -2523,24 +2585,27 @@ function sheetRows(): Row[] {
 		return framed('sheet-close', rows);
 	}
 	if (S.sheet === 'cams') {
-		// Short and grouped: your camera, then the window. Only numbers about your face are ever sent.
+		// Your camera, how it shows you (each way a picture of itself, a tap away), then where the faces go.
 		const b = (label: string, a: string, on = false) => btn(label, () => act(a), { style: on ? 'on' : undefined });
-		const avatarMode = S.cams.look === 'avatar';
-		const said = avatarMode ? 'Everyone near sees your drawn face; only numbers about your face are sent.'
-			: S.cams.look === 'video' ? 'Everyone near sees your camera as it is, live: your real picture is sent, directly, to those who can hear you and no one else.'
-			: 'Everyone near sees you in letters, your face hidden behind a drawn one (hidden here, before anything is sent).';
-		const rows: Row[] = [rubric('My camera'), ...prose(said + (avatar.note ? ' (' + avatar.note + ')' : ''), 'dim')];
+		const look = S.cams.look, said = { avatar: 'A drawn face fills your square and moves with yours. Only numbers about your face are sent.',
+			letters: 'Your own outline in letters, wearing a drawn face. Your real face is never sent, and your room is cut away.',
+			video: 'Your camera as it is: your real picture goes straight to those who can hear you, and no one else.' }[look];
+		const rows: Row[] = [rubric('My camera')];
+		rows.push(buttonBlock([btn(myCam.on ? 'Turn the camera off' : 'Turn the camera on', () => act('cams-cam'), { style: myCam.on ? 'on' : 'primary', width: INNER })]));
+		if (p) rows.push(...prose('How others see you:'), as({ k: 'pictures', items: CAM_LOOKS.map((l) => ({ w: 216, h: 246, scale: 0.42, label: CAM_NAME[l], on: l === look, act: () => act('cams-as', l), draw: (g: CanvasRenderingContext2D) => drawLook(g, l, p) })) },
+			buttonBlock(CAM_LOOKS.map((l) => btn(CAM_NAME[l], () => act('cams-as', l), { style: l === look ? 'on' : undefined })))));
+		rows.push(...prose(said + (avatar.note ? ' (' + avatar.note + ')' : ''), 'dim'));
 		rows.push(buttonBlock([
-			b(myCam.on ? 'Camera: on' : 'Camera: off', 'cams-cam', myCam.on),
-			b(avatarMode ? 'Seen as: face' : S.cams.look === 'video' ? 'Seen as: video' : 'Seen as: letters', 'cams-look', avatarMode),
-			...(myCam.on && S.cams.look !== 'video' ? [b('Resync', 'cams-resync')] : []),
+			...(look !== 'video' ? [btn('Change my face', () => { S.sheet = 'figure'; S.nested = false; drawChrome(); })] : []),
+			...(myCam.on && look !== 'video' ? [b('Reset to my resting face', 'cams-resync')] : [])
 		]));
-		rows.push(endPanel(), rubric('Window'));
+		rows.push(endPanel(), rubric('Everyone\u2019s faces'));
+		if (cleanControls()) rows.push(...prose('They put themselves away when your camera is off and nobody near has one.', 'dim'));
+		const open = S.cams.open && !(cleanControls() && S.cams.folded);
 		rows.push(buttonBlock([
-			b(S.cams.open ? 'Shown' : 'Hidden', 'cams-open', S.cams.open),
-			...(cleanControls() && S.cams.open ? [b(S.cams.folded ? 'Folded' : 'Fold away', 'cams-fold', S.cams.folded)] : []),
-			b('Place: ' + PLACE_SHORT[S.cams.place], 'cams-corner'),
-			...(S.host ? [b(S.cams.places === 'talk' ? 'Show: talking' : 'Show: earshot', 'cams-places', S.cams.places === 'talk')] : [])
+			b(open ? 'Shown' : 'Hidden', cleanControls() ? 'cams-show' : 'cams-open', open),
+			...(open ? [b('Place: ' + PLACE_SHORT[S.cams.place], 'cams-corner')] : []),
+			...(S.host ? [b(S.cams.places === 'talk' ? 'Seen: indoors only' : 'Seen: when heard', 'cams-places')] : [])
 		]));
 		return framed('sheet-close', rows);
 	}
@@ -2568,7 +2633,7 @@ function sheetRows(): Row[] {
 		const rows: Row[] = [rubric('Storyteller')];
 		if (!S.game) rows.push(buttonBlock([ph('day', 'Day'), ph('dusk', 'Dusk'), ph('circle', 'The circle'), ph('night', 'Night')]));
 		const ears = !!me()?.ears;
-		rows.push(entryRow('\u266b', 'All ears: ' + (ears ? 'on' : 'off'), 'Hear everyone, wherever they are', () => act('ears'), ears ? 'on' : undefined));
+		if (me()?.st) rows.push(entryRow('\u266b', 'All ears: ' + (ears ? 'on' : 'off'), 'Hear everyone, wherever they are', () => act('ears'), ears ? 'on' : undefined));
 		rows.push(entryRow('\u263a', 'Add a test villager', 'A stand-in who walks the town', () => act('bot')));
 		if (S.game) rows.push(entryRow('\u00a7', 'Open the grimoire', 'The village stays open for the players', () => act('back-game'), 'primary'));
 		else rows.push(...prose('Players open ' + location.origin + location.pathname + '#village=' + S.room, 'dim'));
@@ -2764,11 +2829,13 @@ function act(a: string, id = '') {
 			if (!S.cams.open) myCamOff();
 			store.set('grimoire.cams', S.cams.open ? 'on' : 'off');
 			S.dirty = true; drawChrome(); break;
+		case 'cams-show': { const open = S.cams.open && !S.cams.folded; S.cams.open = true; S.cams.folded = open; store.set('grimoire.cams', 'on'); S.dirty = true; drawChrome(); break; }
 		case 'cams-fold': S.cams.folded = !S.cams.folded; drawChrome(); break;
 		case 'cams-cam': void myCamToggle(); break;
 		case 'cams-resync': resyncFace(); S.sheet = null; drawChrome(); break;
-		case 'cams-look':
-			S.cams.look = CAM_LOOKS[(CAM_LOOKS.indexOf(S.cams.look) + 1) % CAM_LOOKS.length];
+		case 'cams-as':
+			if (!CAM_LOOKS.includes(id as CamLook)) break;
+			S.cams.look = id as CamLook;
 			store.set('grimoire.camsLook', S.cams.look);
 			// (video needs no face read, and sends no numbers nor letters)
 			if (S.cams.look === 'video') avatarOff();
