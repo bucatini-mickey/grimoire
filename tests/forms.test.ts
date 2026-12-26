@@ -62,9 +62,9 @@ test('one who is sent far off is there at once, and does not run there', () => {
 	assert.ok(s.every((q) => q.x === 30 && q.y === 4 && q.stride === 0));
 });
 
-test('a short way is strolled and a long one hurried', () => {
-	assert.equal(paceFor(1), paceFor(5));
-	assert.ok(paceFor(5) >= 170 && paceFor(12) < paceFor(5) && paceFor(40) < paceFor(12) && paceFor(400) >= 90);
+test('a short way is walked briskly, not strolled, and a long one hurried', () => {
+	assert.equal(paceFor(1), paceFor(4));
+	assert.ok(paceFor(4) >= 150 && paceFor(4) <= 180 && paceFor(12) < paceFor(4) && paceFor(40) < paceFor(12) && paceFor(400) >= 90);
 });
 
 test('every hat has a name and is kept and sent; a made-up one is none', () => {

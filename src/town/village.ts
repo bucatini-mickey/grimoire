@@ -933,7 +933,7 @@ let steppedAt = 0, pace = WALK;
 let due = WALK;
 /** The way the key held down goes, and how long a square takes by the keys. */
 let held: { key: string; dx: number; dy: number } | null = null;
-const KEYED = 175;
+const KEYED = WALK;
 /** Your next step is due at the end of the last, however late this was looked at: the walk is even. */
 const inTime = () => { const now = performance.now(); steppedAt = now - steppedAt < due + 40 ? steppedAt + due : now; };
 function step(dx: number, dy: number) {
