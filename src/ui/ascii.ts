@@ -11,6 +11,7 @@
  */
 
 import { wireKeys } from './keys.ts';
+import { wireTaps } from './onetap.ts';
 import { CLOCK_INKS, CLOCK_SIDE, clockPixels } from './clock.ts';
 import { GROUNDS, glowTone } from './backdrop.ts';
 import type { Ground } from './backdrop.ts';
@@ -2833,6 +2834,7 @@ function ensureTerm(): Term {
 	(globalThis as { __term?: Term }).__term = term;
 	letter(term);
 	wireKeys();
+	wireTaps();
 	return term;
 }
 

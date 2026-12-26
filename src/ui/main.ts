@@ -31,6 +31,7 @@ import type { Tab as TabSpec } from './ascii.ts';
 import { COLS, INNER, Canvas, letteredRow, shade, titleRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, rule, segWidth, setDynamic, setExtra, setPalette, txt, wrap } from './ascii.ts';
 import { as } from './ascii.ts';
 import type { Button, CircleSeat, Row, Seg, Tone } from './ascii.ts';
+import { onLift, pageTurned } from './onetap.ts';
 import { cleanLook, hidePage, paragraph, setCleanLook, showPage, tickPage } from './page.ts';
 import * as T from './timer.ts';
 import * as V from '../net/views.ts';
@@ -958,7 +959,7 @@ function hostNew() {
 function homeScreen(): Row[] {
 	const busy = saved.events.length > 0 || (saved.net?.lobby?.length ?? 0) > 0;
 	// Shut: the cover alone. Open: the first page, the illuminated G at its head.
-	if (!ui.coverOpen) return [coverRow(() => { ui.coverOpen = true; ui.leaf = 'front'; render(); })];
+	if (!ui.coverOpen) return [coverRow(() => onLift(openCover))];
 	const toLeaf = (l: typeof ui.leaf) => () => { ui.leaf = l; ui.confirm = ''; render(); };
 	if (cleanLook() && (ui.leaf === 'front' || ui.leaf === 'contents')) return frontPage(busy, toLeaf);
 	// The book's head (the illuminated G and its words); on the open book it has the left leaf to itself.
@@ -4903,6 +4904,15 @@ window.addEventListener('hashchange', () => reload());
 // (a page brought back as it was left, by the browser's back button, is not still loading)
 window.addEventListener('pageshow', (e) => { if (e.persisted) loaded(); });
 // A phone lets a page make a sound only once it has been touched: wake the sound on each tap, for the bell later.
+/** From the shut cover to the first page. */
+function openCover() {
+	if (ui.page !== 'home' || ui.coverOpen) return;
+	ui.coverOpen = true; ui.leaf = 'front';
+	pageTurned();
+	render();
+}
+// The cover opens to a key as well as a tap.
+window.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !document.querySelector('dialog[open]') && ui.page === 'home' && !ui.coverOpen) { e.preventDefault(); openCover(); } });
 for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if (saved.settings.bell) try { audio(); } catch { /* no sound here */ } }, true);
 // The loading clock comes off once the first page is drawn: this frame is asked for after the page's own.
 requestAnimationFrame(() => loaded());

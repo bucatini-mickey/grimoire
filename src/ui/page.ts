@@ -7,6 +7,7 @@
  * It lies over the painted page, which goes on being drawn beneath it.
  */
 import { deskbound, showKeys } from './keys.ts';
+import { pageTurned } from './onetap.ts';
 import { as, beasts, isButton, portraitOf } from './ascii.ts';
 import type { Button, CircleSeat, Plain, Row, Text, Tone } from './ascii.ts';
 import { groundOf } from './backdrop.ts';
@@ -566,6 +567,7 @@ function sheet(h: HTMLElement, rows: Row[], title: string, at: number, sign: str
 	if (on) panel.append(make(on));
 	h.append(scrim, panel);
 	panel.scrollTop = sign === shown ? at : 0;
+	if (shown !== sign) pageTurned();
 	shown = sign;
 }
 
@@ -648,6 +650,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	}
 	// (the same page drawn again stays where it was read to)
 	body.scrollTop = sign === shown ? at : 0;
+	if (shown !== sign) pageTurned();
 	shown = sign;
 	const next = entered && [...h.querySelectorAll<HTMLInputElement>('input')].find((x) => x.dataset.field === entered && !x.value);
 	entered = '';

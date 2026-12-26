@@ -1,5 +1,5 @@
 // How the app feels, measured, with limits: the rules are tested in tests/, this looks after the hands and eyes.
-//   node build.mjs && node tools/feel.mjs [taps] [council] [door] [walk] [still]     (all of them, with none named)
+//   node build.mjs && node tools/feel.mjs [taps] [council] [door] [walk] [still] [once]     (all of them, with none named)
 // Needs Playwright (NODE_PATH=$(npm root -g) where it is installed for everyone). Ends 1 if a limit is passed.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +69,21 @@ async function taps(w, h, path) {
 	say(!at.length, `taps ${w}x${h} ${path.join(' > ') || 'front'}`, at.slice(0, 8).join('; '));
 	await p.context().close();
 }
+
+/** One tap on the shut cover, anywhere, opens the first page and presses nothing on it. */
+async function once(fy) {
+	const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), p = await c.newPage(), s = await c.newCDPSession(p);
+	await p.goto(FILE); await p.waitForTimeout(700);
+	const front = () => p.evaluate(() => !document.querySelector('#clean')?.hidden && /Join a game[^]*Run a game/.test(document.querySelector('#clean')?.innerText ?? ''));
+	await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: 844 * fy }] });
+	await p.waitForTimeout(80);
+	await s.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await p.waitForTimeout(500);
+	const ok = await front().catch(() => false);
+	await c.close();
+	return ok ? null : fy;
+}
+if (on('once')) { const lost = (await Promise.all([0.25, 0.45, 0.55, 0.68, 0.8, 0.92].map(once))).filter((x) => x !== null); say(!lost.length, 'once: a tap on the cover presses nothing beneath it', lost.join(' ')); }
 
 const NAMES = '=Maud,Tobin,Isolde,Wat,Perrin,Agnes,Hob';
 if (on('taps')) for (const [w, h] of [[390, 844], [1440, 900]]) await Promise.all([
