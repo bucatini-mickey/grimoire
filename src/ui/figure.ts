@@ -20,7 +20,7 @@ import { HAIR, SHIRTS } from '../town/wear.ts';
 import { drawFace, drawPerson, drawWalker } from '../town/letterface.ts';
 import { figureOf } from '../town/faceicon.ts';
 import { as, theTerm, blank, blockRow, btn, buttonBlock, endPanel, personInk, rubric, shade, wrap } from './ascii.ts';
-import type { Row } from './ascii.ts';
+import type { Plain, Row } from './ascii.ts';
 
 /** A tile and the gap after it, across and down. */
 const TILE_W = 6, TILE_H = 3, WIDTH = 48;
@@ -80,6 +80,16 @@ const stroll = (who: Parameters<typeof drawPerson>[2], glyph: string) => (g: Can
 	const next = () => { if (!cv.isConnected || strolls.get(cv) !== me) return; draw(); requestAnimationFrame(next); };
 	requestAnimationFrame(next);
 };
+
+/** You as the others will see you: your face, and your figure taking a walk. For a page of real controls. */
+export function youPictures(name: string, k: number | null): Plain {
+	const n = k ?? 0, look = loadLook() ?? defaultLook(n), [fg, bg] = personInk(n);
+	const who = { look, colour: theTerm()?.palette[bg || fg] ?? '#c8a040', plated: bg > 0, letter: (name || 'You')[0].toUpperCase() };
+	return { k: 'pictures', items: [
+		{ w: 320, h: 320, scale: 0.35, label: 'Your face', draw: (g) => drawFace(g, 320, { who, rig: { ...NEUTRAL, smile: 12 } }) },
+		{ w: 96, h: 96, scale: 1, label: 'You, walking', draw: stroll(who, figureOf({ look }, n)) }
+	] };
+}
 
 /** `k`: their colour's number (a seat), or null if they have no seat yet. `changed` hears each new look. */
 export function figureRows(name: string, k: number | null, changed: (l: Look) => void): Row[] {

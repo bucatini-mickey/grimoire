@@ -205,7 +205,7 @@ const STYLES = `
 /* the first opening: its name on the left, the ways in on the right */
 #clean .in.pages.first{display:grid;grid-template-columns:1fr 1fr;column-gap:104px;align-content:start;columns:auto;min-height:100%!important}
 #clean .in.pages.first>*{grid-column:2;margin:0 0 14px}
-#clean .in.pages.first>.bookhead{grid-column:1;grid-row:1/span 6;flex-direction:column;align-items:center;justify-content:center;text-align:center;align-self:center;min-height:min(56vh,440px);gap:8px}
+#clean .in.pages.first>.bookhead{grid-column:1;grid-row:1/span 6;flex-direction:column;align-items:center;justify-content:center;text-align:center;align-self:start;min-height:min(62vh,500px);gap:8px}
 #clean .in.pages.first>.bookhead svg{width:190px}#clean .in.pages.first>.bookhead b{font-size:64px}#clean .in.pages.first>.bookhead span{flex:0 0 auto;max-width:19em}
 #clean .in.pages.first>.beasts{grid-column:1;align-self:end}
 /* the circle on one page, what is to be done on the other */
@@ -305,12 +305,13 @@ function buttons(list: Button[], names = false): HTMLElement {
 const para = (text: string, tone?: Tone) => el('p', tone ? 't-' + tone : '', text);
 
 function field(p: Extract<Plain, { k: 'field' }>): HTMLElement {
-	const i = document.createElement('input');
+	const i = document.createElement(p.tall ? 'textarea' : 'input');
 	i.value = p.value; i.maxLength = p.max; i.placeholder = p.placeholder; i.dataset.field = p.id;
-	i.autocomplete = 'off'; i.enterKeyHint = 'done';
+	i.autocomplete = 'off'; i.enterKeyHint = p.tall ? 'enter' : 'done';
 	i.oninput = () => p.live?.(i.value);
-	i.onchange = () => { written = () => p.set(i.value); };
-	i.onkeydown = (e) => { if (e.key === 'Enter') { entered = p.id; i.blur(); } };
+	// (a long page is kept letter by letter: there is nothing more to put away)
+	if (!p.tall) i.onchange = () => { written = () => p.set(i.value); };
+	i.onkeydown = (e: KeyboardEvent) => { if (e.key === 'Enter' && !p.tall) { entered = p.id; i.blur(); } };
 	i.onblur = () => { setTimeout(() => { if (!pressing) settle(); }, 0); };
 	return el('label', '', p.label, i);
 }
@@ -548,7 +549,9 @@ function ensure(): HTMLElement {
 	document.body.append(host, desk);
 	return host;
 }
-const typing = () => !!host && host.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement;
+const typing = () => !!host && host.contains(document.activeElement) && (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement);
+/** Put down the pen: what is being written is kept, and a page that waited for it is shown. */
+export function penDown() { if (typing()) (document.activeElement as HTMLElement).blur(); }
 let again: (() => void) | null = null;
 
 /**

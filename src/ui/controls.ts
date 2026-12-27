@@ -51,7 +51,9 @@ ${root}[data-day]{color-scheme:light;${DAY};--paper:${vellum()};--ruled:${ruled(
 .gc button.square{width:50px;padding:0 0 4px;flex:none;display:grid;place-items:center}
 .gc input{font:400 17px/1.3 var(--sans);color:var(--bright);background:var(--field);border:3px solid var(--edge);border-radius:0;height:52px;padding:0 12px;min-width:0;width:100%}
 .gc input:focus-visible{outline:3px solid var(--gold);outline-offset:0}
-.gc input::placeholder{color:var(--dim);opacity:1}
+.gc textarea{display:block;font:400 17px/1.55 var(--sans);color:var(--bright);background:var(--field);border:3px solid var(--edge);border-radius:0;padding:10px 12px;width:100%;min-height:9.5rem;resize:vertical;field-sizing:content;max-height:50vh}
+.gc textarea:focus-visible{outline:3px solid var(--gold);outline-offset:0}
+.gc textarea::placeholder,.gc input::placeholder{color:var(--dim);opacity:1}
 .gc .row{display:flex;gap:10px}
 .gc .row>button{flex:1 1 0;min-width:0}
 .gc .row>button.square{flex:none}

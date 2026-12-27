@@ -98,7 +98,7 @@ export type Plain =
 	| { k: 'badge'; art: string[]; name: string }
 	/** Colours to choose between. */
 	| { k: 'chips'; items: { hex: string; on: boolean; act: () => void }[] }
-	| { k: 'field'; id: string; label: string; value: string; set: (v: string) => void; max: number; placeholder: string; live?: (v: string) => void }
+	| { k: 'field'; id: string; label: string; value: string; set: (v: string) => void; max: number; placeholder: string; live?: (v: string) => void; /** Room for many lines. */ tall?: boolean }
 	| { k: 'answer'; lean: string; tone: Tone; truthful: boolean; text: string; why: string; on: boolean; act: () => void }
 	| { k: 'steps'; steps: ('done' | 'now' | 'later')[] }
 	| { k: 'hands'; hands: { name: string; mark: 'up' | 'down' | 'now' | 'none' | 'later' }[] }
@@ -2882,4 +2882,7 @@ export const entryRow = (icon: string | string[], label: string, sub: string, ac
 export const field = (id: string, label: string, value: string, set: (v: string) => void, max = 14, placeholder = '', live?: (v: string) => void): Row =>
 	as({ k: 'field', id, label, value, set, max, placeholder, live }, fieldPainted(id, label, value, set, max, placeholder, live));
 export const buttonBlock = (buttons: Button[], width = INNER, gap = 1): Row => as({ k: 'buttons', buttons }, buttonBlockPainted(buttons, width, gap));
+/** A page to write on, as long as they like: `live` keeps every letter as it is written. */
+export const writingRow = (id: string, label: string, value: string, live: (v: string) => void, max: number, placeholder: string): Row =>
+	as({ k: 'field', id, label, value, set: live, max, placeholder, live, tall: true }, fieldPainted(id, label, value, live, max, placeholder, live));
 export const boxRow = (lines: string[], tone: Tone = 'gold', width = INNER): Row => as({ k: 'para', text: lines.join('\n'), tone }, boxRowPainted(lines, tone, width));

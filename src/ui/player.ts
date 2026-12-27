@@ -13,7 +13,7 @@ import { CLOCK_PLACES } from './clock.ts';
 import { reload } from './loading.ts';
 import { seatAngle } from './pov.ts';
 import { bookKey, themeOf } from './theme.ts';
-import { as, entryRow, footButtons, tickGrid, personInk, COLS, INNER, illuminatedRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, setDynamic, setPalette, txt, wrap } from './ascii.ts';
+import { as, entryRow, footButtons, tickGrid, personInk, writingRow, COLS, INNER, illuminatedRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, setDynamic, setPalette, txt, wrap } from './ascii.ts';
 import type { Row, Tone } from './ascii.ts';
 import { stageAnnouncement, unstage } from '../town/scene.ts';
 import { theTerm } from './ascii.ts';
@@ -30,10 +30,10 @@ import { CARD_COLS, CARD_INNER, big, cardButtons, characterRows, note, revealRow
 import { answered, arrive, canGoBack, confirmPick, here, openTrail, tickSeat, turnBack, turnOn } from './wakeflow.ts';
 import type { Trail } from './wakeflow.ts';
 import { WITH_STORYTELLER, voiceHead, voiceKey } from './cardvoice.ts';
-import { hidePage, showPage } from './page.ts';
+import { hidePage, penDown, showPage } from './page.ts';
 import * as T from './timer.ts';
 import { villageOnPhone } from '../town/village.ts';
-import { faceTile, figureRows } from './figure.ts';
+import { faceTile, figureRows, youPictures } from './figure.ts';
 import { decodeStyle } from '../avatar/rig.ts';
 import { loadLook } from '../town/avatar.ts';
 import { LobbyVoice } from '../town/lobbyvoice.ts';
@@ -117,6 +117,22 @@ const notesKey = () => 'grimoire.notes.' + P.code;
 function notes(): Notebook {
 	try { return cleanNotebook(JSON.parse(localStorage.getItem(notesKey()) ?? '{}'), null, P.seat, null); } catch { return {}; }
 }
+/** The player's own page: loose thoughts about nobody in particular. It stays on this phone; not even the Storyteller sees it. */
+const pageKey = () => 'grimoire.page.' + P.code;
+const MAX_PAGE = 6000;
+let pageHeld: { key: string; text: string } | null = null;
+function ownPage(): string {
+	if (pageHeld?.key === pageKey()) return pageHeld.text;
+	try { return localStorage.getItem(pageKey()) ?? ''; } catch { return ''; }
+}
+function keepPage(text: string) {
+	pageHeld = { key: pageKey(), text };
+	try { if (text.trim()) localStorage.setItem(pageKey(), text); else localStorage.removeItem(pageKey()); } catch { /* private mode: kept until the page closes */ }
+}
+/** In the lobby still: nobody to write on yet, but there is a page. */
+const inLobby = () => !P.view || P.view.phase === 'setup';
+/** The notebook in one tap; whatever way out is taken leads back here. */
+function openNotebook() { P.direct = true; P.menu = 'notebook'; P.chatNote = ''; render(); }
 /** Tell the Storyteller's phone what the notebook says now (nothing, if nothing is written). */
 function sendNotes() {
 	const mine = notes();
@@ -138,7 +154,9 @@ function saveNotes() {
 	const sc = getScript(v.script), mine = notes(), seats = v.order.map(nameOf);
 	const kept = JSON.stringify({
 		at: Date.now(), now: Math.max(0, (v.n - 1) * 2 + (v.phase === 'day' ? 1 : 0)),
-		players: v.order.map((id) => ({ n: nameOf(id), claim: mine[id]?.claim ?? '', guess: mine[id]?.guess ?? '', marks: mine[id]?.marks ?? [], words: (mine[id]?.lines ?? []).map(lineText).join('\n') }))
+		players: v.order.map((id) => ({ n: nameOf(id), claim: mine[id]?.claim ?? '', guess: mine[id]?.guess ?? '', marks: mine[id]?.marks ?? [], words: (mine[id]?.lines ?? []).map(lineText).join('\n') })),
+		// (their own page, in pieces as long as a note there may be)
+		log: ownPage().split('\n').flatMap((l) => l.trim().match(/.{1,140}(?=\s|$)|.{1,140}/gu) ?? []).map((t) => ({ w: -1, k: 'note', p: [], t: t.trim() }))
 	});
 	saveSheet(sheetFileName(sc).replace(/-script\.html$/, '-notes.html'), sheetHtml(sc, portraitOf, { seats, kept, you: P.seat === null ? -1 : v.order.indexOf(P.seat) }));
 }
@@ -253,6 +271,7 @@ function receive(msg: HostMsg) {
 				// At the table a sending starts afresh, unless it is the Storyteller's answer to what we chose.
 				P.trail = same && msg.wake.info ? answered(same, msg.wake, send) : openTrail(msg.wake, send);
 			}
+			penDown();
 			P.wake = msg.wake;
 			unstage();
 			told = '';
@@ -267,6 +286,7 @@ function receive(msg: HostMsg) {
 			closeWake();
 			break;
 		case 'announce':
+			penDown();
 			P.announce = msg.items;
 			if (P.view && P.view.phase !== 'setup') stageAnnouncement(msg.items, (n) => theTerm()?.palette[n]);
 			buzz([200]);
@@ -410,12 +430,12 @@ function lobbyScreen(): Row[] {
 		endPanel(),
 		// You, as the others will see you on their camera window: make your face while you wait.
 		rubric('You'),
-		blockRow(6, (c) => {
+		as(youPictures(P.lobbyYou === null ? '' : P.lobby[P.lobbyYou], P.lobbyYou), blockRow(6, (c) => {
 			const k = P.lobbyYou ?? 0, [fg, bg] = personInk(k), you = P.lobbyYou === null ? '' : P.lobby[P.lobbyYou];
 			faceTile(c.g, c.x + 1, c.y, decodeStyle(loadLook()?.style), (you || 'You')[0].toUpperCase(), you || 'You', fg, bg);
 			wrap('Your face on the others’ camera windows: brows, eyes, nose, glasses.',Math.max(10, c.w - 15)).forEach((l, i) => c.g.text(c.x + 14, c.y + i, l, 3));
-		}),
-		buttonBlock([btn('Your face and outfit', () => { P.figure = true; render(); }, { style: 'primary' })]),
+		})),
+		buttonBlock([btn('Your face and outfit', () => { P.figure = true; render(); }, { style: 'primary' }), btn('My notes', openNotebook)]),
 		endPanel(),
 		rubric('Players - ' + P.lobby.length),
 		...(P.lobby.length ? P.lobby.map((n, i) => row(txt((i === P.lobbyYou ? '> ' : '  ') + n + (i === P.lobbyYou ? ' (you)' : ''), i === P.lobbyYou ? 'gold' : undefined))) : [row(txt('Just you so far...', 'dim'))]),
@@ -536,7 +556,7 @@ function mainScreen(): Row[] {
 			rows.push(endPanel());
 		}
 	}
-	rows.push(blank(), ...buttonRows([btn('My notes', () => { P.menu = P.view ? 'circle' : 'home'; render(); }, { style: 'primary' }), btn('Menu', () => { P.menu = 'home'; render(); }), btn('Not me: change seat', () => { P.link?.send({ t: 'leave-seat' }); P.seat = null; P.card = null; render(); }, { style: 'quiet' })]));
+	rows.push(blank(), ...buttonRows([btn('My notes', openNotebook, { style: 'primary' }), btn('Menu', () => { P.direct = false; P.menu = 'home'; render(); }), btn('Not me: change seat', () => { P.link?.send({ t: 'leave-seat' }); P.seat = null; P.card = null; render(); }, { style: 'quiet' })]));
 	return rows;
 }
 
@@ -556,8 +576,11 @@ function askForChat(about?: SeatId) {
  */
 function notebookRows(): Row[] {
 	const v = P.view, mine = notes();
-	const rows: Row[] = [navRow(P.direct ? 'Town' : 'Menu', () => { P.menu = P.direct ? null : 'home'; P.direct = false; P.chatNote = ''; render(); }), rubric('Your notebook', CARD_COLS)];
-	rows.push(...said('Tap a player to write on them. Nothing is filled in for you, and the Storyteller can read what you write. To be told anything true, ask for a chat.', 'dim'), blank());
+	const rows: Row[] = [navRow(!P.direct ? 'Menu' : inLobby() ? 'Lobby' : village ? 'Town' : 'Close', () => { P.menu = P.direct ? null : 'home'; P.direct = false; P.chatNote = ''; render(); }), rubric('Your notebook', CARD_COLS)];
+	rows.push(writingRow('page', 'Your own page: only you can read it', ownPage(), keepPage, MAX_PAGE, 'Suspicions, plans, who said what...'), blank());
+	if (inLobby()) return [...rows, ...said('Kept on this phone as you write. Once the game begins there is a note for each player too.', 'dim')];
+	rows.push(rubric('The players', CARD_COLS), ...said('Tap a player to write on them. The Storyteller can read these notes; nothing is filled in for you.', 'dim'));
+	rows.push(...buttonRows([btn('See them round the circle', () => { P.direct = false; P.menu = 'circle'; render(); }, { style: 'quiet' })]), blank());
 	for (const id of v?.order ?? []) {
 		if (id === P.seat) continue;
 		const n = mine[id] ?? {};
@@ -638,9 +661,10 @@ function menuRows(): Row[] {
 			return rows;
 		}
 		case 'wipe':
-			return [back('Menu', 'home'), rubric('Clear your notes?', CARD_COLS), ...dim('Everything you have written about every player in room ' + P.code + ' is rubbed out.'), endPanel(),
+			return [back('Menu', 'home'), rubric('Clear your notes?', CARD_COLS), ...dim('Everything you have written in room ' + P.code + ' is rubbed out: your own page and the notes on every player.'), endPanel(),
 				footButtons(btn('\u2039 Keep', go('home'), { style: 'quiet' }), btn('Clear', () => {
 					try { localStorage.removeItem(notesKey()); } catch { /* fine */ }
+					keepPage('');
 					P.link?.send({ t: 'notes', notes: {} });
 					P.menu = 'home'; render();
 				}, { style: 'danger' }))];
@@ -676,13 +700,13 @@ function menuRows(): Row[] {
 	const rows: Row[] = [navRow('Close', close), rubric('Menu', CARD_COLS)];
 	const entry = (glyph: string, label: string, sub: string, m: Menu) => rows.push(entryRow(glyph, label, sub, go(m)));
 	if (v) entry('\u25cb', 'The circle', 'Your notes, round the table', 'circle');
-	if (v) entry('\u263a', 'The notebook', 'The same notes as a list', 'notebook');
+	entry('\u263a', 'The notebook', 'Your own page, and a note for each player', 'notebook');
 	entry('\u2663', 'The characters', 'This script\u2019s characters and what they do', 'chars');
 	entry('\u2666', 'My character', 'Its picture and your ability', 'me');
 	if (P.log) entry('\u00a7', 'What I have been told', 'What the Storyteller showed you at night', 'log');
 	rows.push(entryRow('♪', bellOn() ? 'Bell sound: on' : 'Bell sound: off', 'Tolls once when the Storyteller rings it. Your phone’s volume and silent switch still decide.', () => setBellOn(!bellOn())));
 	if (v?.script) rows.push(entryRow('\u25a0', 'Save my notes', 'The circle and script as a web page', saveNotes));
-	if (Object.keys(notes()).length) entry('x', 'Clear my notes', 'Start a clean notebook', 'wipe');
+	if (Object.keys(notes()).length || ownPage()) entry('x', 'Clear my notes', 'Start a clean notebook', 'wipe');
 	rows.push(endPanel(), blank(), entryRow('\u25c4', 'Leave the game', 'Go back to the title page', go('leave'), 'danger'),
 		footButtons(btn('\u2039 Close', close, { style: 'quiet' })));
 	return rows;
@@ -771,17 +795,20 @@ function cleanCards(): boolean {
 	const told = P.bell ? [{ title: 'The bell', big: [], lines: [P.bell.text] }] : P.announce?.map((a) => ({ title: a.title, big: (a.big ?? []).map((b) => b.text), lines: a.lines }));
 	const menu = !told && P.menu && P.menu !== 'me' && !P.wake;
 	// (before the game: joining, the lobby and one's face, as leaves of the book)
+	if (menu && inLobby()) {
+		return showPage(menuRows(), { place: 'menu ' + P.menu, day: true, team: () => undefined, clock: () => null, shut: () => { P.menu = null; render(); }, leaf: { theme: themeOf(undefined), seed: 'notes' } });
+	}
 	if (!P.view && !told && !P.wake && !P.menu) {
 		const rows = screen(), at = rows.find((r) => r.title !== undefined)?.title ?? '';
 		showPage(rows, { place: at, day: true, team: () => undefined, clock: () => null, shut: () => {}, leaf: { theme: themeOf(undefined), seed: at } });
 		return false;
 	}
-	if (!village || !P.view || P.view.phase === 'setup' || (!told && !menu)) { hidePage(); return false; }
+	if (!P.view || P.view.phase === 'setup' || (told ? !village : !menu)) { hidePage(); return false; }
 	const shut = () => { P.menu = null; render(); };
 	const done = () => { if (P.bell) P.bell = null; else P.announce = null; render(); };
 	const rows = told ? [as({ k: 'told', items: told }, row(''))] : menuRows();
 	// (the painted circle's frame has its name on it; here that is the page's heading)
-	if (menu && P.menu === 'circle' && rows[1]) rows[1] = { segs: [], title: 'The town' };
+	if (menu && P.menu === 'circle' && rows[1]) rows[1] = { segs: [], title: village ? 'The town' : 'The circle' };
 	return showPage(rows, {
 		place: told ? 'told' : 'menu ' + P.menu + ' ' + (P.noteSeat ?? ''), day: !!told, team: () => undefined, clock: () => clockText(), shut,
 		sheet: !told && P.menu !== 'circle'
