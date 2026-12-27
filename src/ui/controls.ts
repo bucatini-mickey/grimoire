@@ -1,6 +1,6 @@
 /**
  * controls.ts - the look of the pages made of real controls (the script sheet, the Storyteller's night and
- * day): flat buttons with pixel-notched corners and a darker foot, pixel art for people, a scribe's round hand
+ * day): flat buttons with pixel-notched corners and a darker foot, pixel art for people, a broad-pen hand
  * for titles and names (black-letter is kept for the book's cover). Dark, like the village's bar, with the book's vellum for daylight. Only styles: it knows
  * nothing of any game.
  *
@@ -12,14 +12,17 @@ import { GROUNDS, type Ground } from './backdrop.ts';
 
 declare const __FACE_SANS__: string | null | undefined;
 declare const __FACE_TITLE__: string | null | undefined;
+declare const __FACE_TEXT__: string | null | undefined;
 
 const SANS = typeof __FACE_SANS__ === 'string' ? __FACE_SANS__ : '';
 const TITLE = typeof __FACE_TITLE__ === 'string' ? __FACE_TITLE__ : '';
+const TEXT = typeof __FACE_TEXT__ === 'string' ? __FACE_TEXT__ : '';
 
-/** The two faces as style rules: they travel inside the page, so nothing is asked of the network. */
+/** The three faces (a broad pen for titles, a book's face for the pages, a plain one for the town and its buttons) as style rules: they travel inside the page, so nothing is asked of the network. */
 export const controlFaces = () =>
 	(SANS ? `@font-face{font-family:"Grimoire Sans";src:url("data:font/woff2;base64,${SANS}") format("woff2");font-weight:400 800}` : '')
-	+ (TITLE ? `@font-face{font-family:"Grimoire Title";src:url("data:font/woff2;base64,${TITLE}") format("woff2");font-weight:700}` : '');
+	+ (TITLE ? `@font-face{font-family:"Grimoire Title";src:url("data:font/woff2;base64,${TITLE}") format("woff2");font-weight:400 700;size-adjust:108%}` : '')
+	+ (TEXT ? `@font-face{font-family:"Grimoire Text";src:url("data:font/woff2;base64,${TEXT}") format("woff2");font-weight:400 900;size-adjust:110%}` : '');
 
 /** A square of a ring round a person's picture with its corners bitten off, `n` pixels. */
 const notch = (n: number) => `polygon(0 ${n}px,${n}px ${n}px,${n}px 0,calc(100% - ${n}px) 0,calc(100% - ${n}px) ${n}px,100% ${n}px,100% calc(100% - ${n}px),calc(100% - ${n}px) calc(100% - ${n}px),calc(100% - ${n}px) 100%,${n}px 100%,${n}px calc(100% - ${n}px),0 calc(100% - ${n}px))`;
@@ -32,9 +35,10 @@ const ruled = (c: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg
 
 /** The styles, for a page whose root element is `root`; `data-day` on it turns the page to vellum. */
 export const controlStyles = (root = ':root') => `
-${root}{color-scheme:dark;${NIGHT};--paper:${vellum([27, 21, 18])};--ruled:${ruled('#a8883f')};--red:#ef8a76;--notch:${notch(4)};--notch2:${notch(3)};--sans:"Grimoire Sans",Recursive,"Trebuchet MS",system-ui,sans-serif;--title:"Grimoire Title","Grimoire Sans",Georgia,serif}
+${root}{color-scheme:dark;${NIGHT};--paper:${vellum([27, 21, 18])};--ruled:${ruled('#a8883f')};--red:#ef8a76;--notch:${notch(4)};--notch2:${notch(3)};--sans:"Grimoire Text","Grimoire Sans",Recursive,"Trebuchet MS",system-ui,sans-serif;--title:"Grimoire Title","Grimoire Sans",Georgia,serif}
 ${root}[data-day]{color-scheme:light;${DAY};--paper:${vellum()};--ruled:${ruled('#8c6a30')};--red:#a8392c}
 .gc,.gc *{box-sizing:border-box}
+
 .gc{font:400 16px/1.4 var(--sans);color:var(--ink);background:var(--page);-webkit-text-size-adjust:100%}
 .gc{background:var(--page) var(--paper);background-size:${VELLUM * 4}px}
 .gc [hidden]{display:none!important}

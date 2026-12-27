@@ -59,6 +59,7 @@ import { lineOf, nightOf, recentNight } from './summary.ts';
 import { gamePoster, nightPoster, savePicture } from './poster.ts';
 import type { GameMeta } from '../net/record.ts';
 import { AMNESIAC_IDEAS, savantPair, savantStatements } from './helpers.ts';
+import { emptyDraft as emptyOwn, formOf, made, type Draft as OwnDraft } from './compose.ts';
 import type { Extra, StActions, VillageHost } from '../town/village.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, nextPage, note, revealRows, shownRows, wakeRows } from './wakepages.ts';
 import { recallRows, startRecall } from './recallflow.ts';
@@ -302,7 +303,13 @@ const ui = {
 	compose: false,
 	/** The page for choosing what the one waking learns is open. */
 	telling: false,
-	composeChar: null as string | null,
+	/** What has been filled in of the Storyteller's own answer, besides the players. */
+	own: emptyOwn(),
+	/** Which suggestions are open, by whom they help (null: whichever suits the game), and whether all of them are. */
+	leaning: null as Lean | null,
+	allOfThem: false,
+	/** The page was opened from the town's bar. */
+	tellFromTown: false,
 	/** A character the woken player chose (the Gambler's guess, the Courtier's pick). */
 	charPick: null as CharacterId | null,
 	/** The Juggler's guesses being made: who, then which character. */
@@ -372,7 +379,9 @@ function clearPicks() {
 	ui.retoken = null;
 	ui.draftInfo = null;
 	ui.draftOverride = false;
-	ui.composeChar = null;
+	ui.own = emptyOwn();
+	ui.leaning = null;
+	ui.allOfThem = false;
 	ui.charPick = null;
 	ui.telling = false;
 	ui.seatPick = -1;
@@ -727,10 +736,8 @@ function pickLimit(): number {
 		const step = G.nextStep(state);
 		if (!step) return 0;
 		const k = step.kind;
-		if (k in G.PAIR_ROLE_TEAM) return ui.compose ? 2 : 0;
-		if (k === 'grandmother') return ui.compose ? 1 : 0;
-		if (k === 'noble') return ui.compose ? 3 : 0;
-		return playerPicks(k, state, step.seat);
+		const asked = playerPicks(k, state, step.seat);
+		return asked || (ui.telling && ui.compose && step.seat !== null ? formOf(state, k, step.seat).players : 0);
 	}
 	if (state.phase.kind === 'day') {
 		if (flow().vote) return 0;
@@ -760,6 +767,8 @@ function tapSeat(id: SeatId) {
 		return render();
 	}
 	const limit = pickLimit();
+	// (nobody is told about themself)
+	if (tellingStep()?.to === id) return;
 	if (limit === 0) {
 		ui.inspect = ui.inspect === id ? null : id;
 		ui.retoken = null;
@@ -769,6 +778,8 @@ function tapSeat(id: SeatId) {
 	// The day's two picks: who acts, then on whom (themselves, if the one who acts is tapped again);
 	// tapping the second again takes it back. Nothing happens until it is confirmed (dayPicker).
 	if (state.phase.kind === 'day' && ui.dayMode !== 'none') {
+		// (greyed: told why, and not taken)
+		if (!canPick(id) && !ui.picks.includes(id)) { ui.message = ui.picks.length ? `${name(id)} has been nominated today.` : state.seats[id].alive ? `${name(id)} has nominated today.` : `${name(id)} is dead: they cannot ${ui.dayMode === 'nominate' ? 'nominate' : 'take the shot'}.`; return render(); }
 		const [a, b] = ui.picks;
 		ui.picks = a === undefined ? [id] : b === undefined ? [a, id] : id === b ? [a] : [a, id];
 		ui.message = '';
@@ -2483,12 +2494,13 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 		rows.push(...buttonRows([hand('who')]));
 		rows.push(...prose(`Or tap the ${need === 2 ? 'two players' : 'player'} they point at on the table.`, 'dim'));
 	} else {
+		settleTold(kind, step.seat!);
 		rows.push(...tellRows(kind, step.seat!));
 		const info = ui.draftInfo;
 		// A falsehood to a hale player waits until the Storyteller insists.
 		const told = info ? afterPicks(kind, step.seat!, info) : state;
 		const allowed = info && (G.judgeInfo(told, step.seat!, kind, info).truthful || G.isDroisoned(told, step.seat!) || ui.draftOverride);
-		const change = btn('Change', () => { ui.telling = true; render(); }, { style: 'quiet' });
+		const change = btn('Change', () => openTelling(kind, step.seat!, !!adviceFor(kind, step.seat!).only), { style: 'quiet' });
 		if (info && allowed) {
 			if (phone) rows.push(...buttonRows([sendWake(true)]));
 			rows.push(...buttonRows([
@@ -2692,7 +2704,13 @@ function tellRows(kind: string, to: SeatId): Row[] {
 	const goon = need ? ui.picks.find((p) => caught !== state && caught.seats[p].character === 'goon') : undefined;
 	if (goon !== undefined) rows.push(...prose(`The Goon: ${name(goon)} is the first to be chosen tonight, so ${name(to)} is drunk until dusk and ${name(goon)} is now ${caught.seats[goon].alignment}.`, 'evil'), blank());
 	const info = ui.draftInfo;
-	if (!info) return [...rows, ...mustTell(kind, to), ...buttonRows([btn('Choose what they learn', () => { ui.telling = true; render(); }, { style: 'primary' })])];
+	if (!info) {
+		const open = (own: boolean) => () => openTelling(kind, to, own);
+		const any = G.LEANS.some((l) => adviceFor(kind, to).by[l].length);
+		return [...rows, ...mustTell(kind, to), pairBlock([
+			...(any ? [btn('Suggest something', open(false), { style: 'primary' })] : []),
+			btn('I\u2019ll decide', open(true), { style: any ? undefined : 'primary' })])];
+	}
 	// (once chosen, only the answer: the way on must stay on this page, on the smallest phone)
 	const v = G.judgeInfo(afterPicks(kind, to, info), to, kind, info);
 	rows.push(...prose('To tell: ' + infoText(info, kind) + (v.truthful ? ' (true)' : ' (FALSE)'), v.truthful ? 'gold' : 'evil'));
@@ -2700,12 +2718,39 @@ function tellRows(kind: string, to: SeatId): Row[] {
 	return rows;
 }
 
-/** Whether the one waking must be told the truth. */
+/** What may be said to the one waking, with what the record of the game adds: what went wrong since dawn, what they heard before. */
+function adviceFor(kind: string, to: SeatId): G.Advice {
+	let wrong = 0;
+	for (let i = saved.events.length - 1; i >= 0 && saved.events[i].type !== 'day-began'; i--) {
+		const e = saved.events[i];
+		if (e.type === 'info-given' && !e.truthful || e.type === 'chose' && !e.effective) wrong++;
+	}
+	const before = saved.events.flatMap((e) => (e.type === 'info-given' && e.to === to && e.role === kind ? [e.info] : []));
+	return G.advise(state, kind, to, ui.picks.length && playerPicks(kind, state, to) ? ui.picks : [], { wrong, before });
+}
+
+/** With one true thing to say and nobody drunk or poisoned, it is ready to be told: there is nothing to choose. */
+function settleTold(kind: string, to: SeatId) {
+	if (ui.draftInfo || ui.telling || kind === 'fortune-teller' && G.needsRedHerring(state, to) || ui.picks.length < playerPicks(kind, state, to)) return;
+	const { must, only } = adviceFor(kind, to);
+	if (only && must === 'truth') ui.draftInfo = only.info;
+}
+
+/** Why someone's ability is not to be trusted: who poisoned them, or what they really are. */
+function sickOf(at: GameState, to: SeatId): string {
+	const s = at.seats[to];
+	if (G.isMisled(s.character)) return `Really the ${charName(s.character)}`;
+	const e = at.effects.find((x) => (x.kind === 'poisoned' || x.kind === 'drunk') && x.target === to);
+	const made = at.effects.some((x) => x.kind === 'poisoned' && x.target === to) || G.isPoisoned(at, to) ? 'Poisoned' : 'Drunk';
+	return e && e.by !== null && e.by !== to ? `${made} by ${name(e.by)}${e.role !== 'storyteller' ? `, the ${charName(e.role)}` : ''}` : made;
+}
+
+/** Whether the one waking must be told the truth, and if not, why. */
 function mustTell(kind: string, to: SeatId): Row[] {
 	const caught = afterPicks(kind, to);
 	const droisoned = G.isDroisoned(caught, to), vortox = G.vortoxForces(caught, to, kind);
 	return prose(vortox ? 'The Vortox: they must be told something false.'
-		: droisoned ? 'Drunk or poisoned: you may tell them anything, true or false.'
+		: droisoned ? `${sickOf(caught, to)}: tell them anything, true or false.`
 		: 'Sober and healthy: they must be told the truth.', vortox || droisoned ? 'evil' : 'dim');
 }
 
@@ -2714,8 +2759,8 @@ function candidateRow(c: G.Candidate, kind: string): Row {
 	const answer = wrap(infoText(c.info, kind), INNER - 3), why = wrap(c.why, INNER - 3);
 	const on = ui.draftInfo !== null && JSON.stringify(ui.draftInfo) === JSON.stringify(c.info);
 	const h = 1 + answer.length + why.length;
-	const take = () => { ui.draftInfo = c.info; ui.draftOverride = false; ui.telling = false; render(); };
-	return as({ k: 'answer', lean: LEAN_LABEL[c.lean], tone: c.lean === 'neutral' ? 'plain' : c.lean, truthful: c.truthful, text: infoText(c.info, kind), why: c.why, on, act: take }, blockRow(h, (cx) => {
+	const take = () => { ui.draftInfo = c.info; ui.draftOverride = false; doneTelling(); };
+	return as({ k: 'answer', tone: c.truthful ? 'good' : 'evil', truthful: c.truthful, text: infoText(c.info, kind), why: c.why.replace(/^(True|False)\. ?/, ''), on, act: take }, blockRow(h, (cx) => {
 		const lean = cx.ink(c.lean === 'good' ? 'good' : c.lean === 'evil' ? 'evil' : 'plain');
 		for (let k = 0; k < h; k++) cx.g.set(cx.x, cx.y + k, on ? '\u2588' : '\u258c', on ? cx.ink('gold') : lean);
 		const head = LEAN_LABEL[c.lean];
@@ -2735,102 +2780,84 @@ function tellingStep(): { kind: string; to: SeatId } | null {
 	return step && step.seat !== null && G.stepAction(step.kind) === 'tell' ? { kind: step.kind, to: step.seat } : null;
 }
 
-/** Choosing what they learn: every ready answer on one page, or one made by hand. */
+/** Two ways on, held together at the foot of a phone. */
+function pairBlock(buttons: Button[]): Row {
+	const r = buttonBlock(buttons);
+	if (r.plain?.k === 'buttons') r.plain.both = true;
+	return r;
+}
+
+/** Open the page for choosing what they learn; from the town's bar, the town comes back when it is chosen. */
+function openTelling(kind: string, to: SeatId, own: boolean, fromTown = false) {
+	ui.telling = true; ui.compose = own; ui.tellFromTown = fromTown;
+	if (own && !playerPicks(kind, state, to)) ui.picks = [];
+	ui.draftInfo = null; ui.draftOverride = false; ui.own = emptyOwn();
+	if (fromTown) openDrawer('actions'); else render();
+}
+function doneTelling() {
+	ui.telling = false;
+	if (ui.tellFromTown) { ui.tellFromTown = false; ui.drawer = null; }
+	render();
+}
+
+/** Choosing what they learn: suggestions by whom they help, or an answer of the Storyteller's own. */
 function tellPage(kind: string, to: SeatId): Row[] {
-	const close = () => { ui.telling = false; render(); };
-	const rows: Row[] = [...keptHead(`What ${name(to)} learns`, 'Back', close), ...mustTell(kind, to)];
-	if (!ui.compose) {
-		for (const c of G.infoCandidates(state, kind, to, ui.picks)) rows.push(blank(), candidateRow(c, kind));
-		rows.push(blank(), ...buttonRows([btn('Write my own', () => { ui.compose = true; if (!playerPicks(kind, state, to)) ui.picks = []; ui.draftInfo = null; render(); }, { style: 'quiet' })]));
-		rows.push(footButtons(backWay(close)));
-		return rows;
-	}
-	// (the circle is on the page behind, so the players are picked here by name)
-	if (!playerPicks(kind, state, to) && pickLimit()) {
-		rows.push(blank(), buttonBlock(state.order.map((id) => btn(name(id), () => tapSeat(id), { style: ui.picks.includes(id) ? 'on' : undefined }))));
-	}
-	rows.push(blank(), ...composeRows(kind, to));
-	rows.push(...buttonRows([btn('Back to suggestions', () => { ui.compose = false; ui.draftInfo = null; render(); }, { style: 'quiet' })]));
-	const info = ui.draftInfo;
-	if (info) rows.push(blank(), rubric('To tell'), ...prose(infoText(info, kind), 'gold'));
-	rows.push(footButtons(backWay(close), info ? btn('Done', close, { style: 'primary' }) : undefined));
+	const close = doneTelling;
+	const head = keptHead(`What ${name(to)} learns`, 'Back', close);
+	if (ui.compose) return [...head, ...ownRows(kind, to)];
+	const { by, must } = adviceFor(kind, to), now = G.standing(state), has = (l: Lean) => by[l].length > 0;
+	const lean = ui.leaning ?? (has(now.lean) ? now.lean : has('neutral') ? 'neutral' : G.LEANS.find(has) ?? 'neutral');
+	const rows: Row[] = [...head, ...mustTell(kind, to), ...prose(now.says, 'dim')];
+	rows.push(blank(), buttonBlock(G.LEANS.map((l) => btn(LEAN_LABEL[l], () => { ui.leaning = l; ui.allOfThem = false; render(); }, { style: l === lean ? 'on' : 'quiet', aria: `${LEAN_LABEL[l]}: ${by[l].length}` }))));
+	const shown = ui.allOfThem ? by[lean] : by[lean].slice(0, 4);
+	for (const c of shown) rows.push(blank(), candidateRow(c, kind));
+	if (!shown.length) rows.push(blank(), ...prose(`${must === 'truth' ? 'Nothing true' : must === 'lie' ? 'Nothing false' : 'Nothing'} they could be told ${lean === 'neutral' ? 'sits in the middle' : `helps ${lean} more than the rest`}.`, 'dim'));
+	const own = () => { ui.compose = true; if (!playerPicks(kind, state, to)) ui.picks = []; ui.own = emptyOwn(); render(); };
+	rows.push(blank(), ...buttonRows([
+		...(by[lean].length > shown.length ? [btn('More like these', () => { ui.allOfThem = true; render(); }, { style: 'quiet' })] : []),
+		btn('I\u2019ll decide', own, { style: 'quiet' })]));
+	rows.push(footButtons(backWay(close)));
 	return rows;
 }
 
-/** Making an answer by hand: tap players, pick a character or number. */
-function composeRows(kind: string, to: SeatId): Row[] {
-	const rows: Row[] = [];
-	const truthful = (info: Info) => G.judgeInfo(afterPicks(kind, to, info), to, kind, info).truthful;
-	const choose = (info: Info) => { ui.draftInfo = info; ui.draftOverride = false; render(); };
-	const pick = (info: Info, label: string) =>
-		btn(label, () => choose(info), { style: JSON.stringify(ui.draftInfo) === JSON.stringify(info) ? 'on' : truthful(info) ? 'primary' : undefined, truth: truthful(info) });
-
-	if (kind === 'noble') {
-		const p = ui.picks;
-		rows.push(...prose(p.length < 3 ? `Tap three players, one of them evil: ${p.length} of 3.` : `Showing ${p.map(name).join(', ')}.`, 'dim'));
-		if (p.length === 3) rows.push(...buttonRows([pick(G.trio(p[0], p[1], p[2]), 'Show these three')]));
-		return rows;
+/** The Storyteller's own answer: tap the players, choose the rest, and see at once whether it is true and may be told. */
+function ownRows(kind: string, to: SeatId): Row[] {
+	const form = formOf(state, kind, to), d = ui.own, picks = ui.picks, rows: Row[] = [];
+	const say = (x: OwnDraft) => made(kind, picks, x), judge = (i: Info) => G.judgeInfo(afterPicks(kind, to, i), to, kind, i);
+	const set = (x: OwnDraft) => { ui.own = x; ui.draftOverride = false; ui.message = ''; render(); };
+	// (a choice that would make the answer true is marked, once the rest of it is there)
+	const mark = (x: OwnDraft) => { const i = say(x); return !!i && judge(i).truthful; };
+	const info = say(d), v = info && judge(info), caught = afterPicks(kind, to, info), vortox = G.vortoxForces(caught, to, kind), sick = G.isDroisoned(caught, to);
+	const need = form.players - picks.length, blankChar = form.chars?.findIndex((_, i) => !d.chars[i]) ?? -1;
+	const table_ = (): Row[] => table((id) => ({ ...grimoireLook(id), style: picks.includes(id) ? 'on' : undefined, off: id === to }), [need > 0 ? `${picks.length} of ${form.players}` : 'Chosen']);
+	if (form.players) rows.push(...table_());
+	// What it comes to, and the way on.
+	const may = !!v && v.wellFormed && (vortox ? !v.truthful : v.truthful || sick);
+	const ready = info && v ? (v.wellFormed ? `To tell: ${infoText(info, kind)}` : v.reason) : d.value !== 'none' && need > 0 ? `${form.askPlayers}${picks.length ? ` (${picks.length} of ${form.players})` : ''}` : blankChar >= 0 ? form.chars![blankChar].ask : form.values?.ask ?? 'Choose what they learn';
+	const why = `Allowed: ${sickOf(caught, to).replace(/^./, (c) => c.toLowerCase())}.`;
+	const verdict = !v || !v.wellFormed ? [] : prose(
+		may ? (v.truthful ? `TRUE.${sick ? ` ${sickOf(caught, to)}, so a falsehood would do too.` : ''}` : `FALSE. ${v.reason} ${vortox ? 'The Vortox asks for that.' : why}`)
+			: vortox ? 'TRUE, but under the Vortox they must be told something false.' : `FALSE. ${v.reason} They are sober and healthy: this breaks the rules.`, 'gold');
+	const use = () => { ui.draftInfo = info; doneTelling(); };
+	const answer: Row[] = [rubric('Your answer'), ...prose(ready, 'gold'), ...verdict,
+		...(may ? buttonRows([btn('Use this', use, { style: 'primary' })]) : v?.wellFormed ? buttonRows([btn('Tell it anyway', () => { ui.draftOverride = true; use(); }, { style: 'danger' })]) : [])];
+	// (beside the circle, or held at the foot of a phone, the answer comes first; else under what it is made of)
+	if (form.players) rows.push(...answer);
+	form.chars?.forEach((c, i) => {
+		const put = (id: CharacterId): OwnDraft => { const chars = [...d.chars]; chars[i] = id; return { chars }; };
+		rows.push(rubric(c.ask), ...buttonRows(c.from.map((id) => ofChar(id, btn(charName(id), () => set(put(id)), { style: d.chars[i] === id ? 'on' : undefined, truth: mark(put(id)) })))));
+	});
+	if (form.values) {
+		rows.push(rubric(form.values.ask), ...buttonRows(form.values.from.map(({ label, value }) => btn(label, () => set({ chars: value === 'none' ? [] : d.chars, value: d.value === value ? undefined : value }), { style: d.value === value ? 'on' : undefined, truth: mark({ ...d, value }) }))));
 	}
-	if (kind === 'chef' || kind === 'empath') {
-		const max = kind === 'empath' ? 2 : state.seats.filter((s) => s.alignment === 'evil').length;
-		const nums: Button[] = [];
-		for (let v = 0; v <= max; v++) nums.push(pick({ kind: 'number', value: v }, String(v)));
-		rows.push(...prose('Gold numbers are true.', 'dim'), ...buttonRows(nums));
-		return rows;
+	if (form.several) {
+		const flip = (id: CharacterId): OwnDraft => ({ chars: d.chars.includes(id) ? d.chars.filter((x) => x !== id) : [...d.chars, id] });
+		rows.push(rubric(form.several.ask), ...buttonRows(form.several.from.map((id) => ofChar(id, btn(charName(id), () => set(flip(id)), { style: d.chars.includes(id) ? 'on' : undefined })))));
 	}
-	if (kind === 'chambermaid') {
-		const [a, b] = ui.picks;
-		rows.push(...prose('How many of the two woke tonight for their own ability? Gold is true.', 'dim'));
-		rows.push(...buttonRows([0, 1, 2].map((v) => pick({ kind: 'woke', players: [a, b], value: v }, String(v)))));
-		return rows;
-	}
-	if (kind === 'seamstress') {
-		const [a, b] = ui.picks;
-		if (a === undefined || b === undefined) return rows;
-		rows.push(...buttonRows([true, false].map((yes) => pick({ kind: 'same', players: [a, b], yes }, yes ? 'Same team' : 'Different teams'))));
-		return rows;
-	}
-	if (kind === 'dreamer') {
-		// One good character, then one evil: tap a good one, then an evil one.
-		const player = ui.picks[0];
-		if (player === undefined) return rows;
-		const good = script().characters.filter((c) => G.teamAlignment(c.team) === 'good');
-		const evil = script().characters.filter((c) => G.teamAlignment(c.team) === 'evil');
-		const g = ui.composeChar;
-		rows.push(...prose(g ? `${name(player)} is the ${charName(g)} or... (an evil character; gold is true)` : `${name(player)}: first a good character`, 'dim'));
-		if (!g) rows.push(...buttonRows(good.map((c) => ofChar(c.id, btn(c.name, () => { ui.composeChar = c.id; render(); })))));
-		else rows.push(...buttonRows(evil.map((c) => ofChar(c.id, pick({ kind: 'dream', player, characters: [g, c.id] }, c.name)))));
-		return rows;
-	}
-	if (kind === 'godfather-info' || kind === 'godfather') {
-		// Tap Outsiders on and off.
-		const now = ui.draftInfo?.kind === 'characters' ? ui.draftInfo.characters : [];
-		const flip = (c: CharacterId): Info => ({ kind: 'characters', characters: now.includes(c) ? now.filter((x) => x !== c) : [...now, c] });
-		rows.push(...prose('Tap the Outsiders to show.', 'dim'));
-		rows.push(...buttonRows(G.charactersOfTeam(script(), 'outsider').map((c) => ofChar(c.id, btn(c.name, () => choose(flip(c.id)), { style: now.includes(c.id) ? 'on' : undefined })))));
-		rows.push(...buttonRows([pick({ kind: 'characters', characters: [] }, 'No Outsiders')]));
-		return rows;
-	}
-	if (kind === 'fortune-teller') {
-		const [a, b] = ui.picks;
-		rows.push(...buttonRows([true, false].map((yes) => pick({ kind: 'fortune', players: [a, b], yes }, yes ? 'Yes' : 'No'))));
-		return rows;
-	}
-	const team = G.PAIR_ROLE_TEAM[kind];
-	if (team) {
-		const [a, b] = ui.picks;
-		rows.push(...prose(a === undefined || b === undefined ? 'First tap the two players to show.' : `Showing ${name(a)} and ${name(b)}. Now the ${team}:`, 'dim'));
-		const opts = G.charactersOfTeam(script(), team).map((c) => ofChar(c.id,
-			a !== undefined && b !== undefined ? pick({ kind: 'pair', players: [a, b], character: c.id }, c.name) : btn(c.name, () => {}, { disabled: true })));
-		if (kind === 'librarian') opts.push(pick({ kind: 'none' }, 'No Outsiders'));
-		rows.push(...buttonRows(opts));
-		return rows;
-	}
-	const target = kind === 'undertaker' ? state.lastExecution?.seat : ui.picks[0];
-	if (target === undefined) return rows;
-	rows.push(...prose(`Show ${name(target)} as... (gold is true)`, 'dim'));
-	rows.push(...buttonRows(script().characters.map((c) => ofChar(c.id,
-		pick(kind === 'undertaker' ? { kind: 'character', character: c.id } : { kind: 'reveal', player: target, character: c.id }, c.name)))));
+	if (!form.players) rows.push(...answer);
+	const back = () => { ui.compose = false; if (!playerPicks(kind, state, to)) ui.picks = []; render(); };
+	rows.push(blank(), ...buttonRows([btn('See suggestions', back, { style: 'quiet' })]));
+	rows.push(footButtons(backWay(doneTelling)));
 	return rows;
 }
 
@@ -3919,6 +3946,7 @@ function nextActions(): StActions | null {
 					...state.seats.filter((x) => x.alignment === 'good').map((x) => ({ label: x.name, act: () => actKeepingPicks({ type: 'set-red-herring', seat: x.id }) })),
 					skip, grim] };
 			}
+			settleTold(step.kind, seat);
 			const chose = need ? ` chose ${ui.picks.map(name).join(' and ')}` : '';
 			const info = ui.draftInfo;
 			const droisoned = G.isDroisoned(afterPicks(step.kind, seat, info), seat);
@@ -3926,13 +3954,14 @@ function nextActions(): StActions | null {
 				const told = phone
 					? { label: `Tell ${who.name}`, primary: true, act: () => wakePhone(step, phone, true) }
 					: { label: 'Done: I told them', primary: true, act: () => void act({ type: 'tell', info, override: ui.draftOverride }) };
-				return { text: `${role}${chose}. Tell them: ${infoText(info, step.kind)}.${phone ? '' : by}`, buttons: [told, { label: 'Change', act: () => { ui.draftInfo = null; render(); } }, grim] };
+				return { text: `${role}${chose}. Tell them: ${infoText(info, step.kind)}.${phone ? '' : by}`, buttons: [told, { label: 'Change', act: () => openTelling(step.kind, seat, !!adviceFor(step.kind, seat).only, true) }, grim] };
 			}
-			const options = G.infoCandidates(state, step.kind, seat, ui.picks).filter((c) => c.truthful || droisoned);
-			return { text: `${role}${chose}. ${droisoned ? 'Drunk or poisoned: tell them anything.' : 'What do they learn?'}`, buttons: [
-				...options.map((c) => ({ label: `${infoText(c.info, step.kind)}${c.truthful ? '' : ' (false)'}`, act: () => { ui.draftInfo = c.info; ui.draftOverride = false; ui.compose = false; render(); } })),
+			const any = G.LEANS.some((l) => adviceFor(step.kind, seat).by[l].length);
+			return { text: `${role}${chose}. ${droisoned ? `${sickOf(afterPicks(step.kind, seat, info), seat)}: tell them anything.` : 'What do they learn?'}`, buttons: [
+				...(any ? [{ label: 'Suggest something', primary: true, act: () => openTelling(step.kind, seat, false, true) }] : []),
+				{ label: 'I\u2019ll decide', act: () => openTelling(step.kind, seat, true, true) },
 				...(need ? [{ label: 'Change who', act: () => { ui.picks = []; ui.draftInfo = null; render(); } }] : []),
-				{ label: 'Something else', act: grim.act }] };
+				grim] };
 		}
 		if (action === 'choose') {
 			const spec = G.pickSpec(state, step.kind, step.seat);

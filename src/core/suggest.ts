@@ -107,10 +107,10 @@ export function possibleAnswers(state: GameState, role: string, to: SeatId, chos
 			const good = script.characters.filter((c) => c.team === 'townsfolk' || c.team === 'outsider');
 			const evil = script.characters.filter((c) => c.team === 'minion' || c.team === 'demon');
 			const own = state.seats[player].character;
-			// Their own character first, with any of the other side.
+			// Their own character first, with any of the other side (the good one always shown first: the order says nothing).
 			const mine = script.characters.find((c) => c.id === own);
 			const pairs: Info[] = [];
-			if (mine) for (const o of (good.includes(mine) ? evil : good)) pairs.push({ kind: 'dream', player, characters: [mine.id, o.id] });
+			if (mine) for (const o of (good.includes(mine) ? evil : good)) pairs.push({ kind: 'dream', player, characters: good.includes(mine) ? [mine.id, o.id] : [o.id, mine.id] });
 			for (const g of good) for (const e of evil) pairs.push({ kind: 'dream', player, characters: [g.id, e.id] });
 			return pairs;
 		}

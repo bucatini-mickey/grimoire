@@ -48,7 +48,7 @@ export interface HudState {
 export interface Insets { top: number; bottom: number; right: number }
 
 const STYLES = `
-#town-ui{position:fixed;inset:0;z-index:20;background:none;pointer-events:none;display:flex;flex-direction:column}
+#town-ui{--sans:"Grimoire Sans",Recursive,"Trebuchet MS",system-ui,sans-serif;position:fixed;inset:0;z-index:20;background:none;pointer-events:none;display:flex;flex-direction:column}
 #town-ui[hidden],#town-folk[hidden]{display:none}
 #town-ui button,#town-ui .foot,#town-ui .slip{pointer-events:auto}
 #town-folk{position:fixed;left:0;top:0;z-index:2;pointer-events:none}

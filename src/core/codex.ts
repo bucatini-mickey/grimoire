@@ -86,7 +86,7 @@ export const CREDITS: CodexPage = {
 		'## The words and the pictures',
 		'The ability text in this book is our own paraphrase, not the official wording. For the real thing, see the game’s own almanac and the official tools.',
 		'The drawings, the book’s binding and the village are made for this app. If you enjoy the game, please buy it and support its makers.',
-		'The writing is set in Recursive, by the Recursive Project Authors, under the SIL Open Font License.',
+		'The writing is set in Fondamento, by Brian J. Bonislawsky (Astigmatic), Alegreya, by the Alegreya Project Authors, and Recursive, by the Recursive Project Authors, each under the SIL Open Font License.',
 		'## Who made it',
 		'Designed by Jason Summers, with a fair bit of vibe coding.'
 	]

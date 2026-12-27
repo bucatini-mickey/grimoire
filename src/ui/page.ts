@@ -143,6 +143,7 @@ const STYLES = `
 #clean .hands .now{background:#a8392c;color:#fff7e4}
 #clean .hands .none{opacity:.55;text-decoration:line-through}
 #clean .dock{max-height:52vh;max-height:52dvh;overflow:auto}
+#clean .rest{width:100%}
 #clean .dock.next{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 12px}
 #clean .dock.next>*{flex:1 1 100%}
 #clean .dock.next>h2::after,#clean .told h2::after{display:none}
@@ -304,12 +305,12 @@ function make(b: Button, o: { cls?: string; go?: boolean } = {}): HTMLButtonElem
 	return e;
 }
 
-function buttons(list: Button[], names = false): HTMLElement {
+function buttons(list: Button[], names = false, both = false): HTMLElement {
 	// (one red button at most: where several are offered as equals, none of them is the next step)
 	const go = list.filter((b) => b.style === 'primary').length === 1;
 	const pics = list.length > 1 && list.every((b) => b.pic);
 	const even = names || (list.length > 3 && list.every((b) => b.width && b.width <= 12)) || (list.length > 5 && list.every((b) => b.label.length < 11));
-	return el('div', 'btns' + (pics ? ' pics' : even ? ' names' : ''), ...list.map((b) => make(pics ? b : { ...b, pic: undefined }, { go })));
+	return el('div', 'btns' + (pics ? ' pics' : even ? ' names' : both ? ' both' : ''), ...list.map((b) => make(pics ? b : { ...b, pic: undefined }, { go })));
 }
 
 const para = (text: string, tone?: Tone) => el('p', tone ? 't-' + tone : '', text);
@@ -447,7 +448,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'para': return p.text.trim() ? para(p.text, p.tone) : null;
 		case 'buttons':
 			if (p.answers) return el('div', 'btns', ...p.buttons.map((b) => { const e = make(b, { cls: 'answerhand' + (b.style === 'on' ? ' gold' : '') }); e.removeAttribute('aria-pressed'); return e; }));
-			return p.names && circled || !p.buttons.length ? null : buttons(p.buttons, p.names);
+			return p.names && circled || !p.buttons.length ? null : buttons(p.buttons, p.names, p.both);
 		case 'list': return el('div', 'line', p.draw && picture(96, 96, 0.45, p.draw), el('span', '', p.text), ...p.buttons.map((b) => make(b)));
 		case 'field': return field(p);
 		case 'steps': { const d = el('div', 'steps', ...p.steps.map((s) => el('i', s))); d.setAttribute('role', 'img'); d.setAttribute('aria-label', `${p.steps.filter((s) => s === 'done').length} of ${p.steps.length} done tonight`); return d; }
@@ -467,7 +468,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		}
 		case 'answer': {
 			const b = make({ label: '', act: p.act, style: p.on ? 'on' : undefined }, { cls: 'answer' });
-			b.append(el('small', 'tag t-' + p.tone, `${p.lean} \u00b7 ${p.truthful ? 'true' : 'FALSE'}`), p.text, el('small', '', p.why));
+			b.append(el('small', 'tag t-' + p.tone, p.truthful ? 'TRUE' : 'FALSE'), p.text, el('small', '', p.why));
 			return b;
 		}
 		case 'told': return el('section', 'told', ...p.items.flatMap((t) => [el('h2', '', t.title), ...t.big.map((b) => el('p', 'huge', b)), ...t.lines.map((l) => para(l))]));
@@ -604,7 +605,7 @@ function nextStep(page: HTMLElement, dock: HTMLElement) {
 	const part = parts.find((s) => s.querySelector('button.go')) ?? parts.find((s) => s.querySelector('.t-gold'));
 	if (!part) return;
 	const go = part.querySelector('button.go'), runs = part.querySelectorAll('.btns');
-	const take = [part.querySelector('h2'), part.querySelector('.steps,.ticker'), ...part.querySelectorAll('.t-gold'), go ?? (runs.length === 1 ? runs[0] : null)];
+	const take = [part.querySelector('h2'), part.querySelector('.steps,.ticker'), ...part.querySelectorAll('.t-gold'), go?.closest('.btns.both') ?? go ?? (runs.length === 1 ? runs[0] : null)];
 	for (const e of take) if (e) dock.append(e);
 	dock.classList.add('next');
 	for (const b of part.querySelectorAll('.btns')) if (!b.childElementCount) b.remove();

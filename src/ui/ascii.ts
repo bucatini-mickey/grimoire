@@ -79,7 +79,7 @@ export interface Block {
 export type Plain =
 	| { k: 'none' }
 	| { k: 'para'; text: string; tone?: Tone }
-	| { k: 'buttons'; buttons: Button[]; names?: boolean; answers?: boolean }
+	| { k: 'buttons'; buttons: Button[]; names?: boolean; answers?: boolean; /** Kept together at the foot of a phone. */ both?: boolean }
 	| { k: 'list'; text: string; tone?: Tone; buttons: Button[]; /** A picture before it, drawn 96 pixels square. */ draw?: (g: CanvasRenderingContext2D) => void }
 	| { k: 'tabs'; tabs: Tab[] }
 	| { k: 'nav'; label: string; act: () => void; right?: Button }
@@ -99,7 +99,7 @@ export type Plain =
 	/** Colours to choose between. */
 	| { k: 'chips'; items: { hex: string; on: boolean; act: () => void }[] }
 	| { k: 'field'; id: string; label: string; value: string; set: (v: string) => void; max: number; placeholder: string; live?: (v: string) => void; /** Room for many lines. */ tall?: boolean }
-	| { k: 'answer'; lean: string; tone: Tone; truthful: boolean; text: string; why: string; on: boolean; act: () => void }
+	| { k: 'answer'; tone: Tone; truthful: boolean; text: string; why: string; on: boolean; act: () => void }
 	| { k: 'steps'; steps: ('done' | 'now' | 'later')[] }
 	| { k: 'hands'; hands: { name: string; mark: 'up' | 'down' | 'now' | 'none' | 'later' }[] }
 	/** What is read out to the table. */
