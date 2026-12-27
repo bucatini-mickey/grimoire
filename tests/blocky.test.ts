@@ -43,3 +43,12 @@ test('a hat finds the head, and room is made for it in the body', () => {
 		assert.ok(spareRows(f).every((y) => y > 9 && y < 21));
 	}
 });
+
+test('the Storyteller is a spirit: no feet, and a gown that drifts', async () => {
+	const { posed, trailing } = await import('../src/town/blocky.ts');
+	for (const way of ['down', 'up', 'left', 'right'] as const) {
+		const rows = posed('habit', way), [l, m, r] = [-1, 0, 1].map((s) => trailing(rows, s));
+		for (const t of [l, m, r]) { assert.equal(t.length, 24); assert.ok(t.every((q) => q.length === 24)); assert.ok(t.slice(21).every((q) => /^\.+$/.test(q)), 'nothing touches the ground'); }
+		assert.notDeepEqual(l, r); assert.deepEqual(m.slice(0, 16), rows.slice(0, 16));
+	}
+});

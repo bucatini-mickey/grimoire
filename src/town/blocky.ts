@@ -78,6 +78,20 @@ export function posed(form: Drawn, way: Stand['way'], stride = 0, swing = 0, hat
 	return rows;
 }
 
+/** The row a spirit's gown begins to come apart at. */
+const WISP = 16;
+/** The Storyteller is no one's neighbour but a spirit: no feet, their gown trailing off in tongues that drift (`sway`, -1 to 1). */
+export function trailing(rows: string[], sway: number): string[] {
+	const out = rows.map((r, y) => (y < WISP ? r : EMPTY)), hem = rows[WISP - 1], a = hem.search(/[^.]/), b = GRID - 1 - [...hem].reverse().join('').search(/[^.]/), mid = Math.round((a + b) / 2), s = Math.round(sway);
+	const lay = (y: number, from: number, to: number, c: string) => { out[y] = [...out[y]].map((v, x) => (x >= from && x <= to ? c : v)).join(''); };
+	lay(WISP, a, b, '0'); lay(WISP + 1, a, b, '0');
+	// (three tongues with gaps between, the middle one the longest; they lean as they trail, their ends thin and in shade)
+	lay(WISP + 2, a, a + 2, '0'); lay(WISP + 2, mid - 1, mid + 1, '0'); lay(WISP + 2, b - 2, b, '0');
+	lay(WISP + 3, a + s, a + 1 + s, s > 0 ? '0' : '1'); lay(WISP + 3, mid - 1 + s, mid + 1 + s, '0'); lay(WISP + 3, b - 1 + s, b + s, s < 0 ? '0' : '1');
+	lay(WISP + 4, s > 0 ? b + s : a + s, s > 0 ? b + s : a + s, '1'); lay(WISP + 4, mid + s, mid + 1 + s, '1');
+	return out;
+}
+
 /** Where a hat sits: the middle and half the width of the head in these rows, in blocks. */
 export function headOf(rows: string[]): { x: number; y: number; r: number } {
 	const top = rows.findIndex((r) => r !== EMPTY);
@@ -89,7 +103,7 @@ export function headOf(rows: string[]): { x: number; y: number; r: number } {
 let bench: CanvasRenderingContext2D | null = null;
 /** Somebody and all they have on, a colour to a block; null where there is nothing. */
 function blocks(o: Stand, form: Drawn, stride: number, swing: number): (string | null)[] {
-	const out: (string | null)[] = Array(WIDE * WIDE).fill(null), hat = o.hat && o.hat !== 'none' ? o.hat : null, rows = posed(form, o.way, stride, swing, !!hat);
+	const out: (string | null)[] = Array(WIDE * WIDE).fill(null), hat = o.hat && o.hat !== 'none' ? o.hat : null, rows = o.staff ? trailing(posed(form, o.way, 0, 0, !!hat), swing || Math.sign(stride)) : posed(form, o.way, stride, swing, !!hat);
 	const set = (x: number, y: number, c: string) => { out[(y + OVER) * WIDE + x + OVER] = c; }, at = (x: number, y: number) => rows[y]?.[x] ?? '.';
 	const ink: Record<string, string> = { 0: o.ink, 1: o.shade, 2: o.ground, 6: o.soft };
 	for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++) {
@@ -106,7 +120,7 @@ function blocks(o: Stand, form: Drawn, stride: number, swing: number): (string |
 		b.forEach((v, i) => { if (v >= 0) out[i] = inks[v]; });
 	}
 	if (o.way === 'left') for (let y = 0; y < WIDE; y++) out.splice(y * WIDE, WIDE, ...out.slice(y * WIDE, (y + 1) * WIDE).reverse());
-	if (o.staff) { const x = o.way === 'left' ? 3 : 20; for (let y = 4; y < 23; y++) set(x, y, o.ink); for (let y = 2; y < 5; y++) for (const i of [-1, 0, 1]) set(x + i, y, o.ink); }
+	if (o.staff) { const x = o.way === 'left' ? 3 : 20; for (let y = 4; y < 22; y++) set(x, y, o.ink); for (let y = 2; y < 5; y++) for (const i of [-1, 0, 1]) set(x + i, y, o.ink); }
 	if (o.rim) {
 		const full = out.map((v) => !!v), W = WIDE;
 		for (let i = 0; i < out.length; i++) if (!full[i] && (i % W && full[i - 1] || (i + 1) % W && full[i + 1] || full[i - W] || full[i + W])) out[i] = o.rim;
