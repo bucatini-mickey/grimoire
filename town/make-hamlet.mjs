@@ -185,7 +185,7 @@ for (let k = 0; k < 40; k++) {
 	const x = 2 + Math.floor(rnd() * (W - 4)), y = 2 + Math.floor(rnd() * (H - 4));
 	if (get(x, y) === 'floor grass' && Math.hypot(x - gx, y - gy) > 14) thing(x, y, 'bare tree', 'floor grass');
 }
-for (const [x, y] of [[14, 43], [28, 44], [70, 42], [86, 40], [100, 39], [gx - 1, 30], [gx - 2, 58]]) thing(x, y, 'torch', P.floorOf(x, y) ?? 'floor soil');
+for (const [x, y] of [[14, 43], [28, 44], [70, 42], [89, 40], [100, 39], [gx - 1, 30], [gx - 2, 58]]) thing(x, y, 'torch', P.floorOf(x, y) ?? 'floor soil');
 
 // The wood closes the map's edge: nobody walks off it.
 for (let x = 0; x < W; x++) for (const y of [0, H - 1]) if (!get(x, y).startsWith('wall')) put(x, y, 'wall leaves');

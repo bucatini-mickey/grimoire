@@ -165,6 +165,7 @@ for (let y = 22; y <= 26; y++) { put(96, y, y === 26 ? 'floor slate | door' : 'f
 put(96, 22, 'floor granite | door');
 fill(85, 5, 107, 21, 'floor granite');
 for (const x of [90, 96, 102]) for (let y = 5; y <= 21; y++) if (y !== 13 && y !== 14) put(x, y, 'wall granite');
+put(96, 21, 'floor granite'); // (the passage's door opens between two cells, not onto the rock that parts them)
 for (const [x, y] of [[86, 6], [88, 20], [93, 6], [99, 6]]) thing(x, y, 'coffin', 'floor granite');
 thing(94, 20, 'candle', 'floor granite'); thing(87, 13, 'candle', 'floor granite');
 const sig = { x: 104, y: 13 };

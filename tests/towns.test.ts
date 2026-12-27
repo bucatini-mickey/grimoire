@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseBlueprint } from '../src/town/blueprint.ts';
+import { MEANT, oddities } from '../tools/map-check.ts';
 import { makeWorld, path, walkable, stairGoes } from '../src/town/map.ts';
 
 // Every town a game can be played in keeps the same promises: a home for each of fifteen players, the ring
@@ -22,6 +23,11 @@ for (const file of ['talmberg', 'victorian', 'grimm', 'whitechapel', 'hamlet', '
 		assert.ok(town.council && town.council.seats.length >= 15, `${town.council?.seats.length} council seats`);
 		for (let x = 0; x < town.w; x++) for (const y of [0, town.h - 1]) assert.ok(!walkable(town, x, y), `edge ${x},${y}`);
 		for (let y = 0; y < town.h; y++) for (const x of [0, town.w - 1]) assert.ok(!walkable(town, x, y), `edge ${x},${y}`);
+	});
+
+	test(`${file}: nothing stands where it should not: before a door, over a doorstep, in a gap, in the water`, () => {
+		const found = oddities(world).filter((o) => !MEANT.some(([n, what]) => n === file && what === o.what));
+		assert.deepEqual(found.map((o) => `${o.what} at ${o.x},${o.y}: ${o.detail}`), []);
 	});
 
 	test(`${file}: every door, the council and every stair can be reached from the seats`, () => {

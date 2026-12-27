@@ -4,11 +4,14 @@
  * phone at every step; painted, it costs only the squares that changed, and is slid about for nothing.
  */
 import type { Cell } from './pterm.ts';
-import { DH, DW, paintAir, paintGround, type GroundLook } from './ground.ts';
+import { DH, DW, Ground, type GroundLook } from './ground.ts';
 import { paintRelief, stand, type Lay } from './relief.ts';
 
 /** How often firelight is followed on what stands, in ms: the ground flickers faster, and it is not missed. */
 const EASE = 520;
+
+/** A step that takes longer than this to paint is felt, in ms. */
+const SLOW = 34;
 
 export class Brush {
 	readonly canvas: HTMLCanvasElement;
@@ -16,13 +19,16 @@ export class Brush {
 	readonly above: HTMLCanvasElement;
 	readonly ground: HTMLCanvasElement;
 	readonly air: HTMLCanvasElement;
-	static look: GroundLook | null = null;
+	static look: GroundLook | null = { floor: 'letters', light: 'smooth', shadow: 1, halo: 0, lamps: [] };
+	private readonly floor = new Ground();
 	private g: CanvasRenderingContext2D;
 	private h: CanvasRenderingContext2D;
 	private stood = '';
 	private lit = '';
 	private raisedAt = 0;
 	private later = 0;
+	/** How long the last few steps took to paint, in ms. */
+	private took: number[] = [];
 	private lay: Lay | null = null;
 	private k = 1;
 	private cw = 8;
@@ -64,15 +70,22 @@ export class Brush {
 	}
 
 	/** Paint every cell again next time (the colours or the letters have changed). */
-	forget() { this.was = []; this.stood = ''; this.feet.clear(); }
+	forget() { this.was = []; this.stood = ''; this.floor.forget(); this.feet.clear(); }
 
 	/** Paint the cells that changed; how many did. */
 	paint(cells: Cell[], colour: (i: number) => string): number {
 		const { g, k, cols, rows, cw, lh, was } = this, todo: number[] = [], X = (x: number) => Math.round(x * cw * k), Y = (y: number) => Math.round(y * lh * k);
-		const look = Brush.look, on = (i: number) => !!look && !!(cells[i].floor ?? (i ? cells[i - 1].floor : undefined));
+		const began = performance.now(), look = Brush.look, on = (i: number) => !!look && !!(cells[i].floor ?? (i ? cells[i - 1].floor : undefined));
+		// (bare floor whose letter is left out: nothing of it is painted here, whatever its colours)
+		const under = (i: number) => { const f = cells[i].floor; return !!look && !!f?.bare && (look.floor !== 'letters' || (f.wx * 7 + f.wy * 13) % 5 !== 0); };
+		// (the floor first, off to the side: where it has changed all goes again, else only the squares whose letters did)
+		const some = look ? this.floor.paint(this.ground, cells, cols, rows, look) > 0 : false, laid = some && this.floor.slid;
+		// (a mark on the floor is lettered again only for a change of colour that is seen)
+		const hue = (q: string) => q[1] + q[3] + q[5];
 		const due = new Uint8Array(cols * rows);
+		if (some && !laid) this.floor.done.forEach((q, i) => { if (q) { const c = Math.floor(i / (cols >> 1)) * cols + 2 * (i % (cols >> 1)); due[c] = due[c + 1] = 1; } });
 		for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-			const i = y * cols + x, c = cells[i], sign = (c.up || (look && c.floor?.bare && look.floor !== 'letters') ? ' ' : c.ch) + (look && c.floor ? 'F' : '') + (c.wide ? 'w' : c.bold ? 'b' : ' ') + colour(c.fg) + colour(c.bg < 0 ? 0 : c.bg), old = was[i];
+			const i = y * cols + x, c = cells[i], sign = under(i) ? 'F' + (c.wide ? 'w' : c.bold ? 'b' : ' ') : (c.up ? ' ' : c.ch) + (on(i) ? 'F' : '') + (c.wide ? 'w' : c.bold ? 'b' : ' ') + (c.floor?.bare ? hue(colour(c.fg)) : colour(c.fg)) + (on(i) ? '' : colour(c.bg < 0 ? 0 : c.bg)), old = was[i];
 			const next = c.wide ? 1 : 0;
 			if (sign !== old) {
 				was[i] = sign; due[i] = 1;
@@ -82,12 +95,13 @@ export class Brush {
 			// (the second half of a wide one is only its ground)
 			if (next && x + 1 < cols) { if (was[i + 1] !== '+' + sign) { was[i + 1] = '+' + sign; due[i] = 1; } x++; }
 		}
+		if (laid) { g.imageSmoothingEnabled = false; g.drawImage(this.ground, 0, 0, X(cols), Y(rows)); }
 		for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-			const i = y * cols + x, c = cells[i], n = c.wide && x + 1 < cols ? 2 : 1;
-			if (due[i] || (n > 1 && due[i + 1])) {
-				todo.push(i);
-				g.fillStyle = colour(c.bg < 0 ? 0 : c.bg);
-				if (on(i)) g.clearRect(X(x), Y(y), X(x + n) - X(x), Y(y + 1) - Y(y)); else g.fillRect(X(x), Y(y), X(x + n) - X(x), Y(y + 1) - Y(y));
+			const i = y * cols + x, c = cells[i], n = c.wide && x + 1 < cols ? 2 : 1, floor = on(i);
+			if (laid || due[i] || (n > 1 && due[i + 1])) {
+				if (!floor || !under(i)) todo.push(i);
+				if (!floor) { g.fillStyle = colour(c.bg < 0 ? 0 : c.bg); g.fillRect(X(x), Y(y), X(x + n) - X(x), Y(y + 1) - Y(y)); }
+				else if (!laid) g.drawImage(this.ground, x * DW / 2, y * DH, n * DW / 2, DH, X(x), Y(y), X(x + n) - X(x), Y(y + 1) - Y(y));
 			}
 			x += n - 1;
 		}
@@ -96,7 +110,7 @@ export class Brush {
 		for (const i of todo) {
 			const c = cells[i], x = i % cols, y = (i - x) / cols, n = c.wide && x + 1 < cols ? 2 : 1;
 			if (c.fg !== ink) g.fillStyle = colour(ink = c.fg);
-			if (look && c.floor?.bare && (look.floor !== 'letters' || (c.floor.wx * 7 + c.floor.wy * 13) % 5)) continue;
+			if (under(i)) continue;
 			if (c.ch === ' ' || c.up || (x > 0 && cells[i - 1].up && !c.wide)) continue;
 			if (c.ch === '\u2580' || c.ch === '\u2584') { const mid = Y(y + 0.5), top = c.ch === '\u2580' ? Y(y) : mid; g.fillRect(X(x), top, X(x + n) - X(x), (c.ch === '\u2580' ? mid : Y(y + 1)) - top); continue; }
 			const odd = c.wide && c.ch.charCodeAt(0) > 126, f = `${c.bold ? 900 : 400} ${(odd ? this.figure : this.font) * k}px ${this.face}`;
@@ -106,11 +120,18 @@ export class Brush {
 			g.fillText(odd ? c.ch + '\uFE0E' : c.ch, (x + n / 2) * cw * k, Math.round(Y(y) + foot));
 		}
 		if (look) {
-			const a = this.ground.getContext('2d')!, i1 = a.createImageData(this.ground.width, this.ground.height); paintGround(i1, cells, cols, rows, look); a.putImageData(i1, 0, 0);
-			const b = this.air.getContext('2d')!, i2 = b.createImageData(this.air.width, this.air.height); if (look.mist || look.halo) paintAir(i2, cells, cols, rows, look); b.putImageData(i2, 0, 0);
+			this.floor.air(this.air, cells, cols, rows, look);
 		}
 		this.raise(cells, colour);
+		if (laid) this.pace(performance.now() - began);
 		return todo.length;
+	}
+
+	/** A phone that cannot keep up with the worked floor walks on the plain one instead, for as long as the app is open. */
+	private pace(ms: number) {
+		this.took.push(ms); if (this.took.length < 6) return;
+		const mid = [...this.took].sort((a, b) => a - b)[3]; this.took.shift();
+		if (mid > SLOW) { Brush.look = null; this.forget(); for (const c of [this.ground, this.air]) c.width = c.width; }
 	}
 
 	/** Paint what stands, if any of it has changed: at once where it is something else, now and then where it is only the light on it. */
@@ -118,13 +139,24 @@ export class Brush {
 		const { cols, rows, cw, lh, k, face, font } = this;
 		this.lay = { cells, cols, rows, cw, lh, k, face, font, colour };
 		let what = '', lit = '';
-		cells.forEach((c, i) => { if (c.up) { what += i + c.up + c.ch; lit += colour(c.fg) + colour(Math.max(0, c.bg)); } });
+		cells.forEach((c, i) => { if (c.up) { what += i + c.up + c.ch; lit += colour(c.fg) + colour(Math.max(0, c.bg)); } if (c.over) what += `${i}'${c.over}`; });
 		if (what === this.stood && lit === this.lit) return;
 		const wait = what === this.stood ? this.raisedAt + EASE - performance.now() : 0;
 		if (wait > 0) { this.later ||= setTimeout(() => { this.later = 0; if (this.lay) this.raise(this.lay.cells, this.lay.colour); }, wait) as unknown as number; return; }
 		Object.assign(this, { stood: what, lit, raisedAt: performance.now() });
 		this.h.clearRect(0, 0, this.above.width, this.above.height);
 		paintRelief(this.h, this.lay);
+		this.names(cells, colour);
+	}
+	/** The places' names, over the walls and roofs: pale letters with a dark edge, read on anything. */
+	private names(cells: Cell[], colour: (i: number) => string) {
+		const { h, k, cols, cw, lh, face, font } = this;
+		h.save(); h.font = `700 ${font * k}px ${face}`; h.textAlign = 'center'; h.textBaseline = 'middle'; h.lineJoin = 'round'; h.lineWidth = Math.max(2, font * k * 0.26);
+		for (const edge of [true, false]) {
+			if (edge) h.strokeStyle = 'rgba(18,14,12,.86)'; else h.fillStyle = colour(4);
+			cells.forEach((c, i) => { if (!c.over || c.over === ' ') return; const x = ((i % cols) + 0.5) * cw * k, y = (Math.floor(i / cols) + 0.5) * lh * k; if (edge) h.strokeText(c.over, x, y); else h.fillText(c.over, x, y); });
+		}
+		h.restore();
 	}
 	/** Paint one square's again on another canvas, whose origin is this one's corner. */
 	hide(g: CanvasRenderingContext2D, x: number, y: number) { if (this.lay) stand(g, this.lay, x, y, true); }

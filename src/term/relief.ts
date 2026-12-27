@@ -72,6 +72,8 @@ function whole(g: CanvasRenderingContext2D, l: Lay, x: number, y: number, only: 
 		across(0, edge); along(0, edge); across(e, cap); along(e, cap);
 		// Where walls stand side by side they are one mass.
 		for (const [dx, dy, yes] of [[-1, -1, w && n], [1, -1, o && n], [-1, 1, w && s], [1, 1, o && s]] as const) if (yes && on(dx, dy)) R(dx < 0 ? X : X + a, dy < 0 ? Y - H : Y - H + i, W - a, dy < 0 ? D - j : D - i, cap);
+		// The top of a thick wall is flagged.
+		if (up === 'stone' && n && s && w && o) { const f = dark(cap, 0.22), m = (x >> 1) + y & 1 ? Math.round(W * 0.3) : Math.round(W * 0.75); R(X, Y - H + D - u, W, u, f); R(X + m, Y - H, u, D, f); }
 		if (rough) {
 			const m = mix(ground, ink, 0.55); for (const [p, q] of (x >> 1) + y & 1 ? [[5, 4], [14, 9], [19, 2]] : [[3, 10], [10, 3], [17, 12]]) R(X + p * u, Y - H + q * u, 3 * u, 2 * u, m);
 			if (!w) R(X, Y - H, e, D, edge); if (!o) R(X + W - e, Y - H, e, D, edge); if (!n) R(X, Y - H, W, e, edge); if (!s) R(X, Y - H + D - e, W, e, edge);

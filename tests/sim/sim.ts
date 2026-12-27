@@ -730,6 +730,8 @@ export class Checker {
 				this.owedChange.delete(to);
 			}
 		}
+		// (changed again by the choice made on this very wake: its pages had told them what they were until then)
+		else if (owed && !skipped) owed.was = this.start.seats[to].believes;
 		const partner = this.owedTwin.get(to);
 		if (partner === undefined || this.pairedNow.has(to)) return;
 		if (skipped) { if (step.kind === 'told') this.owedTwin.delete(to); return; }

@@ -51,6 +51,7 @@ import { parseBlueprint } from './blueprint.ts';
 import { at, atSpeakingPlace, canWorkDoor, DOOR_REACH, doorLeaves, doorStepIn, doorsOf, inMeeting, isAir, loudness, makeWorld, path, perceives, roomsAt, sameRoom, stairGoes, visitedBy, visibleCells, walkable } from './map.ts';
 import type { P, Phase, Town } from './map.ts';
 import { Brush } from '../term/brush.ts';
+import { ahead as layAhead } from '../term/ground.ts';
 import { MATS, cloudShade, css, fires, fogAt, LANTERN, MIST, lerp, lightAt, lightMap, lookAt, luma, mul, noise, sky, source, sources, townColours } from './look.ts';
 import { GRADES, Inks, fitPalette, hex, kelvin, lit, litInFog, memoryOf, thin } from './grade.ts';
 import type { Grade } from './grade.ts';
@@ -1205,7 +1206,7 @@ function tickMap(): boolean {
 	// Relight when someone carrying a lantern moved, else only now and then for the flicker of the flames.
 	const lt = lvl(p);
 	const lamps = (p.z ?? 0) + '|' + (S.phase === 'day' ? '' : seen(p).map((q) => q.x + ',' + q.y + ',' + (q.z ?? 0)).join(';'));
-	const relight = !dyn || lamps !== litFor || now - litAt > (now - stirred < 1500 ? 160 : 330);
+	const relight = !dyn || lamps !== litFor || now - litAt > (now - steppedAt < 400 ? 480 : now - stirred < 1500 ? 160 : 330);
 	litFor = lamps;
 	if (!cam.ready) Object.assign(cam, { x: p.x, y: p.y, ready: true });
 	const aim = S.phase === 'circle' && t.council ? t.council.at : p;
@@ -1219,13 +1220,14 @@ function tickMap(): boolean {
 	// it can wait for that, or a moment: they are drawn over it, and a walk is not to be held up for them.
 	const spot = `${p.x},${p.y},${p.z ?? 0},${S.phase}`;
 	if (afoot && dyn && spot === letteredAt && now - drawnAt < (between ? 320 : 90)) {
-		if (between || striding) { afoot.paint(now); lookAhead(p, now); }
+		if (between || striding) { afoot.paint(now); lookAhead(p, now); if (now - drawnAt > 34) floorAhead(p); }
 		return between || striding;
 	}
 	letteredAt = spot;
 	if (!relight && !S.dirty && settled && !animating && !(between && !afoot) && S.phase !== 'circle' && now - drawnAt < (animated(weatherOf(t.name)) ? 100 : 250)) {
 		// Nothing to letter again: only slide it.
 		if (afoot && between) lookAhead(p, now);
+		if (now - drawnAt > 34) floorAhead(p);
 		if (afoot && (between || striding || now - paintedAt >= (S.sign ? 300 : 900))) afoot.paint(now);
 		return between || striding;
 	}
@@ -1624,6 +1626,17 @@ const grey = (c: Rgb): Rgb => { const y = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
 const visMemo: { key: string; town: Town | null; vis: Set<number>; all: Set<number> | null; soft: Map<number, number> } = { key: '', town: null, vis: new Set(), all: null, soft: new Map() };
 /** What will be seen from the next square of the walk, worked out on the way to it. */
 let ahead: { key: string; town: Town; vis: Set<number>; soft: Map<number, number> } | null = null;
+const laying = { key: '', at: 0 };
+/** Between steps, the floor of what will soon be in sight is worked, a few squares at a time, so that no step waits for it. */
+function floorAhead(p: Person) {
+	if (!Brush.look || !afoot) return;
+	const t = lvl(p), W = 30, H = 36, x0 = Math.round(cam.x) - W / 2, y0 = Math.round(cam.y) - H / 2, key = `${t.name},${p.z ?? 0},${x0},${y0}`;
+	if (laying.key !== key) { laying.key = key; laying.at = 0; }
+	for (let done = 0; laying.at < W * H && done < 4; laying.at++) {
+		const x = x0 + laying.at % W, y = y0 + Math.floor(laying.at / W), c = at(t, x, y);
+		if (c && layAhead(c.mat, x, y)) done++;
+	}
+}
 function lookAhead(p: Person, now: number) {
 	const q = S.route[0] as (P & { z?: number }) | undefined, t = lvl(p);
 	if (p.st || !q || q.z !== undefined && q.z !== (p.z ?? 0) || now - steppedAt < 35) return;
@@ -1816,6 +1829,15 @@ export function upOf(c: Town['cells'][number], look: ReturnType<typeof lookAt>):
 	for (let i = c.things.length - 1; i >= 0; i--) { const u = STANDS[c.things[i]]; if (u) return u; }
 	return null;
 }
+const thicks = new WeakMap<Town, Uint8Array>();
+/** Which squares lie in the thick of built walls: wall on every side. */
+function thickOf(t: Town): Uint8Array {
+	let m = thicks.get(t); if (m) return m;
+	const built = (x: number, y: number) => { const c = at(t, x, y); return !!c && c.tile === 'wall' && !['leaves', 'pine', 'paling', 'granite', 'reeds'].includes(c.mat); };
+	m = new Uint8Array(t.w * t.h);
+	for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) if (built(x, y) && built(x - 1, y) && built(x + 1, y) && built(x, y - 1) && built(x, y + 1)) m[x + y * t.w] = 1;
+	thicks.set(t, m); return m;
+}
 function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: number, seen: { top: number; bottom: number } = { top: 0, bottom: mapH - 1 }) {
 	const cols = g.cols - camSide;
 	const x0 = Math.round(cam.x) - Math.floor(cols / CW / 2), y0 = Math.round(cam.y) - Math.floor(mapH / 2);
@@ -1892,10 +1914,11 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 			const x = x0 + cx, y = y0 + sy, sx = cx * CW;
 			if (x < 0 || y < 0 || x >= t.w || y >= t.h) continue;
 			const i = x + y * t.w;
-			const shown = vis.has(i);
+			// (the thick of a wall is never seen into: it is there if what is round it has been seen, and no light plays on it)
+			const thick = veiled && thickOf(t)[i] === 1, shown = !thick && vis.has(i);
 			// Just past the edge of sight: a little of the lit cell still shows, fading over a few steps.
-			const edge = shown ? 1 : visMemo.soft.get(i) ?? 0;
-			if (!shown && !S.seen![i] && !edge) continue;
+			const edge = shown ? 1 : thick ? 0 : visMemo.soft.get(i) ?? 0;
+			if (!shown && !S.seen![i] && !edge && !(thick && (S.seen![i - 1] || S.seen![i + 1] || S.seen![i - t.w] || S.seen![i + t.w]))) continue;
 			const r = t.room[i];
 			const indoors = r >= 0 ? r !== t.outdoors : inside && touchesRoom(t, x, y, mine);
 			// Indoors, the rest of the town is not hidden (18 Nov): it shows as remembered, grey and still, so
@@ -1939,7 +1962,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 				// Seen before: as it is remembered, faded and cooled; the mist over it too. A locked door stays plain.
 				// The remembered ground lies low and dark, so the glyphs sketch the place and what is in sight stands out.
 				// In grey (18 Nov): memory keeps the shape of a place, not its colours, so nothing there looks live.
-				let mf = grey(mul(memoryOf(look.fg, gr), [0.86, 0.86, 0.88])), mb = grey(mul(memoryOf(look.bg, gr), [0.38, 0.38, 0.41]));
+				let mf = grey(mul(memoryOf(look.fg, gr), [0.86, 0.86, 0.88])), mb = grey(mul(memoryOf(look.bg, gr), thick ? [0.95, 0.95, 1] : [0.38, 0.38, 0.41]));
 				// The mist over it, but still: the rolling mist moves only over what is in sight.
 				if (f > 0.01 && edge) { const m = grey(memoryOf(mist, gr)); mf = lerp(mf, m, Math.min(1, f * 0.5)); }
 				const k = 0.75 + 0.25 * v;
@@ -2001,7 +2024,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 			}
 		}
 	}
-	if (Brush.look) { Brush.look.t = now / 1000; Brush.look.lamps = fires(t).filter((q) => vis.has(q.x + q.y * t.w)).map((q) => ({ x: q.x, y: q.y, c: [255, 170, 84] as Rgb, r: q.big ? 3.4 : 2.6 })); }
+	if (Brush.look) { Brush.look.halo = S.phase === 'day' ? 0 : S.phase === 'night' ? 0.5 : 0.38; Brush.look.lamps = fires(t).filter((q) => vis.has(q.x + q.y * t.w)).map((q) => ({ x: q.x, y: q.y, c: [255, 170, 84] as Rgb, r: q.big ? 3.4 : 2.6 })); }
 	// Sparks rise from the fires after the day, over open ground in sight.
 	if (S.phase !== 'day') for (const s of sparks(firesOf(t), now)) {
 		const cx = s.x - x0, sy = s.y - y0;
@@ -2018,8 +2041,8 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 		if (sy < 0 || sy >= mapH) continue;
 		// The name whole, in faded ink on the ground beneath it (cells are two columns, so it seldom covers much).
 		for (let k = 0; k < l.text.length; k++) {
-			const cell = g.get(sx + k, mapY + sy);
-			if (cell) { g.set(sx + k, mapY + sy, l.text[k], 4); const fl = cell.floor ?? g.get(sx + k - 1, mapY + sy)?.floor; if (fl) fl.bare = false; }
+			if (veiled) g.letter(sx + k, mapY + sy, l.text[k]);
+			else if (g.get(sx + k, mapY + sy)) g.set(sx + k, mapY + sy, l.text[k], 4);
 		}
 	}
 	const people = [...S.people.values()].filter((q) => {

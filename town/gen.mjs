@@ -91,6 +91,8 @@ export function plan(W, H, ground, seed = 1) {
 			for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
 				if (!g[y][x].includes('| door')) continue;
 				for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (blockers(P.get(x + dx, y + dy))) P.put(x + dx, y + dy, to);
+				// A tree near the way out goes too: its branches would lie over the doorstep.
+				for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dy) < 4 && /\| (bare tree|oak)/.test(P.get(x + dx, y + dy) ?? '')) P.put(x + dx, y + dy, to);
 			}
 		},
 		/**

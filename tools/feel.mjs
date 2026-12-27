@@ -14,8 +14,8 @@ const LIMIT = {
 	tap: 44, type: 12.5, contrast: 4.5,
 	/** The processor slowed this many times stands in for a cheap phone; frames of a walk there, in ms. */
 	slow: 5, walkMedian: 34, walkP90: 75,
-	/** The most the main thread may work while nothing moves, in percent, at full speed. */
-	still: 18
+	/** The most the main thread may work while nothing moves, in percent, at full speed (18 before the floor was lit and shaded: that costs a big screen a point or two). */
+	still: 20
 };
 const want = process.argv.slice(2), on = (k) => !want.length || want.includes(k);
 let bad = 0;
