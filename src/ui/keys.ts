@@ -5,7 +5,7 @@
 const KEYS: [string, string][] = [
 	['Arrows or W A S D', 'Walk in the town (hold to keep walking)'],
 	['M', 'The town\u2019s menu'],
-	['C', 'Camera'],
+	['C', 'Face'],
 	['T', 'Talk, or mute yourself'],
 	['1 to 5', 'The pages along the foot'],
 	['Esc', 'Close what is open'],

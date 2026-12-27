@@ -4,7 +4,7 @@
  * They are drawn from the front, the back and the side, and take steps whichever way they go. (drawn.ts has them, blocky.ts puts them on the map.)
  */
 /** What can be picked, as offered; the first is everybody's until they do. 'glyph' is a letter of their own (letterface.ts). */
-export const FORMS = ['cloak', 'hood', 'habit', 'tunic', 'halved', 'robe', 'studded', 'plates', 'surcoat', 'pawn', 'bishop', 'letters', 'glyph'] as const;
+export const FORMS = ['tunic', 'cloak', 'hood', 'habit', 'halved', 'robe', 'studded', 'plates', 'surcoat', 'pawn', 'bishop', 'letters', 'glyph'] as const;
 export type Form = typeof FORMS[number];
 /** Figures there once were, and what those who picked them wear now. */
 export const FORMERLY: Record<string, Form> = { walker: 'tunic' };

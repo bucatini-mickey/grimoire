@@ -2808,7 +2808,7 @@ function drawChrome() {
 	// In clean controls the sheet lies over the town, which is seen behind it; the lobby is a page of its own.
 	const shut = () => { if (S.choice) { act('choice-close'); return; } if (S.stOpen) act('st-toggle'); S.nested = false; act('sheet-close'); };
 	const clean = rows.length > 0 && showPage(rows, {
-		owner: 'village', sheet: !inLobby, day: inLobby, leaf: inLobby ? { theme: themeOfTown(S.townText), seed: 'lobby' } : undefined, team: () => undefined, clock: () => null, shut,
+		owner: 'village', sheet: !inLobby, day: inLobby || S.phase !== 'night', leaf: inLobby ? { theme: themeOfTown(S.townText), seed: 'lobby' } : undefined, team: () => undefined, clock: () => null, shut,
 		place: inLobby ? 'lobby' : S.choice ? 'choice' : S.sheet ?? 'st'
 	});
 	if (!clean) hidePage('village');

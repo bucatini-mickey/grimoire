@@ -15,7 +15,7 @@ import type { Ground } from './backdrop.ts';
 import { ICONS, answer, controlFaces, controlStyles } from './controls.ts';
 import type { IconName } from './controls.ts';
 import { STONE } from './emblem.ts';
-import { initial, vine, VINE } from './leaf.ts';
+import { initial, vine } from './leaf.ts';
 import { seatAngle } from './pov.ts';
 import { breakable } from './sheet.ts';
 
@@ -178,8 +178,46 @@ const STYLES = `
 #clean .big .middle b:first-child{font-size:40px}#clean .big .middle .small{font-size:18px}
 #clean .past{display:flex;flex-direction:column;gap:7px;font-size:15px;color:var(--dim)}#clean .past p.on{color:var(--ink)}
 @media (min-width:700px){#clean .panel{bottom:auto;top:8vh;border:6px double var(--gold)}#clean .dock>*{width:100%;max-width:40rem;margin:0 auto}}
+/* The book it is all in: page upon page at its edges, boards of leather, the desk it lies on; one page on a phone, two on a wide screen. */
+#desk{position:fixed;inset:0;z-index:39;background:radial-gradient(ellipse at 50% 40%,transparent 30%,rgba(0,0,0,.55)),repeating-linear-gradient(0deg,rgba(0,0,0,.34) 0 3px,transparent 3px 84px),#33221a}
+#clean[hidden]+#desk,#clean.sheet+#desk{display:none}
+#clean:not(.sheet){--leafA:#8d8878;--leafB:#5b564a;--board:#4a2219;--boardD:#23100c;right:9px;bottom:calc(9px + env(safe-area-inset-bottom));box-shadow:2px 2px 0 var(--leafB),4px 4px 0 var(--leafA),6px 6px 0 var(--leafB),9px 9px 0 var(--board)}
+#clean[data-day]:not(.sheet){--leafA:#efe4c6;--leafB:#b49f70;--board:#7a3022;--boardD:#3d150f}
+#clean .fold{position:absolute;top:0;bottom:0;left:0;width:22px;z-index:3;pointer-events:none;background:linear-gradient(90deg,rgba(30,16,8,.5),rgba(30,16,8,.18) 35%,transparent)}
+#clean:not(.sheet) .bar{padding-bottom:0;background:#2b1611;position:relative;z-index:4}
+#clean .ribbon{display:none}
+@media (min-width:900px){
+#clean:not(.sheet){--w:min(calc(100vw - 64px),1440px);inset:22px calc((100vw - var(--w))/2) 26px;box-shadow:3px 2px 0 var(--leafB),6px 4px 0 var(--leafA),9px 6px 0 var(--leafB),12px 8px 0 var(--leafA),14px 9px 0 var(--leafB),-3px 2px 0 var(--leafB),-6px 4px 0 var(--leafA),-9px 6px 0 var(--leafB),-12px 8px 0 var(--leafA),-14px 9px 0 var(--leafB),0 0 0 17px var(--board),0 6px 0 17px var(--boardD),0 18px 30px 20px rgba(0,0,0,.6)}
+#clean .fold{left:calc(50% - 70px);width:140px;background:linear-gradient(90deg,transparent,rgba(30,16,8,.07) 45%,rgba(30,16,8,.3) 48.5%,rgba(20,10,5,.62) 50%,rgba(30,16,8,.3) 51.5%,rgba(30,16,8,.07) 55%,transparent)}
+#clean .ribbon{display:block;position:absolute;z-index:3;pointer-events:none;top:0;left:calc(50% + 6px);width:16px;height:104px;background:linear-gradient(90deg,#7a2018,#b03a2a 40%,#8c271c);clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 9px),0 100%)}
+#clean:not(.sheet) .top{padding-left:36px;padding-right:36px}
+#clean:not(.sheet) .body{padding:18px 40px 30px}
+#clean:not(.sheet) .in{max-width:none}
+/* what is written runs from one page to the next */
+#clean .in.pages{display:block;columns:2;column-gap:104px;min-height:0!important}
+#clean .in.pages>*{break-inside:avoid;margin-bottom:14px}
+#clean .in.pages>section{break-inside:auto;display:block;border-top:0;padding-top:0}
+#clean .in.pages>section>*{break-inside:avoid;margin-bottom:12px}
+#clean .in.pages h2,#clean .in.pages .t-dim,#clean .in.pages .t-rubric{break-after:avoid}
+#clean .in.pages .portrait{width:max-content;margin-left:auto;margin-right:auto}
+#clean .in.pages .doors{display:block}#clean .in.pages .doors>*{margin-bottom:12px;break-inside:avoid}
+#clean .in.pages .code{width:max-content;margin-left:auto;margin-right:auto}
+/* the first opening: its name on the left, the ways in on the right */
+#clean .in.pages.first{display:grid;grid-template-columns:1fr 1fr;column-gap:104px;align-content:start;columns:auto;min-height:100%!important}
+#clean .in.pages.first>*{grid-column:2;margin:0 0 14px}
+#clean .in.pages.first>.bookhead{grid-column:1;grid-row:1/span 6;flex-direction:column;align-items:center;justify-content:center;text-align:center;align-self:center;min-height:min(56vh,440px);gap:8px}
+#clean .in.pages.first>.bookhead svg{width:190px}#clean .in.pages.first>.bookhead b{font-size:64px}#clean .in.pages.first>.bookhead span{flex:0 0 auto;max-width:19em}
+#clean .in.pages.first>.beasts{grid-column:1;align-self:end}
+/* the circle on one page, what is to be done on the other */
+#clean:not(.sheet) .in.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:104px;max-width:none}
+#clean:not(.sheet) .in.two .rest{max-width:38rem;width:100%}
+#clean:not(.sheet) .told{width:calc(50% - 52px);margin-left:auto}
+#clean:not(.sheet) .dock{padding-left:calc(50% + 52px);padding-right:40px}
+#clean:not(.sheet) .panel{position:absolute;top:8vh;left:calc(50% + 40px);right:40px;max-width:none}
+#clean:not(.sheet) .scrim{position:absolute}
+}
 /* On a computer a sheet over the town is a leaf at its side: the town is seen beside it. */
-@media (min-width:900px){#clean.sheet .scrim{background:rgba(10,7,5,.18)}#clean.sheet .panel{left:0;right:auto;top:0;bottom:0;width:27rem;max-width:none;max-height:none;margin:0;border:0;border-right:6px double var(--gold)}}
+@media (min-width:900px){#clean.sheet .scrim{background:rgba(10,7,5,.18)}#clean.sheet .panel{left:0;right:auto;top:0;bottom:0;width:27rem;max-width:none;max-height:none;margin:0;border:0;border-right:0;box-shadow:3px 0 0 #b49f70,6px 0 0 #efe4c6,9px 0 0 #b49f70,14px 0 0 #7a3022,24px 0 30px rgba(0,0,0,.5)}#clean.sheet:not([data-day]) .panel{box-shadow:3px 0 0 #5b564a,6px 0 0 #8d8878,9px 0 0 #5b564a,14px 0 0 #4a2219,24px 0 30px rgba(0,0,0,.5)}}
 
 `;
 
@@ -308,7 +346,7 @@ function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number)
 	// (a computer has the room for faces and names half as large again)
 	const n = p.seats.length, big = innerWidth >= 900 && width >= 600 && 1.8 * (Math.min(width - 120, 880) + Math.min(room, 960) - 154) >= n * 150, many = !big && (flat() || n > 11 || (n > 9 && width < 370));
 	const ring = el('div', 'ring' + (big ? ' big' : many ? ' many' : ''));
-	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : flat() ? Math.max(room, n * 30) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
+	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : innerWidth >= 900 && !many ? Math.min(room, Math.max(480, n * 72)) : flat() ? Math.max(room, n * 30) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
 	ring.style.height = H + 'px';
 	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
 	const { at } = seatPlaces(n, W, H, many, -1, big);
@@ -506,7 +544,8 @@ function ensure(): HTMLElement {
 	addEventListener('keydown', (e) => { if (e.key === 'Escape' && host && !host.hidden && host.querySelector('.panel')) opts.shut(); });
 	let w = innerWidth;
 	addEventListener('resize', () => { if (innerWidth !== w && again) { w = innerWidth; again(); } });
-	document.body.append(host);
+	const desk = el('div'); desk.id = 'desk';
+	document.body.append(host, desk);
 	return host;
 }
 const typing = () => !!host && host.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement;
@@ -624,7 +663,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	})));
 	if (ring) {
 		if (!dock.length && left.length) inner.classList.add('two');
-		const wide = beside(), w = inner.classList.contains('two') && wide ? inner.clientWidth - (flat() ? 20 : 27) * 16 - 32 : inner.clientWidth;
+		const wide = beside(), w = !inner.classList.contains('two') || !wide ? inner.clientWidth : flat() ? inner.clientWidth - 20 * 16 - 32 : (inner.clientWidth - 104) / 2;
 		const room = wide || dock.length ? body.clientHeight - 36 : body.clientHeight - 20;
 		inner.prepend(circle(ring, w, room));
 	}
@@ -640,8 +679,11 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 		h.append(scrim, panel);
 		panel.scrollTop = overAt;
 	}
+	h.append(el('i', 'fold'), el('i', 'ribbon'));
+	// (a page with words enough runs over both sides of the opening)
+	if (!ring && innerWidth >= 900 && !inner.querySelector('.told')) { inner.classList.add('pages'); if (inner.querySelector('.bookhead')) inner.classList.add('first'); }
 	// The beasts stand at the foot of a leaf with room for them.
-	if (opts.leaf && !ring && inner.offsetHeight <= body.clientHeight) {
+	if (opts.leaf && !ring && (!inner.classList.contains('pages') || inner.classList.contains('first')) && inner.offsetHeight <= body.clientHeight) {
 		const last = inner.lastElementChild, free = body.getBoundingClientRect().bottom - (last?.getBoundingClientRect().bottom ?? 0);
 		if (free > 150) inner.append(el('div', 'beasts', ...beasts(opts.leaf.theme, opts.leaf.seed).map((m) => pixels(m.px, innerWidth >= 700 ? 4 : 3))));
 	}

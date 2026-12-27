@@ -45,6 +45,8 @@ export class Brush {
 	/** Fit it to a grid: its cells' size, the type and that of a figure (which fills a square). */
 	fit(cols: number, rows: number, cw: number, lh: number, face: string, font: number, figure: number, k: number) {
 		Object.assign(this, { cols, rows, cw, lh, face, font, figure, k });
+		// (a repaint still waiting was for the grid as it was)
+		clearTimeout(this.later); this.later = 0; this.lay = null;
 		const w = Math.round(cols * cw * k), h = Math.round(rows * lh * k);
 		for (const c of [this.canvas, this.above]) {
 			if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }

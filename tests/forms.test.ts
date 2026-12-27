@@ -21,7 +21,10 @@ const right = (n: number) => Array.from({ length: n }, (): [number, number] => [
 test('every figure has a name, and the one picked is kept and sent; a made-up one is the first', () => {
 	const l = { figure: 1, face: 1 };
 	for (const f of FORMS) { assert.ok(FORM_NAME[f]); assert.equal(cleanLook({ ...l, form: f }).form ?? FORMS[0], f); }
-	assert.equal(cleanLook({ ...l, form: 'walker' }).form, 'tunic');
+	// (whoever has not chosen wears a tunic, and so do those who wore what is gone)
+	assert.equal(FORMS[0], 'tunic');
+	assert.equal(cleanLook({ ...l, form: 'walker' }).form ?? FORMS[0], 'tunic');
+	assert.equal(cleanLook({ ...l, form: 'cloak' }).form, 'cloak');
 	for (const form of ['dragon', 'toString', 3, null, undefined]) assert.equal(cleanLook({ ...l, form }).form, undefined);
 });
 

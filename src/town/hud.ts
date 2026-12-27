@@ -243,7 +243,7 @@ export function showHud(s: HudState): Insets {
 	part('foot', JSON.stringify([s.key?.label, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
 		const keys = el('div', 'keys');
 		keys.append(button('menu', { label: 'Menu', act: s.menu, style: s.menuOn ? 'on' : undefined }, { cls: 'key', icon: 'menu' }));
-		if (s.cameras) keys.append(button('camera', { label: 'Camera', act: s.camera, style: s.camOn ? 'on' : undefined }, { cls: 'key', icon: 'camera' }));
+		if (s.cameras) keys.append(button('camera', { label: 'Face', act: s.camera, style: s.camOn ? 'on' : undefined }, { cls: 'key', icon: 'camera' }));
 		if (s.key) { keys.append(button('key', s.key, { cls: 'key', icon: s.key.label === 'Notes' ? 'notes' : 'table' })); keys.classList.add('four'); }
 		const words = el('div', 'words', el('b', s.notice ? 'alert' : '', s.notice || s.when), ...(s.notice ? [] : s.words).map((w) => el('span', '', w)));
 		words.setAttribute('role', 'status');
@@ -406,7 +406,7 @@ function size() {
 }
 
 /** How tall people stand, in squares: near enough that a block of them is whole dots of the screen. */
-const TALL = 1.75;
+const TALL = 1.5;
 const tallness = (s: number) => { const b = (TALL * s) / 24, n = Math.round(b); return n > 0 && Math.abs(n - b) / b < 0.2 ? n * 24 : TALL * s; };
 /** A glyph's figure there: an edge round it instead of a dark square behind. */
 const STANDING = { ...MANNER, plate: 0, edge: 0.045, edgeInk: 0.95 };
@@ -434,8 +434,8 @@ export function paintFolk(folks: Walker[], marks: Marker[], /** A square of grou
 		const { gait, stride, swing, busy } = gaitOf(gaits.get(q.id), q.cx, q.cy, q.sx, q.sy, now);
 		gaits.set(q.id, gait);
 		if (busy) walking = true;
-		// Their shadow; for a colour's second wearer, on a patch of it.
-		const twin = q.who.plated && !q.who.st && !q.who.dead, rx = s * 0.36, dot = Math.max(1, Math.round(tall / 24));
+		// Their shadow; a colour's second wearer stands on a patch of it.
+		const twin = q.who.plated && !q.who.st && !q.who.dead, rx = s * 0.33, dot = Math.max(1, Math.round(tall / 24));
 		for (const [ink, more] of twin ? [[q.who.colour, dot * 1.5], ['rgba(10,8,6,.55)', 0]] as const : [['rgba(10,8,6,.5)', 0]] as const) { g.fillStyle = ink; g.beginPath(); g.ellipse(x, feet - dot, rx + more, rx * 0.4 + more, 0, 0, 2 * Math.PI); g.fill(); }
 		g.globalAlpha = q.who.dead ? 0.85 : 1;
 		drawWalker(g, x, feet, tall, q.who, q.glyph, { stride, swing, talking: q.talking, way: gait.way, tall: true }, STANDING);
