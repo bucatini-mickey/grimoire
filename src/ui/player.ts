@@ -30,7 +30,7 @@ import { CARD_COLS, CARD_INNER, big, cardButtons, characterRows, note, revealRow
 import { answered, arrive, canGoBack, confirmPick, here, openTrail, tickSeat, turnBack, turnOn } from './wakeflow.ts';
 import type { Trail } from './wakeflow.ts';
 import { WITH_STORYTELLER, voiceHead, voiceKey } from './cardvoice.ts';
-import { cleanLook, hidePage, showPage } from './page.ts';
+import { hidePage, showPage } from './page.ts';
 import * as T from './timer.ts';
 import { villageOnPhone } from '../town/village.ts';
 import { faceTile, figureRows } from './figure.ts';
@@ -268,7 +268,7 @@ function receive(msg: HostMsg) {
 			break;
 		case 'announce':
 			P.announce = msg.items;
-			if (cleanLook() && P.view && P.view.phase !== 'setup') stageAnnouncement(msg.items, (n) => theTerm()?.palette[n]);
+			if (P.view && P.view.phase !== 'setup') stageAnnouncement(msg.items, (n) => theTerm()?.palette[n]);
 			buzz([200]);
 			break;
 		case 'bell':
@@ -771,12 +771,12 @@ function cleanCards(): boolean {
 	const told = P.bell ? [{ title: 'The bell', big: [], lines: [P.bell.text] }] : P.announce?.map((a) => ({ title: a.title, big: (a.big ?? []).map((b) => b.text), lines: a.lines }));
 	const menu = !told && P.menu && P.menu !== 'me' && !P.wake;
 	// (before the game: joining, the lobby and one's face, as leaves of the book)
-	if (cleanLook() && !P.view && !told && !P.wake && !P.menu) {
+	if (!P.view && !told && !P.wake && !P.menu) {
 		const rows = screen(), at = rows.find((r) => r.title !== undefined)?.title ?? '';
 		showPage(rows, { place: at, day: true, team: () => undefined, clock: () => null, shut: () => {}, leaf: { theme: themeOf(undefined), seed: at } });
 		return false;
 	}
-	if (!village || !cleanLook() || !P.view || P.view.phase === 'setup' || (!told && !menu)) { hidePage(); return false; }
+	if (!village || !P.view || P.view.phase === 'setup' || (!told && !menu)) { hidePage(); return false; }
 	const shut = () => { P.menu = null; render(); };
 	const done = () => { if (P.bell) P.bell = null; else P.announce = null; render(); };
 	const rows = told ? [as({ k: 'told', items: told }, row(''))] : menuRows();

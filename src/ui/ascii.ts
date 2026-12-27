@@ -1026,35 +1026,6 @@ export function gothicButton(word: string, act: () => void, width = 0, tight: 0 
 }
 
 /**
- * A chapter's opening, as a manuscript sets one: a small ornament in red, the title lettered large in
- * the textura (its capital gilt), a rule of gold ornament under it, and a line on what it holds. The
- * whole of it is tapped to open it.
- */
-export function chapterRow(title: string, subtitle: string, act: () => void): Row {
-	const t = texturaPixels(title, 0);
-	const lines = wrap(subtitle, INNER - 4);
-	const h = 1 + 6 + 1 + lines.length;
-	return as({ k: 'door', label: title, sub: subtitle, act, colour: 'red' }, blockRow(h, (c) => {
-		const mid = (s: string) => c.x + Math.floor((c.w - [...s].length) / 2);
-		// A small ornament in red.
-		const head = '~ ♦ ~';
-		c.g.text(mid(head), c.y, head, 8);
-		// The title.
-		if (t) {
-			const px: number[][] = Array.from({ length: 12 }, () => Array(t.w).fill(-1));
-			t.at.forEach((r, y) => r.forEach((p, i) => { if (p) px[y][i] = p === 1 ? 6 : c.ink('plain'); }));
-			stampPixels(c.g, c.x + Math.floor((c.w - t.w) / 2), c.y + 1, px);
-		} else c.g.text(mid(title), c.y + 3, title, c.ink('gold'));
-		// A rule of gold ornament under it: a lozenge at its heart, dots and dashes running out.
-		const rw = Math.min(c.w - 8, Math.max(20, (t?.w ?? title.length) + 10)), rx = c.x + Math.floor((c.w - rw) / 2);
-		for (let i = 0; i < rw; i++) { const d = Math.abs(i - (rw >> 1)); c.g.set(rx + i, c.y + 7, d === 0 ? '♦' : d % 4 === 2 ? '·' : d % 4 === 0 ? '♦' : '-', d === 0 ? 8 : 6); }
-		// The subtitle.
-		lines.forEach((l, k) => c.g.text(mid(l), c.y + 8 + k, l, c.ink('dim')));
-		c.hit({ x: c.x, y: c.y, w: c.w, h }, act);
-	}));
-}
-
-/**
  * A word in a square box, an answer tapped from across the table (the vote's Up and Down): a double
  * rule of red, a lozenge of gold at each corner and at the middle of each side, the word lettered in
  * the textura with its capital gilt and edged in red, a small flourish under it. About square on the

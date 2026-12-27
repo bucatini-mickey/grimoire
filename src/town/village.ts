@@ -37,7 +37,7 @@ import { idleWords, signOf } from './signs.ts';
 import { paceFor, slideOf, WALK } from './forms.ts';
 import type { Slide } from './forms.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
-import { cleanLook as cleanControls, hidePage, paragraph, setCleanLook, showPage } from '../ui/page.ts';
+import { hidePage, paragraph, showPage } from '../ui/page.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
 import { as, pageUp, setTownBig, setTownSlides, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, switchRow, footButtons, blank } from '../ui/ascii.ts';
 import type { Button, Row } from '../ui/ascii.ts';
@@ -1112,7 +1112,7 @@ let toastMsg: { text: string; until: number } | null = null;
 setExtra(villageCells, () => shown);
 // The town in big cells on a desktop; the council room in the finer ones, so its table and lettering fit.
 setTownBig(() => S.phase !== 'circle');
-setTownSlides(() => cleanControls());
+setTownSlides(() => true);
 function touchesRoom(t: Town, x: number, y: number, rooms: number[]): boolean {
 	for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
 		const nx = x + dx, ny = y + dy;
@@ -1203,7 +1203,7 @@ function tickMap(): boolean {
 	// Relight when someone carrying a lantern moved, else only now and then for the flicker of the flames.
 	const lt = lvl(p);
 	const lamps = (p.z ?? 0) + '|' + (S.phase === 'day' ? '' : seen(p).map((q) => q.x + ',' + q.y + ',' + (q.z ?? 0)).join(';'));
-	const relight = !dyn || lamps !== litFor || now - litAt > (now - stirred < 1500 || !cleanControls() ? 160 : 330);
+	const relight = !dyn || lamps !== litFor || now - litAt > (now - stirred < 1500 ? 160 : 330);
 	litFor = lamps;
 	if (!cam.ready) Object.assign(cam, { x: p.x, y: p.y, ready: true });
 	const aim = S.phase === 'circle' && t.council ? t.council.at : p;
@@ -1283,14 +1283,13 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 	const context: Button[] = [];
 	const menu: Button[] = [btn('People', () => act('people'))];
 	if (S.host) {
-		if (S.game && !cleanControls()) menu.push(btn('Grimoire', () => act('back-game')));
 		menu.push(btn('Storyteller tools', () => act('st-toggle')));
 	}
 	// The game's own menu (a player's circle, notes and characters).
 	const own = S.extra().find((e) => e.label === 'Menu');
 	if (own) menu.push(btn('My game', own.act));
 	const asker = S.asks.map((id) => S.people.get(id)).find(Boolean);
-	if (asker) context.push(btn((asker.st || p?.st ? 'Talk' : 'Meet') + (cleanControls() ? (asker.st || p?.st ? ' to ' : ' ') + (asker.st ? 'the Storyteller' : asker.name) : ''), () => act('accept'), { style: 'primary' }), btn('Not now', () => act('decline')));
+	if (asker) context.push(btn((asker.st || p?.st ? 'Talk' : 'Meet') + (asker.st || p?.st ? ' to ' : ' ') + (asker.st ? 'the Storyteller' : asker.name), () => act('accept'), { style: 'primary' }), btn('Not now', () => act('decline')));
 	else {
 		// Beside a door: Lock or Unlock comes first.
 		const door = doorBeside();
@@ -1299,7 +1298,7 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 		const mate = p?.with ? S.people.get(p.with) : null;
 		if (mate && !mate.st && !p?.st) context.push(btn('Find ' + mate.name.slice(0, 8), () => act('find'), { style: 'primary' }));
 	}
-	const often = cleanControls() ? S.extra().find((e) => e.key) : null;
+	const often = S.extra().find((e) => e.key);
 	const key = S.host && S.game ? btn('Grimoire', () => act('back-game')) : often ? btn(often.label, often.act) : null;
 	for (const e of S.extra()) {
 		if (e.label === 'Menu' || e.label === often?.label) continue;
@@ -1307,11 +1306,11 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 	}
 	if (S.status === 'error' && S.retry) context.unshift(btn('Try again', () => act('retry'), { style: 'primary' }));
 	if (S.phase === 'dusk' && (!S.game || S.town?.council) && p && !p.st && S.town && gathering(S.town)) context.push(btn('My seat', () => act('seat'), { style: 'primary' }));
-	if (S.voice?.mode === 'listen') menu.push(btn(cleanControls() ? 'Listen only' : 'Stop listening', () => act('voice-stop'), { style: 'on' }));
+	if (S.voice?.mode === 'listen') menu.push(btn('Listen only', () => act('voice-stop'), { style: 'on' }));
 	else if (!S.voice && !S.voiceBusy) menu.push(btn('Listen only', () => act('voice-listen')));
 	if (p) menu.push(btn('My face', () => act('figure')));
-	if (cleanControls()) menu.push(btn('Signs', () => act('signs')));
-	if (cleanControls() && deskbound()) menu.push(btn('Keys', () => { S.nested = false; showKeys(); }));
+	menu.push(btn('Signs', () => act('signs')));
+	if (deskbound()) menu.push(btn('Keys', () => { S.nested = false; showKeys(); }));
 	if (FACES) menu.push(btn('Faces', () => act('faces')));
 	const order = ['Storyteller tools', 'The characters', 'My character', 'My game', 'People', 'My face'], place = (b: Button) => { const i = order.indexOf(b.label); return i < 0 ? order.length : i; };
 	menu.sort((x, y) => place(x) - place(y));
@@ -1402,7 +1401,7 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	if (!dyn) tickMap();
 	if (!dyn) return false;
 	const now = performance.now();
-	if (cleanControls() && !pageUp()) return cleanVillage(g, t, p, now);
+	if (!pageUp()) return cleanVillage(g, t, p, now);
 	grounded();
 	hideHud();
 	const u = ui ?? g;
@@ -1673,12 +1672,10 @@ function personAtScreen(sx: number, sy: number): Person | null {
 setHover((c) => {
 	const q = c && shown ? personAtScreen(c.x, c.y) : null;
 	const id = q?.id ?? null;
-	if (cleanControls()) {
-		const p = me(), t = p && S.town ? lvl(p) : null, x = c ? view.x0 + Math.floor(c.x / CW) : 0, y = c ? view.y0 + c.y : 0, i = t ? x + y * t.w : -1;
-		const sign = c && shown && t && !q && S.phase !== 'circle' && (p!.st || visMemo.vis.has(i)) ? signOf(at(t, x, y)) : null;
-		if (sign && !(S.sign?.x === x && S.sign.y === y)) { S.sign = { x, y, text: sign, until: Infinity, from: p!.x + ',' + p!.y }; S.dirty = true; }
-		else if (!sign && S.sign?.until === Infinity) { S.sign = null; S.dirty = true; }
-	}
+	const p = me(), t = p && S.town ? lvl(p) : null, x = c ? view.x0 + Math.floor(c.x / CW) : 0, y = c ? view.y0 + c.y : 0, i = t ? x + y * t.w : -1;
+	const sign = c && shown && t && !q && S.phase !== 'circle' && (p!.st || visMemo.vis.has(i)) ? signOf(at(t, x, y)) : null;
+	if (sign && !(S.sign?.x === x && S.sign.y === y)) { S.sign = { x, y, text: sign, until: Infinity, from: p!.x + ',' + p!.y }; S.dirty = true; }
+	else if (!sign && S.sign?.until === Infinity) { S.sign = null; S.dirty = true; }
 	if ((S.named?.id ?? null) === id) return;
 	S.named = id ? { id, until: Infinity } : null;
 	S.dirty = true;
@@ -1810,7 +1807,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 		const i = cell.x + cell.y * t.w;
 		if (t.locked.has(i) && mayWorkDoor(t, p, i)) { workDoor(i); return; }
 		// Tapping a thing says what it is; by night at home it answers besides.
-		const sign = cleanControls() && (p.st || visMemo.vis.has(i)) ? signOf(at(t, cell.x, cell.y)) : null;
+		const sign = (p.st || visMemo.vis.has(i)) ? signOf(at(t, cell.x, cell.y)) : null;
 		if (sign) { S.sign = { x: cell.x, y: cell.y, text: sign, until: performance.now() + 1800 }; setTimeout(redraw, 1850); }
 		if (sign && S.phase === 'night' && !p.st) { const said = idleWords(sign); if (said) toast(said); }
 		walkTo(cell);
@@ -2687,10 +2684,9 @@ function sheetRows(): Row[] {
 		const toGrimoire = S.game && S.host;
 		const entries = tools.filter((b) => !(toGrimoire && b.label === 'Grimoire')).map((b) => {
 			const [glyph, about] = MENU_ABOUT[b.label] ?? ['\u2666', ''];
-			if (cleanControls() && b.label === 'Listen only') return switchRow(entryRow(glyph, b.label, about, () => { b.act(); drawChrome(); }), b.style === 'on');
+			if (b.label === 'Listen only') return switchRow(entryRow(glyph, b.label, about, () => { b.act(); drawChrome(); }), b.style === 'on');
 			return entryRow(glyph, b.label, about, () => { S.sheet = null; S.nested = true; b.act(); drawChrome(); });
 		});
-		if (!(S.host && S.game)) entries.push(switchRow(entryRow('\u00a7', cleanControls() ? 'Clean buttons' : 'Look: painted', cleanControls() ? 'Off: the painted book' : 'Tap for clean buttons', () => act('look')), cleanControls()));
 		const out = toGrimoire
 			? entryRow('\u00a7', 'Back to the grimoire', 'The village stays open for the players', () => act('back-game'), 'primary')
 			: entryRow('\u25c4', 'Leave the village', playerInGame ? 'Go back to the title page' : 'Close it and go home', () => { S.sheet = 'leave'; S.nested = false; drawChrome(); }, 'danger');
@@ -2729,10 +2725,10 @@ function sheetRows(): Row[] {
 			...(myCam.on && look !== 'video' ? [b('Reset to my resting face', 'cams-resync')] : [])
 		]));
 		rows.push(endPanel(), rubric('Everyone\u2019s faces'));
-		if (cleanControls()) rows.push(...prose('They put themselves away when your camera is off and nobody near has one.', 'dim'));
-		const open = S.cams.open && !(cleanControls() && S.cams.folded);
+		rows.push(...prose('They put themselves away when your camera is off and nobody near has one.', 'dim'));
+		const open = S.cams.open && !S.cams.folded;
 		rows.push(buttonBlock([
-			b(open ? 'Shown' : 'Hidden', cleanControls() ? 'cams-show' : 'cams-open', open),
+			b(open ? 'Shown' : 'Hidden', 'cams-show', open),
 			...(open ? [b('Place: ' + PLACE_SHORT[S.cams.place], 'cams-corner')] : []),
 			...(S.host ? [b(S.cams.places === 'talk' ? 'Seen: indoors only' : 'Seen: when heard', 'cams-places')] : [])
 		]));
@@ -2784,7 +2780,7 @@ function drawChrome() {
 	const rows = sheetRows();
 	// In clean controls the sheet lies over the town, which is seen behind it; the lobby is a page of its own.
 	const shut = () => { if (S.choice) { act('choice-close'); return; } if (S.stOpen) act('st-toggle'); S.nested = false; act('sheet-close'); };
-	const clean = cleanControls() && rows.length > 0 && showPage(rows, {
+	const clean = rows.length > 0 && showPage(rows, {
 		owner: 'village', sheet: !inLobby, day: inLobby, leaf: inLobby ? { theme: themeOfTown(S.townText), seed: 'lobby' } : undefined, team: () => undefined, clock: () => null, shut,
 		place: inLobby ? 'lobby' : S.choice ? 'choice' : S.sheet ?? 'st'
 	});
@@ -2847,7 +2843,7 @@ function toast(text: string) {
 
 function announcePhase() {
 	// (a council sits down to business: its notice is enough)
-	if (cleanControls() && shown && S.phase !== stagedPhase && (S.phase === 'dusk' || S.phase === 'night' || S.phase === 'day' && stagedPhase === 'night')) stage({ kind: S.phase === 'day' ? 'dawn' : S.phase, words: BANNERS[S.phase].title });
+	if (shown && S.phase !== stagedPhase && (S.phase === 'dusk' || S.phase === 'night' || S.phase === 'day' && stagedPhase === 'night')) stage({ kind: S.phase === 'day' ? 'dawn' : S.phase, words: BANNERS[S.phase].title });
 	if (S.phase === 'night' && stagedPhase !== 'night') nightAt = performance.now();
 	stagedPhase = S.phase;
 	document.documentElement.dataset.phase = S.phase === 'night' ? 'night' : 'day';
@@ -2855,7 +2851,7 @@ function announcePhase() {
 	const b = !S.town?.council && S.phase === 'dusk' ? { title: 'Dusk falls', line: 'Dusk. The town gathers round the market cross.' }
 		: !S.town?.council && S.phase === 'circle' ? { title: 'The circle', line: 'The town gathers. Everyone sees and hears everyone.' } : BANNERS[S.phase];
 	// The Storyteller is not sent home: they go where they like.
-	const seated = S.phase === 'circle' && cleanControls();
+	const seated = S.phase === 'circle';
 	showBanner(b.title, seated ? 'Nominate, speak and vote here.' : me()?.st && S.phase === 'night' ? 'The town sleeps behind locked doors. Walk through walls; People, then Visit, takes you to anyone.' : b.line);
 
 	S.asks = [];
@@ -2929,7 +2925,7 @@ function enterMap() {
 	const loop = () => {
 		const moving = tickMap();
 		if (moving) stirred = performance.now();
-		if (moving || held || S.route.length || S.dirty || animating || !cleanControls()) requestAnimationFrame(loop);
+		if (moving || held || S.route.length || S.dirty || animating) requestAnimationFrame(loop);
 		else timer = setTimeout(() => { timer = null; requestAnimationFrame(loop); }, shown ? RESTING : 250);
 	};
 	const wake = () => { if (timer !== null) { clearTimeout(timer); requestAnimationFrame(loop); timer = null; } };
@@ -2995,7 +2991,6 @@ function act(a: string, id = '') {
 			break;
 		}
 		case 'figure': S.sheet = S.sheet === 'figure' ? null : 'figure'; S.stOpen = false; drawChrome(); break;
-		case 'look': setCleanLook(!cleanControls()); drawChrome(); break;
 		case 'people': S.sheet = S.sheet === 'people' ? null : 'people'; S.stOpen = false; drawChrome(); break;
 		case 'faces': S.sheet = S.sheet === 'faces' ? null : 'faces'; S.stOpen = false; drawChrome(); break;
 		case 'faces-show': S.showFaces = !S.showFaces; store.set('grimoire.faces', S.showFaces ? 'on' : 'off'); drawChrome(); break;
@@ -3165,8 +3160,6 @@ export interface VillageHost {
 	/** The game's clock (shown in the top bar and on the clock at the cross). */
 	clock(src: ClockSource | null): void;
 	toast(text: string): void;
-	/** The look of the controls was changed. */
-	look(): void;
 	/** The voice, for a page laid over the village: can the player on phone `peer` be spoken to? */
 	voice(peer: string | undefined): CardVoice | null;
 	/** The script being played, which picks the town. */
@@ -3207,7 +3200,6 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 		ring: (seats) => { if (JSON.stringify(seats) !== JSON.stringify(S.ring)) { S.ring = seats; S.dirty = true; } },
 		clock: (src) => { S.clock = src; },
 		toast,
-		look: () => drawChrome(),
 		voice: cardVoice,
 		script: (id) => changeTown(townFor(id)),
 		stop: () => {

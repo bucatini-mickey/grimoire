@@ -38,15 +38,6 @@ export interface PageOptions {
 	leaf?: { theme: string; seed: string };
 }
 
-const LOOK_KEY = 'grimoire.controls';
-/** Whether pages are shown as clean controls (the painted book otherwise): a phone's own choice. */
-let clean = (() => { try { return localStorage.getItem(LOOK_KEY) !== 'book'; } catch { return true; } })();
-export const cleanLook = () => clean;
-export function setCleanLook(on: boolean) {
-	clean = on;
-	try { localStorage.setItem(LOOK_KEY, on ? 'clean' : 'book'); } catch { /* private mode */ }
-}
-
 const STYLES = `
 #clean{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;overflow:hidden}
 #clean[hidden]{display:none}

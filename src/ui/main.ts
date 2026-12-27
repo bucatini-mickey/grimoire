@@ -19,7 +19,7 @@ import * as G from '../core/index.ts';
 import { FAVOURITES } from '../core/scripts/favourites.ts';
 import { groundOf } from './backdrop.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
-import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chapterRow, chipsRow, coverRow, entryRow, switchRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, portraitRows, hasPortrait, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, youMark, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
+import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, portraitRows, hasPortrait, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, youMark, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
 import { CREDITS, HINTS_SOBER, HOW_TO_PLAY, INTERACTIONS, TIPS, findCharacters } from '../core/codex.ts';
 import { WATCH } from '../core/watch.ts';
 import { EXPERIMENTAL } from '../core/scripts/experimental.ts';
@@ -34,7 +34,7 @@ import type { Button, CircleSeat, Row, Seg, Tone } from './ascii.ts';
 import { copyText, tell } from './tell.ts';
 import { ownBack, setAddress, wireBack } from './back.ts';
 import { onLift, pageTurned } from './onetap.ts';
-import { beside, cleanLook, hidePage, paragraph, setCleanLook, showPage, tickPage } from './page.ts';
+import { beside, hidePage, paragraph, showPage, tickPage } from './page.ts';
 import * as T from './timer.ts';
 import * as V from '../net/views.ts';
 import * as SV from '../net/stview.ts';
@@ -263,7 +263,7 @@ const ui = {
 	/** The home page starts as the book's shut cover; a tap opens it to the menu. */
 	coverOpen: false,
 	/** Which leaf of the opened book: its contents, the Storyteller's leaf, or the players'. */
-	leaf: 'front' as 'front' | 'contents' | 'st' | 'players' | 'codex' | 'credits',
+	leaf: 'front' as 'front' | 'st' | 'codex' | 'credits',
 	/** Where the codex is open: its index, a page of it, the characters of a script, or one character. */
 	codex: { page: 'index' as 'index' | 'how' | 'meet' | 'list' | 'char', script: 'trouble-brewing', char: '', team: 'townsfolk', query: '', view: 'names' as 'names' | 'portraits' },
 	/** Second taps that confirm ending a game (home: host anew, play in person, end it). */
@@ -406,7 +406,7 @@ function actAll(cmds: Command[]): boolean {
 	ui.banner = announce(before, r.events, r.state, seatInk);
 	// (shown to the table on this phone; linked phones are sent the same, and that is written when it is sent)
 	if (ui.banner) rec.add('out', { to: { name: 'table', seat: null, device: null }, via: 'storyteller-phone', msg: { t: 'announce', items: ui.banner } });
-	if (ui.banner && cleanLook()) stageAnnouncement(ui.banner, (n) => theTerm()?.palette[n]);
+	if (ui.banner) stageAnnouncement(ui.banner, (n) => theTerm()?.palette[n]);
 	ui.remote = null;
 	if (ui.banner) toPlayers({ t: 'announce', items: ui.banner });
 	ui.message = '';
@@ -961,31 +961,15 @@ function homeScreen(): Row[] {
 	// Shut: the cover alone. Open: the first page, the illuminated G at its head.
 	if (!ui.coverOpen) return [coverRow(() => onLift(openCover))];
 	const toLeaf = (l: typeof ui.leaf) => () => { ui.leaf = l; ui.confirm = ''; render(); };
-	if (cleanLook() && (ui.leaf === 'front' || ui.leaf === 'contents')) return frontPage(busy, toLeaf);
+	if (ui.leaf === 'front') return frontPage(busy, toLeaf);
 	// The book's head (the illuminated G and its words); on the open book it has the left leaf to itself.
 	const headRow = () => illuminatedRow([
 		{ t: 'the book of the Storyteller' }, { t: 'for Blood on the Clocktower,' }, { t: 'wherein the game is kept,', tone: 'dim' }, { t: 'its nights and its dead.', tone: 'dim' }
 	]);
 	const besideHead = (rows: Row[]) => (twoLeaves() ? [rows[0], headRow(), leafBreak(), ...rows.slice(1)] : rows);
-	if (ui.leaf === 'st') return besideHead(storytellerLeaf(busy, toLeaf('contents')));
-	if (ui.leaf === 'players') return besideHead(playersLeaf(toLeaf('contents')));
+	if (ui.leaf === 'st') return besideHead(storytellerLeaf(busy, toLeaf('front')));
 	if (ui.leaf === 'codex') return codexRows(toLeaf('front'));
-	if (ui.leaf === 'credits') return codexPage(CREDITS, toLeaf('front'), 'Back');
-	// Credits sits at the top right, beside Close the book, so nothing but the page's own foot is at the bottom.
-	const credits = ui.leaf === 'front' ? btn('© Credits', toLeaf('credits')) : undefined;
-	const head: Row[] = [navRow('Close the book', () => { ui.coverOpen = false; render(); }, credits), headRow(), blank(), leafBreak()];
-	// The first page: a game going to pick up, then Play and the Codex, lettered large.
-	if (ui.leaf === 'front') {
-		const rows = [...head, ...resumeRows(busy)];
-		// Its two parts, opened as a manuscript opens a chapter: an ornament in red, the title lettered large,
-		// a rule of gold, and a plain word on what it holds.
-		rows.push(blank(), chapterRow('Play', 'Run a game, or join one.', toLeaf('contents')), blank(), blank());
-		rows.push(chapterRow('Codex', 'Characters, tips and how to play.', () => { ui.leaf = 'codex'; ui.codex.page = 'index'; render(); }));
-		return rows;
-	}
-	const rows: Row[] = [navRow('Back', toLeaf('front')), blank()];
-	rows.push(...resumeRows(busy));
-	return besideHead(contentsRows(rows, toLeaf));
+	return codexPage(CREDITS, toLeaf('front'), 'Back');
 }
 
 /** The first page as real buttons: what is going on, then the ways in, each a single tap. */
@@ -1000,7 +984,7 @@ function frontPage(busy: boolean, toLeaf: (l: typeof ui.leaf) => () => void): Ro
 		...choiceRows('Run a game', 'You are the Storyteller: round a table, or online.', toLeaf('st'), 0),
 		...choiceRows('Codex', 'How to play, and what every character does.', () => { ui.leaf = 'codex'; ui.codex.page = 'index'; render(); }, 1),
 		...choiceRows('Walk the village', 'Try the online town by yourself.', () => go('#village'), 0),
-		...buttonRows([btn('Credits', toLeaf('credits'), { style: 'quiet' }), btn('Painted pages', () => setLook(false), { style: 'quiet' })])
+		...buttonRows([btn('Credits', toLeaf('credits'), { style: 'quiet' })])
 	];
 }
 /** The room this phone was last a player in. */
@@ -1016,14 +1000,6 @@ function resumeRows(busy: boolean): Row[] {
 	} else if (!saved.net && saved.events.length) {
 		rows.push(rubric('Your grimoire'), ...prose(gameSummary(), 'dim'), buttonBlock([btn('Open', () => go('#grimoire'), { style: 'primary', width: INNER })]), endPanel());
 	}
-	return rows;
-}
-
-/** Play: the Storyteller's leaf and the players'. */
-function contentsRows(rows: Row[], toLeaf: (l: typeof ui.leaf) => () => void): Row[] {
-	rows.push(mainRubric('Play'), headingGap());
-	rows.push(...choiceRows('For the Storyteller', 'Run a game: the Grimoire on one phone, a Party with every player\u2019s phone linked, or the Village online.', toLeaf('st')), choiceGap());
-	rows.push(...choiceRows('For the players', 'Join the Storyteller\u2019s game, or walk the village.', toLeaf('players'), 1));
 	return rows;
 }
 
@@ -1088,7 +1064,7 @@ function codexRows(home: () => void): Row[] {
 		const rows: Row[] = [navRow(sc.name, to('list'))];
 		const arch = miniature(c.id, groundOf(c.team), COLS);
 		// (as real controls the name is the page's own heading)
-		if (cleanLook()) rows.push(rubric(c.name));
+		rows.push(rubric(c.name));
 		if (arch) rows.push(arch);
 		// (a long name of two words is lettered on two lines, so each line can be set larger)
 		const lines = nameLines(c.name);
@@ -1163,7 +1139,7 @@ function codexPage(p: CodexPage, back: () => void, backLabel = 'Codex'): Row[] {
 /** The Storyteller's leaf: the three ways to run a game (a game going asks before it is ended). */
 function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 	const rows: Row[] = [navRow('Play', back), mainRubric('For the Storyteller'), headingGap()];
-	if (busy) rows.push(...prose('A game is going: starting another ends it. (End it here, or pick it up from the contents.)', 'dim'),
+	if (busy) rows.push(...prose('A game is going: starting another ends it. (End it here, or pick it up from the first page.)', 'dim'),
 		buttonBlock([btn(ui.confirm === 'end' ? 'Sure? End it' : 'End the game going', () => { if (ui.confirm === 'end') endSaved(); else { ui.confirm = 'end'; render(); } }, { style: 'danger' })]), blank());
 	const mode = (key: typeof ui.confirm, title: string, sub: string, start: () => void) => {
 		const sure = ui.confirm === key;
@@ -1180,20 +1156,9 @@ function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 		if (sure) rows.push(buttonBlock([btn('End the game going and start?', choose, { style: 'danger', width: INNER })]), ...prose('Your current game will end. Tap again.', 'dim'), blank());
 		else rows.push(...choiceRows(title, sub, choose, ['grimoire', 'table', 'host'].indexOf(key)), choiceGap());
 	};
-	const brief = (short: string, long: string) => (cleanLook() ? short : long);
-	mode('grimoire', 'I. Grimoire', brief('Round one table, all on this phone.', 'You run the game from this one phone, the grimoire. Everyone else plays in person, and comes to you for what they learn at night.'), () => go('#grimoire'));
-	mode('table', 'II. Party', brief('In person, with every player\u2019s phone linked.', 'In person, with every player’s phone linked. They can walk about, talk and mingle in public events; what they need to know, and the call to regroup, arrives on their phone.'), hostTable);
-	mode('host', 'III. Village', brief('Online: walk a little town and talk by voice.', 'Fully online. Everyone plays virtually: walk a little town on your phone, talk by voice, and gather in the castle hall.'), hostNew);
-	return rows;
-}
-
-/** The players' leaf: join a game (or rejoin the last one), or walk the village alone. */
-function playersLeaf(back: () => void): Row[] {
-	const rows: Row[] = [navRow('Play', back), mainRubric('For the players'), headingGap()];
-	const mine = lastRoom();
-	if (mine.room && mine.name) rows.push(buttonBlock([btn('Rejoin room ' + mine.room, () => go('#join=' + mine.room), { style: 'primary', width: INNER })]), ...prose('as ' + mine.name, 'dim'), blank());
-	rows.push(...choiceRows('Join a game', 'Type the four letters the Storyteller gives you.', () => go('#join'), 0, { style: mine.room ? undefined : 'primary' }), choiceGap());
-	rows.push(...choiceRows('Walk the village alone', 'No game: walk any town, as the Storyteller or as a player, to learn the way round.', () => go('#village'), 1));
+	mode('grimoire', 'I. Grimoire', 'Round one table, all on this phone.', () => go('#grimoire'));
+	mode('table', 'II. Party', 'In person, with every player\u2019s phone linked.', hostTable);
+	mode('host', 'III. Village', 'Online: walk a little town and talk by voice.', hostNew);
 	return rows;
 }
 
@@ -1273,7 +1238,6 @@ function hostLobbyPage(): Row[] {
 		endPanel(),
 		clocksEntry(),
 		soundEntry(),
-		lookEntry(),
 		buttonBlock([btn(ok ? 'Choose the characters - ' + n + ' players' : n < 5 ? 'Need ' + (5 - n) + ' more player' + (5 - n === 1 ? '' : 's') : 'Too many players (15 at most)', dealFromLobby, { style: 'primary', disabled: !ok, width: INNER })])
 	];
 }
@@ -1597,7 +1561,7 @@ function playersPage(): Row[] {
 	const n = names.length;
 	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); keep([...names, ...add]); }, 14, 'tap to type a name'));
 		rows.push(...namesAgain(names, (nm) => keep([...names, nm]), names.length > 1 ? [btn(ui.clearAsk ? 'Sure? Clear all' : 'Clear the table', () => { if (ui.clearAsk) keep([]); else { ui.clearAsk = true; render(); } }, { style: ui.clearAsk ? 'danger' : 'quiet' })] : []));
-	rows.push(...messageRows(), ...recordingNote(), endPanel(), clocksEntry(), soundEntry(), lookEntry());
+	rows.push(...messageRows(), ...recordingNote(), endPanel(), clocksEntry(), soundEntry());
 	rows.push(onward(n < 5 ? `Need ${5 - n} more` : n > 15 ? 'Too many (15 at most)' : 'Next: the characters', () => {
 		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; render(); }
 	}, n < 5 || n > 15, toScript));
@@ -1801,11 +1765,8 @@ function draftCharacters(back: [string, () => void]): Row[] {
 	const n = state.seats.length;
 	const { want, have } = draftCounts(d);
 	const rows: Row[] = [...pageHead('The characters', back), ...joiningRows()];
-	const count = (label: string, k: keyof typeof want) =>
-		[txt(`${label} `), txt(`${have[k]}/${want[k]}`, have[k] === want[k] ? 'good' : 'evil'), txt('  ')];
 	rows.push(...prose(`${n} players. Choose who is in play, or take a random set.`, 'dim'));
-	if (cleanLook()) rows.push(...prose(([['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider'], ['Minions', 'minion'], ['Demon', 'demon']] as const).map(([label, k]) => `${label} ${have[k]}/${want[k]}`).join(' \u00b7 '), (['townsfolk', 'outsider', 'minion', 'demon'] as const).every((k) => have[k] === want[k]) ? 'good' : 'evil'));
-	else rows.push(row(...count('Town', 'townsfolk'), ...count('Out', 'outsider'), ...count('Min', 'minion'), ...count('Dem', 'demon')));
+	rows.push(...prose(([['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider'], ['Minions', 'minion'], ['Demon', 'demon']] as const).map(([label, k]) => `${label} ${have[k]}/${want[k]}`).join(' \u00b7 '), (['townsfolk', 'outsider', 'minion', 'demon'] as const).every((k) => have[k] === want[k]) ? 'good' : 'evil'));
 	// A script short of Minions for this table (High Stakes Betting has none) is dealt with good players in
 	// their places: its own rules for those seats are the Storyteller's to apply.
 	const minions = G.charactersOfTeam(sc, 'minion').length, short = G.baseComposition(n).minion - minions;
@@ -1859,7 +1820,7 @@ function draftSeats(): Row[] {
 	const d = flow().draft!;
 	const sc = script();
 	const n = state.seats.length;
-	const rows: Row[] = [navRow('The characters', () => { ui.setup = 'characters'; clearPicks(); render(); }), ...(cleanLook() ? [rubric('The seats')] : [])];
+	const rows: Row[] = [navRow('The characters', () => { ui.setup = 'characters'; clearPicks(); render(); }), rubric('The seats')];
 	rows.push(...table((id) => {
 		const c = d.placed[id];
 		const flags: Seg[] = [];
@@ -1868,7 +1829,7 @@ function draftSeats(): Row[] {
 		if (d.redHerring === id) flags.push(txt('R', 'gold'));
 		const shown = c === 'drunk' ? d.drunkBelieves ?? 'drunk' : c === 'marionette' ? d.marionetteBelieves ?? 'marionette' : c;
 		return { flags, role: c ? charName(shown) : '?', roleTone: c === 'drunk' ? 'drunk' : c === 'marionette' ? 'evil' : toneFor(c), style: ui.picks.includes(id) ? 'on' : undefined };
-	}, [], cleanLook() ? '' : 'The seats'));
+	}, [], ''));
 	rows.push(...prose(ui.picks.length ? `${name(ui.picks[0])}: tap another seat to swap the two, or a character below.` : 'Shuffle the characters onto the seats, or place them by hand: tap a seat, then a character. Tap two seats to swap.', 'dim'));
 	rows.push(...buttonRows([btn('Shuffle onto seats', shuffleDraft, { disabled: d.selected.length !== n, style: d.placed.some((c) => !c) ? 'primary' : undefined })]));
 	const unplaced = d.selected.filter((c) => !d.placed.includes(c));
@@ -2342,9 +2303,6 @@ function soundEntry(): Row {
 	return entryRow('\u266a', 'Sound and recording', `${st.buzz !== false ? 'Buzz' : 'No buzz'}${st.bell ? ', bell' : ''}; ${rec.on ? 'recording on' : 'recording off'}`, () => { ui.records = true; void refreshRecords(); render(); });
 }
 
-/** How the game's pages look, chosen before it begins as well as during. */
-const lookEntry = (): Row => switchRow(entryRow('\u00a7', cleanLook() ? 'Clean buttons' : 'Look: the painted book', cleanLook() ? 'Off: the painted pages' : 'Tap for clean buttons', () => setLook(!cleanLook())), cleanLook());
-
 function clocksEntry(): Row {
 	const st = saved.settings;
 	return entryRow('\u263c', 'The clocks', `Talk ${T.clock(st.dayMs)}, nominations ${T.clock(st.nominationsMs)}${st.autoClock ? '; shorter as players die' : ''}${st.bell ? '; bell' : ''}`, () => { ui.clocks = true; render(); });
@@ -2360,7 +2318,6 @@ function settingsScreen(): Row[] {
 	entry('The characters', 'What each character of this script does.', () => { ui.reading = true; render(); });
 	entry('Share the script', 'A link or a web page with every character, for your players. Nothing secret.', () => { ui.sharing = true; ui.lookAt = ''; render(); });
 	entry(rec.on ? 'Sound and recording (recording)' : 'Sound and recording (recording off)', 'The bell, the buzz when time is up, and every game written down on this phone, with a summary of each to share. Never sent anywhere.', () => { ui.records = true; void refreshRecords(); render(); });
-	if (state.phase.kind !== 'setup') entry(cleanLook() ? 'Look: clean buttons' : 'Look: the painted book', cleanLook() ? 'Tap for the painted pages of the book.' : 'Tap for clean buttons and portraits.', () => setLook(!cleanLook()));
 	const names = state.seats.map((x) => x.name);
 	const sure = (k: typeof ui.confirmRestart, label: string, sub: string, run: () => void) =>
 		entry(ui.confirmRestart === k ? label + ': sure? This game ends' : label, ui.confirmRestart === k ? 'Tap again to start again.' : sub, () => { if (ui.confirmRestart === k) { ui.confirmRestart = ''; run(); } else { ui.confirmRestart = k; render(); } }, ui.confirmRestart === k ? 'danger' : undefined);
@@ -4543,7 +4500,7 @@ function screen(): Row[] {
 
 /** The last of the chronicle beside the circle, where a wide screen has room for it. */
 function lately(): Row[] {
-	if (!cleanLook() || !beside()) return [];
+	if (!beside()) return [];
 	const lines = saved.events.map(describe).filter((l): l is string => !!l).slice(-9);
 	return lines.length ? [rubric('So far'), as({ k: 'past', lines }, blank()), endPanel()] : [];
 }
@@ -4742,7 +4699,7 @@ function draw() {
 		const rows = homeScreen();
 		paint(root, paneled(rows));
 		paint(cardRoot, []);
-		if (!cleanLook() || !ui.coverOpen || !showPage(rows, { ...leafPage(ui.leaf + ui.codex.page + ui.codex.char + ui.codex.view), place: ui.leaf + ui.codex.page + ui.codex.char })) hidePage();
+		if (!ui.coverOpen || !showPage(rows, { ...leafPage(ui.leaf + ui.codex.page + ui.codex.char + ui.codex.view), place: ui.leaf + ui.codex.page + ui.codex.char })) hidePage();
 		return;
 	}
 	// In the town the page layer is empty until the drawer is pulled out.
@@ -4760,13 +4717,7 @@ function draw() {
 // ---- the look of the controls --------------------------------------------------------------------
 //
 // The Storyteller's own pages, once a game is under way, are shown as real buttons with the pixel portraits
-// (page.ts), or painted as pages of the book. Setting the table is always painted, and so are a player's character and night pages.
-
-function setLook(clean: boolean) {
-	setCleanLook(clean);
-	village?.look();
-	render();
-}
+// (page.ts). What only the painter can draw is painted as pages of the book.
 
 /** What has just happened, to be read out to the table: large, in the middle, with the one way on. */
 const toldPage = (items: Announcement[]): { rows: Row[]; dock: Row[] } => ({
@@ -4781,7 +4732,7 @@ const leafPage = (seed: string) => ({
 });
 
 function drawControls(under: Row[], paged: boolean, voting: boolean) {
-	if (!cleanLook() || !under.length && !paged) return hidePage();
+	if (!under.length && !paged) return hidePage();
 	if (state.phase.kind === 'setup' && !paged) {
 		const seed = [ui.setup, ui.scriptView, ui.scriptDetail, ui.tab].join(' ');
 		showPage(under, { ...leafPage(seed), place: seed });
