@@ -149,6 +149,8 @@ interface Saved {
 	notebooks?: Record<number, NB.StoredNotebook>;
 	/** What the Savant, the Artist, the Fisherman and the Amnesiac have been told, and the Amnesiac's ability, by seat (visits.ts). The Storyteller's eyes only. */
 	desk?: Record<number, Desk>;
+	/** What the Storyteller means to tell them, by seat (plan.ts). */
+	plans?: Record<number, G.Plan>;
 	/** The night step in hand: the pages out on a player's phone, and a choice of theirs still to be finished (net/nightheld.ts). Neither is lost to a reload. */
 	night?: NightKept;
 }
@@ -164,7 +166,7 @@ function load(): Saved {
 			const s = JSON.parse(raw) as Saved;
 			G.replay(s.events); // throws if the log is unreadable
 			const settings = { ...DEFAULT_SETTINGS, ...s.settings };
-			return { events: s.events, marks: s.marks ?? [], settings, flow: { ...freshFlow(settings), ...s.flow }, net: s.net, log: s.log, history: H.reviveHistory(s.history), notebooks: s.notebooks, bluffNotes: s.bluffNotes, night: s.night, desk: s.desk };
+			return { events: s.events, marks: s.marks ?? [], settings, flow: { ...freshFlow(settings), ...s.flow }, net: s.net, log: s.log, history: H.reviveHistory(s.history), notebooks: s.notebooks, bluffNotes: s.bluffNotes, night: s.night, desk: s.desk, plans: s.plans };
 		}
 	} catch {
 		/* fall through to a fresh game */
@@ -261,6 +263,10 @@ const ui = {
 	/** The Savant helper: which suggestions, and true-and-false or (drunk, poisoned) two truths or two lies. */
 	/** The page of a player who has come to be told something (visits.ts). */
 	visit: null as Visit | null,
+	/** Planning ahead: the list of who will learn something, or one of them. */
+	plan: null as null | { seat: SeatId | null },
+	/** An answer is being chosen for later; what was in hand for the step now, to be put back after. */
+	planning: null as null | { kind: string; to: SeatId; kept: { picks: SeatId[]; info: Info | null; override: boolean } },
 	/** Which page: the home page, or the app itself (a grimoire, a hosted game). */
 	page: 'app' as 'home' | 'app',
 	/** The home page starts as the book's shut cover; a tap opens it to the menu. */
@@ -386,6 +392,8 @@ function clearPicks() {
 	ui.charPick = null;
 	ui.telling = false;
 	ui.visit = null;
+	ui.plan = null;
+	ui.planning = null;
 	ui.seatPick = -1;
 }
 
@@ -414,6 +422,9 @@ function actAll(cmds: Command[]): boolean {
 	saved.marks.push(saved.events.length);
 	saved.events.push(...r.events);
 	const before = state;
+	// (a plan carried out, or passed over, is done with; whom to help, and the note, stand)
+	const was = cmds.some((c) => c.type === 'tell') && before.phase.kind === 'night' ? G.nextStep(before)?.seat : null;
+	if (was != null && saved.plans?.[was]) { delete saved.plans[was].info; if (!saved.plans[was].lean && !saved.plans[was].note) delete saved.plans[was]; }
 	state = r.state;
 	ui.banner = announce(before, r.events, r.state, seatInk);
 	// (shown to the table on this phone; linked phones are sent the same, and that is written when it is sent)
@@ -734,6 +745,7 @@ function legend(): Row[] {
 function pickLimit(): number {
 	if (ui.decision === 'mayorRedirect' || ui.decision === 'newDemon') return 1;
 	if (state.phase.kind === 'setup') return 2;
+	if (ui.planning) return ui.telling && ui.compose ? formOf(tellingAt(), ui.planning.kind, ui.planning.to).players : 0;
 	if (state.phase.kind === 'night') {
 		const step = G.nextStep(state);
 		if (!step) return 0;
@@ -812,7 +824,7 @@ function header(): Row[] {
 		p.kind === 'night' ? `Night ${p.n}` :
 		p.kind === 'day' ? `Day ${p.n}` : 'Game over';
 	const inSettings = ui.tab === 'settings' || ui.tab === 'options' || ui.tab === 'phones';
-	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.visit = null; ui.sharing = false; ui.records = false; ui.summary = null; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
+	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.visit = null; ui.plan = null; ui.planning = null; ui.sharing = false; ui.records = false; ui.summary = null; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
 	const undoing = btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' });
 	return [
 		as({ k: 'list', text: phase, buttons: [...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), undoing] },
@@ -2681,9 +2693,12 @@ function chooseRows(kind: string, seat: SeatId | null, handOver: Button): Row[] 
 
 const LEAN_LABEL: Record<Lean, string> = { neutral: 'Neutral', good: 'Helps good', evil: 'Helps evil' };
 
+/** The game the answer is for: as it is, or for a plan, tonight with the player open to anything. */
+const tellingAt = (): GameState => (ui.planning ? G.anyhow(state, ui.planning.to) : state);
+
 /** The game as it will stand once they have chosen (what the answer names, else the picks): choosing the Goon first tonight makes them drunk. */
 function afterPicks(kind: string, to: SeatId, info?: Info | null): GameState {
-	return G.afterGoon(state, kind, to, info ? G.tellChoices(kind, info) : ui.picks);
+	return ui.planning ? tellingAt() : G.afterGoon(state, kind, to, info ? G.tellChoices(kind, info) : ui.picks);
 }
 
 /**
@@ -2710,10 +2725,15 @@ function tellRows(kind: string, to: SeatId): Row[] {
 	if (!info) {
 		const open = (own: boolean) => () => openTelling(kind, to, own);
 		const any = G.LEANS.some((l) => adviceFor(kind, to).by[l].length);
-		return [...rows, ...mustTell(kind, to), pairBlock([
+		const plan = plannedNow(kind, to);
+		if (plan) return [...rows, ...mustTell(kind, to), ...planRows(kind, to), pairBlock([
+			btn('Tell them as planned', () => { ui.draftInfo = plan; ui.draftOverride = false; render(); }, { style: 'primary' }), btn('Something else', open(false))])];
+		return [...rows, ...mustTell(kind, to), ...planRows(kind, to), pairBlock([
 			...(any ? [btn('Suggest something', open(false), { style: 'primary' })] : []),
 			btn('I\u2019ll decide', open(true), { style: any ? undefined : 'primary' })])];
 	}
+	const p = planFor(kind, to);
+	if (p && (p.note || p.info)) rows.push(...planRows(kind, to, info));
 	// (once chosen, only the answer: the way on must stay on this page, on the smallest phone)
 	const v = G.judgeInfo(afterPicks(kind, to, info), to, kind, info);
 	rows.push(...prose('To tell: ' + infoText(info, kind) + (v.truthful ? ' (true)' : ' (FALSE)'), v.truthful ? 'gold' : 'evil'));
@@ -2729,7 +2749,7 @@ function adviceFor(kind: string, to: SeatId): G.Advice {
 		if (e.type === 'info-given' && !e.truthful || e.type === 'chose' && !e.effective) wrong++;
 	}
 	const before = saved.events.flatMap((e) => (e.type === 'info-given' && e.to === to && e.role === kind ? [e.info] : []));
-	return G.advise(state, kind, to, ui.picks.length && playerPicks(kind, state, to) ? ui.picks : [], { wrong, before });
+	return G.advise(tellingAt(), kind, to, ui.picks.length && playerPicks(kind, state, to) ? ui.picks : [], { wrong, before });
 }
 
 /** With one true thing to say and nobody drunk or poisoned, it is ready to be told: there is nothing to choose. */
@@ -2752,6 +2772,7 @@ function sickOf(at: GameState, to: SeatId): string {
 function mustTell(kind: string, to: SeatId): Row[] {
 	const caught = afterPicks(kind, to);
 	const droisoned = G.isDroisoned(caught, to), vortox = G.vortoxForces(caught, to, kind);
+	if (ui.planning) return prose('A plan, true or false. It is looked at again when they wake, and used only if they may be told it then.', 'dim');
 	return prose(vortox ? 'The Vortox: they must be told something false.'
 		: droisoned ? `${sickOf(caught, to)}: tell them anything, true or false.`
 		: 'Sober and healthy: they must be told the truth.', vortox || droisoned ? 'evil' : 'dim');
@@ -2778,9 +2799,58 @@ function candidateRow(c: G.Candidate, kind: string): Row {
 
 /** The step whose answer is being chosen, if that page may still be open. */
 function tellingStep(): { kind: string; to: SeatId } | null {
+	if (ui.planning) return ui.telling ? { kind: ui.planning.kind, to: ui.planning.to } : null;
 	if (!ui.telling || state.phase.kind !== 'night' || ui.decision) return null;
 	const step = G.nextStep(state);
 	return step && step.seat !== null && G.stepAction(step.kind) === 'tell' ? { kind: step.kind, to: step.seat } : null;
+}
+
+/** What was planned for this player and this ability. */
+const planFor = (kind: string, to: SeatId): G.Plan | undefined => { const p = saved.plans?.[to]; return p && p.kind === kind ? p : undefined; };
+/** What was planned, if it may be said now. */
+function plannedNow(kind: string, to: SeatId): Info | null {
+	const p = planFor(kind, to);
+	return p?.info && G.planHolds(state, kind, to, p.info).ok ? p.info : null;
+}
+/** The plan, as it is read when the time comes: the note, and what became of the answer. */
+function planRows(kind: string, to: SeatId, telling: Info | null = null): Row[] {
+	const p = planFor(kind, to);
+	if (!p) return [];
+	const rows: Row[] = p.note ? prose(`Your note: ${p.note}`, 'gold') : [];
+	if (p.info && telling && infoText(p.info, kind) === infoText(telling, kind)) return rows;
+	if (p.info) { const h = G.planHolds(state, kind, to, p.info); rows.push(...prose(h.ok ? `Planned: ${infoText(p.info, kind)} (${h.truthful ? 'true' : 'FALSE'})` : `Your plan will not do tonight (${infoText(p.info, kind)}). ${h.why}`, 'gold')); }
+	else if (p.lean) rows.push(...prose(`You meant to pick something that ${LEAN_LABEL[p.lean].toLowerCase()}.`, 'dim'));
+	return rows;
+}
+
+/** Planning ahead: everyone still to be told something, tonight or on the night to come. */
+function planPage(): Row[] {
+	const due = G.toPlan(state), at = ui.plan!.seat, one = due.find((x) => x.seat === at);
+	const close = () => { ui.plan = null; render(); };
+	if (!one) {
+		const line = (x: { seat: SeatId; kind: string }) => { const p = planFor(x.kind, x.seat); return !p || !p.info && !p.lean && !p.note ? 'Nothing planned.' : [p.info ? infoText(p.info, x.kind) : p.lean ? LEAN_LABEL[p.lean] : '', p.note ?? ''].filter(Boolean).join(' \u00b7 '); };
+		return [...keptHead('Plan ahead', 'Back', close), ...prose(state.phase.kind === 'night' ? 'Still to be told something tonight.' : 'Who will be told something tonight, as things stand.', 'dim'),
+			...due.flatMap((x) => [blank(), entryRow('?', `${name(x.seat)}, the ${charName(stepRole(x.kind, x.seat))}`, line(x), () => { ui.plan = { seat: x.seat }; render(); }, planFor(x.kind, x.seat) ? 'on' : undefined)]),
+			...(due.length ? [] : prose('Nobody.', 'dim')), footButtons(backWay(close))];
+	}
+	const { seat, kind } = one, p = planFor(kind, seat), back = () => { ui.plan = { seat: null }; render(); };
+	const put = (change: Partial<G.Plan>) => { const q = { ...p, kind, ...change }; if (!q.info && !q.lean && !q.note) delete saved.plans?.[seat]; else (saved.plans ??= {})[seat] = q; save(); render(); };
+	const open = (own: boolean) => () => {
+		ui.planning = { kind, to: seat, kept: { picks: ui.picks, info: ui.draftInfo, override: ui.draftOverride } };
+		ui.telling = true; ui.compose = own; ui.picks = []; ui.draftInfo = null; ui.own = emptyOwn(); ui.leaning = p?.lean ?? null; ui.allOfThem = false; render();
+	};
+	const now = G.tonight(state), sick = G.vortoxForces(now, seat, kind) ? 'As things stand, the Vortox: something false.' : G.isDroisoned(now, seat) ? `As things stand: ${sickOf(now, seat).replace(/^./, (c) => c.toLowerCase())}. They may be told anything.` : 'As things stand, sober and healthy: they will be told the truth.';
+	const rows: Row[] = [...keptHead(`${name(seat)}, the ${charName(stepRole(kind, seat))}`, 'Back', back), ...prose(sick, 'dim')];
+	rows.push(rubric('If there is a choice'), ...buttonRows([...G.LEANS.map((l) => btn(LEAN_LABEL[l], () => put({ lean: p?.lean === l ? undefined : l }), { style: p?.lean === l ? 'on' : undefined })), btn('Decide then', () => put({ lean: undefined }), { style: p?.lean ? undefined : 'on' })]));
+	// (who chooses before they learn cannot be answered yet)
+	if (!playerPicks(kind, now, seat)) {
+		rows.push(rubric('What to say'));
+		if (p?.info) rows.push(...prose(`${infoText(p.info, kind)} (${G.judgeInfo(now, seat, kind, p.info).truthful ? 'true as things stand' : 'FALSE as things stand'})`, 'gold'));
+		rows.push(...buttonRows([btn(p?.info ? 'Suggest another' : 'Suggest something', open(false)), btn('I\u2019ll decide', open(true)), ...(p?.info ? [btn('Forget it', () => put({ info: undefined }), { style: 'quiet' })] : [])]));
+	} else rows.push(...prose('They choose before they learn, so the answer itself waits until then.', 'dim'));
+	rows.push(rubric('A note to yourself'), field('plan-note', 'Shown when they wake', p?.note ?? '', (x) => put({ note: x.trim() || undefined }), 160, 'anything to remember'));
+	rows.push(footButtons(backWay(back)));
+	return rows;
 }
 
 /** Two ways on, held together at the foot of a phone. */
@@ -2794,11 +2864,18 @@ function pairBlock(buttons: Button[]): Row {
 function openTelling(kind: string, to: SeatId, own: boolean, fromTown = false) {
 	ui.telling = true; ui.compose = own; ui.tellFromTown = fromTown;
 	if (own && !playerPicks(kind, state, to)) ui.picks = [];
-	ui.draftInfo = null; ui.draftOverride = false; ui.own = emptyOwn();
+	ui.draftInfo = null; ui.draftOverride = false; ui.own = emptyOwn(); ui.leaning = planFor(kind, to)?.lean ?? null;
 	if (fromTown) openDrawer('actions'); else render();
 }
 function doneTelling() {
 	ui.telling = false;
+	if (ui.planning) {
+		const { kind, to, kept } = ui.planning;
+		if (ui.draftInfo) { (saved.plans ??= {})[to] = { ...planFor(kind, to), kind, info: ui.draftInfo }; save(); }
+		ui.planning = null;
+		ui.picks = kept.picks; ui.draftInfo = kept.info; ui.draftOverride = kept.override; ui.compose = false;
+		return render();
+	}
 	if (ui.tellFromTown) { ui.tellFromTown = false; ui.drawer = null; }
 	render();
 }
@@ -2825,7 +2902,7 @@ function tellPage(kind: string, to: SeatId): Row[] {
 
 /** The Storyteller's own answer: tap the players, choose the rest, and see at once whether it is true and may be told. */
 function ownRows(kind: string, to: SeatId): Row[] {
-	const form = formOf(state, kind, to), d = ui.own, picks = ui.picks, rows: Row[] = [];
+	const form = formOf(tellingAt(), kind, to), d = ui.own, picks = ui.picks, rows: Row[] = [];
 	const say = (x: OwnDraft) => made(kind, picks, x), judge = (i: Info) => G.judgeInfo(afterPicks(kind, to, i), to, kind, i);
 	const set = (x: OwnDraft) => { ui.own = x; ui.draftOverride = false; ui.message = ''; render(); };
 	// (a choice that would make the answer true is marked, once the rest of it is there)
@@ -2837,9 +2914,9 @@ function ownRows(kind: string, to: SeatId): Row[] {
 	// What it comes to, and the way on.
 	const may = !!v && v.wellFormed && (vortox ? !v.truthful : v.truthful || sick);
 	const ready = info && v ? (v.wellFormed ? `To tell: ${infoText(info, kind)}` : v.reason) : d.value !== 'none' && need > 0 ? `${form.askPlayers}${picks.length ? ` (${picks.length} of ${form.players})` : ''}` : blankChar >= 0 ? form.chars![blankChar].ask : form.values?.ask ?? 'Choose what they learn';
-	const why = `Allowed: ${sickOf(caught, to).replace(/^./, (c) => c.toLowerCase())}.`;
+	const why = ui.planning ? 'Kept for if they are drunk or poisoned.' : `Allowed: ${sickOf(caught, to).replace(/^./, (c) => c.toLowerCase())}.`;
 	const verdict = !v || !v.wellFormed ? [] : prose(
-		may ? (v.truthful ? `TRUE.${sick ? ` ${sickOf(caught, to)}, so a falsehood would do too.` : ''}` : `FALSE. ${v.reason} ${vortox ? 'The Vortox asks for that.' : why}`)
+		may ? (v.truthful ? `TRUE.${sick && !ui.planning ? ` ${sickOf(caught, to)}, so a falsehood would do too.` : ''}` : `FALSE. ${v.reason} ${vortox ? 'The Vortox asks for that.' : why}`)
 			: vortox ? 'TRUE, but under the Vortox they must be told something false.' : `FALSE. ${v.reason} They are sober and healthy: this breaks the rules.`, 'gold');
 	const use = () => { ui.draftInfo = info; doneTelling(); };
 	const answer: Row[] = [rubric('Your answer'), ...prose(ready, 'gold'), ...verdict,
@@ -3218,6 +3295,8 @@ function storytellerTools(): Row[] {
 		const d = saved.desk?.[v.seat] ?? {};
 		return entryRow('?', `${name(v.seat)}, the ${charName(v.role)}`, visitLine(state, v.seat, v.role, d), () => { ui.visit = newVisit(v.seat); render(); }, visitDue(state, v.role, d) ? 'on' : undefined);
 	}));
+	const ahead = G.toPlan(state), planned = ahead.filter((x) => planFor(x.kind, x.seat)).length;
+	if (ahead.length) rows.push(blank(), entryRow('>', 'Plan ahead', planned ? `${planned} of ${ahead.length} planned.` : `${ahead.length} to be told something ${day ? 'tonight' : 'yet'}.`, () => { ui.plan = { seat: null }; render(); }));
 	rows.push(...juggleRows(day));
 	rows.push(...travellerRows(day));
 	rows.push(...fabledRows(day));
@@ -3954,9 +4033,10 @@ function nextActions(): StActions | null {
 					: { label: 'Done: I told them', primary: true, act: () => void act({ type: 'tell', info, override: ui.draftOverride }) };
 				return { text: `${role}${chose}. Tell them: ${infoText(info, step.kind)}.${phone ? '' : by}`, buttons: [told, { label: 'Change', act: () => openTelling(step.kind, seat, !!adviceFor(step.kind, seat).only, true) }, grim] };
 			}
-			const any = G.LEANS.some((l) => adviceFor(step.kind, seat).by[l].length);
+			const any = G.LEANS.some((l) => adviceFor(step.kind, seat).by[l].length), plan = plannedNow(step.kind, seat);
 			return { text: `${role}${chose}. ${droisoned ? `${sickOf(afterPicks(step.kind, seat, info), seat)}: tell them anything.` : 'What do they learn?'}`, buttons: [
-				...(any ? [{ label: 'Suggest something', primary: true, act: () => openTelling(step.kind, seat, false, true) }] : []),
+				...(plan ? [{ label: `As planned: ${infoText(plan, step.kind)}`, primary: true, act: () => { ui.draftInfo = plan; ui.draftOverride = false; render(); } }] : []),
+				...(any ? [{ label: 'Suggest something', primary: !plan, act: () => openTelling(step.kind, seat, false, true) }] : []),
 				{ label: 'I\u2019ll decide', act: () => openTelling(step.kind, seat, true, true) },
 				...(need ? [{ label: 'Change who', act: () => { ui.picks = []; ui.draftInfo = null; render(); } }] : []),
 				grim] };
@@ -4510,6 +4590,7 @@ function screen(): Row[] {
 	if (ui.summary) return summaryPage();
 	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
+	if (ui.plan) return planPage();
 	if (ui.visit && visitors(state).some((x) => x.seat === ui.visit!.seat)) return visitPage();
 	if (saved.net?.village && state.phase.kind === 'setup') {
 		return state.seats.length ? draftScreen(['Lobby', () => { undo(); ui.message = ''; }]) : hostLobbyPage();
@@ -4613,6 +4694,7 @@ function drawerScreen(): Row[] {
 	if (ui.summary) return summaryPage();
 	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
+	if (ui.plan) return planPage();
 	if (ui.visit && visitors(state).some((x) => x.seat === ui.visit!.seat)) return visitPage();
 	const p = state.phase;
 	const phase = p.kind === 'setup' ? 'Setting the Table' : p.kind === 'night' ? `Night ${p.n}` : p.kind === 'day' ? `Day ${p.n}` : 'Game over';
@@ -4661,6 +4743,7 @@ function stepInHand(): string | null {
 
 /** Write down what a reload must not forget about the step in hand, when it has changed. */
 function keepNight() {
+	if (ui.planning) return;
 	const now = toKeep(stepInHand(), { remote: ui.remote, held: ui.held, picks: ui.picks, info: ui.draftInfo, override: ui.draftOverride, asking: !!ui.decision });
 	if (now?.held) ui.held = now.held;
 	if (JSON.stringify(now) === JSON.stringify(saved.night)) return;
