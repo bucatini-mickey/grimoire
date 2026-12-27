@@ -319,6 +319,8 @@ const ui = {
 	tellFromTown: false,
 	/** A character the woken player chose (the Gambler's guess, the Courtier's pick). */
 	charPick: null as CharacterId | null,
+	/** The step whose character is being picked, on a page of its own. */
+	which: '',
 	/** The Juggler's guesses being made: who, then which character. */
 	juggle: null as null | { by: SeatId; player: SeatId | null; guesses: { player: SeatId; character: CharacterId }[] },
 	/** A Traveller joining: their name, then character, alignment and seat. */
@@ -390,6 +392,7 @@ function clearPicks() {
 	ui.leaning = null;
 	ui.allOfThem = false;
 	ui.charPick = null;
+	ui.which = '';
 	ui.telling = false;
 	ui.visit = null;
 	ui.plan = null;
@@ -422,6 +425,8 @@ function actAll(cmds: Command[]): boolean {
 	saved.marks.push(saved.events.length);
 	saved.events.push(...r.events);
 	const before = state;
+	// (dealt afresh, after stepping back to the setup: nothing said or planned for the last deal is meant for this one)
+	if (cmds.some((c) => c.type === 'assign')) { delete saved.desk; delete saved.plans; }
 	// (a plan carried out, or passed over, is done with; whom to help, and the note, stand)
 	const was = cmds.some((c) => c.type === 'tell') && before.phase.kind === 'night' ? G.nextStep(before)?.seat : null;
 	if (was != null && saved.plans?.[was]) { delete saved.plans[was].info; if (!saved.plans[was].lean && !saved.plans[was].note) delete saved.plans[was]; }
@@ -824,7 +829,7 @@ function header(): Row[] {
 		p.kind === 'night' ? `Night ${p.n}` :
 		p.kind === 'day' ? `Day ${p.n}` : 'Game over';
 	const inSettings = ui.tab === 'settings' || ui.tab === 'options' || ui.tab === 'phones';
-	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.visit = null; ui.plan = null; ui.planning = null; ui.sharing = false; ui.records = false; ui.summary = null; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
+	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.visit = null; ui.which = ''; ui.plan = null; ui.planning = null; ui.sharing = false; ui.records = false; ui.summary = null; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
 	const undoing = btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' });
 	return [
 		as({ k: 'list', text: phase, buttons: [...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), undoing] },
@@ -2673,22 +2678,40 @@ function chooseRows(kind: string, seat: SeatId | null, handOver: Button): Row[] 
 		const bad = picks.filter((t) => !V.pickAllowed(state, kind, seat, t));
 		if (bad.length) rows.push(...prose(`They cannot choose ${bad.map(name).join(', ')}.`, 'evil'));
 	}
-	if (spec.character) {
-		rows.push(...prose(spec.character === 'instead' || kind !== 'gambler' ? 'The character they choose:' : 'Their guess:', 'dim'));
-		// (the Philosopher takes a good character's ability only)
-		const offered = script().characters.filter((c) => kind !== 'philosopher' || G.teamAlignment(c.team) === 'good');
-		rows.push(...buttonRows(offered.map((c) =>
-			ofChar(c.id, btn(c.name, () => { ui.charPick = ui.charPick === c.id ? null : c.id; render(); }, { style: ui.charPick === c.id ? 'on' : undefined })))));
-	}
 	const ready = picks.length === spec.count && (!spec.character || ui.charPick !== null);
 	// (once they have chosen, the one next step is to confirm it)
 	if (ready) handOver.style = undefined;
+	const step = G.nextStep(state), which = () => { ui.which = step?.id ?? ''; render(); };
+	if (spec.character && !ready && picks.length === spec.count) {
+		// (the player is chosen: what is left to ask is the character, not to hand the phone over again)
+		handOver.style = undefined;
+		rows.push(...prose(`${picks.length && !(step && heldFor(step)) ? `${picks.map(name).join(', ')}. ` : ''}Now ask them which character.`, 'gold'), ...buttonRows([
+			btn('Which character?', which, { style: 'primary' }), ...(spec.noneAllowed ? [btn('They choose no one', () => act({ type: 'choose', none: true }), { style: 'quiet' })] : [])]));
+		return rows;
+	}
 	const label = [...picks.map(name), ...(ui.charPick ? [charName(ui.charPick)] : [])].join(', ');
 	rows.push(...buttonRows([
 		btn(ready ? `Confirm: ${label}` : 'Confirm choice', () => act({ type: 'choose', targets: [...picks], ...(ui.charPick ? { character: ui.charPick } : {}) }), { disabled: !ready, style: ready ? 'primary' : undefined }),
+		...(ready && spec.character ? [btn('Another character', which, { style: 'quiet' })] : []),
 		...(spec.noneAllowed ? [btn('They choose no one', () => act({ type: 'choose', none: true }), { style: 'quiet' })] : [])
 	]));
 	return rows;
+}
+
+/** The step a character is being picked for, while its page is open. */
+const whichStep = () => { const step = ui.which && state.phase.kind === 'night' ? G.nextStep(state) : null; return step?.id === ui.which ? step : null; };
+
+/** Which character they name (the Gambler's guess, the Cerenovus's madness, the Pit-Hag's brew), by kind. */
+function whichPage(step: G.NightStep): Row[] {
+	const close = () => { ui.which = ''; render(); };
+	const teams: [string, G.Team][] = [['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider'], ['Minions', 'minion'], ['Demons', 'demon']];
+	const rows: Row[] = [...keptHead('Which character?', 'Back', close), ...prose(`${step.seat === null ? '' : `${name(step.seat)}, the ${charName(stepRole(step.kind, step.seat))}`}${ui.picks.length ? `, chose ${ui.picks.map(name).join(', ')}` : ''}. Ask them, and tap it.`, 'dim')];
+	for (const [label, team] of teams) {
+		// (the Philosopher takes a good character's ability only)
+		const of = step.kind === 'philosopher' && G.teamAlignment(team) !== 'good' ? [] : script().characters.filter((c) => c.team === team);
+		if (of.length) rows.push(rubric(label), ...buttonRows(of.map((c) => ofChar(c.id, btn(c.name, () => { ui.charPick = c.id; if (villageGame() && heldFor(step)) ui.drawer = null; close(); }, { style: ui.charPick === c.id ? 'on' : undefined })))));
+	}
+	return [...rows, footButtons(backWay(close))];
 }
 
 const LEAN_LABEL: Record<Lean, string> = { neutral: 'Neutral', good: 'Helps good', evil: 'Helps evil' };
@@ -3121,7 +3144,7 @@ function finishShow() {
 	if (action !== 'acknowledge' && !ui.draftInfo) hold(step, sh.picks);
 	if (action === 'choose') {
 		// A character to go with it (the Gambler): the Storyteller asks and taps it.
-		if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...sh.picks]; return render(); }
+		if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...sh.picks]; ui.which = step.id; return render(); }
 		return void act({ type: 'choose', targets: [...sh.picks] });
 	}
 	if (action === 'acknowledge') return void act({ type: 'acknowledge' });
@@ -4046,7 +4069,10 @@ function nextActions(): StActions | null {
 			const chosen = held?.picks.length ? `${role} chose ${held.picks.map(name).join(' and ')}.` : '';
 			const again: Extra[] = held && phone ? [{ label: `Wake ${who!.name} again`, act: () => wakePhone(step, phone, false) }] : [];
 			if (held && spec.character) {
-				return { text: `${chosen || `${role} has read their pages.`} Ask which character, and tap it in the grimoire.`, buttons: [{ label: 'Open the grimoire', primary: true, act: grim.act }, ...again, skip] };
+				const c = ui.charPick, to = held.picks;
+				if (c) return { text: `${chosen} And the ${charName(c)}.`, buttons: [{ label: `Confirm: ${[...to.map(name), charName(c)].join(', ')}`, primary: true, act: () => void act({ type: 'choose', targets: [...to], character: c }) },
+					{ label: 'Another character', act: () => { ui.which = step.id; grim.act(); } }, skip] };
+				return { text: `${chosen || `${role} has read their pages.`} Now ask them which character.`, buttons: [{ label: 'Which character?', primary: true, act: () => { ui.picks = [...held.picks]; ui.which = step.id; grim.act(); } }, ...again, skip] };
 			}
 			if (spec.count && !spec.character) {
 				const ready = ui.picks.length === spec.count;
@@ -4590,6 +4616,8 @@ function screen(): Row[] {
 	if (ui.summary) return summaryPage();
 	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
+	const ask = whichStep();
+	if (ask) return whichPage(ask);
 	if (ui.plan) return planPage();
 	if (ui.visit && visitors(state).some((x) => x.seat === ui.visit!.seat)) return visitPage();
 	if (saved.net?.village && state.phase.kind === 'setup') {
@@ -4694,6 +4722,8 @@ function drawerScreen(): Row[] {
 	if (ui.summary) return summaryPage();
 	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
+	const ask = whichStep();
+	if (ask) return whichPage(ask);
 	if (ui.plan) return planPage();
 	if (ui.visit && visitors(state).some((x) => x.seat === ui.visit!.seat)) return visitPage();
 	const p = state.phase;
