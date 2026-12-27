@@ -43,6 +43,7 @@ import { as, pageUp, setTownBig, setTownSlides, personInk, letterPlate, seatInk 
 import type { Button, Row } from '../ui/ascii.ts';
 import type { CardVoice } from '../ui/cardvoice.ts';
 import type { Grid } from '../term/pterm.ts';
+import type { Up as Stands } from '../term/relief.ts';
 import { hostRoom, joinRoom, newRoomCode } from '../net/link.ts';
 import type { LinkStatus } from '../net/link.ts';
 import type { Peer } from 'peerjs';
@@ -1561,7 +1562,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		g.fill({ x: 0, y: 0, w: g.cols, h: g.rows }, ' ', 3, 0);
 		stageNominee(named?.name, v?.nominee ?? -1);
 		if (table) councilTable(g, (table.x - b.left) / cw, (table.y - b.top) / lh, table.rx / cw, table.ry / lh, c && c.total > 0 ? 1 - c.left / c.total : 0);
-		paintFolk([], [], lh);
+		paintFolk([], [], { w: lh, d: lh });
 		return true;
 	}
 	const top = Math.max(0, Math.ceil((off.top - b.top) / lh)), bottom = Math.min(g.rows - 1, Math.floor((innerHeight - off.bottom - b.top) / lh) - 1);
@@ -1579,14 +1580,22 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		// The town goes the other way from you by as much of the square as you have still to walk.
 		const dx = whole((on.x - mine.x) * CW * cw), dy = whole((on.y - mine.y) * lh);
 		slideMap(dx, dy);
+		const T = theTerm()!, k = Math.min(3, px), ox = Math.round((b.left + T.inset + dx) * k), oy = Math.round((b.top + dy) * k);
 		striding = paintFolk(people.map((q): Walker => {
 			const d = shownAt.get(q.id) ?? q, me = q.id === S.me;
 			return {
 				id: q.id, name: q.st ? 'Storyteller' : q.name, x: me ? X(on.x) : X(d.x) + dx, y: me ? Y(on.y) : Y(d.y) + dy, who: whoOf(q), me, talking: talking(q) > 0.15, mate: p.with === q.id && !q.st, named: S.named?.id === q.id,
 				near: me ? 0 : bannerStrength(Math.hypot(d.x - mine.x, d.y - mine.y)), glyph: tokenOf(q), cx: q.x, cy: q.y, sx: d.x, sy: d.y
 			};
-		}), edge, lh, at, undefined,
-			S.sign && S.sign.until > at && (!S.sign.from || S.sign.from === p.x + ',' + p.y) ? (c, k) => paintSign(c, S.sign!.text, (X(S.sign!.x) + dx) * k, (Y(S.sign!.y) + dy) * k, lh * k, k) : undefined);
+		}), edge, { w: cw * CW, d: lh }, at, undefined,
+			S.sign && S.sign.until > at && (!S.sign.from || S.sign.from === p.x + ',' + p.y) ? (c, k) => paintSign(c, S.sign!.text, (X(S.sign!.x) + dx) * k, (Y(S.sign!.y) + dy) * k, lh * k, k) : undefined,
+			// What stands in the row before them hides their feet.
+			(c, q) => {
+				const row = Math.round(q.sy) + 1 - y0 + mapY;
+				c.save(); c.translate(ox, oy);
+				for (let i = Math.floor(q.sx - 0.45); i <= Math.ceil(q.sx + 0.45); i++) T.hide(c, (i - x0) * CW, row);
+				c.restore();
+			});
 	};
 	if (!afoot) { afoot = { paint }; slide(now); } else afoot.paint = paint;
 	paint(now);
@@ -1663,11 +1672,15 @@ function personAtScreen(sx: number, sy: number): Person | null {
 	const p = me();
 	if (!p || !S.town) return null;
 	const x = view.x0 + Math.floor(sx / CW), y = view.y0 + sy;
+	let head: Person | null = null;
 	for (const q of S.people.values()) {
 		const d = shownAt.get(q.id) ?? q;
-		if ((q.z ?? 0) === (p.z ?? 0) && Math.round(d.x) === x && Math.round(d.y) === y) return q;
+		if ((q.z ?? 0) !== (p.z ?? 0) || Math.round(d.x) !== x) continue;
+		if (Math.round(d.y) === y) return q;
+		// (they are taller than their square: this is their head, unless someone stands here)
+		if (afoot && Math.round(d.y) === y + 1) head = q;
 	}
-	return null;
+	return head;
 }
 setHover((c) => {
 	const q = c && shown ? personAtScreen(c.x, c.y) : null;
@@ -1790,6 +1803,18 @@ let camPlace: Corner = 'top';
  * Draw the town's map in rows mapY.. of `g`. `seen` is the band of those rows (from the map's first) not
  * covered by bars: on a phone held upright the map runs under the bars, and the markers must stay out from under them.
  */
+/** What stands up from a square when the town is seen aslant (relief.ts), by the topmost thing on it. */
+const STANDS: Record<string, Stands> = {
+	table: 'low', chest: 'low', bed: 'low', coffin: 'low', pew: 'low', altar: 'low', barrel: 'low', anvil: 'low', well: 'low', 'hay bale': 'low', cart: 'low', lifeboat: 'low', rail: 'low', bookshelf: 'high', oven: 'high', loom: 'high', piano: 'high',
+	oak: 'tree', 'bare tree': 'tree', torch: 'post', brazier: 'post', 'gas lamp': 'post', statue: 'post', sign: 'post', beacon: 'post', chair: 'small', candle: 'small', fern: 'small', lamp: 'small', wheel: 'small'
+};
+function upOf(c: Town['cells'][number], look: ReturnType<typeof lookAt>): Stands | null {
+	if (c.tile === 'wall') return look.glass ? 'glass' : c.mat === 'leaves' || c.mat === 'pine' ? 'tree' : c.mat === 'paling' ? 'fence' : look.wall ? (look.wall.style === 'double' ? 'stone' : 'timber') : 'rough';
+	// (an open door is an arch in a gap of the wall; barred, it fills it)
+	if (c.things.includes('door')) return look.wall ? 'door' : 'arch';
+	for (let i = c.things.length - 1; i >= 0; i--) { const u = STANDS[c.things[i]]; if (u) return u; }
+	return null;
+}
 function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: number, seen: { top: number; bottom: number } = { top: 0, bottom: mapH - 1 }) {
 	const cols = g.cols - camSide;
 	const x0 = Math.round(cam.x) - Math.floor(cols / CW / 2), y0 = Math.round(cam.y) - Math.floor(mapH / 2);
@@ -1966,6 +1991,8 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 			// A wall's line runs on through both columns; anything else sits in the middle of its square.
 			if (look.wall || look.glass) { g.set(sx, mapY + sy, ch, fgi, bgi); g.set(sx + 1, mapY + sy, look.glass ? '▒' : filler(ch, look.wall, x, y), fgi, bgi); }
 			else g.setWide(sx, mapY + sy, ch, fgi, bgi);
+			const up = veiled ? upOf(cell, look) : null;
+			if (up) g.lift(sx, mapY + sy, up);
 		}
 	}
 	// Sparks rise from the fires after the day, over open ground in sight.

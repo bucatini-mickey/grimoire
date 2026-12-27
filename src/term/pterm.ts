@@ -18,6 +18,7 @@
  */
 
 import { Brush } from './brush.ts';
+import { TILT, type Up } from './relief.ts';
 
 export type Palette = readonly string[];
 
@@ -63,6 +64,8 @@ export interface Cell {
 	bold?: boolean;
 	/** The glyph is drawn twice the size, over this cell, the next and the two below (see Grid.big). */
 	big?: boolean;
+	/** What stands on this square and the next column's, on a map seen aslant (relief.ts); set with Grid.lift, cleared by the next set. */
+	up?: Up;
 }
 
 export interface Rect {
@@ -97,7 +100,7 @@ export class Grid {
 	}
 
 	clear(fg = 4, bg = 0) {
-		for (const c of this.cells) { c.ch = ' '; c.fg = fg; c.bg = bg; c.wide = false; c.bold = false; c.big = false; }
+		for (const c of this.cells) { c.ch = ' '; c.fg = fg; c.bg = bg; c.wide = false; c.bold = false; c.big = false; c.up = undefined; }
 		this.hits = [];
 	}
 
@@ -112,6 +115,7 @@ export class Grid {
 		c.fg = fg;
 		c.bold = false;
 		c.big = false;
+		c.up = undefined;
 		if (bg !== undefined) c.bg = bg;
 	}
 
@@ -119,6 +123,12 @@ export class Grid {
 	bold(x: number, y: number) {
 		const c = this.get(x, y);
 		if (c) c.bold = true;
+	}
+
+	/** Something stands on the square already lettered at (x, y). */
+	lift(x: number, y: number, up: Up) {
+		const c = this.get(x, y);
+		if (c) c.up = up;
 	}
 
 	/** A glyph centred across two cells (x and x+1), so a square tile of two columns holds it in its middle. */
@@ -413,6 +423,8 @@ export class Term extends Grid {
 		this.fit();
 	}
 
+	/** How far in from the <pre>'s edge the painted map lies, in pixels. */
+	inset = 0;
 	/** Squares (two columns by a row) drawn off every edge of the screen, for a map that slides by as much. */
 	spare = 0;
 	setSpare(n: number) {
@@ -448,7 +460,8 @@ export class Term extends Grid {
 		// On a wide, short screen the height matters too: keep at least `rows` rows.
 		font = Math.max(this.opts.minFont ?? 8, Math.min(font, Math.floor(H / ((this.opts.rows ?? 24) * 1.2))));
 		this.cw = font * ratio;
-		this.lh = Math.round(font * 1.2);
+		// (a map that slides is seen a little aslant: its rows are nearer together)
+		this.lh = Math.round(font * 1.2 * (this.spare ? TILT : 1));
 		const cols = Math.max(20, Math.floor(W / this.cw)) + 4 * this.spare;
 		// (with some to spare, the sliver under the last whole row is covered too)
 		const rows = this.spare ? Math.max(10, Math.ceil(H / this.lh)) + 2 * this.spare : Math.max(10, Math.floor(H / this.lh));
@@ -471,13 +484,17 @@ export class Term extends Grid {
 			}
 			const k = Math.min(3, win.devicePixelRatio || 1);
 			this.brush.fit(cols, rows, this.cw, this.lh, this.pre.style.fontFamily, font, figurePx(font, this.lh), k);
-			this.pre.replaceChildren(this.brush.canvas);
+			this.pre.replaceChildren(this.brush.canvas, this.brush.above);
 			// On whole pixels of the screen, wherever the middle falls.
 			const left = (W - cols * this.cw) / 2;
-			this.brush.canvas.style.left = `${Math.round(left * k) / k - left}px`;
+			this.inset = Math.round(left * k) / k - left;
+			this.brush.canvas.style.left = this.brush.above.style.left = `${this.inset}px`;
 		} else if (this.brush) { this.brush = null; this.pre.textContent = ''; }
 		this.draw();
 	}
+
+	/** Paint again whatever stands on a square of the map, where it hides the row behind: `g`'s origin is the map's corner. */
+	hide(g: CanvasRenderingContext2D, x: number, y: number) { this.brush?.hide(g, x, y); }
 
 	/** Ask for a redraw on the next frame (coalesced). */
 	draw() {

@@ -405,35 +405,46 @@ function size() {
 	folk!.style.width = innerWidth + 'px'; folk!.style.height = innerHeight + 'px';
 }
 
+/** How tall people stand, in squares: near enough that a block of them is whole dots of the screen. */
+const TALL = 1.75;
+const tallness = (s: number) => { const b = (TALL * s) / 24, n = Math.round(b); return n > 0 && Math.abs(n - b) / b < 0.2 ? n * 24 : TALL * s; };
+/** A glyph's figure there: an edge round it instead of a dark square behind. */
+const STANDING = { ...MANNER, plate: 0, edge: 0.045, edgeInk: 0.95 };
 const gaits = new Map<string, Gait>();
 /** Draw everyone in sight: (x, y) is the middle of the square they stand on, `cell` its size, in pixels. Says whether anyone is mid-stride. */
-export function paintFolk(folks: Walker[], marks: Marker[], cell: number, now = performance.now(), /** What is drawn on the ground first, and over everyone last: the canvas's own pixels are `k` to one of the page's. */ ground?: (g: CanvasRenderingContext2D, k: number) => void, over?: (g: CanvasRenderingContext2D, k: number) => void): boolean {
+export function paintFolk(folks: Walker[], marks: Marker[], /** A square of ground: its width, and how deep it looks. */ cell: { w: number; d: number }, now = performance.now(), /** What is drawn on the ground first, and over everyone last: the canvas's own pixels are `k` to one of the page's. */ ground?: (g: CanvasRenderingContext2D, k: number) => void, over?: (g: CanvasRenderingContext2D, k: number) => void, /** Paint again what stands before someone just drawn. */ before?: (g: CanvasRenderingContext2D, q: Walker) => void): boolean {
 	if (!folk || !host || host.hidden) return false;
 	let walking = false;
-	const g = folk.getContext('2d')!, k = dpr(), s = Math.round(cell * k * 1.08), taken: [number, number, number, number][] = [];
+	const g = folk.getContext('2d')!, k = dpr(), s = cell.w * k, deep = cell.d * k, tall = tallness(s), taken: [number, number, number, number][] = [];
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.clearRect(0, 0, folk.width, folk.height);
 	ground?.(g, k);
 	const R = (x: number, y: number, w: number, h: number, c: string) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
-	for (const q of [...folks].sort((a, b) => Number(a.me) - Number(b.me) || a.y - b.y)) {
+	for (const q of [...folks]
+		// (from the back to the front; you before whoever is level with you)
+		.sort((a, b) => a.y - b.y || Number(a.me) - Number(b.me))) {
 		const x = q.x * k, y = q.y * k;
 		// They stand on their square: the feet are where they are.
-		const tall = s * MANNER.tall, feet = y + s * 0.46, mid = feet - tall * 0.47;
+		const feet = y + deep * 0.3;
 		if (q.me || q.mate) {
 			// Corners about you, and about the one you are meeting.
-			const w = Math.max(s * 1.3, tall * 1.2), u = Math.max(1, Math.round(s / 16)), c = q.mate ? '#e8be60' : '#fff7e5', len = w * 0.26;
-			for (const [cx, sx] of [[x - w / 2, 1], [x + w / 2, -1]]) for (const [cy, sy] of [[mid - w / 2, 1], [mid + w / 2, -1]]) { R(sx > 0 ? cx : cx - len, sy > 0 ? cy : cy - u, len, u, c); R(sx > 0 ? cx : cx - u, sy > 0 ? cy : cy - len, u, len, c); }
+			const w = s * 1.16, h = deep * 1.16, u = Math.max(1, Math.round(s / 20)), c = q.mate ? '#e8be60' : '#fff7e5', len = w * 0.26;
+			for (const [cx, sx] of [[x - w / 2, 1], [x + w / 2, -1]]) for (const [cy, sy] of [[y - h / 2, 1], [y + h / 2, -1]]) { R(sx > 0 ? cx : cx - len, sy > 0 ? cy : cy - u, len, u, c); R(sx > 0 ? cx : cx - u, sy > 0 ? cy : cy - len, u, len, c); }
 		}
 		const { gait, stride, swing, busy } = gaitOf(gaits.get(q.id), q.cx, q.cy, q.sx, q.sy, now);
 		gaits.set(q.id, gait);
 		if (busy) walking = true;
+		// Their shadow; for a colour's second wearer, on a patch of it.
+		const twin = q.who.plated && !q.who.st && !q.who.dead, rx = s * 0.36, dot = Math.max(1, Math.round(tall / 24));
+		for (const [ink, more] of twin ? [[q.who.colour, dot * 1.5], ['rgba(10,8,6,.55)', 0]] as const : [['rgba(10,8,6,.5)', 0]] as const) { g.fillStyle = ink; g.beginPath(); g.ellipse(x, feet - dot, rx + more, rx * 0.4 + more, 0, 0, 2 * Math.PI); g.fill(); }
 		g.globalAlpha = q.who.dead ? 0.85 : 1;
-		drawWalker(g, x, feet, tall, q.who, q.glyph, { stride, swing, talking: q.talking, way: gait.way });
+		drawWalker(g, x, feet, tall, q.who, q.glyph, { stride, swing, talking: q.talking, way: gait.way, tall: true }, STANDING);
 		g.globalAlpha = 1;
+		before?.(g, q);
 		taken.push([x - s / 2, feet - tall, s, tall]);
 	}
 	// Names: over them, else under; where neither is clear, the nearer one's is kept.
-	const u = Math.max(1, Math.round(k)), fs = Math.max(12, Math.min(15, cell * 0.56)) * k * MANNER.name;
+	const u = Math.max(1, Math.round(k)), fs = Math.max(12, Math.min(15, cell.w * 0.56)) * k * MANNER.name;
 	g.textBaseline = 'middle'; g.textAlign = 'center';
 	// (in a crowd only the nearest few, those who speak, and whoever was asked for; and none so close to another that they read as one)
 	const few = new Set([...folks].filter((q) => !q.me && q.near > 0).sort((a, b) => b.near - a.near).slice(0, 4)), air = 3 * u;
@@ -442,8 +453,8 @@ export function paintFolk(folks: Walker[], marks: Marker[], cell: number, now = 
 		if (q.me && !q.named || !q.named && (q.near <= 0 || !few.has(q) && !q.talking)) continue;
 		g.font = `700 ${q.named ? fs * 1.15 : fs}px "Grimoire Sans",Recursive,system-ui,sans-serif`;
 		const text = q.name + (q.named && q.who.dead ? ' (dead)' : ''), w = g.measureText(text).width + 10 * u, h = (q.named ? fs * 1.15 : fs) + 7 * u, mid = q.y * k;
-		const x = Math.max(2, Math.min(folk.width - w - 2, q.x * k - w / 2)), over = mid + s * 0.46 - s * MANNER.tall - h - 3 * u;
-		const at = [over, mid + s / 2 + 3 * u, over - h * 0.9].map((y) => [x, y, w, h]).find((r) => !hits(r)) ?? (q.named ? [x, over, w, h] : null);
+		const x = Math.max(2, Math.min(folk.width - w - 2, q.x * k - w / 2)), over = mid + deep * 0.3 - tall - h - u - (q.who.look?.hat && q.who.look.hat !== 'none' ? tall * 0.1 : 0);
+		const at = [over, mid + deep / 2 + 3 * u, over - h * 0.9].map((y) => [x, y, w, h]).find((r) => !hits(r)) ?? (q.named ? [x, over, w, h] : null);
 		if (!at) continue;
 		taken.push(at as [number, number, number, number]);
 		g.globalAlpha = q.named ? 1 : 0.7 + 0.3 * q.near;

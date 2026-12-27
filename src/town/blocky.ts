@@ -107,6 +107,10 @@ function blocks(o: Stand, form: Drawn, stride: number, swing: number): (string |
 	}
 	if (o.way === 'left') for (let y = 0; y < WIDE; y++) out.splice(y * WIDE, WIDE, ...out.slice(y * WIDE, (y + 1) * WIDE).reverse());
 	if (o.staff) { const x = o.way === 'left' ? 3 : 20; for (let y = 4; y < 23; y++) set(x, y, o.ink); for (let y = 2; y < 5; y++) for (const i of [-1, 0, 1]) set(x + i, y, o.ink); }
+	if (o.rim) {
+		const full = out.map((v) => !!v), W = WIDE;
+		for (let i = 0; i < out.length; i++) if (!full[i] && (i % W && full[i - 1] || (i + 1) % W && full[i + 1] || full[i - W] || full[i + W])) out[i] = o.rim;
+	}
 	return out;
 }
 
@@ -116,7 +120,7 @@ export function drawBlocky(g: CanvasRenderingContext2D, x: number, y: number, c:
 	if (o.form === 'letters') { drawLetters(g, x, y, c, o); return; }
 	// (a foot goes three blocks at most, and lifts one: there is nothing to see between these)
 	const stride = Math.round((o.stride ?? 0) * 3) / 3, swing = Math.round(o.swing ?? 0);
-	const key = [o.form, o.way, stride, swing, o.ink, o.ground, o.shade, o.soft, o.trim, o.hat, o.hollow, o.staff].join();
+	const key = [o.form, o.way, stride, swing, o.ink, o.ground, o.shade, o.soft, o.trim, o.hat, o.hollow, o.staff, o.rim].join();
 	let t = kept.get(key);
 	if (!t) {
 		t = document.createElement('canvas'); t.width = t.height = WIDE * LARGE;

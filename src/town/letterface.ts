@@ -185,7 +185,7 @@ export interface Manner {
 export const MANNER: Manner = { tall: 0.98, edge: 0, edgeInk: 0, mute: 0.08, head: 0.3, bold: 0, weight: 600, shadow: 0, plate: 0.85, rock: 0.4, slip: 0.45, name: 0.88 };
 
 /** How someone stands: how far apart their feet are and which is in the air (gaitOf in forms.ts). */
-export interface Pose { stride?: number; swing?: number; talking?: boolean; still?: boolean; /** Which way they face; towards you if not said. */ way?: Way }
+export interface Pose { stride?: number; swing?: number; talking?: boolean; still?: boolean; /** Which way they face; towards you if not said. */ way?: Way; /** On ground seen aslant, taller than their square: no square behind them, but an edge round them. */ tall?: boolean }
 /**
  * Someone as a little person made of their glyph, standing on (x, y), about `s` tall: the letter is the body, in
  * their colour, and its dot is a head. Walking, they rock from foot to foot. The dead are hollow.
@@ -232,6 +232,7 @@ export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s:
 /** The figure they picked (forms.ts), in a square of the map `s` wide standing on (x, y): told apart by colour and ground. */
 function drawOne(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, pose: Pose, form: Exclude<Form, 'glyph'>) {
 	const c = Math.round(s), X = Math.round(x - c / 2), Y = Math.round(y - c * 0.96), hue = who.dead ? '#8b9095' : who.st ? '#e8be60' : mix(who.colour, DARK, 0.04);
+	if (pose.tall) { standing(g, X, Y, c, who, pose, form, hue); return; }
 	const flip = !!who.plated && !who.st && !who.dead, ground = flip ? mix(hue, DARK, 0.3) : mix(hue, DARK, 0.8);
 	if (!pose.still || flip) { g.save(); g.globalAlpha *= flip ? 1 : 0.8; g.fillStyle = ground; g.fillRect(X, Y, c, c); g.restore(); }
 	drawBlocky(g, X, Y, c, { form, stride: pose.stride, swing: pose.swing, way: pose.way ?? 'down', ink: flip ? '#140e0b' : hue, ground, shade: flip ? mix('#140e0b', ground, 0.25) : mix(hue, DARK, 0.36), soft: flip ? mix('#140e0b', ground, 0.5) : mix(hue, '#fff7e5', 0.36), hollow: who.dead, staff: who.st, mono: MONO, hat: who.look?.hat, trim: who.dead ? hue : DYE[who.look?.dye ?? DYES[0]].ink ?? mix(who.st ? hue : who.colour, LIGHT, flip ? 0.6 : 0.5) });
@@ -239,6 +240,13 @@ function drawOne(g: CanvasRenderingContext2D, x: number, y: number, s: number, w
 		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.25, c * 0.07);
 		for (const a of [0, Math.PI]) { g.beginPath(); g.arc(x, Y + c * 0.22, c * 0.56, a - 0.5, a + 0.5); g.stroke(); }
 	}
+}
+/** The same on ground seen aslant. A colour's second wearer is dark, edged in it. */
+function standing(g: CanvasRenderingContext2D, X: number, Y: number, c: number, who: Who, pose: Pose, form: Exclude<Form, 'glyph'>, hue: string) {
+	const flip = !!who.plated && !who.st && !who.dead, ink = flip ? mix(hue, DARK, 0.74) : hue;
+	const o = { form, stride: pose.stride, swing: pose.swing, way: pose.way ?? 'down', ink, ground: flip ? mix(hue, LIGHT, 0.25) : who.dead ? '#23211f' : mix(hue, DARK, 0.86), shade: flip ? mix(hue, DARK, 0.86) : mix(hue, DARK, 0.36), soft: flip ? mix(hue, DARK, 0.45) : mix(hue, LIGHT, 0.36), hollow: who.dead, staff: who.st, mono: MONO, hat: who.look?.hat, trim: who.dead ? hue : DYE[who.look?.dye ?? DYES[0]].ink ?? mix(hue, LIGHT, 0.5), rim: flip ? hue : DARK };
+	if (form === 'letters') { const e = Math.max(1, c / 24), all = { ...o, ink: o.rim, trim: o.rim }; for (const [i, j] of [[e, 0], [-e, 0], [0, e], [0, -e]]) drawBlocky(g, X + i, Y + j, c, all); }
+	drawBlocky(g, X, Y, c, o);
 }
 /** What the Storyteller wears. */
 const ROBE = '\u0394';
