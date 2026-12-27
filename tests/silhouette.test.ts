@@ -38,3 +38,8 @@ test('the view keeps the face in it, and mirrors it', () => {
 	const box = { x: 0.1, y: 0.2, w: 0.2, h: 0.3 };
 	for (const [w, h] of [[320, 240], [240, 320], [640, 480]]) { const v = viewOf(w, h, box), f = boxIn(v, w, h, box); assert.ok(v.sy >= 0 && v.sy + v.side <= h); assert.ok(f.cy > 0 && f.cy < SIL); assert.ok(f.cx > SIL / 2, 'left of the picture is right of the mirror'); }
 });
+
+test('a face that only wavers keeps its size', () => {
+	const lum = new Array(n).fill(100), m = new Float32Array(n).fill(1), w = (v: number, last: number) => shapeOf(lum, m, { ...face, w: v }, last).at[2];
+	assert.equal(w(6.6, 6), 6); assert.equal(w(6.4, 7), 7); assert.equal(w(8.2, 6), 8); assert.equal(w(6.6, 0), 7);
+});

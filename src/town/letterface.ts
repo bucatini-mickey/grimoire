@@ -56,7 +56,11 @@ function drawWhole(g: CanvasRenderingContext2D, S: number, d: FaceDraw) {
 	lay(g, blockFace(rig, style), c, { ink: INK, white: LIGHT, nose: shade, tongue: TONGUE, glint: mix(hue, LIGHT, 0.4) });
 }
 
-/** Letters mode: the outline of whoever is at the camera, cut from the dark and filled with letters, a pale mask for a face. */
+/** The drawn face's width in the outline's squares, for a face `fw` of them across: a few sizes, so it is as large as the head it is on without swelling at every breath. */
+export const MASKS = [4, 6, 8, 10, 12, 14];
+export const maskFor = (fw: number) => MASKS.reduce((a, b) => (Math.abs(b - fw * 1.15) < Math.abs(a - fw * 1.15) ? b : a));
+
+/** Letters mode: the outline of whoever is at the camera, cut from the dark and filled with letters, a face of their colour where theirs was. */
 function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: string, [fx, fy, fw]: FaceAt) {
 	const hue = hueOf(d.who), n = SIL, u = S / n, on = (x: number, y: number) => x >= 0 && x < n && y >= 0 && (y >= n || f[x + y * n] !== '0'), E = Math.ceil(u);
 	g.fillStyle = mix(hue, DARK, 0.92); g.fillRect(0, 0, S, S);
@@ -64,7 +68,7 @@ function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: strin
 		if (!on(x, y)) continue;
 		// The edge is a bright line of squares: the outline is the likeness.
 		const rim = !on(x - 1, y) && x > 0 || !on(x + 1, y) && x < n - 1 || !on(x, y - 1) && y > 0;
-		g.fillStyle = rim ? mix(hue, LIGHT, 0.12) : mix(hue, DARK, 0.7);
+		g.fillStyle = rim ? mix(hue, DARK, 0.18) : mix(hue, DARK, 0.7);
 		g.fillRect(Math.floor(x * u), Math.floor(y * u), E, E);
 	}
 	// Two samples to a letter: what is lit is dense and bright, what is dark is thin.
@@ -76,16 +80,15 @@ function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: strin
 		g.fillStyle = mix(mix(hue, DARK, 0.45), mix(hue, LIGHT, 0.35), v);
 		g.fillText(INKS[Math.min(INKS.length - 1, Math.floor(v * INKS.length))], (x + 0.5) * u, (2 * y + 1) * u);
 	}
-	// The mask, over where the face was: six of the outline's squares by eight, its features in halves of them, larger for someone close.
-	// Set on the outline's own squares.
-	const k = (fw > 9 ? 2 / 3 : 0.5) * u, rig = d.rig ?? NEUTRAL, left = rig.yaw > 9, whole = (v: number) => Math.round(v), snap = (v: number) => Math.round(Math.round(v / u) * u);
+	// The face, over where theirs was: a grid of twelve by sixteen, set on the outline's own squares.
+	const k = (maskFor(fw) / 12) * u, rig = d.rig ?? NEUTRAL, left = rig.yaw > 9, whole = (v: number) => Math.round(v), snap = (v: number) => Math.round(Math.round(v / u) * u);
 	const x0 = snap(Math.max(0, Math.min(S - 12 * k, fx * u - 6 * k))), y0 = snap(Math.max(0, Math.min(S - 16 * k, fy * u - 8 * k)));
-	const skin = d.who.dead ? '#c9ccd0' : mix(hue, LIGHT, 0.62), shade = mix(hue, LIGHT, 0.35);
+	const plain = mix(hue, LIGHT, 0.08), shade = mix(hue, DARK, 0.3);
 	g.save(); g.translate(x0, y0);
-	g.fillStyle = skin; g.fillRect(0, 0, whole(12 * k), whole(14 * k)); g.fillRect(whole(2 * k), whole(14 * k), whole(8 * k), whole(2 * k));
+	g.fillStyle = plain; g.fillRect(0, 0, whole(12 * k), whole(14 * k)); g.fillRect(whole(2 * k), whole(14 * k), whole(8 * k), whole(2 * k));
 	g.fillStyle = shade; g.fillRect(left ? 0 : whole(10 * k), 0, whole(2 * k), whole(14 * k));
 	g.beginPath(); g.rect(0, 0, whole(12 * k), whole(16 * k)); g.clip();
-	lay(g, blockFace(rig, decodeStyle(d.who.look?.style), 12), k, { ink: INK, white: LIGHT, nose: shade, tongue: TONGUE, glint: skin });
+	lay(g, blockFace(rig, decodeStyle(d.who.look?.style), 12), k, { ink: INK, white: LIGHT, nose: shade, tongue: TONGUE, glint: mix(hue, LIGHT, 0.4) });
 	g.restore();
 }
 /** Thin to dense. */

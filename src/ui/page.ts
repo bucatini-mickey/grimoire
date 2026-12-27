@@ -52,10 +52,20 @@ const STYLES = `
 #clean.leaf .in{min-height:100%}
 #clean .beasts{margin-top:auto;padding-top:26px;display:flex;justify-content:space-evenly;align-items:flex-end;border-bottom:4px solid #5a6e3c;pointer-events:none}
 #clean .beasts canvas{image-rendering:pixelated;display:block}
-#clean .bookhead{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
-#clean .bookhead svg{width:104px;height:auto;flex:none}
-#clean .bookhead b{font:700 52px/1 var(--title);color:#7d5a1a;padding-bottom:6px}
-#clean .bookhead span{flex:1 1 100%;color:var(--dim)}
+/* the book's own opening, as a scribe sets it: a painted initial at the left, what follows run on beside it and then under it */
+#clean .bookhead{display:block;text-align:left}
+#clean .bookhead::after{content:'';display:block;clear:both}
+#clean .bookhead svg{float:left;width:96px;height:auto;margin:3px 14px 6px 0}
+#clean .bookhead i{display:block;font:600 15px/1.3 var(--sans);color:var(--red);margin-bottom:6px}
+#clean .bookhead b{display:block;font:700 46px/1.02 var(--title);color:var(--bright);margin-bottom:6px}
+#clean .bookhead span{font:500 19px/1.42 var(--title);color:var(--ink)}
+#clean .bookhead em{display:block;clear:both;height:10px;margin-top:12px;background:var(--ruled) 0 50%/auto 9px repeat-x;image-rendering:pixelated}
+/* where a part begins, its first letter painted and let down into the lines */
+#clean .drop svg{float:left;height:3.05em;width:auto;margin:.24em .5em 0 0}
+#clean .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#clean .drop::after{content:'';display:block;clear:both}
+#clean section:nth-of-type(even)>h2::first-letter{color:var(--blue)}
+#clean{--blue:#8fb2ea}#clean[data-day]{--blue:#2f5288}
 #clean button.door{display:flex;align-items:center;gap:14px;text-align:left;width:100%;padding:10px 14px 15px 10px;min-height:88px}
 #clean button.door svg.initial{flex:none;width:auto;height:62px}
 #clean button.door span{flex:1;min-width:0;font:700 25px/1.1 var(--title)}
@@ -205,8 +215,8 @@ const STYLES = `
 /* the first opening: its name on the left, the ways in on the right */
 #clean .in.pages.first{display:grid;grid-template-columns:1fr 1fr;column-gap:104px;align-content:start;columns:auto;min-height:100%!important}
 #clean .in.pages.first>*{grid-column:2;margin:0 0 14px}
-#clean .in.pages.first>.bookhead{grid-column:1;grid-row:1/span 6;flex-direction:column;align-items:center;justify-content:center;text-align:center;align-self:start;min-height:min(62vh,500px);gap:8px}
-#clean .in.pages.first>.bookhead svg{width:190px}#clean .in.pages.first>.bookhead b{font-size:64px}#clean .in.pages.first>.bookhead span{flex:0 0 auto;max-width:19em}
+#clean .in.pages.first>.bookhead{grid-column:1;grid-row:1/span 6;align-self:start;padding-top:18px}
+#clean .in.pages.first>.bookhead svg{width:168px;margin:4px 24px 10px 0}#clean .in.pages.first>.bookhead i{font-size:19px;margin-bottom:10px}#clean .in.pages.first>.bookhead b{font-size:76px;margin-bottom:12px}#clean .in.pages.first>.bookhead span{font-size:26px;line-height:1.45}
 #clean .in.pages.first>.beasts{grid-column:1;align-self:end}
 /* the circle on one page, what is to be done on the other */
 #clean:not(.sheet) .in.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:104px;max-width:none}
@@ -424,7 +434,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		// (a page's own tabs; those of the game itself are its bar)
 		case 'tabs': return el('div', 'seg', ...p.tabs.map((t) => make({ label: t.label, act: t.act, style: t.on ? 'on' : 'quiet' })));
 		case 'past': return el('div', 'past', ...p.lines.map((l, i) => el('p', i === p.lines.length - 1 ? 'on' : '', l)));
-		case 'book': return el('div', 'bookhead', drawn(initial('G', 'blue')), el('b', '', 'rimoire'), el('span', '', p.lines.join(' ')));
+		case 'book': return el('div', 'bookhead', el('i', '', 'Here begins the'), drawn(initial('G', 'blue')), el('b', '', 'rimoire'), el('span', '', p.lines.join(' ')), el('em'));
 		case 'door': {
 			const b = make({ label: '', act: p.act, style: p.style === 'on' ? 'on' : undefined, aria: `${p.label}. ${p.sub}` }, { cls: 'door' });
 			b.append(...[drawn(initial(p.label[0], p.colour)), el('span', '', p.label, p.sub ? el('small', '', p.sub) : null), icon('next')].filter((x): x is HTMLElement => !!x));
@@ -553,6 +563,18 @@ const typing = () => !!host && host.contains(document.activeElement) && (documen
 /** Put down the pen: what is being written is kept, and a page that waited for it is shown. */
 export function penDown() { if (typing()) (document.activeElement as HTMLElement).blur(); }
 let again: (() => void) | null = null;
+
+/** On a page to be read, the first words of each part begin with a painted letter, blue and red by turns. */
+function scribe(inner: HTMLElement) {
+	const firsts = [...inner.querySelectorAll<HTMLElement>('.t-rubric + p')].filter((p) => !p.className && (p.textContent ?? '').length > 110 && /^[a-z]/i.test(p.textContent!));
+	if (firsts.length < 2) return;
+	firsts.forEach((p, i) => {
+		const say = p.textContent!, letter = drawn(initial(say[0].toUpperCase(), i % 2 ? 'red' : 'blue')); if (!letter) return;
+		const seen = el('span', '', say.slice(1)); seen.setAttribute('aria-hidden', 'true');
+		const heard = el('span', 'unseen', say);
+		p.classList.add('drop'); p.replaceChildren(heard, letter, seen);
+	});
+}
 
 /**
  * Show these rows as a page of controls. `dock` rows are held at the foot, always in reach. False if any row
@@ -683,6 +705,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 		panel.scrollTop = overAt;
 	}
 	h.append(el('i', 'fold'), el('i', 'ribbon'));
+	scribe(inner);
 	// (a page with words enough runs over both sides of the opening)
 	if (!ring && innerWidth >= 900 && !inner.querySelector('.told')) { inner.classList.add('pages'); if (inner.querySelector('.bookhead')) inner.classList.add('first'); }
 	// The beasts stand at the foot of a leaf with room for them.

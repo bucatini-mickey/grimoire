@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FIGURES } from '../src/town/figures.ts';
-import { headRest, parts } from '../src/town/letterface.ts';
+import { headRest, maskFor, MASKS, parts } from '../src/town/letterface.ts';
 import { seatPlaces } from '../src/ui/page.ts';
 
 test('no two seats of the circle stand on each other, from 5 to 15 players on a phone', () => {
@@ -21,4 +21,11 @@ test('a head stands on a closed top and settles between raised arms', () => {
 	const flat = headRest((_x, y) => y >= 0, 100, 15, 5, 40), arms = headRest((x, y) => Math.abs(x - 50) > 24 || y > 60, 100, 15, 5, 40);
 	assert.ok(flat <= -19 && flat >= -22, String(flat));
 	assert.ok(arms > 30, String(arms));
+});
+
+test('the drawn face is as large as the head: larger for someone close, never past the picture', () => {
+	const w = Array.from({ length: 19 }, (_, i) => maskFor(i + 2));
+	for (let i = 1; i < w.length; i++) assert.ok(w[i] >= w[i - 1]);
+	assert.equal(w[0], MASKS[0]); assert.equal(w[18], MASKS[MASKS.length - 1]);
+	assert.ok(new Set(w).size >= 5 && Math.max(...w) * (16 / 12) <= 20);
 });

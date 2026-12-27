@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { bookAt, cellOf, SPINE } from '../src/ui/cover.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { Grid, figurePx } from '../src/term/pterm.ts';
 
@@ -49,15 +50,9 @@ test('grid draws text and boxes, and taps hit the topmost region', () => {
 });
 
 test('the cover title fits a narrow phone with leather to spare (grim-042: it was clipped under about 400 px)', () => {
-	// Mirrors Term.fit(): the font is a whole number of px, and the cover may go as low as 4 px.
 	const TITLE_W = readFileSync(new URL('../art/title.png', import.meta.url)).readUInt32BE(16);
-	const ratio = 0.6, want = 100, minFont = 4;
-	for (let w = 320; w <= 430; w += 10) {
-		const font = Math.max(minFont, Math.floor(w / (want * ratio)));
-		const cols = Math.floor(w / (font * ratio));
-		assert.ok(cols >= TITLE_W + 12, `${w}px wide gives ${cols} columns for a ${TITLE_W}-pixel title`);
+	for (const dpr of [1, 2, 3]) for (let w = 320; w <= 430; w += 10) for (const h of [568, 640, 844]) {
+		const c = cellOf(w, h, dpr), board = bookAt(Math.ceil(w / c), Math.ceil(h / c)).w - SPINE - 2;
+		assert.ok(board >= TITLE_W + 8, `${w}x${h}@${dpr}: a board ${board} wide for a ${TITLE_W}-pixel title`);
 	}
-	const ascii = readFileSync(new URL('../src/ui/ascii.ts', import.meta.url), 'utf8');
-	assert.match(ascii, /setMinFont\(key === 'cover' \? 4 : 8\)/);
-	assert.match(ascii, /key === 'cover' \? \(wideScreen\(\) \? 184 : 100\)/);
 });

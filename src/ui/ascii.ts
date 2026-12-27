@@ -2171,7 +2171,7 @@ const hashOf = (s: string) => [...s].reduce((h, ch) => Math.imul(h ^ ch.charCode
  * screen the margins have a plain rule with a cross now and then.
  */
 function ground(g: Grid, width: number, used = g.rows, reserve = 0, seed = '', leaves?: Leaf[]) {
-	if (paletteKey() === 'cover') return; // the cover paints itself, every pixel (coverRow)
+	if (paletteKey() === 'cover') return; // the cover paints itself (cover.ts)
 	if (paletteKey() === 'leather') return cover(g);
 	if (isBook()) return folio(g, width, leaves ?? [{ x: 0, w: g.cols, mirror: false, used, reserve, seed, page: 0 }]);
 	const night = !paletteKey().endsWith('-day');
@@ -2508,84 +2508,13 @@ function pixels(g: Grid, x0: number, y0: number, w: number, h: number, at: (px: 
 	}
 }
 
-/**
- * The cover: the logo, and under it the name in black-letter, gilt and pressed into the calf
- * (a shadow below and right of each stroke), with blood on some of the letters and a few drips
- * from them, and old stains on the leather. A tap anywhere opens the book.
- */
+/** The shut book: cover.ts paints it over this page, on which a tap anywhere opens it. */
 export function coverRow(open: () => void): Row {
 	return blockRow(term?.rows ?? 40, (c) => {
-		const g = c.g, W = g.cols, H = g.rows;
-		const L = logo();
-		const T = typeof __TITLE__ !== 'undefined' && __TITLE__ ? __TITLE__ : null;
-		const tw = T?.w ?? 0, th = T?.h ?? 0;
-		// The logo as large as fits: S pixels to its pixel.
-		// The cover carries the title alone; the logo waits for a better place.
-		const S = 0;
-		const logoRows = Math.ceil((L.h * S) / 2), titleRows = Math.ceil((th + 6) / 2);
-		let y = Math.max(2, Math.floor((H - titleRows - 4) / 2) - 3);
-		const lx = Math.floor((W - L.w * S) / 2);
-		void lx; void logoRows;
-		// On a desktop the book lies shut on a table, the cover the size of one of its pages (half the
-		// screen, as the book open shows two, frame() setting finer cells so the title fits); on a phone
-		// the cover is the screen.
-		const wide = wideScreen(), CW = wide ? Math.floor(W / 2) : W, X0 = Math.floor((W - CW) / 2);
-		// The leather itself, pixel by pixel: mottled calf, rubbed paler at its edges, two rules
-		// blind-tooled into it, brass fittings at the corners, and old stains soaked in.
-		pixels(g, 0, 0, W, H * 2, (gx, py) => {
-			const HH = H * 2;
-			if (gx < X0 || gx >= X0 + CW) {
-				// The table: dark wood, its grain running across, a shadow under the book's edge.
-				const grain = vnoise(gx / 40, py / 3, 11) * 0.7 + vnoise(gx / 9, py / 1.5, 12) * 0.3;
-				const off = gx < X0 ? X0 - gx : gx - (X0 + CW - 1);
-				const shade = off <= 3 ? 0.55 + off * 0.1 : 1;
-				return quant([46, 32, 22].map((v) => v * (0.75 + grain * 0.4) * shade));
-			}
-			const px = gx - X0, W = CW;
-			const m = vnoise(px / 7, py / 5, 3) * 0.6 + vnoise(px / 2, py / 2, 4) * 0.4;
-			const edge = Math.min(px, W - 1 - px, py, HH - 1 - py);
-			let rgb = [74, 42, 27].map((v) => v * (0.9 + m * 0.18 + (edge < 3 ? 0.25 : 0)));
-			for (const ins of [5, 8]) if ((edge === ins) && !(px < 14 && py < 14) && !(px > W - 15 && py < 14) && !(px < 14 && py > HH - 15) && !(px > W - 15 && py > HH - 15)) rgb = [44, 24, 15];
-			const cx = Math.min(px, W - 1 - px), cy = Math.min(py, HH - 1 - py);
-			if (cx < 12 && cy < 12 && cx + cy < 16 && (cx < 3 || cy < 3 || cx + cy > 12)) rgb = (cx + cy) % 3 ? [176, 136, 62] : [120, 90, 40];
-			const st = vnoise(px / 6, py / 4, 9) + vnoise(px / 2, py / 2, 10) * 0.25;
-			if (py > HH * 0.6 && st > 0.95) rgb = [58, 18, 12];
-			else if (st > 1.16) rgb = [64, 30, 18];
-			return quant(rgb);
-		});
-		if (T) {
-			const tx = Math.floor((W - tw) / 2);
-			// Blood: on the strokes of some letters (a wash from the right), and drips from their feet.
-			const bloody = (px: number, py: number) => ((cellHash(px >> 2, py >> 2) & 1023) < 230 + px * 4) && px > tw * 0.45;
-			const drips = new Map<number, number>();
-			for (const [f, len] of [[0.58, 5], [0.72, 3], [0.9, 6]] as const) {
-				const px = Math.floor(tw * f);
-				let foot = -1;
-				for (let py = th - 1; py >= 0; py--) if (T.a[py][px] > 140) { foot = py; break; }
-				if (foot >= 0) drips.set(px, foot + len);
-			}
-			const at = (px: number, py: number): number | null => {
-				const a = py < th && px < tw ? T.a[py][px] : 0;
-				if (a > 70) {
-					if (bloody(px, py)) return a > 180 ? 8 : 9;
-					return a > 200 ? 5 : a > 130 ? 6 : shade(6, 2);
-				}
-				// The carving: the cut's shadow below and to the right of a stroke.
-				const up = py > 0 && px > 0 && py - 1 < th && px - 1 < tw ? T.a[py - 1][px - 1] : 0;
-				if (up > 140) return shade(15, 0);
-				const d = drips.get(px);
-				if (d !== undefined && py >= th - 4 && py <= d) return py >= d - 1 ? 9 : 8;
-				return null;
-			};
-			pixels(g, tx, y, tw, th + 8, at);
-			y += titleRows + 1;
-		}
-		const hint = '-  tap to open the book  -';
-		// (in the title's own pixels, so that it can be read at the cover's fine cells)
-		const big = texturaPixels('Tap to open', 0);
-		if (big && big.w < CW - 8) stampPixels(g, Math.floor((W - big.w) / 2), Math.min(H - 8, y + 3), big.at.map((r) => r.map((p) => (p ? 6 : -1))));
-		else g.text(Math.floor((W - hint.length) / 2), Math.min(H - 3, y + 1), hint, 3);
-		c.hit({ x: 0, y: 0, w: W, h: H }, open);
+		const { g } = c;
+		g.fill({ x: 0, y: 0, w: g.cols, h: g.rows }, ' ', 4, 0);
+		g.text(Math.floor(g.cols / 2) - 10, g.rows - 4, 'Tap to open the book', 6);
+		c.hit({ x: 0, y: 0, w: g.cols, h: g.rows }, open);
 	});
 }
 
@@ -2698,8 +2627,8 @@ function frame(g: Grid) {
 	if (fit) term!.setScale(fit.maxFont, fit.rows);
 	else term!.setScale(22, 40);
 	term!.setSpare(fit && townSlides() ? 1 : 0);
-	term!.setMinFont(key === 'cover' ? 4 : 8);
-	term!.setCols(fit ? fit.cols : key === 'cover' ? (wideScreen() ? 184 : 100) : key.startsWith('folio') ? (wideScreen() ? 2 * (COLS + 12) : COLS + 12) : key === 'leather' ? COLS + 6 : COLS);
+	term!.setMinFont(8);
+	term!.setCols(fit ? fit.cols : key.startsWith('folio') ? (wideScreen() ? 2 * (COLS + 12) : COLS + 12) : key === 'leather' ? COLS + 6 : COLS);
 	document.body.style.background = term!.palette[0];
 	document.documentElement.style.background = term!.palette[0];
 	g.clear(4, 0);

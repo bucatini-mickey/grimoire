@@ -58,8 +58,8 @@ export function soundMask(m: ArrayLike<number>, f: FaceBox): boolean {
 	return k > 0 && face / k > 0.7 && flips < SIL * 5;
 }
 
-/** The shape to show and send: only you, in light and dark, your face left out. */
-export function shapeOf(lum: ArrayLike<number>, mask: ArrayLike<number>, f: FaceBox): { f: string; at: FaceAt } {
+/** The shape to show and send: only you, in light and dark, your face left out. `last` is the face's width as last told: kept until it has truly changed, so the drawn face does not flicker between two sizes. */
+export function shapeOf(lum: ArrayLike<number>, mask: ArrayLike<number>, f: FaceBox, last = 0): { f: string; at: FaceAt } {
 	const n = SIL * SIL, at = (x: number, y: number) => (x < 0 || x >= SIL || y >= SIL ? -1 : y < 0 ? 0 : mask[x + y * SIL] > 0.5 ? 1 : 0);
 	const mine = Array.from({ length: n }, (_, i) => {
 		// A lone sample goes with those round it: a clean edge.
@@ -75,7 +75,7 @@ export function shapeOf(lum: ArrayLike<number>, mask: ArrayLike<number>, f: Face
 		out += face ? '1' : !mine[i] ? '0' : (2 + Math.round(Math.max(0, Math.min(1, (lum[i] - lo) / span)) * 13)).toString(16);
 	}
 	const whole = (v: number, a: number, b: number) => Math.max(a, Math.min(b, Math.round(v)));
-	return { f: out, at: [whole(f.cx, 0, SIL), whole(f.cy, 0, SIL), whole(f.w, 2, SIL)] };
+	return { f: out, at: [whole(f.cx, 0, SIL), whole(f.cy, 0, SIL), last && Math.abs(f.w - last) < 0.8 ? last : whole(f.w, 2, SIL)] };
 }
 
 /** To send: runs of room as one letter each (g is one, z twenty), which halves it. */
@@ -89,8 +89,8 @@ export function unpackShape(p: unknown): string | null {
 export const isFaceAt = (v: unknown): v is FaceAt => Array.isArray(v) && v.length === 3 && v.every((n) => Number.isInteger(n) && n >= 0 && n <= SIL) && v[2] >= 2;
 
 /** A stand-in's shape (no camera): someone sitting, their hair and build their own, swaying a little. */
-export function testShape(k: number, ms: number): { f: string; at: FaceAt } {
-	const f: FaceBox = { cx: 10 + Math.sin(ms / 1900 + k * 2) * 1.2, cy: 7.4 + (k % 3) * 0.3, w: 5.4 + (k % 2) * 0.6, h: 6.4 }, hair = k % 4;
+export function testShape(k: number, ms: number, near = 1): { f: string; at: FaceAt } {
+	const f: FaceBox = { cx: 10 + Math.sin(ms / 1900 + k * 2) * 1.2, cy: 7.4 + (k % 3) * 0.3, w: (5.4 + (k % 2) * 0.6) * near, h: 6.4 * near }, hair = k % 4;
 	const mask = new Float32Array(SIL * SIL), lum = new Float32Array(SIL * SIL);
 	for (let y = 0; y < SIL; y++) for (let x = 0; x < SIL; x++) {
 		const i = x + y * SIL, px = Math.abs(x + 0.5 - f.cx), up = f.cy - y;

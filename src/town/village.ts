@@ -1808,7 +1808,7 @@ const STANDS: Record<string, Stands> = {
 	table: 'low', chest: 'low', bed: 'low', coffin: 'low', pew: 'low', altar: 'low', barrel: 'low', anvil: 'low', well: 'low', 'hay bale': 'low', cart: 'low', lifeboat: 'low', rail: 'low', bookshelf: 'high', oven: 'high', loom: 'high', piano: 'high',
 	oak: 'tree', 'bare tree': 'tree', torch: 'post', brazier: 'post', 'gas lamp': 'post', statue: 'post', sign: 'post', beacon: 'post', chair: 'small', candle: 'small', fern: 'small', lamp: 'small', wheel: 'small'
 };
-function upOf(c: Town['cells'][number], look: ReturnType<typeof lookAt>): Stands | null {
+export function upOf(c: Town['cells'][number], look: ReturnType<typeof lookAt>): Stands | null {
 	if (c.tile === 'wall') return look.glass ? 'glass' : c.mat === 'leaves' || c.mat === 'pine' ? 'tree' : c.mat === 'paling' ? 'fence' : look.wall ? (look.wall.style === 'double' ? 'stone' : 'timber') : 'rough';
 	// (an open door is an arch in a gap of the wall; barred, it fills it)
 	if (c.things.includes('door')) return look.wall ? 'door' : 'arch';
@@ -2330,7 +2330,7 @@ function myShape(src: HTMLCanvasElement, box: { x: number; y: number; w: number;
 		}
 	} catch (e) { console.warn('Letters: the outline is guessed (' + String((e as Error)?.message ?? e).slice(0, 80) + ')'); person.close(); person = null; }
 	const lum = Array.from({ length: SIL * SIL }, (_, i) => 0.3 * rgb[i * 3] + 0.59 * rgb[i * 3 + 1] + 0.11 * rgb[i * 3 + 2]);
-	if (mask) return shapeOf(lum, mask, face);
+	if (mask) return shapeOf(lum, mask, face, avatar.shape?.at[2]);
 	// Guessed: where it is not sure of you the shape is plain, so nothing of the room shows through its edges.
 	const guess = guessPerson(rgb, face);
 	return shapeOf(lum.map((v, i) => (guess[i] < 0.95 ? 0 : v)), guess, face);

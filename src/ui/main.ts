@@ -63,6 +63,7 @@ import type { Extra, StActions, VillageHost } from '../town/village.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, nextPage, note, revealRows, shownRows, wakeRows } from './wakepages.ts';
 import { recallRows, startRecall } from './recallflow.ts';
 import { SECTION_EMBLEMS, scriptEmblem } from './emblem.ts';
+import { showCover } from './cover.ts';
 import { openSheet, scriptOfLink, seatsOfLink, sheetFileName, sheetHtml, sheetLink, showSheet } from './sheet.ts';
 import { seatAngle } from './pov.ts';
 import { forgetName, keepName, keepTable, otherNames, readNames } from './names.ts';
@@ -4684,6 +4685,7 @@ function draw() {
 	const theme = themeOf(state.seats.length ? state.scriptId : ui.scriptId);
 	document.documentElement.dataset.phase = state.phase.kind === 'night' ? 'night' : 'day';
 	document.documentElement.dataset.theme = theme;
+	showCover(ui.page === 'home' && !ui.coverOpen);
 	// The home page is the book shut, its leather cover; inside, the pages by night or day.
 	setPalette(() => (ui.page === 'home' ? (ui.coverOpen ? 'folio' : 'cover') : bookKey(theme, state.phase.kind === 'night')));
 	// A look at a player's screen ends with the night, or when their seat is given up.
