@@ -58,7 +58,7 @@ import { createRecording } from './recording.ts';
 import { lineOf, nightOf, recentNight } from './summary.ts';
 import { gamePoster, nightPoster, savePicture } from './poster.ts';
 import type { GameMeta } from '../net/record.ts';
-import { AMNESIAC_IDEAS, savantPair, savantStatements } from './helpers.ts';
+import { newVisit, visitDue, visitLine, visitors, visitRows, type Desk, type Visit } from './visits.ts';
 import { emptyDraft as emptyOwn, formOf, made, type Draft as OwnDraft } from './compose.ts';
 import type { Extra, StActions, VillageHost } from '../town/village.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, nextPage, note, revealRows, shownRows, wakeRows } from './wakepages.ts';
@@ -147,6 +147,8 @@ interface Saved {
 	bluffNotes?: Record<number, { claim?: CharacterId; text?: string }>;
 	/** What each player has written in their notebook and asked of the Storyteller, by seat (notebook.ts). The Storyteller's eyes only. */
 	notebooks?: Record<number, NB.StoredNotebook>;
+	/** What the Savant, the Artist, the Fisherman and the Amnesiac have been told, and the Amnesiac's ability, by seat (visits.ts). The Storyteller's eyes only. */
+	desk?: Record<number, Desk>;
 	/** The night step in hand: the pages out on a player's phone, and a choice of theirs still to be finished (net/nightheld.ts). Neither is lost to a reload. */
 	night?: NightKept;
 }
@@ -162,7 +164,7 @@ function load(): Saved {
 			const s = JSON.parse(raw) as Saved;
 			G.replay(s.events); // throws if the log is unreadable
 			const settings = { ...DEFAULT_SETTINGS, ...s.settings };
-			return { events: s.events, marks: s.marks ?? [], settings, flow: { ...freshFlow(settings), ...s.flow }, net: s.net, log: s.log, history: H.reviveHistory(s.history), notebooks: s.notebooks, bluffNotes: s.bluffNotes, night: s.night };
+			return { events: s.events, marks: s.marks ?? [], settings, flow: { ...freshFlow(settings), ...s.flow }, net: s.net, log: s.log, history: H.reviveHistory(s.history), notebooks: s.notebooks, bluffNotes: s.bluffNotes, night: s.night, desk: s.desk };
 		}
 	} catch {
 		/* fall through to a fresh game */
@@ -257,9 +259,8 @@ const ui = {
 	/** In a village game the count runs in the bar; the full count only when asked for. */
 	voteBig: false,
 	/** The Savant helper: which suggestions, and true-and-false or (drunk, poisoned) two truths or two lies. */
-	savantSeed: 1,
-	savantMode: 'normal' as 'normal' | 'truths' | 'lies',
-	amnesiacSeed: 0,
+	/** The page of a player who has come to be told something (visits.ts). */
+	visit: null as Visit | null,
 	/** Which page: the home page, or the app itself (a grimoire, a hosted game). */
 	page: 'app' as 'home' | 'app',
 	/** The home page starts as the book's shut cover; a tap opens it to the menu. */
@@ -326,7 +327,7 @@ const ui = {
 	 * Showing a character to a player: the words to go over it, whose seat it was opened from (to offer their own, or
 	 * to send to their phone), and how far it has got: being picked, held up, or asking for the phone back.
 	 */
-	showing: null as null | { stage: 'pick' | 'card' | 'back'; seat: SeatId | null; words: string; id: CharacterId | null; send: boolean },
+	showing: null as null | { stage: 'pick' | 'card' | 'back'; seat: SeatId | null; words: string; id: CharacterId | null; send: boolean; /** Words of the Storyteller's own to hold up, in place of a character. */ note?: string },
 	/** The Storyteller's notes on bluffs, open: the list (`seat` null), or choosing what one player claims. */
 	bluffing: null as null | { seat: SeatId | null; list: boolean },
 	/** Reading the book of characters (over whatever page it was opened from). */
@@ -384,6 +385,7 @@ function clearPicks() {
 	ui.allOfThem = false;
 	ui.charPick = null;
 	ui.telling = false;
+	ui.visit = null;
 	ui.seatPick = -1;
 }
 
@@ -810,7 +812,7 @@ function header(): Row[] {
 		p.kind === 'night' ? `Night ${p.n}` :
 		p.kind === 'day' ? `Day ${p.n}` : 'Game over';
 	const inSettings = ui.tab === 'settings' || ui.tab === 'options' || ui.tab === 'phones';
-	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.sharing = false; ui.records = false; ui.summary = null; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
+	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.visit = null; ui.sharing = false; ui.records = false; ui.summary = null; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
 	const undoing = btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' });
 	return [
 		as({ k: 'list', text: phase, buttons: [...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), undoing] },
@@ -2051,6 +2053,7 @@ function showPickPage(): Row[] {
 function heldRows(): Row[] {
 	const sh = ui.showing!;
 	if (sh.stage === 'back') return handBackRows(() => { ui.showing = null; render(); });
+	if (sh.note) return [...revealRows([{ title: 'The Storyteller tells you', lines: sh.note.split('\n') }]), ...cardButtons([btn('Done', () => { sh.stage = 'back'; render(); }, { style: 'primary' })])];
 	return shownRows(G.charDef(script(), sh.id!), sh.words, btn('Done', () => { sh.stage = 'back'; render(); }, { style: 'primary' }));
 }
 
@@ -3209,28 +3212,12 @@ function storytellerTools(): Row[] {
 		rows.push(...prose('On learning they died, they publicly choose a living player. If evil, good loses.', 'dim'));
 		rows.push(...buttonRows(living.map((id) => btn(state.seats[id].name, () => act({ type: 'klutz', by: k.id, target: id }), { width: 10 })), INNER, 0));
 	}
-	// The Savant: today's pair of statements, one true and one false (drunk or poisoned: two truths or two lies, if you like).
-	for (const sv of state.seats.filter((x) => x.character === 'savant' && x.alive && day)) {
-		const droisoned = G.isDroisoned(state, sv.id);
-		const mode = droisoned ? ui.savantMode : 'normal';
-		rows.push(blank(), rubric(`${sv.name}, the Savant`));
-		rows.push(...prose(droisoned ? 'Drunk or poisoned: any two statements will do. Two truths or two lies can be crueller.' : 'If they visit you today: one true statement and one false, in either order.', droisoned ? 'evil' : 'dim'));
-		for (const st of savantPair(savantStatements(state, sv.id, ui.savantSeed), ui.savantSeed, mode)) rows.push(...prose(`${st.true ? 'TRUE' : 'FALSE'}: ${st.text}`, st.true ? 'good' : 'evil'));
-		rows.push(...buttonRows([
-			btn('Another pair', () => { ui.savantSeed++; render(); }, { style: 'quiet' }),
-			...(droisoned ? (['normal', 'truths', 'lies'] as const).map((m) => btn(m === 'normal' ? 'True and false' : m === 'truths' ? 'Two truths' : 'Two lies', () => { ui.savantMode = m; render(); }, { style: ui.savantMode === m ? 'on' : 'quiet' })) : [])
-		]));
-	}
-	// The Amnesiac: ideas for the ability you give them (they guess it by day; you say how close).
-	for (const am of state.seats.filter((x) => x.character === 'amnesiac' && x.alive)) {
-		rows.push(blank(), rubric(`${am.name}, the Amnesiac`));
-		rows.push(...prose('Ideas for their secret ability. Each day they may guess it; tell them whether they are cold, warm or right.', 'dim'));
-		for (let k = 0; k < 3; k++) {
-			const idea = AMNESIAC_IDEAS[(ui.amnesiacSeed * 3 + k) % AMNESIAC_IDEAS.length];
-			rows.push(...prose(`${idea.name}: ${idea.text}`, 'gold'));
-		}
-		rows.push(...buttonRows([btn('More ideas', () => { ui.amnesiacSeed++; render(); }, { style: 'quiet' })]));
-	}
+	// Those with something of their own to be told (by night, only the Amnesiac).
+	const calls = visitors(state).filter((v) => day || v.role === 'amnesiac');
+	if (calls.length) rows.push(blank(), rubric(day ? 'Visitors' : 'The Amnesiac'), ...calls.map((v) => {
+		const d = saved.desk?.[v.seat] ?? {};
+		return entryRow('?', `${name(v.seat)}, the ${charName(v.role)}`, visitLine(state, v.seat, v.role, d), () => { ui.visit = newVisit(v.seat); render(); }, visitDue(state, v.role, d) ? 'on' : undefined);
+	}));
 	rows.push(...juggleRows(day));
 	rows.push(...travellerRows(day));
 	rows.push(...fabledRows(day));
@@ -3250,6 +3237,17 @@ function storytellerTools(): Row[] {
 		rows.push(...buttonRows(living.map((id) => btn(state.seats[id].name, () => act({ type: 'storyteller-kill', seat: id }), { width: 10, style: 'danger' })), INNER, 0));
 	}
 	return rows;
+}
+
+/** The page of a player who has come to be told something. */
+function visitPage(): Row[] {
+	const v = ui.visit!, who = state.seats[v.seat], role = who.believes, desk = (saved.desk ??= {})[v.seat] ??= {}, peer = peerOfSeat(v.seat);
+	const close = () => { ui.visit = null; render(); };
+	return [...keptHead(`${who.name}, the ${charName(role)}`, 'Back', close), ...visitRows(v, role, {
+		state, desk, render, keep: save, sick: sickOf(state, v.seat),
+		show: (note) => { ui.showing = { stage: 'card', seat: v.seat, words: '', id: null, send: false, note }; render(); },
+		phone: peer ? (text) => { sendTo(peer, { t: 'announce', items: [{ title: 'The Storyteller tells you', lines: text.split('\n') }] }); ui.message = `Sent to ${who.name}\u2019s phone.`; ui.visit = null; render(); } : null
+	}), footButtons(backWay(close))];
 }
 
 /** The Fabled the Storyteller runs by day: the Doomsayer, the Ferryman. */
@@ -4512,6 +4510,7 @@ function screen(): Row[] {
 	if (ui.summary) return summaryPage();
 	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
+	if (ui.visit && visitors(state).some((x) => x.seat === ui.visit!.seat)) return visitPage();
 	if (saved.net?.village && state.phase.kind === 'setup') {
 		return state.seats.length ? draftScreen(['Lobby', () => { undo(); ui.message = ''; }]) : hostLobbyPage();
 	}
@@ -4614,6 +4613,7 @@ function drawerScreen(): Row[] {
 	if (ui.summary) return summaryPage();
 	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
+	if (ui.visit && visitors(state).some((x) => x.seat === ui.visit!.seat)) return visitPage();
 	const p = state.phase;
 	const phase = p.kind === 'setup' ? 'Setting the Table' : p.kind === 'night' ? `Night ${p.n}` : p.kind === 'day' ? `Day ${p.n}` : 'Game over';
 	const tab = ui.drawer ?? 'actions';
@@ -4751,9 +4751,9 @@ function draw() {
 // (page.ts). What only the painter can draw is painted as pages of the book.
 
 /** What has just happened, to be read out to the table: large, in the middle, with the one way on. */
-const toldPage = (items: Announcement[]): { rows: Row[]; dock: Row[] } => ({
+const toldPage = (items: Announcement[], done = () => { ui.banner = null; render(); }): { rows: Row[]; dock: Row[] } => ({
 	rows: [as({ k: 'told', items: items.map((t) => ({ title: t.title, lines: t.lines, big: (t.big ?? []).map((b) => b.text) })) }, row(''))],
-	dock: buttonRows([btn('Done', () => { ui.banner = null; render(); }, { style: 'primary' })])
+	dock: buttonRows([btn('Done', done, { style: 'primary' })])
 });
 
 /** A page of the book before a game: vellum, with its margins. */
@@ -4770,7 +4770,9 @@ function drawControls(under: Row[], paged: boolean, voting: boolean) {
 		return;
 	}
 	const held = !!ui.showing && ui.showing.stage !== 'pick', told = !held && ui.banner;
-	const page = told ? toldPage(told) : voting && !held ? votePage() : null;
+	// (the Storyteller's own words, held up to a player: the phone is asked for back after)
+	const words = ui.showing?.stage === 'card' ? ui.showing.note : undefined;
+	const page = words ? toldPage([{ title: 'The Storyteller tells you', lines: [], big: words.split('\n').map((text) => ({ text, ink: 7 })) }], () => { ui.showing!.stage = 'back'; render(); }) : told ? toldPage(told) : voting && !held ? votePage() : null;
 	if (paged && !page) return hidePage();
 	const step = state.phase.kind === 'night' ? G.nextStep(state)?.id ?? 'dawn' : `${state.day?.stage} ${ui.dayMode} ${openNomination() ? flow().speech?.stage : ''}`;
 	showPage(page ? page.rows : under, {

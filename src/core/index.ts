@@ -14,6 +14,7 @@ export { randomDeal, rng, seatMarionette } from './deal.ts';
 export { interactions } from './graph.ts';
 export type { Edge, EdgeKind } from './graph.ts';
 export { suggestInfo, trio } from './suggest.ts';
+export * from './rule.ts';
 export { advise, infoCandidates, LEANS, standing } from './advise.ts';
 export { outlineOf } from './outline.ts';
 export type { Outline, OutlinePlayer, OutlineRound } from './outline.ts';

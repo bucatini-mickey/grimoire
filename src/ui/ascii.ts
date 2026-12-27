@@ -99,7 +99,7 @@ export type Plain =
 	/** Colours to choose between. */
 	| { k: 'chips'; items: { hex: string; on: boolean; act: () => void }[] }
 	| { k: 'field'; id: string; label: string; value: string; set: (v: string) => void; max: number; placeholder: string; live?: (v: string) => void; /** Room for many lines. */ tall?: boolean }
-	| { k: 'answer'; tone: Tone; truthful: boolean; text: string; why: string; on: boolean; act: () => void }
+	| { k: 'answer'; tone: Tone; truthful: boolean; /** Words in place of TRUE or FALSE; empty for none. */ tag?: string; text: string; why: string; on: boolean; act: () => void }
 	| { k: 'steps'; steps: ('done' | 'now' | 'later')[] }
 	| { k: 'hands'; hands: { name: string; mark: 'up' | 'down' | 'now' | 'none' | 'later' }[] }
 	/** What is read out to the table. */

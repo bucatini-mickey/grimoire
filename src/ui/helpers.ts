@@ -1,15 +1,12 @@
 /**
- * helpers.ts - suggestions for the Storyteller where the rules leave it to
- * them: the Savant's daily pair of statements (one true, one false; when the
- * Savant is drunk or poisoned, by the Widow say, two truths or two lies), and
- * ideas for an Amnesiac's secret ability. Suggestions only: nothing here
- * changes the game.
+ * helpers.ts - what the Storyteller might say to a player who comes to them by day: the Savant's two statements, and
+ * advice for the Fisherman, each sorted by whom it helps. Suggestions only: nothing here changes the game.
  */
 import * as G from '../core/index.ts';
-import type { GameState, SeatId } from '../core/index.ts';
+import type { GameState, Lean, SeatId } from '../core/index.ts';
 
-/** A statement for the Savant, and whether it is true. */
-export interface Statement { text: string; true: boolean; }
+/** A statement for the Savant, whether it is true, and how much it would tell someone who believed it. */
+export interface Statement { text: string; true: boolean; tells: number; }
 
 function rng(seed: number) {
 	let s = (seed * 2654435761) >>> 0 || 1;
@@ -25,24 +22,30 @@ export function savantStatements(state: GameState, savant: SeatId, seed: number)
 	const team = (id: SeatId) => G.teamOf(state, state.seats[id].character);
 	const evil = (id: SeatId) => state.seats[id].alignment === 'evil';
 	const out: Statement[] = [];
-	const both = (truth: string, lie: string) => { out.push({ text: truth, true: true }, { text: lie, true: false }); };
+	const both = (truth: string, lie: string, tells = 1, lies = tells) => { out.push({ text: truth, true: true, tells }, { text: lie, true: false, tells: lies }); };
 	// How many evil among three.
 	const three = [...others].sort(() => r() - 0.5).slice(0, 3);
 	if (three.length === 3) {
 		const n = three.filter(evil).length;
 		const lie = n === 0 ? 1 : n === 3 ? 2 : pick([n - 1, n + 1]);
 		const say = (k: number) => `Exactly ${k} of ${three.map(nm).join(', ').replace(/, ([^,]*)$/, ' and $1')} ${k === 1 ? 'is' : 'are'} evil.`;
-		both(say(n), say(lie));
+		both(say(n), say(lie), 1.3);
 	}
 	// How many Outsiders.
-	const outsiders = state.order.filter((id) => team(id) === 'outsider').length;
-	both(`There ${outsiders === 1 ? 'is' : 'are'} ${outsiders} Outsider${outsiders === 1 ? '' : 's'} in play.`, `There ${outsiders === 0 ? 'is' : 'are'} ${outsiders === 0 ? 1 : outsiders - 1 || outsiders + 1} Outsider${(outsiders === 0 ? 1 : outsiders - 1 || outsiders + 1) === 1 ? '' : 's'} in play.`);
+	const outsiders = state.order.filter((id) => team(id) === 'outsider').length, count = (k: number) => `There ${k === 1 ? 'is' : 'are'} ${k} Outsider${k === 1 ? '' : 's'} in play.`;
+	both(count(outsiders), count(outsiders === 0 ? 1 : outsiders - 1), 0.7);
 	// How far the Demon sits.
 	const demon = state.order.find((id) => team(id) === 'demon');
 	if (demon !== undefined && demon !== savant) {
-		const n = state.order.length, a = state.order.indexOf(savant), b = state.order.indexOf(demon);
-		const d = Math.min((a - b + n) % n, (b - a + n) % n);
-		both(`The Demon sits ${d} seat${d === 1 ? '' : 's'} from you.`, `The Demon sits ${d + 1} seats from you.`);
+		const n = state.order.length, a = state.order.indexOf(savant), b = state.order.indexOf(demon), far = Math.floor(n / 2);
+		const d = Math.min((a - b + n) % n, (b - a + n) % n), other = d < far ? d + 1 : d - 1, steps = (k: number) => `The Demon sits ${k} seat${k === 1 ? '' : 's'} from you.`;
+		if (other > 0) both(steps(d), steps(other), 1.8);
+	}
+	// Someone cleared or accused outright.
+	const good = others.filter((id) => !evil(id) && state.seats[id].character !== 'recluse'), bad = others.filter((id) => evil(id) && state.seats[id].character !== 'spy');
+	if (good.length && bad.length) {
+		const g = pick(good), b = pick(bad);
+		out.push({ text: `${nm(b)} is evil.`, true: true, tells: 2.4 }, { text: `${nm(g)} is evil.`, true: false, tells: 2 }, { text: `${nm(g)} is good.`, true: true, tells: 2 }, { text: `${nm(b)} is good.`, true: false, tells: 2.4 });
 	}
 	// What kind of character someone is.
 	const x = pick(others);
@@ -58,33 +61,71 @@ export function savantStatements(state: GameState, savant: SeatId, seed: number)
 	// Evil sitting together.
 	const n = state.order.length;
 	const together = state.order.some((id, i) => evil(id) && evil(state.order[(i + 1) % n]));
-	both(together ? 'Two evil players sit next to each other.' : 'No two evil players sit next to each other.', together ? 'No two evil players sit next to each other.' : 'Two evil players sit next to each other.');
+	both(together ? 'Two evil players sit next to each other.' : 'No two evil players sit next to each other.', together ? 'No two evil players sit next to each other.' : 'Two evil players sit next to each other.', 0.8);
 	return out;
 }
 
+/** Two statements to give together, and whom the pair helps: a telling truth beside a feeble lie helps good, the other way about evil. */
+export interface Pair { says: [Statement, Statement]; lean: Lean; why: string; }
+
 /**
- * Today's pair: one true and one false as the rules say; when the Savant is
- * drunk or poisoned, `mode` may make it two truths or two lies.
+ * Pairs for the Savant. `must`: one true and one false, as the rules say; both false, under a working Vortox; or, for
+ * the drunk and poisoned, anything, two truths and two lies among them.
  */
-export function savantPair(all: Statement[], seed: number, mode: 'normal' | 'truths' | 'lies'): Statement[] {
-	const r = rng(seed + 7);
-	const truths = all.filter((s) => s.true).sort(() => r() - 0.5), lies = all.filter((s) => !s.true).sort(() => r() - 0.5);
-	const pair = mode === 'truths' ? truths.slice(0, 2) : mode === 'lies' ? lies.slice(0, 2) : [truths[0], lies.find((l) => l.text.split(' ')[0] !== truths[0]?.text.split(' ')[0]) ?? lies[0]];
-	return pair.filter(Boolean).sort(() => r() - 0.5);
+export function savantPairs(state: GameState, savant: SeatId, seed: number, must: G.Advice['must']): Record<Lean, Pair[]> {
+	const all = [seed, seed + 101, seed + 202].flatMap((k) => savantStatements(state, savant, k)), seen = new Set<string>(), said = all.filter((s) => !seen.has(s.text) && !!seen.add(s.text));
+	const r = rng(seed + 7), found: (Pair & { score: number })[] = [];
+	// (never the same thing said two ways)
+	const topic = (t: string) => t.replace(/\b(not|same|different|No|Exactly|\d+|on the|teams?|good|evil)\b/g, '').replace(/\s+/g, ' ').slice(0, 24);
+	for (const a of said) for (const b of said) {
+		if (a === b || topic(a.text) === topic(b.text)) continue;
+		if (must === 'lie' ? a.true || b.true : must === 'truth' ? !a.true || b.true : a.text > b.text && a.true === b.true || !a.true && b.true) continue;
+		const score = (a.true ? a.tells : -a.tells) + (b.true ? b.tells : -b.tells);
+		const why = a.true && b.true ? 'Two truths: they will throw one of them away.' : !a.true && !b.true ? 'Two lies: whichever they believe, they are wrong.' : a.tells > b.tells + 0.4 ? 'The truth tells more than the lie.' : b.tells > a.tells + 0.4 ? 'The lie is the more tempting of the two.' : 'Neither stands out.';
+		found.push({ says: r() < 0.5 ? [a, b] : [b, a], lean: 'neutral', why, score });
+	}
+	const by: Record<Lean, Pair[]> = { good: [], neutral: [], evil: [] };
+	if (!found.length) return by;
+	const scores = found.map((p) => p.score), lo = Math.min(...scores), hi = Math.max(...scores), mid = must === 'truth' ? 0 : (lo + hi) / 2, band = (hi - lo) * 0.17;
+	for (const p of found) p.lean = Math.abs(p.score - mid) <= band ? 'neutral' : p.score > mid ? 'good' : 'evil';
+	for (const lean of G.LEANS) {
+		// (no statement twice among those offered together)
+		const used = new Set<string>(), few = found.filter((p) => p.lean === lean).sort(() => r() - 0.5);
+		for (const p of few) if (by[lean].length < 3 && !p.says.some((s) => used.has(s.text))) { p.says.forEach((s) => used.add(s.text)); by[lean].push(p); }
+	}
+	return by;
 }
 
-/** Secret abilities that suit an Amnesiac: each day they may guess, and you say how close they are. */
-export const AMNESIAC_IDEAS: { name: string; text: string }[] = [
-	{ name: 'Seer of pairs', text: 'Each night, you learn whether either of two players you choose is evil.' },
-	{ name: 'Second sight', text: 'Each night, you learn which of your two living neighbours is closer to a Minion.' },
-	{ name: 'Ward', text: 'Each night, choose a player: if the Demon attacks them tonight, nobody dies.' },
-	{ name: 'Lantern', text: 'The first time you nominate an evil player, you learn they are evil.' },
-	{ name: 'Tolling bell', text: 'Each night, you learn how many players died since you last woke who were good.' },
-	{ name: 'Witness', text: 'If you die at night, you learn one Minion.' },
-	{ name: 'Mourner', text: 'Each night, you learn the character of a dead player of your choice.' },
-	{ name: 'Counterweight', text: 'Your vote counts twice while you are alive.' },
-	{ name: 'Spirit level', text: 'Each night, learn whether more evil players sit to your left or your right.' },
-	{ name: 'Penitent', text: 'Once per game, by day, publicly choose a player: if they are the Demon, they are drunk until dusk.' },
-	{ name: 'Shepherd', text: 'Each night, choose a player: they cannot be made drunk or poisoned tonight.' },
-	{ name: 'Herald', text: 'Each dawn, you learn whether the Demon chose a player who was nominated yesterday.' }
-];
+export interface Advised { text: string; lean: Lean; why: string; }
+/** Advice for the Fisherman: pointed (helps good), gentle (neither way), or, for the drunk and poisoned, misleading. */
+export function fisherAdvice(state: GameState, to: SeatId, seed: number, must: G.Advice['must']): Record<Lean, Advised[]> {
+	const r = rng(seed + 13), some = <T>(xs: T[]) => [...xs].sort(() => r() - 0.5), nm = (id: SeatId) => state.seats[id].name;
+	const others = state.order.filter((id) => id !== to), alive = others.filter((id) => state.seats[id].alive), evil = (id: SeatId) => state.seats[id].alignment === 'evil', team = (id: SeatId) => G.teamOf(state, state.seats[id].character);
+	const bad = some(alive.filter(evil)), good = some(alive.filter((id) => !evil(id))), demon = bad.find((id) => team(id) === 'demon'), minion = bad.find((id) => team(id) === 'minion'), healthy = good.filter((id) => !G.isDroisoned(state, id) && team(id) === 'townsfolk'), sick = good.filter((id) => G.isDroisoned(state, id) && team(id) !== 'outsider');
+	const by: Record<Lean, Advised[]> = { good: [], neutral: [], evil: [] }, say = (lean: Lean, text: string, why: string, ok = true) => { if (ok) by[lean].push({ lean, text, why }); };
+	const true_ = must !== 'lie', false_ = must !== 'truth';
+	if (true_) {
+		if (demon !== undefined) { say('good', `Execute ${nm(demon)}.`, `${nm(demon)} is the Demon: as strong as advice gets.`); say('good', `Whatever ${nm(demon)} has told you, ask how they know it.`, 'It points at the Demon without saying so.'); }
+		if (minion !== undefined) say('good', `Do not trust ${nm(minion)}.`, `${nm(minion)} is a Minion.`);
+		if (healthy.length) say('good', `Build on what ${nm(healthy[0])} knows.`, `${nm(healthy[0])} is good, sober and healthy.`);
+		if (sick.length) say('good', `Something is wrong with what ${nm(sick[0])} has been told.`, `${nm(sick[0])} is drunk or poisoned.`);
+		if (healthy.length > 1) say('neutral', `${nm(healthy[0])} and ${nm(healthy[1])} should compare notes.`, 'Both are good. It asks for work, and gives no answer.');
+		const mix = bad.length && good.length ? some([bad[0], good[0]]) : [];
+		if (mix.length) say('neutral', `Look harder at ${nm(mix[0])} and ${nm(mix[1])}.`, `One is evil (${nm(bad[0])}) and one is good.`);
+		say('neutral', 'Someone here is keeping quiet for the wrong reasons. Go round the circle and hear from everybody.', 'Sound advice in any game.');
+		say('neutral', 'Do not let a day pass without an execution.', 'Each one is a chance at the Demon.', alive.length > 4);
+		const dead = others.filter((id) => !state.seats[id].alive);
+		say('evil', 'Save your votes for the final day.', 'True enough, and it gives nothing away.');
+		say('evil', dead.length ? 'Think again about how the dead came to die.' : 'Watch who is slow to share what they know.', 'Vague: it helps evil only by helping good so little.');
+	}
+	if (false_) {
+		if (good.length) { say('evil', `Execute ${nm(good[0])}.`, `Misleading: ${nm(good[0])} is good.`); }
+		if (good.length > 1) say('evil', `Do not trust ${nm(good[1])}.`, `Misleading: ${nm(good[1])} is good.`);
+		if (demon !== undefined) say('evil', `${nm(demon)} is worth protecting.`, `Misleading: ${nm(demon)} is the Demon.`);
+		if (minion !== undefined) say('evil', `Build on what ${nm(minion)} knows.`, `Misleading: ${nm(minion)} is a Minion.`);
+		if (!true_ && bad.length && good.length) say('neutral', `${nm(bad[0])} and ${nm(good[0])} should compare notes.`, 'It hides that one of them is evil.');
+		if (!true_ && good.length) say('good', `Look harder at ${nm(good[0])}.`, `Misleading, but mildly: ${nm(good[0])} is good and can answer for themselves.`);
+	}
+	for (const lean of G.LEANS) by[lean] = by[lean].slice(0, 4);
+	return by;
+}

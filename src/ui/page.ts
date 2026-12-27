@@ -144,6 +144,7 @@ const STYLES = `
 #clean .hands .none{opacity:.55;text-decoration:line-through}
 #clean .dock{max-height:52vh;max-height:52dvh;overflow:auto}
 #clean .rest{width:100%}
+#clean .answer .more{display:block;margin-top:4px}
 #clean .dock.next{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 12px}
 #clean .dock.next>*{flex:1 1 100%}
 #clean .dock.next>h2::after,#clean .told h2::after{display:none}
@@ -468,7 +469,8 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		}
 		case 'answer': {
 			const b = make({ label: '', act: p.act, style: p.on ? 'on' : undefined }, { cls: 'answer' });
-			b.append(el('small', 'tag t-' + p.tone, p.truthful ? 'TRUE' : 'FALSE'), p.text, el('small', '', p.why));
+			if (p.tag !== '') b.append(el('small', 'tag t-' + p.tone, p.tag ?? (p.truthful ? 'TRUE' : 'FALSE')));
+			b.append(...p.text.split('\n').map((l, i) => (i ? el('span', 'more', l) : l))); if (p.why) b.append(el('small', '', p.why));
 			return b;
 		}
 		case 'told': return el('section', 'told', ...p.items.flatMap((t) => [el('h2', '', t.title), ...t.big.map((b) => el('p', 'huge', b)), ...t.lines.map((l) => para(l))]));
