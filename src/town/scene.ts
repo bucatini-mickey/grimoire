@@ -10,9 +10,15 @@ import { texturaPixels } from '../ui/ascii.ts';
 export type Moment = 'dusk' | 'night' | 'dawn' | 'nominated' | 'count' | 'death' | 'good' | 'evil';
 export interface Scene { kind: Moment; words: string; /** A line under them, small. */ line?: string; colour?: string; /** Where it is stamped, and how wide it may be, in pixels: the council's table. */ at?: { x: number; y: number; w: number } }
 
-const LONG: Record<Moment, number> = { dusk: 1700, night: 2000, dawn: 1800, nominated: 1500, count: 1400, death: 2300, good: 2800, evil: 2800 };
+const LONG: Record<Moment, number> = { dusk: 1500, night: 1500, dawn: 1500, nominated: 1500, count: 1400, death: 2300, good: 2800, evil: 2800 };
 /** Those that take the whole screen, and the tap that puts them away; the others lie over a town still in use. */
 const WHOLE: Moment[] = ['dusk', 'night', 'dawn', 'death', 'good', 'evil'];
+/** The skies a day can end or begin with, each from its height down to the horizon: they come round in turn. */
+export const SKIES: Record<'dusk' | 'dawn', string[][]> = {
+	dusk: [['#2a2440', '#6b3f5c', '#c8694a', '#e8a75a'], ['#1f2a44', '#4b4a6e', '#a86a7c', '#e2a08a'], ['#2c2030', '#6e3038', '#b4502f', '#dd8a3a'], ['#1e2f3c', '#3f6468', '#9a9a6a', '#e0b866'], ['#241f3e', '#51407a', '#93609a', '#d99a9c']],
+	dawn: [['#33405e', '#7d7a96', '#d9a08c', '#f2cf92'], ['#3a4a66', '#7f9bb0', '#cfc6a8', '#f0dc9c'], ['#403a5c', '#8a6f96', '#dc9aa0', '#f4c8a4'], ['#2f4650', '#6f928e', '#c2c79a', '#f1e0a6'], ['#3c3448', '#8c5f62', '#d98e62', '#f3c070']]
+};
+const turns = { dusk: new Date().getDate(), dawn: new Date().getDate() + 2 };
 const DENSE = ' .,:;~+=xo*%#@';
 const CW = 13, CH = 20;
 const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -65,6 +71,7 @@ export function stageAnnouncement(items: Announcement[], ink: (n: number) => str
 function begin() {
 	const s = queue[0];
 	if (!s || !canvas) { unstage(); return; }
+	if (s.kind === 'dusk' || s.kind === 'dawn') turns[s.kind]++;
 	const k = Math.min(2, devicePixelRatio || 1);
 	canvas.width = Math.round(innerWidth * k); canvas.height = Math.round(innerHeight * k);
 	canvas.getContext('2d')!.setTransform(k, 0, 0, k, 0, 0);
@@ -129,32 +136,26 @@ function draw(g: CanvasRenderingContext2D, s: Scene, t: number, W: number, H: nu
 	// Everything lifts at the end, onto what is beneath.
 	const lift = clamp((1 - t) / 0.22), come = clamp(t / 0.12), show = Math.min(come, lift), cx = W / 2, cy = H * 0.42, wide = Math.min(W - 48, 760);
 	const dark = (a: number, c = '12,9,8') => { g.globalAlpha = 1; g.fillStyle = `rgba(${c},${a})`; g.fillRect(0, 0, W, H); };
-	const most = W < 700 ? 5 : 8;
+	const most = s.kind === 'dusk' || s.kind === 'dawn' || s.kind === 'night' ? (W < 700 ? 3 : 5) : W < 700 ? 5 : 8;
 	switch (s.kind) {
-		case 'dusk': {
-			// The light drains off: the dark comes down the sky, its edge still burning.
-			const edge = ease(t / 0.6) * 1.35;
-			dark(0.72 * show * clamp(t / 0.4), '20,12,18');
-			g.globalAlpha = lift;
-			letters(g, W, H, '#5b4668', (_x, y) => (y < edge - 0.1 ? 0.35 * clamp((edge - y) * 1.4) : 0));
-			letters(g, W, H, '#d98a3c', (_x, y) => clamp(1 - Math.abs(y - edge) * 9) * 0.95);
+		case 'dusk': case 'dawn': {
+			// The sky of that evening or morning passes over the town, which shows through it: down as the light goes, up as it comes.
+			const sky = SKIES[s.kind][turns[s.kind] % SKIES[s.kind].length], dawn = s.kind === 'dawn', a = Math.sin(Math.PI * clamp(t * 1.02)) ** 0.7, go = ease(t / 0.9);
+			dark(0.2 * a, '14,10,16');
+			const from = (dawn ? 0.45 - go * 0.45 : go * 0.4 - 0.4) * H, wash = g.createLinearGradient(0, from, 0, from + H * 1.05);
+			sky.forEach((c, k) => wash.addColorStop(k / (sky.length - 1), c));
+			g.globalAlpha = a * 0.36; g.fillStyle = wash; g.fillRect(0, 0, W, H);
+			g.globalAlpha = a * 0.22;
+			const line = dawn ? 1 - go * 0.55 : 0.35 + go * 0.5;
+			letters(g, W, H, sky[3], (_x, y) => clamp(1 - Math.abs(y - line) * 9) * 0.55);
 			break;
 		}
 		case 'night': {
-			// It closes in from every side, to a candle's reach.
-			const reach = 1.25 - ease(t / 0.55) * 1.02;
-			dark(0.9 * Math.min(lift, clamp(t / 0.45)), '7,8,13');
-			g.globalAlpha = lift;
-			letters(g, W, H, '#3f5478', (x, y) => clamp((Math.hypot((x - 0.5) * 0.9, (y - 0.42) * (H / W) * 0.62) * 2 - reach) * 1.6) * 0.9);
-			g.globalAlpha = 1;
-			break;
-		}
-		case 'dawn': {
-			const up = 1.1 - ease(t / 0.75) * 1.5;
-			dark(0.86 * lift * (1 - clamp(t / 0.8) * 0.45), '16,13,16');
-			g.globalAlpha = lift;
-			letters(g, W, H, '#f0c04c', (_x, y) => clamp((y - up) * 1.5) * 0.7);
-			letters(g, W, H, '#f0905a', (_x, y) => clamp(1 - Math.abs(y - up - 0.06) * 8) * 0.9);
+			// It closes in from the edges, softly; the middle stays as it is.
+			const reach = 1.3 - ease(t / 0.6) * 0.75, a = Math.sin(Math.PI * clamp(t * 1.02)) ** 0.7;
+			dark(0.42 * a, '9,12,24');
+			g.globalAlpha = a * 0.4;
+			letters(g, W, H, '#4d6390', (x, y) => clamp((Math.hypot((x - 0.5) * 0.9, (y - 0.42) * (H / W) * 0.62) * 2 - reach) * 1.4) * 0.6);
 			break;
 		}
 		case 'death': dark(0.88 * show); break;
@@ -198,10 +199,11 @@ function draw(g: CanvasRenderingContext2D, s: Scene, t: number, W: number, H: nu
 	const [ink, cap] = inks[s.kind];
 	// (a dark ground just behind the words, for the letters round them)
 	const b = { w: Math.min(wide, (texturaPixels(s.words, 0)?.w ?? 60) * most) };
-	g.fillStyle = 'rgba(12,9,8,.93)'; g.fillRect(cx - b.w / 2 - 18, cy - 6 * most - 14, b.w + 36, 12 * most + 28 + (s.line ? 60 : 0));
+	const quiet = s.kind === 'dusk' || s.kind === 'dawn' || s.kind === 'night';
+	g.fillStyle = `rgba(12,9,8,${quiet ? 0.62 : 0.93})`; g.fillRect(cx - b.w / 2 - 18, cy - 6 * most - 14, b.w + 36, 12 * most + 28 + (s.line ? 60 : 0));
 	great(g, s.words, cx, cy, wide, ink, cap, most);
 	if (s.line) small(g, s.line, cx, cy + 6 * most + 24, wide - 20, '#f3e8d0');
 }
-(globalThis as { __stage?: unknown }).__stage = { stage, unstage };
+(globalThis as { __stage?: unknown }).__stage = { stage, unstage, turns };
 /** Whether a moment has the whole screen now: what lies under it need not say the same. */
 export const staging = () => frame > 0 && !!queue[0] && WHOLE.includes(queue[0].kind);

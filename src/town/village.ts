@@ -50,7 +50,8 @@ import type { Peer } from 'peerjs';
 import { parseBlueprint } from './blueprint.ts';
 import { at, atSpeakingPlace, canWorkDoor, DOOR_REACH, doorLeaves, doorStepIn, doorsOf, inMeeting, isAir, loudness, makeWorld, path, perceives, roomsAt, sameRoom, stairGoes, visitedBy, visibleCells, walkable } from './map.ts';
 import type { P, Phase, Town } from './map.ts';
-import { cloudShade, css, fires, fogAt, LANTERN, MIST, lerp, lightAt, lightMap, lookAt, luma, mul, noise, sky, source, sources, townColours } from './look.ts';
+import { Brush } from '../term/brush.ts';
+import { MATS, cloudShade, css, fires, fogAt, LANTERN, MIST, lerp, lightAt, lightMap, lookAt, luma, mul, noise, sky, source, sources, townColours } from './look.ts';
 import { GRADES, Inks, fitPalette, hex, kelvin, lit, litInFog, memoryOf, thin } from './grade.ts';
 import type { Grade } from './grade.ts';
 import type { Rgb } from './look.ts';
@@ -1945,7 +1946,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 				[mf, mb] = [mul(mf, [k, k, k]), mul(mb, [k, k, k])];
 				[fg, bg] = edge ? [lerp(mf, fg, edge), lerp(mb, bg, edge)] : [mf, mb];
 			}
-			let ch = fold(look.ch);
+			let ch = fold(look.ch), falls = false;
 			if (look.wall) {
 				const m = look.wall.mask;
 				ch = (look.wall.style === 'double' ? WALL_DOUBLE : WALL_SINGLE)[m];
@@ -1963,7 +1964,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 			if (shown && !indoors && !look.wall && (w.rain || w.snow)) {
 				const f2 = fall(w, x, y, now);
 				// A drop or a flake catches whatever light there is, a little more than the ground does.
-				if (f2 && !t.cells[i].things.length) { ch = f2.ch; fg = lit(f2.c, litMap.get(i)!.map((v, k) => v * 1.2 + gr.fill[k] * 2) as Rgb, gr); }
+				if (f2 && !t.cells[i].things.length) { falls = true; ch = f2.ch; fg = lit(f2.c, litMap.get(i)!.map((v, k) => v * 1.2 + gr.fill[k] * 2) as Rgb, gr); }
 			}
 			if (shown && w.graze && t.cells[i].mat === 'pasture' && !t.cells[i].things.length) {
 				const b = grazer(x, y, now);
@@ -1993,8 +1994,14 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 			else g.setWide(sx, mapY + sy, ch, fgi, bgi);
 			const up = veiled ? upOf(cell, look) : null;
 			if (up) g.lift(sx, mapY + sy, up);
+			if (veiled && Brush.look) {
+				const M = MATS[cell.mat] ?? MATS.soil, l = litMap.get(i) ?? (edge ? lightHere(x, y, i) : null), c = g.get(sx, mapY + sy), seenNow = shown || edge > 0.4;
+				const m = l && seenNow ? lit([110, 110, 110], l, gr).map((v) => v / 110) as Rgb : [1, 1, 1] as Rgb, dusky = (q: Rgb): Rgb => lerp(q, mul(grey(q), [0.86, 0.98, 1.22]), gr.night * 0.72), old = (q: Rgb) => mul(grey(memoryOf(q, gr)), [0.62, 0.62, 0.68]);
+				if (c) c.floor = { mat: cell.mat, deep: seenNow ? dusky(M.bg) : old(M.bg), pale: seenNow ? dusky(M.fg) : old(M.fg), light: m, wx: x, wy: y, open: r === t.outdoors, seen: seenNow, bare: bare && !cell.tile.startsWith('stair') && bgi !== 8 && !falls };
+			}
 		}
 	}
+	if (Brush.look) { Brush.look.t = now / 1000; Brush.look.lamps = fires(t).filter((q) => vis.has(q.x + q.y * t.w)).map((q) => ({ x: q.x, y: q.y, c: [255, 170, 84] as Rgb, r: q.big ? 3.4 : 2.6 })); }
 	// Sparks rise from the fires after the day, over open ground in sight.
 	if (S.phase !== 'day') for (const s of sparks(firesOf(t), now)) {
 		const cx = s.x - x0, sy = s.y - y0;
@@ -2012,7 +2019,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 		// The name whole, in faded ink on the ground beneath it (cells are two columns, so it seldom covers much).
 		for (let k = 0; k < l.text.length; k++) {
 			const cell = g.get(sx + k, mapY + sy);
-			if (cell) g.set(sx + k, mapY + sy, l.text[k], 4);
+			if (cell) { g.set(sx + k, mapY + sy, l.text[k], 4); const fl = cell.floor ?? g.get(sx + k - 1, mapY + sy)?.floor; if (fl) fl.bare = false; }
 		}
 	}
 	const people = [...S.people.values()].filter((q) => {
@@ -3330,4 +3337,4 @@ export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: (
 }
 
 // For trying things from the browser's console (dev mode): __village.act('bot'), __village.act('phase-circle').
-(globalThis as { __village?: unknown }).__village = { act, S, MANNER };
+(globalThis as { __village?: unknown }).__village = { act, S, MANNER, Brush };

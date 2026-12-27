@@ -18,6 +18,7 @@
  */
 
 import { Brush } from './brush.ts';
+import type { Floor } from './ground.ts';
 import { TILT, type Up } from './relief.ts';
 
 export type Palette = readonly string[];
@@ -66,6 +67,8 @@ export interface Cell {
 	big?: boolean;
 	/** What stands on this square and the next column's, on a map seen aslant (relief.ts); set with Grid.lift, cleared by the next set. */
 	up?: Up;
+	/** The floor of this square and the next column's (ground.ts). */
+	floor?: Floor;
 }
 
 export interface Rect {
@@ -100,7 +103,7 @@ export class Grid {
 	}
 
 	clear(fg = 4, bg = 0) {
-		for (const c of this.cells) { c.ch = ' '; c.fg = fg; c.bg = bg; c.wide = false; c.bold = false; c.big = false; c.up = undefined; }
+		for (const c of this.cells) { c.ch = ' '; c.fg = fg; c.bg = bg; c.wide = false; c.bold = false; c.big = false; c.up = undefined; c.floor = undefined; }
 		this.hits = [];
 	}
 
@@ -484,11 +487,11 @@ export class Term extends Grid {
 			}
 			const k = Math.min(3, win.devicePixelRatio || 1);
 			this.brush.fit(cols, rows, this.cw, this.lh, this.pre.style.fontFamily, font, figurePx(font, this.lh), k);
-			this.pre.replaceChildren(this.brush.canvas, this.brush.above);
+			this.pre.replaceChildren(this.brush.ground, this.brush.canvas, this.brush.above, this.brush.air);
 			// On whole pixels of the screen, wherever the middle falls.
 			const left = (W - cols * this.cw) / 2;
 			this.inset = Math.round(left * k) / k - left;
-			this.brush.canvas.style.left = this.brush.above.style.left = `${this.inset}px`;
+			this.brush.canvas.style.left = this.brush.ground.style.left = this.brush.air.style.left = this.brush.above.style.left = `${this.inset}px`;
 		} else if (this.brush) { this.brush = null; this.pre.textContent = ''; }
 		this.draw();
 	}
