@@ -1,7 +1,7 @@
 /**
  * forms.ts - the people of the village: a body and a head in a single square of the map, in one flat ink and at the
  * weight the map's own letters are drawn, so each reads as one of its characters. Everyone picks theirs (Look.form).
- * They are drawn from the front, the back and the side, and take steps whichever way they go. (blocky.ts lays them out in blocks.)
+ * They are drawn from the front, the back and the side, and take steps whichever way they go. (drawn.ts has them, blocky.ts puts them on the map.)
  */
 /** What can be picked, as offered; the first is everybody's until they do. 'glyph' is a letter of their own (letterface.ts). */
 export const FORMS = ['cloak', 'hood', 'habit', 'tunic', 'halved', 'robe', 'studded', 'plates', 'surcoat', 'pawn', 'bishop', 'letters', 'glyph'] as const;
@@ -159,144 +159,30 @@ export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: nu
 	g.restore();
 }
 
-export interface Stand { form: Exclude<Form, 'glyph'>; /** How far apart the feet are, by which is in front, and which is in the air (gaitOf). */ stride?: number; swing?: number; way: Way; ink: string; /** What is behind them, for eyes and gaps. */ ground: string; /** A darker tone of the ink, for the other half of a tunic. */ shade?: string; /** A softer one: a cord, rivets, a panel. */ soft?: string; /** Dead: outline only. */ hollow?: boolean; /** The Storyteller's staff. */ staff?: boolean; hat?: Hat; /** What the hat is drawn in. */ trim?: string; mono: string; /** Being laid out in blocks this many dots wide (blocky.ts): small marks and gaps take whole ones. */ block?: number }
+export interface Stand { form: Exclude<Form, 'glyph'>; /** How far apart the feet are, by which is in front, and which is in the air (gaitOf). */ stride?: number; swing?: number; way: Way; ink: string; /** What is behind them, for eyes and gaps. */ ground: string; /** A darker tone of the ink. */ shade: string; /** A softer one: a cord, studs, half a tunic. */ soft: string; /** Dead: outline only. */ hollow?: boolean; /** The Storyteller's staff. */ staff?: boolean; hat?: Hat; /** What the hat is drawn in. */ trim?: string; mono: string }
 
-/** Draw it in the square `c` wide whose top left is (x, y). */
-export function drawForm(g: CanvasRenderingContext2D, x: number, y: number, c: number, o: Stand) {
-	const side = o.way === 'left' || o.way === 'right', front = o.way === 'down', lw = 0.092;
+/** The figure made of letters, in the square `c` wide whose top left is (x, y). The others are drawn.ts, put on the map by blocky.ts. */
+export function drawLetters(g: CanvasRenderingContext2D, x: number, y: number, c: number, o: Stand) {
+	const side = o.way === 'left' || o.way === 'right', lw = 0.092;
 	// `one`: which foot is forward (towards -1 the left of the picture, 1 the right); 0 with them together. They are
 	// a little lower the farther `apart` the feet are.
-	const one = o.stride ?? 0, swing = o.swing ?? 0, apart = Math.abs(one), up = -0.022 * apart;
+	const one = o.stride ?? 0, apart = Math.abs(one), up = -0.022 * apart, sway = side ? 0 : one * 0.022, fore = side ? 0.03 * apart : 0;
 	g.save();
 	g.translate(x + c / 2, y); g.scale(c * (o.way === 'left' ? -1 : 1), c);
 	// (with a hat they are a little smaller, for it to be on their square too)
-	const hat = o.hat && o.hat !== 'none' ? o.hat : null, wear = (hx: number, hy: number, r: number) => { if (hat) drawHat(g, hx, hy, r, hat, o.way, o.trim ?? o.ink, o.ground, !!o.block); };
+	const hat = o.hat && o.hat !== 'none' ? o.hat : null;
 	if (hat) { g.translate(0, 0.97); g.scale(0.89, 0.89); g.translate(0, -0.97); }
-	g.lineCap = 'butt'; g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = g.fillStyle = o.ink;
-	const line = (...p: number[]) => { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.stroke(); };
-	const fill = (path: () => void) => { g.beginPath(); path(); if (o.hollow) { g.save(); g.clip('evenodd'); g.lineWidth = lw * 1.5; g.fillStyle = o.ground; g.fill('evenodd'); g.stroke(); g.restore(); } else g.fill('evenodd'); };
-	// A small oblong round (mx, my): in blocks, as many whole ones as it is nearest to. A `gap` is one with nothing in it.
-	const oblong = (mx: number, my: number, w: number, h: number, gap = false) => {
-		const t = g.getTransform(), b = o.block;
-		if (!b || t.b) { if (!gap) g.fillRect(mx - w / 2, my - h / 2, w, h); return; }
-		const W = Math.max(1, Math.round(Math.abs(t.a) * w / b)), H = Math.max(1, Math.round(t.d * h / b)), q = [Math.round((t.a * mx + t.e) / b - W / 2) * b, Math.round((t.d * my + t.f) / b - H / 2) * b, W * b, H * b] as const;
-		g.save(); g.setTransform(1, 0, 0, 1, 0, 0); if (gap) g.clearRect(...q); else g.fillRect(...q); g.restore();
-	};
-	const mark = (mx: number, my: number, w: number, h: number) => { g.fillStyle = o.hollow ? o.ink : o.ground; oblong(mx, my, w, h); g.fillStyle = o.ink; };
-	// (in blocks the neck and the hem would close up)
-	const part = (h: number) => { if (o.block && !o.hollow) oblong(0, h, 0.8, 0.03, true); };
-	// A head tells which way they face: two eyes, one near the edge, or none.
-	const head = (hx: number, hy: number, r: number) => {
-		// (a round one in blocks has a stray one at each side)
-		fill(() => o.block ? g.roundRect(hx - r * 0.93, hy - r, r * 1.86, r * 2, r * 0.62) : g.arc(hx, hy, r, 0, 2 * Math.PI));
-		if (front) { mark(hx - r * 0.42, hy + 0.01, 0.052, 0.085); mark(hx + r * 0.42, hy + 0.01, 0.052, 0.085); } else if (side) mark(hx + r * (o.block ? 0.4 : 0.5), hy + 0.01, 0.052, 0.085);
-		wear(hx, hy, r);
-	};
-	const foot = (fx: number, base: number, w = 0.17) => g.fillRect(fx - w / 2, base - 0.1, w, 0.1);
-	// Feet under a hem. From the side they pass each other, the one coming forward clear of the ground, no farther apart than
-	// the cloth goes; from the front or back one comes down towards you as the other lifts under the cloth.
-	const feet = () => {
-		if (side) for (const s of [-1, 1]) g.fillRect(0.015 + s * one * 0.12 - 0.0775, 0.87, 0.155, 0.1 - 0.03 * Math.max(0, s * swing));
-		else for (const s of [-1, 1]) { const f = s * one; foot(s * 0.105, 0.97 + (f > 0 ? 0.02 : 0.025) * f, 0.15 + 0.03 * Math.min(0, f)); }
-	};
-	// (the weight goes over the foot that is down)
-	const sway = side ? 0 : one * 0.022, fore = side ? 0.03 * apart : 0, trail = side ? 0.035 * apart : 0, hem = 0.83;
-	if (o.form === 'cloak' || o.form === 'hood') {
-		feet();
-		const hood = o.form === 'hood', t = (hood ? 0.06 : 0.355) - up, w = side ? 0.165 : hood ? 0.18 : 0.2, wide = side ? 0.2 : 0.25, m = fore + sway;
-		// The hem: the cloth blows out behind, or lifts over the foot that comes forward.
-		const L = hem - (side ? 0 : apart * (one < 0 ? 0.02 : 0.03)), R = hem - (side ? 0 : apart * (one > 0 ? 0.02 : 0.03)), tip = hood && side ? -0.07 : 0;
-		fill(() => {
-			g.moveTo(m + tip, t); g.quadraticCurveTo(w * 0.95 + m, t + 0.02, w + m, hood ? t + 0.33 : 0.58); g.lineTo(wide + fore, R); g.lineTo(-wide - trail, L);
-			g.quadraticCurveTo(-w - 0.02, 0.72, -w + m, hood ? t + 0.33 : 0.58); g.quadraticCurveTo(-w * 0.95 + m, t + 0.02, m + tip, t);
-			// (a hood's face is a gap in it; its back has none)
-			if (hood && o.way !== 'up') g.ellipse((side ? o.block ? 0.05 : 0.075 : 0) + m, t + 0.22, side ? 0.075 : o.block ? 0.125 : 0.105, 0.105, 0, 0, 2 * Math.PI);
-		});
-		if (hood && front && !o.hollow) for (const s of [-1, 1]) oblong(m + s * (o.block ? 0.0625 : 0.0395), t + 0.225, 0.045, 0.06);
-		// A cloak opens down the front.
-		if (front && !o.hollow) { g.fillStyle = o.ground; g.beginPath(); g.moveTo(m, hood ? 0.5 : 0.47); g.lineTo(0.035 + sway * 2, hem + 0.01); g.lineTo(-0.035 + sway * 2, hem + 0.01); g.fill(); g.fillStyle = o.ink; }
-		if (!hood) part(0.354 - up);
-		if (hood) wear(m + (side ? -0.01 : 0), t + 0.165, 0.17); else head(m + fore * 0.6, 0.195 - up, 0.145);
-	} else if (o.form !== 'pawn' && o.form !== 'bishop' && o.form !== 'letters') {
-		// The rest are one shape of cloth over the feet, told apart by its outline and at most one mark on it.
-		const f = o.form, m = fore * 0.6 + sway * 0.7, k = side ? 0.74 : 1, soft = o.hollow ? o.ink : o.soft ?? o.ink;
-		const at = (h: number) => m * Math.max(0, 1 - h), rise = (h: number) => h - up * Math.max(0, Math.min(1, (0.845 - h) / 0.3));
-		const cloth = (path: () => void) => { fill(path); part(0.854); feet(); };
-		// Half an outline, from the neck to the hem, and its mirror. A third number makes a corner of a point.
-		const cut = (half: number[][], bottom = false) => {
-			const right = half.flatMap(([w, h, corner]) => { const q = [w * k + at(h), rise(h), -w * k + at(h)]; return corner ? [q, q] : [q]; }), end = right[right.length - 1][1];
-			const hemmed = (q: number[]) => bottom && q[1] === end;
-			const all = [...right.map((q) => [q[0] + (hemmed(q) ? fore * 0.6 : 0), q[1]]), ...right.slice().reverse().map((q) => [q[2] - (hemmed(q) ? trail : 0), q[1]])], n = all.length;
-			g.moveTo((all[n - 1][0] + all[0][0]) / 2, (all[n - 1][1] + all[0][1]) / 2);
-			all.forEach(([px, py], i) => { const q = all[(i + 1) % n]; g.quadraticCurveTo(px, py, (px + q[0]) / 2, (py + q[1]) / 2); });
-		};
-		const tint = (ink: string, draw: () => void) => { g.fillStyle = ink; draw(); g.fillStyle = o.ink; };
-		const bar = oblong;
-		// A shape clear of what is under it, by a line of the ground.
-		const over = (path: () => void) => { if (!o.hollow) { g.strokeStyle = o.ground; g.lineWidth = o.block ? 0.084 : 0.05; g.beginPath(); path(); g.stroke(); g.strokeStyle = o.ink; } fill(path); };
-		const coat = [[0, 0.36], [0.16, 0.36], [0.17, 0.55], [0.215, 0.845, 1]];
-		const hx = m + (side ? 0.012 : 0), hy = 0.195 - up;
-		if (f === 'habit') {
-			// A monk's: the cowl down round the neck, a cord with its end hanging.
-			cloth(() => cut([[0, 0.36], [0.14, 0.36], [0.16, 0.5], [0.17, 0.68], [0.2, 0.845, 1]], true));
-			tint(soft, () => { bar(at(0.6), 0.6, side ? 0.25 : 0.335, 0.03); if (o.way !== 'up') bar(at(0.6) + (side ? 0.06 : 0.05), 0.68, 0.028, 0.14); });
-			over(() => { const w = side ? 0.15 : 0.195; if (o.block) g.roundRect(m - w * 0.88, 0.37 - up, w * 1.76, 0.09, 0.03); else g.ellipse(m, 0.365 - up, w, 0.09, 0, 0, 2 * Math.PI); });
-			if (!o.hollow) tint(o.ground, () => { g.beginPath(); g.arc(hx, hy, 0.155, 0, 2 * Math.PI); g.fill(); });
-		} else if (f === 'tunic' || f === 'halved') {
-			const shape = () => cut([[0, 0.35], [0.16, 0.35], [0.15, 0.44], [0.135, 0.58], [0.18, 0.7], [0.225, 0.845, 1]], true);
-			cloth(shape);
-			// (two colours, as a lord's men wore: one down each side)
-			if (f === 'halved') { if (o.hollow) mark(at(0.6), 0.6, 0.03, 0.44); else { g.save(); g.beginPath(); shape(); g.clip(); tint(o.shade ?? o.ink, () => g.fillRect(side ? -0.4 : at(0.6), 0.3, 0.4, 0.6)); g.restore(); } }
-			if (o.block && !o.hollow) part(0.585); else mark(at(0.585), 0.585, 0.4, 0.028);
-		} else if (f === 'robe') {
-			cloth(() => cut([[0, 0.345], [0.17, 0.345], [0.17, 0.5], [0.2, 0.7], [0.245, 0.845, 1]], true));
-			if (front) tint(o.hollow ? o.ink : o.ground, () => { g.beginPath(); g.moveTo(m - 0.075, 0.33 - up); g.lineTo(m + 0.075, 0.33 - up); g.lineTo(m * 0.5, 0.55 - up); g.fill(); });
-		} else if (f === 'surcoat') {
-			cloth(() => cut([[0, 0.36], [0.19, 0.36, 1], [0.2, 0.6], [0.225, 0.845, 1]], true));
-			tint(soft, () => bar(side ? 0.075 + fore * 0.5 : at(0.6), 0.61, side ? 0.06 : 0.13, 0.47));
-			// The helm: flat on top, or round for a hat to sit on; a slit to see by.
-			fill(() => cut(hat ? [[0, 0.055], [0.12, 0.065], [0.14, 0.17], [0.14, 0.322, 1]] : [[0, 0.05], [0.135, 0.05, 1], [0.14, 0.322, 1]]));
-			if (o.way !== 'up') mark(m + (side ? 0.055 : 0), 0.195 - up, side ? 0.1 : 0.2, 0.042);
-			wear(hx, hy, 0.14);
-		} else {
-			cloth(() => cut(coat, true));
-			if (f === 'studded') tint(soft, () => { for (const h of [0.47, 0.6, 0.73]) for (const w of side ? [-0.055, 0.055] : [-0.1, 0, 0.1]) { if (o.block) oblong(w + at(h), h, 0.04, 0.04); else { g.beginPath(); g.arc(w + at(h), h - up * 0.5, 0.022, 0, 2 * Math.PI); g.fill(); } } });
-			// Plates that cap the shoulders: square above, drawn in below.
-			else for (const s of side ? [0] : [-1, 1]) over(() => {
-				const n = 0.355 - up;
-				if (side) { g.moveTo(m - 0.075, n); g.lineTo(m + 0.075, n); g.quadraticCurveTo(m + 0.105, n, m + 0.1, n + 0.05); g.lineTo(m + 0.065, n + 0.165); g.lineTo(m - 0.065, n + 0.165); g.lineTo(m - 0.1, n + 0.05); g.quadraticCurveTo(m - 0.105, n, m - 0.075, n); }
-				else { g.moveTo(m + s * 0.095, n); g.lineTo(m + s * 0.2, n); g.quadraticCurveTo(m + s * 0.255, n, m + s * 0.255, n + 0.055); g.lineTo(m + s * 0.235, n + 0.165); g.lineTo(m + s * 0.125, n + 0.145); g.closePath(); }
-			});
-		}
-		if (f !== 'surcoat') part(0.354 - up);
-		if (f !== 'surcoat') head(hx, hy, 0.137);
-	} else if (o.form === 'pawn' || o.form === 'bishop') {
-		// They have no feet: they rock from edge to edge, or lean into their way.
-		g.translate(0, 0.95); g.rotate(side ? apart * 0.11 : one * 0.085); g.translate(0, -0.95 - apart * (o.form === 'bishop' && !hat ? 0 : 0.03));
-		if (o.form === 'pawn') fill(() => { g.moveTo(-0.16, 0.39); g.lineTo(0.16, 0.39); g.lineTo(0.16, 0.47); g.lineTo(0.1, 0.47); g.quadraticCurveTo(0.12, 0.72, 0.24, 0.8); g.lineTo(0.24, 0.95); g.lineTo(-0.24, 0.95); g.lineTo(-0.24, 0.8); g.quadraticCurveTo(-0.12, 0.72, -0.1, 0.47); g.lineTo(-0.16, 0.47); g.closePath(); });
-		else {
-			fill(() => { g.moveTo(-0.16, 0.395); g.lineTo(0.16, 0.395); g.lineTo(0.16, 0.45); g.lineTo(0.098, 0.45); g.quadraticCurveTo(0.1, 0.68, 0.165, 0.8); g.quadraticCurveTo(0.25, 0.82, 0.25, 0.95); g.lineTo(-0.25, 0.95); g.quadraticCurveTo(-0.25, 0.82, -0.165, 0.8); g.quadraticCurveTo(-0.1, 0.68, -0.098, 0.45); g.lineTo(-0.16, 0.45); g.closePath(); });
-			// (its mitre comes off for a hat)
-			if (!hat) {
-				fill(() => { g.moveTo(0, 0.05); g.bezierCurveTo(0.09, 0.1, 0.15, 0.19, 0.148, 0.265); g.quadraticCurveTo(0.14, 0.38, 0, 0.38); g.quadraticCurveTo(-0.14, 0.38, -0.148, 0.265); g.bezierCurveTo(-0.15, 0.19, -0.09, 0.1, 0, 0.05); });
-				g.beginPath(); g.arc(0, 0.05, 0.04, 0, 2 * Math.PI); g.fill();
-				g.save(); g.translate(0.075, 0.13); g.rotate(0.6); mark(0, 0, 0.028, 0.13); g.restore();
-				for (const e of front ? [-0.062, 0.062] : side ? [0.078] : []) mark(e, 0.27, 0.052, 0.085);
-			}
-		}
-		if (o.form === 'pawn' || hat) head(0, 0.215, 0.155);
-	} else {
-		// Two characters of the map's own font, one over the other. Seen from behind, the o is filled.
-		g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-		const put = (t: string, px: number, base: number, size: number, wide: number) => { g.save(); g.translate(px, base); g.scale(wide * size / 100, size / 100); g.font = `600 100px ${o.mono}`; g.fillText(t, 0, 0); g.restore(); };
-		const m = side ? fore : sway * 1.5;
-		put('o', m, 0.42 - up, 0.6, side ? 0.8 : 0.95);
-		if (o.way === 'up' && !o.hollow) { g.beginPath(); g.ellipse(m, 0.27 - up, 0.125, 0.15, 0, 0, 2 * Math.PI); g.fill(); }
-		wear(m, 0.27 - up, 0.14);
-		// (from the side the legs open wide and shut; from the front each in turn is the short one)
-		if (side) put(one > 0.5 ? '\u03BB' : '\u039B', 0, 0.95, 0.68, 0.7 + 0.5 * apart);
-		else put(apart > 0.4 ? '\u03BB' : '\u039B', 0, 0.95, 0.68, one > 0 ? -1 : 1);
-	}
+	g.fillStyle = o.ink;
+	// Two characters of the map's own font, one over the other. Seen from behind, the o is filled.
+	g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+	const put = (t: string, px: number, base: number, size: number, wide: number) => { g.save(); g.translate(px, base); g.scale(wide * size / 100, size / 100); g.font = `600 100px ${o.mono}`; g.fillText(t, 0, 0); g.restore(); };
+	const m = side ? fore : sway * 1.5;
+	put('o', m, 0.42 - up, 0.6, side ? 0.8 : 0.95);
+	if (o.way === 'up' && !o.hollow) { g.beginPath(); g.ellipse(m, 0.27 - up, 0.125, 0.15, 0, 0, 2 * Math.PI); g.fill(); }
+	if (hat) drawHat(g, m, 0.27 - up, 0.14, hat, o.way, o.trim ?? o.ink, o.ground);
+	// (from the side the legs open wide and shut; from the front each in turn is the short one)
+	if (side) put(one > 0.5 ? '\u03BB' : '\u039B', 0, 0.95, 0.68, 0.7 + 0.5 * apart);
+	else put(apart > 0.4 ? '\u03BB' : '\u039B', 0, 0.95, 0.68, one > 0 ? -1 : 1);
 	if (o.staff) { const s = side ? 0.34 : 0.37, base = 0.96 - apart * 0.05; g.fillRect(s - lw * 0.4, base - 0.76, lw * 0.8, 0.76); g.beginPath(); g.arc(s, base - 0.79, 0.075, 0, 7); g.fill(); }
 	g.restore();
 }

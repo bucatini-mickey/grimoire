@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blocksOf } from '../src/town/blocky.ts';
+import { blocksOf, headOf, posed, spareRows } from '../src/town/blocky.ts';
+import { DRAWN } from '../src/town/drawn.ts';
 
 const GROUND = [20, 10, 10], INK = [200, 60, 50], FINE = 4;
 /** One block, `FINE` samples across, each sample given by `at`: null is nothing there. */
@@ -16,4 +17,29 @@ test('a block is one flat colour, whatever is mixed at an edge', () => {
 test('an eye or a gap that fills nearly half of a block takes it', () => {
 	assert.equal(block((n) => n < 7 ? GROUND : INK), 0);
 	assert.equal(block((n) => n < 5 ? GROUND : INK), 1);
+});
+
+const FORMS = Object.keys(DRAWN) as (keyof typeof DRAWN)[], WAYS = ['down', 'up', 'left', 'right'] as const;
+const square = (rows: string[], what: string) => { assert.equal(rows.length, 24, what); for (const r of rows) assert.match(r, /^[.0126]{24}$/, what); };
+test('everybody is drawn from the front, the side and the back, 24 by 24', () => {
+	for (const f of FORMS) { assert.equal(DRAWN[f].length, 3); DRAWN[f].forEach((v) => square(v, f)); }
+});
+test('they stay whole at every point of a step, with a hat and without', () => {
+	for (const f of FORMS) for (const way of WAYS) for (const hat of [false, true]) for (const a of [-1, -2 / 3, -1 / 3, 0, 1 / 3, 2 / 3, 1]) for (const b of [-1, 0, 1]) square(posed(f, way, a, b, hat), `${f} ${way} ${a} ${b}`);
+});
+test('standing still they are as they were drawn, and a step moves nothing but the feet', () => {
+	for (const f of FORMS) {
+		assert.deepEqual(posed(f, 'down'), DRAWN[f][0]);
+		if (f === 'pawn' || f === 'bishop') continue;
+		const one = posed(f, 'down', 1), other = posed(f, 'down', -1);
+		assert.notDeepEqual(one, other, f); assert.deepEqual(one.slice(0, 20), DRAWN[f][0].slice(0, 20));
+		assert.notDeepEqual(posed(f, 'right', 1, 0), DRAWN[f][1], f);
+	}
+});
+test('a hat finds the head, and room is made for it in the body', () => {
+	for (const f of FORMS) for (const way of WAYS) {
+		const h = headOf(posed(f, way, 0, 0, true));
+		assert.ok(h.x >= 10 && h.x <= 14 && h.y > 4 && h.y < 8 && h.r >= 3.4 && h.r <= 3.9, `${f} ${way} ${JSON.stringify(h)}`);
+		assert.ok(spareRows(f).every((y) => y > 9 && y < 21));
+	}
 });
