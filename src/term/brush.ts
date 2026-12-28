@@ -10,8 +10,8 @@ import { paintRelief, stand, type Lay } from './relief.ts';
 /** How often firelight is followed on what stands, in ms: the ground flickers faster, and it is not missed. */
 const EASE = 520;
 
-/** A step that takes longer than this to paint is felt, in ms. */
-const SLOW = 34;
+/** A floor that takes longer than this to paint at each step is felt, in ms (the walls and the letters are not counted: they cost the same on any floor). */
+const SLOW = 16;
 
 export class Brush {
 	readonly canvas: HTMLCanvasElement;
@@ -80,6 +80,7 @@ export class Brush {
 		const under = (i: number) => { const f = cells[i].floor; return !!look && !!f?.bare && (look.floor !== 'letters' || (f.wx * 7 + f.wy * 13) % 5 !== 0); };
 		// (the floor first, off to the side: where it has changed all goes again, else only the squares whose letters did)
 		const some = look ? this.floor.paint(this.ground, cells, cols, rows, look) > 0 : false, laid = some && this.floor.slid;
+		const floored = performance.now() - began;
 		// (a mark on the floor is lettered again only for a change of colour that is seen)
 		const hue = (q: string) => q[1] + q[3] + q[5];
 		const due = new Uint8Array(cols * rows);
@@ -123,15 +124,15 @@ export class Brush {
 			this.floor.air(this.air, cells, cols, rows, look);
 		}
 		this.raise(cells, colour);
-		if (laid) this.pace(performance.now() - began);
+		if (laid) this.pace(floored);
 		return todo.length;
 	}
 
-	/** A phone that cannot keep up with the worked floor walks on the plain one instead, for as long as the app is open. */
+	/** A phone that cannot keep up keeps the worked floor, lit a square at a time and its flicker let go while walking: never the plain one, which looks like another game. */
 	private pace(ms: number) {
 		this.took.push(ms); if (this.took.length < 6) return;
 		const mid = [...this.took].sort((a, b) => a - b)[3]; this.took.shift();
-		if (mid > SLOW) { Brush.look = null; this.forget(); for (const c of [this.ground, this.air]) c.width = c.width; }
+		if (mid > SLOW && Brush.look && !Brush.look.easy) { Brush.look = { ...Brush.look, light: 'square', easy: true }; this.forget(); }
 	}
 
 	/** Paint what stands, if any of it has changed: at once where it is something else, now and then where it is only the light on it. */

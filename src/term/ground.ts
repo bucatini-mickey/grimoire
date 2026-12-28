@@ -9,7 +9,7 @@ import { isWall, type Up } from './relief.ts';
 type Rgb = [number, number, number];
 /** A square of floor: what of, its two colours (deep, and light on it), how much light, where in the town, and whether the sky is over it. */
 export interface Floor { mat: string; deep: Rgb; pale: Rgb; light: Rgb; wx: number; wy: number; open: boolean; seen: boolean; bare: boolean }
-export interface GroundLook { floor: 'plain' | 'worked' | 'letters'; light: 'square' | 'smooth'; shadow: number; halo: number; lamps: { x: number; y: number; c: Rgb; r: number }[] }
+export interface GroundLook { floor: 'plain' | 'worked' | 'letters'; light: 'square' | 'smooth'; shadow: number; halo: number; /** For a slow phone: a light that changes is followed only once the walk is over. */ easy?: boolean; lamps: { x: number; y: number; c: Rgb; r: number }[] }
 export const DW = 16, DH = 13;
 
 const h2 = (x: number, y: number, k = 0) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(k + 7, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -146,7 +146,7 @@ export class Ground {
 		// What each square is, and the light on it; where either changed, it and those round it are painted again
 		// (a flame's flicker and a passing cloud are followed now and then; a new light at once).
 		this.slid = slid; if (slid) this.slidAt = now;
-		const follow = now - this.litAt >= (now - this.slidAt < 400 ? 4 : N > 1500 ? 2 : 1) * FOLLOW, due = new Uint8Array(N); this.done = due; if (follow) this.litAt = now;
+		const walking = now - this.slidAt < 400, follow = !(o.easy && walking) && now - this.litAt >= (walking ? 4 : N > 1500 ? 2 : 1) * FOLLOW, due = new Uint8Array(N); this.done = due; if (follow) this.litAt = now;
 		let any = false;
 		const round = (x: number, y: number, r0: number, r1: number) => { any = true; for (let b = Math.max(0, y - r0); b <= Math.min(rows - 1, y + r1); b++) for (let a = Math.max(0, x - r0); a <= Math.min(W - 1, x + r1); a++) due[b * W + a] = 1; };
 		for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < W; x++, i++) {
@@ -159,7 +159,7 @@ export class Ground {
 			}
 			// (a shadow falls two squares, to the right and down)
 			if (this.was[i] !== h) { round(x, y, 1, 2); this.was[i] = h; this.lit[i] = l; }
-			else if (this.lit[i] !== l && (follow || Math.abs((this.lit[i] & 255) - (l & 255)) > 24)) { round(x, y, 1, 1); this.lit[i] = l; }
+			else if (this.lit[i] !== l && (follow || Math.abs((this.lit[i] & 255) - (l & 255)) > (o.easy && walking ? 60 : 24))) { round(x, y, 1, 1); this.lit[i] = l; }
 		}
 		if (slid) { lo = 0; hi = rows - 1; }
 		if (!any) { if (slid) g.putImageData(this.img, 0, 0); return slid ? 1 : 0; }
