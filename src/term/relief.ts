@@ -104,7 +104,7 @@ function whole(g: CanvasRenderingContext2D, l: Lay, x: number, y: number, only: 
 	}
 	if (isPiece(up)) {
 		const same = (dx: number) => { const a = x + 2 * dx; return a >= 0 && a < l.cols && l.cells[y * l.cols + a].up === up; };
-		return paintPiece(g, up, { X, Y, W, D, u, ink, ground, left: same(-1), right: same(1), turn: (x >> 1) + y, face: l.face }, mix);
+		return paintPiece(g, up, { X, Y, W, D, u, ink, ground, left: same(-1), right: same(1), turn: (x >> 1) + y }, mix);
 	}
 	const mid = X + W / 2, foot = Y + D * 0.84;
 	if (!only && up !== 'arch') { g.fillStyle = 'rgba(8,6,5,.34)'; const w = W * (up === 'tree' ? 0.42 : up === 'low' || up === 'high' ? 0.46 : 0.24); g.beginPath(); g.ellipse(mid, foot, w, w * 0.42, 0, 0, 2 * Math.PI); g.fill(); }

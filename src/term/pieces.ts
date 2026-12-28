@@ -16,9 +16,14 @@ const MARKS: Partial<Record<Piece, { w: number; h: number; d: string }>> = {
 };
 /**
  * Fire is a letter, as it always was in a terminal, that will not keep still: its colour changes, and which way it
- * leans. A small flame is a spade (80 by 100, from the same letters); a fire you could sit at is a great ampersand,
- * turned about so that its curls lick one way and the other.
+ * leans. A small flame is a spade (80 by 100, from the same letters); a fire you could sit at goes
+ * through two letters shaped like a tongue of flame, the Georgian an and the Ethiopic la, each one way about and then
+ * the other. (a hundred high, standing on nought and either side of it; [outline, how much bolder])
  */
+const TONGUES: [string, number][] = [
+	['M34 -37Q34 0 -0 0Q-34 0 -34 -37L-31 -54H-17L-19 -37Q-19 -11 0 -11Q19 -11 19 -37Q19 -54 4 -68Q-12 -83 -12 -100H3Q3 -87 18 -72Q34 -58 34 -37Z', 9],
+	['M25 0Q23 -1 22 -3Q20 -5 19 -8Q17 -11 15 -16L-3 -64Q-12 -59 -17 -52Q-23 -45 -25 -36H-17Q-6 -36 -1 -32Q4 -29 4 -21Q4 -12 -2 -7Q-7 -1 -19 -1H-37Q-40 -2 -42 -4Q-45 -6 -46 -11Q-48 -15 -48 -22Q-48 -34 -43 -45Q-39 -55 -30 -64Q-22 -72 -10 -78L-18 -100H5L35 -22Q38 -15 41 -12Q44 -9 48 -9V-2ZM-21 -8Q-18 -8 -16 -11Q-14 -14 -14 -20Q-14 -25 -16 -27Q-18 -29 -22 -29H-27Q-28 -27 -28 -25Q-28 -23 -28 -21Q-28 -18 -27 -15Q-27 -13 -26 -11Q-25 -10 -24 -9Q-23 -8 -21 -8Z', 0]
+];
 const SPADE = 'M40 0Q46 11 61 30Q77 48 77 52Q80 58 80 63V66Q80 77 69 84Q65 85 61 85Q51 85 44 70H41V71Q41 90 47 100H33V100Q38 89 38 70L38 70H36L32 76Q27 85 18 85Q6 85 1 71L0 66V63Q0 51 13 37Q34 11 40 0L40 0Z';
 const HUES = ['#f08a2c', '#ffd76a', '#f7a83c', '#e8661f', '#ffc04a'], LEANS = [0, 0.14, -0.1, 0.08, -0.16];
 const FLAMES = new Set<string>(['fire', 'oven', 'torch', 'candle'] satisfies Piece[]);
@@ -37,7 +42,7 @@ function mark(g: CanvasRenderingContext2D, d: string, x: number, y: number, size
 }
 
 /** Where a piece goes: its square's corner, width and depth, a pixel of its art, its two colours, and which neighbours are the same thing. */
-export interface Spot { X: number; Y: number; W: number; D: number; u: number; ink: string; ground: string; left: boolean; right: boolean; turn: number; face: string }
+export interface Spot { X: number; Y: number; W: number; D: number; u: number; ink: string; ground: string; left: boolean; right: boolean; turn: number }
 type Mix = (a: string, b: string, k: number) => string;
 
 export function paintPiece(g: CanvasRenderingContext2D, up: Piece, s: Spot, mix: Mix) {
@@ -56,6 +61,11 @@ export function paintPiece(g: CanvasRenderingContext2D, up: Piece, s: Spot, mix:
 	const turn = (fire.beat + s.turn * 7) >> 1, blaze = glow(HUES[turn % 5]), lean = LEANS[turn % 5];
 	/** A flame standing on `y`, `size` high. */
 	const flame = (y: number, size: number) => { g.save(); g.translate(mid, y); g.transform(1, 0, lean, 1, 0, 0); mark(g, SPADE, -0.4 * size, -size, size / 100, blaze); g.restore(); };
+	const tongue = (y: number, size: number) => {
+		if (typeof Path2D === 'undefined') return;
+		const [d, bold] = TONGUES[turn & 1]; let p = paths.get(d); if (!p) paths.set(d, p = new Path2D(d));
+		g.save(); g.translate(mid, y); g.scale((turn & 2 ? -size : size) / 100, size / 100); g.fillStyle = g.strokeStyle = blaze; g.lineWidth = bold; g.lineJoin = 'round'; g.fill(p); if (bold) g.stroke(p); g.restore();
+	};
 	/** A box from `x`, `w` wide, whose top is `d` deep and whose foot is at `foot`, `h` high. */
 	const box = (x: number, w: number, foot: number, d: number, h: number, top = wood, face = front, edge = lip) => {
 		const t = Math.round(foot - h - d);
@@ -108,7 +118,7 @@ export function paintPiece(g: CanvasRenderingContext2D, up: Piece, s: Spot, mix:
 			// Logs laid across each other, and the flame off them.
 			if (!cold) { g.fillStyle = 'rgba(255,140,50,.16)'; g.beginPath(); g.ellipse(mid, foot - 2 * u, W * 0.5, D * 0.3, 0, 0, 2 * Math.PI); g.fill(); }
 			for (const [x, w, y] of [[-9, 18, 0], [-6, 12, -3]]) { R(mid + x * u, foot + (y - 3) * u, w * u, 3 * u, cold ? front : '#5a3a22'); R(mid + x * u, foot + (y - 3) * u, w * u, u, cold ? wood : '#8a5c34'); }
-			{ g.save(); g.translate(mid, foot - 3 * u); g.scale(turn & 1 ? -1 : 1, 1); g.font = `900 ${Math.round(W * 1.42)}px ${s.face}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = blaze; g.fillText('&', 0, 0); g.restore(); }
+			tongue(foot - 3 * u, W * 0.94);
 			break;
 		}
 		case 'torch': {

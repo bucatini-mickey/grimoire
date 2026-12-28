@@ -2766,7 +2766,7 @@ function sheetRows(): Row[] {
 		for (const l of t.levels) l.cells.forEach((c, i) => { const n = signOf(c); if (n && !kinds.has(n)) { const k = lookAt(l, i % l.w, Math.floor(i / l.w)); kinds.set(n, { ch: k.icon === 'bell' ? '♪' : k.ch, up: upOf(c, k), ink: '#' + k.fg.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join(''), c: `rgb(${k.fg.map((v) => Math.min(255, Math.round(v * 1.15))).join()})` }); } });
 		const rows = [...kinds].sort((a, b) => a[0].localeCompare(b[0])).map(([n, k]) => {
 			const r = listRow(n, undefined, []);
-			if (r.plain?.k === 'list') r.plain.draw = (g) => { g.fillStyle = '#1b1512'; g.fillRect(0, 0, 96, 96); if (isPiece(k.up ?? undefined)) { paintPiece(g, k.up as Piece, { X: 12, Y: 28, W: 72, D: 58, u: 3, ink: k.ink, ground: '#4a3626', left: false, right: false, turn: 1, face: '"Grimoire Hand",ui-monospace,monospace' }, mix); return; } g.fillStyle = k.c; g.font = '700 64px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k.ch, 48, 50); };
+			if (r.plain?.k === 'list') r.plain.draw = (g) => { g.fillStyle = '#1b1512'; g.fillRect(0, 0, 96, 96); if (isPiece(k.up ?? undefined)) { paintPiece(g, k.up as Piece, { X: 12, Y: 28, W: 72, D: 58, u: 3, ink: k.ink, ground: '#4a3626', left: false, right: false, turn: 1 }, mix); return; } g.fillStyle = k.c; g.font = '700 64px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k.ch, 48, 50); };
 			return r;
 		});
 		return framed('sheet-close', [rubric('Signs'), ...prose('What stands about the town. Tap anything on the map to be told what it is.', 'dim'), ...rows]);
