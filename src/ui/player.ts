@@ -30,7 +30,7 @@ import { CARD_COLS, CARD_INNER, big, cardButtons, characterRows, note, revealRow
 import { answered, arrive, canGoBack, confirmPick, here, openTrail, tickSeat, turnBack, turnOn } from './wakeflow.ts';
 import type { Trail } from './wakeflow.ts';
 import { WITH_STORYTELLER, voiceHead, voiceKey } from './cardvoice.ts';
-import { hidePage, penDown, showPage } from './page.ts';
+import { beside, hidePage, penDown, showPage } from './page.ts';
 import * as T from './timer.ts';
 import { villageOnPhone } from '../town/village.ts';
 import { faceTile, figureRows, youPictures } from './figure.ts';
@@ -451,7 +451,7 @@ const lobbyVoice = new LobbyVoice(() => P.link?.peer ?? null, () => render());
 function seatScreen(): Row[] {
 	return [
 		rubric('Which one are you?'),
-		...wrap('Tap your name. The Storyteller can free a seat if you pick the wrong one.', INNER).map((l) => row(txt(l, 'dim'))),
+		...said('Tap your name. The Storyteller can free a seat if you pick the wrong one.', 'dim'),
 		...buttonRows(P.seats.map((s) => btn(s.name, () => { P.link?.send({ t: 'claim', seat: s.id }); }, { width: 13, disabled: s.taken })), INNER, 0),
 		endPanel()
 	];
@@ -478,17 +478,18 @@ function ring(noting = false): Row[] {
 	const h = Math.ceil(2 * ry) + 4;
 	const tw = Math.max(5, Math.min(9, Math.floor(2 * rx * Math.sin(Math.PI / Math.max(n, 2)) - 0.5)));
 	const circle: Row['plain'] = {
-		k: 'circle', middle: caption.filter((l) => l && l !== '@clock'), timer: caption.includes('@clock') ? 'clock' : undefined,
+		k: 'circle', me: P.seat === null ? -1 : v.order.indexOf(P.seat), middle: caption.filter((l) => l && l !== '@clock'), timer: caption.includes('@clock') ? 'clock' : undefined,
 		seats: v.order.map((id) => {
 			const s = v.seats.find((x) => x.id === id), m = mine0[id];
 			return {
 				id, name: id === P.seat ? 'You' : nameOf(id), role: m?.guess ?? '', says: m?.claim, tone: 'dim' as const,
-				notes: (m?.marks ?? []).map((k) => MARK_LABEL[k].toLowerCase()), dead: !(s?.alive ?? true), look: m?.marks?.includes('suspect') ? 'on' as const : undefined
+				notes: [...(s && !s.alive && !s.ghostVote ? ['no vote'] : []), ...(m?.marks ?? []).map((k) => MARK_LABEL[k].toLowerCase())],
+				dead: !(s?.alive ?? true), look: id === P.seat ? 'now' as const : m?.marks?.includes('suspect') ? 'on' as const : undefined
 			};
 		}),
 		tap: (id) => { if (id !== P.seat) openNote(id, 'circle'); }
 	};
-	return [...frameTop('The town'), { plain: circle, ...blockRow(h, (c) => {
+	return [...(noting ? frameTop('The town') : frameTop('The town').map((r) => as({ k: 'none' }, { ...r, title: undefined }))), { plain: circle, ...blockRow(h, (c) => {
 		const cx = c.x + Math.floor(c.w / 2), cy = c.y + Math.floor(h / 2);
 		caption.forEach((line, i) => {
 			const text = line === '@clock' ? clockText() : line;
@@ -533,30 +534,24 @@ const clockText = () => {
 	return T.clock(left);
 };
 
+/** What is always in reach on the player's page: the notebook, and all the rest. */
+const mainDock = (): Row => as({ k: 'buttons', both: true, buttons: [btn('My notes', openNotebook, { style: 'primary' }), btn('Menu', openMenu)] }, buttonBlock([btn('My notes', openNotebook, { style: 'primary' }), btn('Menu', openMenu)]));
+const openMenu = () => { P.direct = false; P.menu = 'home'; render(); };
+
 function mainScreen(): Row[] {
-	const rows: Row[] = [];
-	const me = P.seat === null ? '' : nameOf(P.seat);
+	const rows: Row[] = P.view ? ring() : [];
+	const me = P.seat === null ? '' : nameOf(P.seat), evil = P.card?.team === 'evil';
 	rows.push(rubric(`You are ${me}`));
-	if (!P.card) rows.push(...wrap('Your character will appear here once the Storyteller deals.', INNER).map((l) => row(txt(l, 'dim'))));
-	else if (!P.showCard) rows.push(...buttonRows([btn('Show my character', () => { P.showCard = true; render(); }, { style: 'primary' })]), ...wrap('Hidden, in case someone is looking over your shoulder.', INNER).map((l) => row(txt(l, 'dim'))));
-	else {
-		rows.push(row(txt('  ' + P.card.name, P.card.team === 'evil' ? 'evil' : 'good', 'heading')));
-		rows.push(row(txt('  ' + P.card.team === 'evil' ? 'Evil' : 'Good', 'dim')));
-		rows.push(...wrap(P.card.ability, INNER).map((l) => row(txt(l))));
-		rows.push(...buttonRows([btn('Hide', () => { P.showCard = false; render(); }, { style: 'quiet' })]));
-	}
+	if (!P.card) rows.push(...said('Your character will appear here once the Storyteller deals.', 'dim'));
+	else if (!P.showCard) rows.push(buttonBlock([btn('Show my character', () => { P.showCard = true; render(); })]), ...said('Hidden, in case someone is looking over your shoulder.', 'dim'));
+	else rows.push(as({ k: 'portrait', id: P.card.id, ground: evil ? 'evil' : 'good' }, blank()), row(txt(P.card.name, evil ? 'evil' : 'good', 'heading')), ...said(P.card.ability), ...said('You are ' + (evil ? 'evil.' : 'good.'), 'dim'), buttonBlock([btn('Hide it', () => { P.showCard = false; render(); })]));
 	rows.push(endPanel());
-	if (P.view) {
-		rows.push(...ring());
-		if (P.view.phase === 'day' && P.view.nominations.length) {
-			rows.push(rubric('Today'));
-			for (const n of P.view.nominations) {
-				rows.push(row(txt(pad(`${nameOf(n.nominator)} » ${nameOf(n.nominee)}`, 30)), txt(n.votes === null ? 'voting' : `${n.votes} votes`, 'dim')));
-			}
-			rows.push(endPanel());
-		}
+	if (P.view?.phase === 'day' && P.view.nominations.length) {
+		rows.push(rubric('Today'));
+		for (const n of P.view.nominations) rows.push(...said(`${nameOf(n.nominator)} nominated ${nameOf(n.nominee)}: ${n.votes === null ? 'voting now' : n.votes + (n.votes === 1 ? ' vote' : ' votes')}`));
+		rows.push(endPanel());
 	}
-	rows.push(blank(), ...buttonRows([btn('My notes', openNotebook, { style: 'primary' }), btn('Menu', () => { P.direct = false; P.menu = 'home'; render(); }), btn('Not me: change seat', () => { P.link?.send({ t: 'leave-seat' }); P.seat = null; P.card = null; render(); }, { style: 'quiet' })]));
+	rows.push(buttonBlock([btn('Not me: change seat', () => { P.link?.send({ t: 'leave-seat' }); P.seat = null; P.card = null; render(); }, { style: 'quiet' })]));
 	return rows;
 }
 
@@ -639,7 +634,7 @@ function menuRows(): Row[] {
 			if (P.chatNote) rows.push(...dim(P.chatNote));
 			// Round the circle, one neighbour at a time.
 			const others = v.order.filter((s) => s !== P.seat), at = others.indexOf(id);
-			const step = (d: number) => { const to = others[(at + d + others.length) % others.length]; return btn((d < 0 ? '\u2039 ' : '') + nameOf(to).slice(0, 12) + (d > 0 ? ' \u203a' : ''), () => openNote(to, P.noteFrom), { style: 'quiet' }); };
+			const step = (d: number) => { const to = others[(at + d + others.length) % others.length]; return btn((d < 0 ? '< Back to ' : 'On to ') + nameOf(to).slice(0, 10) + (d > 0 ? ' \u203a' : ''), () => openNote(to, P.noteFrom), { style: 'quiet' }); };
 			if (others.length > 1) rows.push(footButtons(step(-1), step(1)));
 			return rows;
 		}
@@ -724,7 +719,7 @@ let stepDrawn = -1;
 function screen(): Row[] {
 	const rows = header();
 	if (!P.code || P.status === 'closed') return [...rows, ...joinScreen()];
-	if (P.message) rows.push(...wrap(P.message, INNER).map((l) => row(txt(l, 'evil'))), blank());
+	if (P.message) rows.push(...said(P.message, 'evil'), blank());
 	if (linking()) {
 		return [...rows, rubric('Linking'), clockRow(clockStep()), blank(), ...wrap(P.status === 'error' ? trouble(P.detail) : 'Finding the Storyteller’s phone...', INNER).map((l) => row(txt(l, 'dim'))),
 			...buttonRows([...(P.status === 'error' ? [btn('Try again', () => P.link?.retry(), { style: 'primary' })] : []), btn('Different code', leave, { style: 'quiet' })]), endPanel()];
@@ -803,15 +798,24 @@ function cleanCards(): boolean {
 		showPage(rows, { place: at, day: true, team: () => undefined, clock: () => null, shut: () => {}, leaf: { theme: themeOf(undefined), seed: at } });
 		return false;
 	}
-	if (!P.view || P.view.phase === 'setup' || (told ? !village : !menu)) { hidePage(); return false; }
+	// (the game on a phone of one's own, with no village: the table, who you are, what was said today)
+	if (P.view && P.view.phase !== 'setup' && !linking() && !village && !told && !P.wake && !P.menu && !P.cardOpen) {
+		const seated = P.seat !== null && P.status !== 'closed', rows = screen().filter((r) => r.plain?.k !== 'book');
+		const foot = seated && !beside();
+		// (a seat wrongly taken is put right last of all)
+		if (seated && !foot) rows.splice(-1, 0, mainDock());
+		showPage(rows, { place: seated ? 'table' : 'seat', day: P.view.phase !== 'night', team: () => undefined, clock: () => clockText(), shut: () => {}, leaf: seated ? undefined : { theme: themeOf(P.view.script), seed: 'seat' } }, foot ? [mainDock()] : []);
+		return false;
+	}
+	if (!P.view || P.view.phase === 'setup' || (!told && !menu)) { hidePage(); return false; }
 	const shut = () => { P.menu = null; render(); };
 	const done = () => { if (P.bell) P.bell = null; else P.announce = null; render(); };
 	const rows = told ? [as({ k: 'told', items: told }, row(''))] : menuRows();
 	// (the painted circle's frame has its name on it; here that is the page's heading)
 	if (menu && P.menu === 'circle' && rows[1]) rows[1] = { segs: [], title: village ? 'The town' : 'The circle' };
 	return showPage(rows, {
-		place: told ? 'told' : 'menu ' + P.menu + ' ' + (P.noteSeat ?? ''), day: !!told, team: () => undefined, clock: () => clockText(), shut,
-		sheet: !told && P.menu !== 'circle'
+		place: told ? 'told' : 'menu ' + P.menu + ' ' + (P.noteSeat ?? ''), day: village ? !!told : P.view.phase !== 'night', team: () => undefined, clock: () => clockText(), shut,
+		sheet: !!village && !told && P.menu !== 'circle'
 	}, told ? buttonRows([btn(P.bell ? 'Heard' : 'Done', done, { style: 'primary' })]) : []);
 }
 

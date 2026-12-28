@@ -46,6 +46,7 @@ const STYLES = `
 #clean .top{flex:none;display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:4px solid var(--rule)}
 #clean .top .title{flex:1;font-size:32px;overflow-wrap:normal}
 #clean .top button{padding:0 11px 4px;font-size:15px;min-height:48px}
+#clean .dock:not(.next) .btns.both{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #clean.leaf{--vine:14px}
 #clean.leaf .body{padding-left:calc(16px + var(--vine));padding-right:calc(16px + var(--vine))}
 #clean.leaf::before,#clean.leaf::after{content:"";position:absolute;top:0;bottom:0;width:var(--vine);z-index:1;pointer-events:none;image-rendering:pixelated;background:var(--vineL) 0 0/14px 96px repeat-y;box-shadow:3px 0 0 #a8883f}
@@ -408,7 +409,7 @@ function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number)
 	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : innerWidth >= 900 && !many ? Math.min(room, Math.max(480, n * 72)) : flat() ? Math.max(room, n * 30) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
 	ring.style.height = H + 'px';
 	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
-	const { at } = seatPlaces(n, W, H, many, -1, big);
+	const { at } = seatPlaces(n, W, H, many, p.me ?? -1, big);
 	const [first, ...rest] = p.middle.filter(Boolean);
 	const mid = el('div', 'middle', el('b', '', first), ...rest.map((l) => el('span', 'small', l, el('br'))));
 	if (p.timer) { const c = el('b', '', opts.clock(p.timer) ?? ''); c.dataset.timer = p.timer; mid.append(c); }
