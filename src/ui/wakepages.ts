@@ -5,16 +5,19 @@
  * wake arrives on the player's phone: who you are, then whom you choose,
  * then what you learn, then (for the Spy) the grimoire, then a last page.
  *
+ * Every row also says what it is (Row.plain), and it is from that the page is shown, as a leaf of the book with
+ * real buttons (page.ts, `card`); the lettered page beneath is the same, painted.
+ *
  * Each is an illuminated page: what it says set in a block in the middle of the leaf, written from the
  * left as a book is, its headings in red; the character's portrait and name lettered large at its
  * head; the way on in the middle at the foot. The leaf round the block is the book's to decorate
  * (folio: the vines, the roundel). Handed over on the Storyteller's own phone, the pages come between
  * a page naming who takes the phone and one asking for it back (main.ts).
  */
-import { COLS, blank, btn, center, centredButtons, endPanel, hasPortrait, headingRow, letteredRow, miniature, nameLines, namePlate, namePlates, roleEntry, rubric, starRow, pad, row, txt, wrap, segWidth } from './ascii.ts';
+import { COLS, as, blank, btn, center, centredButtons, endPanel, hasPortrait, headingRow, letteredRow, miniature, nameLines, namePlate, namePlates, roleEntry, rubric, starRow, pad, row, txt, wrap, segWidth } from './ascii.ts';
 import { groundOf } from './backdrop.ts';
 import type { Announcement } from '../net/protocol.ts';
-import type { Button, Row, Tone } from './ascii.ts';
+import type { Button, Plain, Row, Tone } from './ascii.ts';
 import { ALL_CHARACTERS } from '../core/index.ts';
 import type { SeatId } from '../core/index.ts';
 import { bluffsOf } from '../net/views.ts';
@@ -53,17 +56,24 @@ export interface PageHandlers {
 	trail?: { back: (() => void) | null; made: boolean };
 }
 
+/** What several rows are, said once, on the first of them. */
+const whole = (plain: Plain, rows: Row[]): Row[] => rows.map((r, i) => as(i ? { k: 'none' } : plain, r));
 /** A line in the block. */
 const line = (t: string, tone?: Tone, cls?: 'heading'): Row => row(txt(' '.repeat(IND) + t, tone, cls));
 // What a player is told, from the left; the answer in gold.
-export const big = (...lines: string[]): Row[] => lines.flatMap((l) => wrap(l, BLOCK - 2)).map((l) => line(l, 'gold', 'heading'));
-export const note = (text: string): Row[] => wrap(text, BLOCK - 2).map((l) => line(l, 'dim'));
+export const big = (...lines: string[]): Row[] => lines.flatMap((l) => whole({ k: 'big', text: l }, wrap(l, BLOCK - 2).map((w) => line(w, 'gold', 'heading'))));
+export const note = (text: string): Row[] => para(text, 'dim');
 /** The way on, in the middle at the foot. */
 export const cardButtons = (buttons: Button[]): Row[] => centredButtons(buttons, CARD_COLS);
 /** A card's way back and way on, in the same places on every page: at the foot, back at the left, on at the right. */
 export function footPair(buttons: Button[]): Row[] {
-	const isBack = (b: Button) => /^(‹ )?(Back|Not now)\b/.test(b.label);
 	const left = buttons.filter(isBack), right = buttons.filter((b) => !isBack(b));
+	return whole({ k: 'feet', back: left, on: right }, pairRows(buttons, left, right));
+}
+const isBack = (b: Button) => /^(‹ )?(Back|Not now)\b/.test(b.label);
+/** The ways off a page one under another, in the middle: what goes on first. */
+const footStack = (...buttons: Button[]): Row[] => whole({ k: 'feet', back: buttons.slice(1), on: buttons.slice(0, 1) }, buttons.flatMap((b) => cardButtons([b])));
+function pairRows(buttons: Button[], left: Button[], right: Button[]): Row[] {
 	const used = buttons.reduce((k, b) => k + segWidth(b) + 1, 0);
 	if (used > CARD_COLS) return cardButtons(buttons);
 	const spread = (bs: Button[]) => bs.flatMap((b, i) => (i ? [txt(' '), b] : [b]));
@@ -73,9 +83,9 @@ export function footPair(buttons: Button[]): Row[] {
 }
 
 /** A heading, in red. */
-const heading = (title: string): Row => headingRow(line(title, 'rubric'), title, IND);
+const heading = (title: string): Row => as({ k: 'head', text: title }, headingRow(line(title, 'rubric'), title, IND));
 /** A paragraph. */
-const para = (text: string, tone?: Tone): Row[] => wrap(text, BLOCK - 2).map((l) => line(l, tone));
+const para = (text: string, tone?: Tone): Row[] => whole({ k: 'para', text, tone }, wrap(text, BLOCK - 2).map((l) => line(l, tone)));
 
 /** The ground a character's portrait stands on: by the team of the character shown, and nothing of its holder. */
 const groundFor = (role?: string) => groundOf(ALL_CHARACTERS.find((c) => c.id === role)?.team);
@@ -99,7 +109,7 @@ export function sectionRows(sections: Section[], role?: string): Row[] {
 			const plate = namePlates(nameLines(name)) ?? namePlate(name, IND);
 			// (the portrait in its arch above, once it has been drawn)
 			const arch = miniature(role, groundFor(role), CARD_COLS);
-			if (plate) { rows.push(...(arch ? [arch] : [blank()]), row(txt(center('You are ' + l.slice(0, l.length - name.length).trim(), CARD_COLS), 'dim')), plate, blank()); continue; }
+			if (plate) { rows.push(...(arch ? [arch] : [blank()]), mid('You are ' + l.slice(0, l.length - name.length).trim(), 'dim'), as({ k: 'plate', text: name }, plate), blank()); continue; }
 		}
 		// (a section's heading stays small, so that what the player is told is the larger thing)
 		if (s.title) rows.push(line(s.title, 'rubric'));
@@ -121,7 +131,9 @@ export function sectionRows(sections: Section[], role?: string): Row[] {
 
 /** A player's own card, as they look it up by day: who they are and what they can do, as at night. */
 /** A line in the middle of the page. */
-const mid = (t: string, tone?: Tone): Row => row(txt(center(t, CARD_COLS), tone));
+const mid = (t: string, tone?: Tone): Row => as({ k: 'mid', text: t, tone }, row(txt(center(t, CARD_COLS), tone)));
+/** A name, large in the middle of the page. */
+const plate = (name: string): Row => as({ k: 'plate', text: name }, namePlate(name) ?? mid(name, 'gold'));
 
 /**
  * Before a player's pages, on the Storyteller's own phone: whose turn it is, their name lettered as a
@@ -131,7 +143,7 @@ export function handOverRows(who: string, holding: () => void, opts: { line?: st
 	return [
 		illumined(), blank(),
 		mid('The phone goes to', 'dim'),
-		namePlate(who) ?? mid(who, 'gold'),
+		plate(who),
 		blank(), mid(opts.line ?? 'Everyone else, eyes closed.', 'dim'), blank(),
 		...footPair([btn('I am holding the phone', holding, { style: 'primary' }), ...(opts.cancel ? [btn('Not now', opts.cancel, { style: 'quiet' })] : [])])
 	];
@@ -146,7 +158,7 @@ export function handConfirmRows(who: string, yes: () => void, no: () => void): R
 	return [
 		illumined(), blank(),
 		mid('Remind me', 'rubric'), blank(),
-		namePlate(who) ?? mid(who, 'gold'),
+		plate(who),
 		blank(), mid(`Hand to ${who}?`),
 		mid('They will read again what they were shown.', 'dim'), blank(),
 		...footPair([btn(`Hand to ${who}`, yes, { style: 'primary' }), btn('Not now', no, { style: 'quiet' })])
@@ -170,9 +182,9 @@ export function recallIndexRows(who: string, role: string | undefined, lines: Re
 			group = l.night;
 			rows.push(heading(l.night === null ? 'About me' : `Night ${l.night}`));
 		}
-		rows.push(...cardButtons([btn(l.label, l.open)]));
+		rows.push(...whole({ k: 'entry', label: l.label, sub: '', act: l.open }, cardButtons([btn(l.label, l.open)])));
 	}
-	rows.push(endPanel(), blank(), mid('When you are ready, with nothing left to read:', 'gold'), ...footPair([btn('Hand the phone back', handBack, { style: 'primary' })]));
+	rows.push(endPanel(), blank(), as({ k: 'last', text: 'Nothing left to read? Hand the phone back.' }, mid('When you are ready, with nothing left to read:', 'gold')), ...footPair([btn('Hand the phone back', handBack, { style: 'primary' })]));
 	return rows;
 }
 
@@ -181,11 +193,10 @@ export function handBackRows(holding: () => void, back: (() => void) | null = nu
 	return [
 		illumined(), starRow(), blank(),
 		mid('Close your eyes, and hand the phone back to the', 'dim'),
-		namePlate('Storyteller') ?? mid('Storyteller', 'gold'),
+		plate('Storyteller'),
 		blank(),
-		...cardButtons([btn('Storyteller: holding the phone', holding, { style: 'primary' })]),
-		// (for the player who tapped on too soon, before the phone leaves their hand)
-		...(back ? cardButtons([btn('Back to my pages', back, { style: 'quiet' })]) : [])
+		// (the second for the player who tapped on too soon, before the phone leaves their hand)
+		...footStack(btn('Storyteller: holding the phone', holding, { style: 'primary' }), ...(back ? [btn('Back to my pages', back, { style: 'quiet' })] : []))
 	];
 }
 
@@ -198,16 +209,16 @@ export function shownRows(c: { id: string; name: string; ability: string }, word
 	return [
 		illumined(c.id), ...(arch ? [arch] : [blank()]),
 		...(words ? [mid(words, 'rubric'), blank()] : []),
-		namePlates(nameLines(c.name)) ?? namePlate(c.name, IND) ?? mid(c.name, 'gold'), blank(),
-		...para(c.ability), endPanel(), blank(), ...cardButtons([done])
+		as({ k: 'plate', text: c.name }, namePlates(nameLines(c.name)) ?? namePlate(c.name, IND) ?? mid(c.name, 'gold')), blank(),
+		...para(c.ability), endPanel(), blank(), ...footStack(done)
 	];
 }
 
 export function characterRows(card: { id: string; name: string; ability: string; team: 'good' | 'evil' } | null, hide: Button): Row[] {
-	if (!card) return [illumined(), blank(), heading('Your character'), ...para('It will appear here once the Storyteller deals.', 'dim'), endPanel(), blank(), ...cardButtons([hide])];
+	if (!card) return [illumined(), blank(), heading('Your character'), ...para('It will appear here once the Storyteller deals.', 'dim'), endPanel(), blank(), ...footStack(hide)];
 	return [
 		...sectionRows([{ title: 'You are', lines: ['the ' + card.name], style: 'big' }, { title: 'Your ability', lines: [card.ability], style: 'text' }, { title: 'Your team', lines: [card.team === 'evil' ? 'Evil' : 'Good'], style: 'big' }], card.id),
-		endPanel(), ...cardButtons([hide])
+		endPanel(), ...footStack(hide)
 	];
 }
 
@@ -254,7 +265,7 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 	const next = (from: Page) => (h.recall ? btn('Back to my pages', h.recall, { style: 'primary' }) : btn(handing(from) ? 'I am ready' : 'Next', () => h.go(nextPage(w, from)), { style: 'primary' }));
 	const before = h.trail?.back;
 	const back: Button[] = before ? [btn('Back', before, { style: 'quiet' })] : [];
-	const ready: Row[] = [blank(), line('If you are ready to hand the phone back:', 'gold'), line('your pages will be put away.', 'dim')];
+	const ready: Row[] = [blank(), ...whole({ k: 'last', text: 'When you are ready, the phone goes back. Your pages will be put away.' }, [line('If you are ready to hand the phone back:', 'gold'), line('your pages will be put away.', 'dim')])];
 	const onward = (from: Page) => [...(handing(from) ? ready : []), ...footPair([...back, next(from)])];
 	switch (page) {
 		case 'who':
@@ -274,13 +285,13 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 			const seats = p.allowed.map((id) => btn(h.deadAtDusk(id) ? `${h.name(id)} †` : h.name(id), made ? () => {} : () => h.toggle(id), {
 				style: picks.includes(id) ? 'on' : undefined, disabled: made && !picks.includes(id)
 			}));
-			rows.push(...centredButtons(seats, CARD_COLS, 2));
+			rows.push(...whole({ k: 'buttons', buttons: seats, names: true }, centredButtons(seats, CARD_COLS, 2)));
 			if (made) rows.push(blank(), ...para(h.ending === 'hand-back' ? 'Confirmed. It cannot be changed here.' : 'Confirmed and sent. It cannot be changed here.', 'dim'));
 			const foot = h.recall ? footPair([btn('Back to my pages', h.recall, { style: 'primary' })])
 				: made ? onward('pick')
 				: footPair([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
 			// (a choice that goes straight to the hand-back: say so before it is made)
-			if (!made && live && !w.info && !w.followUp && nextPage(w, 'pick') === 'done') rows.push(blank(), line('Confirm only when you are ready: it cannot', 'gold'), line('be changed, and the phone goes back.', 'dim'));
+			if (!made && live && !w.info && !w.followUp && nextPage(w, 'pick') === 'done') rows.push(blank(), ...whole({ k: 'last', text: 'Confirm only when you are ready: it cannot be changed, and the phone goes back.' }, [line('Confirm only when you are ready: it cannot', 'gold'), line('be changed, and the phone goes back.', 'dim')]));
 			rows.push(endPanel(), blank(), ...foot);
 			break;
 		}
@@ -297,11 +308,13 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 			break;
 		case 'grimoire': {
 			const g = w.grimoire!;
-			rows.push(blank(), heading('The Grimoire'), line(pad('Player', 9) + pad('Character', 13) + 'Flag', 'dim'));
+			rows.push(blank(), heading('The Grimoire'));
+			const seen: Row[] = [line(pad('Player', 9) + pad('Character', 13) + 'Flag', 'dim')];
 			for (const l of g.lines) {
-				rows.push(row(txt(' '.repeat(IND) + pad(l.name, 9)), txt(pad(l.character, 13), l.evil ? 'evil' : 'good'), txt(l.flags.join('').slice(0, 3), 'gold')));
-				for (const n of l.notes) rows.push(line('  ' + n, 'dim'));
+				seen.push(row(txt(' '.repeat(IND) + pad(l.name, 9)), txt(pad(l.character, 13), l.evil ? 'evil' : 'good'), txt(l.flags.join('').slice(0, 3), 'gold')));
+				for (const n of l.notes) seen.push(line('  ' + n, 'dim'));
 			}
+			rows.push(...whole({ k: 'table', head: ['Player', 'Character', 'Flags'], rows: g.lines.map((l) => ({ cells: [{ t: l.name }, { t: l.character, tone: l.evil ? 'evil' : 'good' }, { t: l.flags.join(' '), tone: 'gold' }], notes: l.notes })) }, seen));
 			// (the bluffs, if the game has them: a small game has none)
 			if (g.bluffs.length) rows.push(blank(), heading('Not in play'), ...note('The Demon’s bluffs'), ...big(...g.bluffs));
 			rows.push(endPanel(), blank(), ...onward('grimoire'));

@@ -828,7 +828,11 @@ function render() {
 	const nav = rows.findIndex((r) => r.cls === 'nav');
 	if (nav > 0) rows.unshift(...rows.splice(nav, 1));
 	paint(root, village && P.view && P.view.phase !== 'setup' ? [] : paneled(rows));
-	const pages = cleanCards() ? [] : overlay();
+	// Their character and the night's pages, as leaves of the book. (Drawn again they are not put away first: what is
+	// being read stays where it was, and a button being pressed stays under the finger.)
+	const card = !P.bell && !P.announce && (P.wake ? !!P.trail : P.menu ? P.menu === 'me' : P.cardOpen);
+	const pages = !card && cleanCards() ? [] : overlay();
+	if (card) showPage(pages, { place: P.wake ? `wake ${P.wake.id} ${here(P.trail!).page}` : 'card', card: true, day: P.view?.phase !== 'night', team: () => undefined, clock: () => null, shut: () => {} });
 	paint(cardRoot, pages.length ? paneled(pages, CARD_COLS) : [], CARD_COLS);
 	tellTurn();
 	tick();

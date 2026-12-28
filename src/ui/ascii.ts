@@ -102,6 +102,24 @@ export type Plain =
 	| { k: 'answer'; tone: Tone; truthful: boolean; /** Words in place of TRUE or FALSE; empty for none. */ tag?: string; text: string; why: string; on: boolean; act: () => void }
 	| { k: 'steps'; steps: ('done' | 'now' | 'later')[] }
 	| { k: 'hands'; hands: { name: string; mark: 'up' | 'down' | 'now' | 'none' | 'later' }[] }
+	/** A page put in a player's hands (wakepages.ts): its heading; a name set large in the middle; a line in the middle. */
+	| { k: 'head'; text: string }
+	| { k: 'plate'; text: string }
+	| { k: 'mid'; text: string; tone?: Tone }
+	/** The last word before the way on. */
+	| { k: 'last'; text: string }
+	/** What the player is told: larger than anything round it. */
+	| { k: 'big'; text: string }
+	/** A character named to them: portrait, name and kind. */
+	| { k: 'role'; id: string; name: string; sub: string; ground: Ground }
+	/** The grimoire, as the Spy sees it. */
+	| { k: 'table'; head: string[]; rows: { cells: { t: string; tone?: Tone }[]; notes: string[] }[] }
+	/** An ornament of the art editor's. */
+	| { k: 'ornament'; px: (string | null)[][] }
+	/** The ways off the page, held at its foot. */
+	| { k: 'feet'; back: Button[]; on: Button[] }
+	/** The village's voice at the head of a card, and the way back where there is one. */
+	| { k: 'voice'; lines: string[]; button?: Button; back?: Button }
 	/** What is read out to the table. */
 	| { k: 'told'; items: { title: string; big: string[]; lines: string[] }[] }
 	/** Pictures drawn on the spot, `scale` screen pixels to one of theirs; those with an act are chosen between. */
@@ -1110,14 +1128,14 @@ export function starRow(R = 13): Row {
 	const f = ornamentArt('star');
 	if (f) {
 		const w = f[0].length;
-		return blockRow(Math.ceil(f.length / 2), (c) => {
+		return as({ k: 'ornament', px: f }, blockRow(Math.ceil(f.length / 2), (c) => {
 			const px = f.map((r) => r.map((hex) => (hex ? artInk(hex) : -1)));
 			if (px.length % 2) px.push(Array(w).fill(-1));
 			stampPixels(c.g, c.x + Math.floor((c.w - w) / 2), c.y, px);
-		});
+		}));
 	}
 	const D = 2 * R + 3, H = D + (D % 2);
-	return blockRow(H / 2, (c) => {
+	return as({ k: 'none' }, blockRow(H / 2, (c) => {
 		const cx = R + 1, cy = R + 1;
 		// The star's outline: eight points, the valleys between them a little under half way in.
 		const pts: [number, number][] = [];
@@ -1148,7 +1166,7 @@ export function starRow(R = 13): Row {
 		}
 		for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]]) px[cy + dy][cx + dx] = JEWEL;
 		stampPixels(c.g, c.x + Math.floor((c.w - D) / 2), c.y, px);
-	});
+	}));
 }
 
 /**
@@ -1199,7 +1217,7 @@ export function roleEntry(role: string, name: string, ground: Ground, sub: strin
 	const pic = portraitOf(role);
 	const lines = nameLines(name);
 	const H = pic ? 10 : 2 + lines.length;
-	return blockRow(H, (c) => {
+	return as({ k: 'role', id: role, name, sub, ground }, blockRow(H, (c) => {
 		let tx = c.x + indent;
 		if (pic) {
 			const GOLD = [204, 160, 66], W = 16 + 2, Hp = 16 + 2;
@@ -1216,7 +1234,7 @@ export function roleEntry(role: string, name: string, ground: Ground, sub: strin
 		const y0 = c.y + (pic ? 3 : 0);
 		lines.forEach((l, k) => c.g.text(tx, y0 + k, [...l].slice(0, room).join(''), c.ink('gold')));
 		c.g.text(tx, y0 + lines.length, [...sub].slice(0, room).join(''), c.ink('dim'));
-	});
+	}));
 }
 
 /** Portraits side by side in a gallery. */

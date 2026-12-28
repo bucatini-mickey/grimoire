@@ -4852,7 +4852,7 @@ function draw() {
 	const voting = state.phase.kind === 'day' && !!flow().vote && !!openNomination() && (villageGame() ? ui.voteBig : !ui.voteSmall);
 	const pages = ui.showing && ui.showing.stage !== 'pick' ? heldRows() : ui.banner ? bannerRows() : voting ? voteStage() : ui.show ? showRows() : ui.recall ? recallScreen() : ui.watching ? watchRows() : [];
 	paint(cardRoot, pages.length ? paneled(pages, CARD_COLS) : [], CARD_COLS);
-	drawControls(under, pages.length > 0, voting);
+	drawControls(under, pages, voting);
 	updatePhones();
 	syncVillage();
 	tick();
@@ -4875,7 +4875,8 @@ const leafPage = (seed: string) => ({
 	shut: () => {}, leaf: { theme: themeOf(ui.scriptId), seed }
 });
 
-function drawControls(under: Row[], paged: boolean, voting: boolean) {
+function drawControls(under: Row[], pages: Row[], voting: boolean) {
+	const paged = pages.length > 0;
 	if (!under.length && !paged) return hidePage();
 	if (state.phase.kind === 'setup' && !paged) {
 		const seed = [ui.setup, ui.scriptView, ui.scriptDetail, ui.tab].join(' ');
@@ -4886,7 +4887,12 @@ function drawControls(under: Row[], paged: boolean, voting: boolean) {
 	// (the Storyteller's own words, held up to a player: the phone is asked for back after)
 	const words = ui.showing?.stage === 'card' ? ui.showing.note : undefined;
 	const page = words ? toldPage([{ title: 'The Storyteller tells you', lines: [], big: words.split('\n').map((text) => ({ text, ink: 7 })) }], () => { ui.showing!.stage = 'back'; render(); }) : told ? toldPage(told) : voting && !held ? votePage() : null;
-	if (paged && !page) return hidePage();
+	if (paged && !page) {
+		// (what is put in a player's hands, or seen of their screen: each turn of it is a page of its own, shown from its top)
+		const sh = ui.show, r = ui.recall, at = held ? 'held ' + ui.showing!.stage : sh ? `show ${sh.step} ${sh.turn} ${sh.page}` : r ? `recall ${r.turn} ${r.open}` : 'their screen ' + JSON.stringify([ui.shown?.seat, ui.shown && SV.shownNow(ui.shown).page]);
+		showPage(pages, { place: at, card: true, day: state.phase.kind !== 'night', team: (id) => G.CATALOG.find((c) => c.id === id)?.team, clock: () => null, shut: () => {} });
+		return;
+	}
 	const step = state.phase.kind === 'night' ? G.nextStep(state)?.id ?? 'dawn' : `${state.day?.stage} ${ui.dayMode} ${openNomination() ? flow().speech?.stage : ''}`;
 	showPage(page ? page.rows : under, {
 		place: `${state.phase.kind} ${step}`,

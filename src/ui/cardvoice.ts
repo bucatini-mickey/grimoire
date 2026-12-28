@@ -3,7 +3,7 @@
  * Mute goes on the page itself, with a line on whether the one to talk to is in earshot. It is kept at the head
  * of every leaf of a long page (ascii.ts, 'keep').
  */
-import { blockRow, btn, drawButton, wrap } from './ascii.ts';
+import { as, blockRow, btn, drawButton, wrap } from './ascii.ts';
 import type { Button, Row } from './ascii.ts';
 
 /** The voice as the village has it (village.ts voice()). */
@@ -39,7 +39,7 @@ export const voiceKey = (v: CardVoice | null): string => (v ? [v.button.label, v
 export function voiceHead(v: CardVoice | null, who: CardWho, back?: Button): Row {
 	const lines = v ? voiceWords(v, who) : [];
 	const under = back && v ? lines.length : 0;
-	return blockRow(4 + under, (c) => {
+	return as({ k: 'voice', lines, button: v?.button, back }, blockRow(4 + under, (c) => {
 		// (a line clear above, so the buttons are not against the top of the screen)
 		const y0 = c.y + 1;
 		const bw = v ? Math.max(10, [...v.button.label].length + 4) : 0;
@@ -49,5 +49,5 @@ export function voiceHead(v: CardVoice | null, who: CardWho, back?: Button): Row
 		if (back) lines.forEach((l, i) => c.g.text(c.x + 4, y0 + 3 + i, l.slice(0, c.w - 4), i ? 3 : 6));
 		else lines.flatMap((l, i) => wrap(l, c.w - bw - 5).map((w) => [w, i] as const)).slice(0, 3)
 			.forEach(([w, i], y) => c.g.text(c.x + 4, y0 + y, w, i ? 3 : 6));
-	}, 'keep');
+	}, 'keep'));
 }
