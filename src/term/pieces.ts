@@ -24,26 +24,16 @@ export interface Tongue { is: string; hue: string; bold?: number; size?: number;
 export interface Flame { high: number; ms: number; smooth?: boolean; is: Tongue[] }
 type Burning = 'fire' | 'oven' | 'torch' | 'candle';
 const LETTERS: Record<string, string> = {
-	'\u10d0': 'M-0.2 0Q-11.8 0 -20.7 -4.5Q-29.5 -9 -34.4 -17.1Q-39.3 -25.1 -39.3 -36.2Q-39.3 -40.6 -38.5 -44.2Q-37.6 -47.8 -37.1 -49.6H-26.9Q-27.5 -47.8 -28 -44.3Q-28.6 -40.8 -28.6 -36.2Q-28.6 -28 -25.2 -22Q-21.8 -15.9 -15.4 -12.5Q-9 -9 -0.2 -9Q9.4 -9 15.7 -12.6Q22 -16.2 25.2 -22.8Q28.4 -29.3 28.4 -38Q28.4 -48.2 23.9 -54.7Q19.4 -61.3 13.5 -67Q8.9 -71.4 4.5 -76Q0.2 -80.6 -2.8 -86.4Q-5.7 -92.3 -5.7 -100H4.8Q4.8 -92.1 9.7 -85.9Q14.6 -79.7 20.7 -73.8Q25.3 -69.4 29.5 -64.3Q33.8 -59.2 36.5 -52.9Q39.3 -46.5 39.3 -38Q39.3 -27.3 34.7 -18.6Q30.1 -10 21.2 -5Q12.4 0 -0.2 0Z',
-	'\u10f0': 'M-0 0Q-10 0 -16 -4Q-22 -7 -25 -12Q-28 -18 -28 -24Q-28 -25 -28 -26Q-28 -28 -27 -29H-23Q-23 -28 -23 -27Q-23 -25 -23 -24Q-23 -19 -21 -15Q-18 -10 -13 -7Q-8 -5 -0 -5Q8 -5 13 -7Q18 -9 21 -13Q23 -17 23 -22Q23 -30 17 -34Q11 -38 0 -38H-5V-42H3Q11 -42 16 -45Q22 -47 22 -54Q22 -60 16 -63Q11 -66 3 -66H-5V-70H3Q11 -70 15 -72Q19 -75 19 -79Q19 -83 16 -85Q13 -87 9 -89Q6 -90 2 -91Q-1 -93 -3 -95Q-5 -97 -5 -100H0Q0 -98 4 -96Q7 -94 12 -92Q15 -91 18 -89Q20 -87 22 -85Q24 -83 24 -79Q24 -75 21 -72Q17 -69 11 -68V-68Q15 -67 19 -66Q22 -64 25 -61Q27 -58 27 -54Q27 -49 25 -46Q23 -43 19 -42Q15 -40 11 -40V-39Q16 -39 19 -37Q23 -35 26 -31Q28 -27 28 -21Q28 -16 25 -11Q22 -6 16 -3Q9 0 -0 0Z',
 	'\u2660': 'M0 -100Q6 -89 21 -70Q37 -52 37 -48Q40 -42 40 -37V-34Q40 -23 29 -16Q25 -15 21 -15Q11 -15 4 -30H2V-29Q2 -10 7 0H-7V-0Q-2 -11 -2 -30L-2 -30H-4L-7 -24Q-13 -15 -22 -15Q-34 -15 -39 -29L-40 -34V-37Q-40 -49 -27 -63Q-6 -89 -0 -100L-0 -100Z'
 };
-const flicker = (is: string, bold = 0): Tongue[] => [['#f08a2c', 0], ['#ffd76a', 0.14], ['#f7a83c', -0.1], ['#e8661f', 0.08], ['#ffc04a', -0.16]].map(([hue, lean]) => ({ is, bold, hue: hue as string, lean: lean as number }));
+// (every flame is the spade: how far it leans, how tall it stands and its colour change, never the same way twice running)
+const LICKS: [string, number, number, number][] = [['#f08a2c', 0.05, 1, 0], ['#ffd76a', -0.26, 0.92, 3], ['#e8661f', 0.3, 1.08, 0], ['#ffc04a', -0.08, 1.12, 2], ['#f7a83c', 0.18, 0.94, 4], ['#ea5f22', -0.36, 1.04, 0], ['#ffd76a', 0.12, 1.1, 2]];
+const spades = (lean = 1): Tongue[] => LICKS.map(([hue, l, size, bold]) => ({ is: '\u2660', hue, bold, size, lean: l * lean }));
 export const FLAMES: Record<Burning, Flame> = {
-	// (the Georgian an, which curls as a tongue of flame does, turning about)
-	fire: { high: 0.94, ms: 240, is: [
-		{ is: '\u10d0', hue: '#f08a2c', bold: 6, lean: 0.05 }, { is: '\u10d0', hue: '#ffc04a', bold: 8, lean: -0.24, flip: true, size: 1.04 },
-		{ is: '\u10d0', hue: '#e8661f', bold: 5, lean: 0.28, size: 0.95 }, { is: '\u10d0', hue: '#ffd76a', bold: 7, lean: -0.06, flip: true },
-		{ is: '\u10d0', hue: '#f7a83c', bold: 9, lean: 0.16, size: 1.05 }, { is: '\u10d0', hue: '#ea5f22', bold: 6, lean: -0.32, flip: true, size: 0.96 }
-	] },
-	oven: { high: 0.3, ms: 260, is: flicker('\u2660') },
-	// (the same curl, smaller, and now and then the Georgian hae, which is a flame with more to it)
-	torch: { high: 0.6, ms: 260, is: [
-		{ is: '\u10d0', hue: '#f08a2c', bold: 8, lean: 0.06 }, { is: '\u10d0', hue: '#ffd76a', bold: 9, lean: -0.18, flip: true }, { is: '\u10d0', hue: '#e8661f', bold: 7, lean: 0.2 },
-		{ is: '\u10d0', hue: '#ffc04a', bold: 9, lean: -0.06, flip: true }, { is: '\u10f0', hue: '#f7a83c', bold: 7, size: 1.12 },
-		{ is: '\u10d0', hue: '#ffd76a', bold: 8, lean: -0.22, flip: true }, { is: '\u10d0', hue: '#f08a2c', bold: 9, lean: 0.14 }, { is: '\u10d0', hue: '#ea5f22', bold: 7, lean: -0.1, flip: true }
-	] },
-	candle: { high: 0.28, ms: 320, is: flicker('\u2660') }
+	fire: { high: 0.4, ms: 230, is: spades() },
+	oven: { high: 0.24, ms: 260, is: spades(0.7) },
+	torch: { high: 0.27, ms: 250, is: spades() },
+	candle: { high: 0.15, ms: 320, is: spades(0.6) }
 };
 export const burns = (u: string | undefined): u is Burning => !!u && u in FLAMES;
 /** The time all fire keeps, in ms, moved on by whoever paints it (brush.ts). */
@@ -142,22 +132,24 @@ export function paintPiece(g: CanvasRenderingContext2D, up: Piece, s: Spot, mix:
 			break;
 		}
 		case 'fire': {
-			// Logs laid across each other, and the flame off them.
-			if (!cold) { g.fillStyle = 'rgba(255,140,50,.16)'; g.beginPath(); g.ellipse(mid, foot - 2 * u, W * 0.5, D * 0.3, 0, 0, 2 * Math.PI); g.fill(); }
-			for (const [x, w, y] of [[-9, 18, 0], [-6, 12, -3]]) { R(mid + x * u, foot + (y - 3) * u, w * u, 3 * u, cold ? front : '#5a3a22'); R(mid + x * u, foot + (y - 3) * u, w * u, u, cold ? wood : '#8a5c34'); }
-			flame(foot - 3 * u);
+			// Two sticks laid across each other and a log before them, and the flame off where they cross.
+			if (!cold) { g.fillStyle = 'rgba(255,140,50,.14)'; g.beginPath(); g.ellipse(mid, foot - 2 * u, W * 0.36, D * 0.24, 0, 0, 2 * Math.PI); g.fill(); }
+			const bark = cold ? front : '#6b4426', cut = cold ? wood : '#b37a45';
+			for (const way of [-1, 1]) for (let k = -5; k <= 5; k++) { const x = mid + (k * way - 0.5) * u, y = foot - (3 + k * 0.5) * u; R(x, y, u, 2 * u, bark); R(x, y, u, u * 0.7, cut); }
+			R(mid - 4 * u, foot - 2 * u, 8 * u, 2 * u, bark); R(mid - 4 * u, foot - 2 * u, 8 * u, u * 0.7, cut);
+			flame(foot - 4 * u);
 			break;
 		}
 		case 'torch': {
-			R(mid - u, foot - W * 0.5, 2 * u, W * 0.5, mix(ground, '#8a5c34', 0.8)); R(mid - 2 * u, foot - W * 0.5, 4 * u, 2 * u, mix(ground, '#b9b0a0', 0.6));
-			flame(foot - W * 0.46);
+			R(mid - u, foot - W * 0.42, 2 * u, W * 0.42, mix(ground, '#8a5c34', 0.8)); R(mid - 2 * u, foot - W * 0.42, 4 * u, 2 * u, mix(ground, '#b9b0a0', 0.6));
+			flame(foot - W * 0.4);
 			break;
 		}
 		case 'candle': case 'wick': {
 			// (a wick is a candle out of sight: nobody sees it burn, and only the stick is remembered)
 			const lit = up === 'candle', c = (h: string, k: number) => (lit ? mix(ground, h, k) : mix(ground, ink, k * 0.45));
-			R(mid - 3 * u, foot - 2 * u, 6 * u, 2 * u, c('#a8883f', 0.75)); R(mid - 1.5 * u, foot - W * 0.32, 3 * u, W * 0.32 - 2 * u, c('#efe4cc', 0.9));
-			flame(foot - W * 0.29);
+			R(mid - 2 * u, foot - u, 4 * u, u, c('#a8883f', 0.75)); R(mid - u, foot - W * 0.2, 2 * u, W * 0.2 - u, c('#efe4cc', 0.9));
+			flame(foot - W * 0.19);
 			break;
 		}
 		case 'well': {

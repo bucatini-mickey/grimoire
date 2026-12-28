@@ -26,5 +26,3 @@ kept variable. The Latin file of `@fontsource-variable/alegreya`, with its linin
 The outlines of some signs in `src/term/pieces.ts` (barrel, statue, cart, spade) are from **DejaVu Sans**, copyright 2003
 Bitstream, Inc. (Bitstream Vera), with the DejaVu changes in the public domain, under the Bitstream Vera licence
 (https://dejavu-fonts.github.io/License.html).
-The letters fires and torches are made of (the Georgian an and hae) are from **Noto Sans Georgian**, copyright 2022 The Noto Project Authors
-(https://github.com/notofonts/georgian), under the SIL Open Font License, Version 1.1.
