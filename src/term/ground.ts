@@ -153,9 +153,12 @@ export class Ground {
 			const f = floors[i]; let h = 1, l = 0;
 			if (f) {
 				h = mix(mix(mix(mix(matId(f.mat), f.wx * 4099 + f.wy), (f.seen ? 2 : 0) + (f.open ? 1 : 0)), upId(ups[i])), mix(rgb(f.deep), rgb(f.pale)));
+				// (on a slow phone, walking, only a square new to sight is asked how it is lit)
+				if (!(o.easy && walking && this.was[i] === h)) {
 				const v = f.light, q = Math.min(255, Math.round((v[0] + v[1] + v[2]) * 9));
 				// (the low bits hold how bright it is, to tell a flicker from a lamp brought in)
 				l = mix((Math.round(v[0] * 28) << 20) ^ (Math.round(v[1] * 28) << 10) ^ Math.round(v[2] * 28), 5) & ~255 | q;
+				} else l = this.lit[i];
 			}
 			// (a shadow falls two squares, to the right and down)
 			if (this.was[i] !== h) { round(x, y, 1, 2); this.was[i] = h; this.lit[i] = l; }
@@ -173,6 +176,10 @@ export class Ground {
 			if (!own) { this.fill(x, y, null, sides, null); continue; }
 			const isW = walls[i] === 1, loose = !isW && LOOSE.has(own.mat), smooth = own.seen && !isW && o.light !== 'square';
 			// (which floors its edges are of, how light falls there, and what throws a shadow on it)
+			// At the very edge of sight, while the floor slides: what lies beyond is not known yet, and it is all to be done
+			// again at the next step, so its own ground alone will do.
+			const edge = slid && !isW && (x === 0 || y === 0 || x === W - 1 || y === rows - 1);
+			if (edge) { for (let s = 0; s < 9; s++) { sides[s] = own; lights[LIT[s]] = own.light; } this.fill(x, y, plainWork(own, o), sides, null); this.was[i] = 0; continue; }
 			let key = `${own.wx},${own.wy},${isW ? 1 : 0}${own.open ? 1 : 0}`;
 			for (let s = 0; s < 9; s++) {
 				const dx = SIDES[s][0], dy = SIDES[s][1], q = s ? at(x + dx, y + dy) : own, clear = !!q && (!s || !wall(x + dx, y + dy));
@@ -250,6 +257,14 @@ function toneOf(mat: string, wx: number, wy: number): Float32Array {
 }
 /** Prepare a square's floor before it is seen; whether there was anything to do. */
 export function ahead(mat: string, wx: number, wy: number): boolean { if (tones.has(`${mat},${wx},${wy}`)) return false; toneOf(mat, wx, wy); return true; }
+
+/** A square in its own ground alone: no neighbour's edge, no shadow. */
+function plainWork(own: Floor, o: GroundLook): Work {
+	const n = DW * DH, t = toneOf(own.mat, own.wx, own.wy), k = new Float32Array(n);
+	for (let i = 0; i < n; i++) k[i] = o.floor === 'letters' ? 0.06 + Math.max(-0.06, t[i] * 0.4) : t[i];
+	return { k, from: NONE, shade: ALL };
+}
+const NONE = new Uint8Array(DW * DH), ALL = new Float32Array(DW * DH).fill(1);
 
 function work(own: Floor, sides: Floor[], isW: boolean, up: (x: number, y: number) => Up | undefined, wall: (x: number, y: number) => boolean, x: number, y: number, o: GroundLook): Work {
 	const n = DW * DH, w: Work = { k: new Float32Array(n), from: new Uint8Array(n), shade: new Float32Array(n).fill(1) }, loose = LOOSE.has(own.mat) && sides.some((f) => f.mat !== own.mat);
