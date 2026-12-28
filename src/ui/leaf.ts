@@ -35,16 +35,27 @@ const laid = (px: Pixels) => `url("data:image/svg+xml,${drawing(px).replace(/%/g
 export const VELLUM = 48;
 const SKIN = [241, 233, 214];
 
+/** Smooth blotches, 0 to 1, whose lattice comes round at the square's edge. */
+function blot(x: number, y: number, cell: number, seed: number): number {
+	const n = VELLUM / cell, xi = Math.floor(x / cell), yi = Math.floor(y / cell), sm = (t: number) => t * t * (3 - 2 * t);
+	const fx = sm(x / cell - xi), fy = sm(y / cell - yi);
+	const r = (a: number, b: number) => luck((a % n) + seed * 97, (b % n) + seed);
+	const top = r(xi, yi) + (r(xi + 1, yi) - r(xi, yi)) * fx, foot = r(xi, yi + 1) + (r(xi + 1, yi + 1) - r(xi, yi + 1)) * fx;
+	return top + (foot - top) * fy;
+}
+
+/** A square of ink as it dries, from where it pooled to where the pen ran thin: the large lettering is cut from it. */
+export function inkwash(full: number[], thin: number[]): string {
+	const px = blank(VELLUM, VELLUM);
+	for (let y = 0; y < VELLUM; y++) for (let x = 0; x < VELLUM; x++) {
+		const v = blot(x, y, 6, 5) * 0.65 + blot(x, y, 3, 6) * 0.35, t = Math.round(Math.max(0, Math.min(1, (v - 0.42) * 2.6)) * 6) / 6;
+		px[y][x] = hex(full.map((c, k) => c + (thin[k] - c) * t));
+	}
+	return laid(px);
+}
+
 /** A square of mottled vellum that meets itself on every side; `skin` for another hide (the dark leather of the night pages). */
 export function vellum(skin: number[] = SKIN): string {
-	// (smooth blotches whose lattice comes round at the square's edge)
-	const blot = (x: number, y: number, cell: number, seed: number) => {
-		const n = VELLUM / cell, xi = Math.floor(x / cell), yi = Math.floor(y / cell), sm = (t: number) => t * t * (3 - 2 * t);
-		const fx = sm(x / cell - xi), fy = sm(y / cell - yi);
-		const r = (a: number, b: number) => luck((a % n) + seed * 97, (b % n) + seed);
-		const top = r(xi, yi) + (r(xi + 1, yi) - r(xi, yi)) * fx, foot = r(xi, yi + 1) + (r(xi + 1, yi + 1) - r(xi, yi + 1)) * fx;
-		return top + (foot - top) * fy;
-	};
 	const px = blank(VELLUM, VELLUM);
 	for (let y = 0; y < VELLUM; y++) for (let x = 0; x < VELLUM; x++) {
 		const fine = luck(x * 5 + 1, y * 9 + 2);

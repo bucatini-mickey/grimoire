@@ -7,7 +7,7 @@
  * Every button is at least 44px tall. Red is the one next step; gold is what is chosen; blue and red
  * together are a pair of answers.
  */
-import { VELLUM, vellum } from './leaf.ts';
+import { VELLUM, inkwash, vellum } from './leaf.ts';
 import { GROUNDS, type Ground } from './backdrop.ts';
 
 declare const __FACE_SANS__: string | null | undefined;
@@ -32,6 +32,26 @@ const DAY = '--page:#ece5d4;--dock:#dccfb1;--up:#c4b189;--up2:#9c885e;--rule:#b7
 
 /** The ornament ruled under a heading: a line with a lozenge on it, as the book's painted headings end. */
 const ruled = (c: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="9" shape-rendering="crispEdges"><path fill="${c}" d="M0 4h40v1H0zM56 4h40v1H56zM47 0h2v2h2v2h2v1h-2v2h-2v2h-2V7h-2V5h-2V4h2V2h2z"/></svg>`)}")`;
+
+/**
+ * Ink on a page, and very little of it: the large lettering is a shade uneven, dark where it pooled and paler where the
+ * pen ran thin; what is written small has only the breath of a soft edge, so it reads as clearly as before. The page is
+ * darker towards its edges, with a faint stain or two. All of it stands still, and costs nothing to scroll.
+ */
+export function inkStyles(root: string, page: string): string {
+	const large = ['h2', '.title', '.plate', '.bigger', '.huge', '.bookhead b', '.role b'], all = (f: (s: string) => string) => large.map(f).join(',');
+	return `
+${root}{--wash:${inkwash([255, 247, 229], [206, 186, 150])};--soft:rgba(255,240,210,.14);--worn:rgba(0,0,0,.42);--stain:rgba(150,100,50,.07)}
+${root}[data-day]{--wash:${inkwash([32, 23, 18], [98, 74, 55])};--soft:rgba(60,34,16,.18);--worn:rgba(112,74,32,.24);--stain:rgba(128,82,34,.08)}
+${page}{background-image:radial-gradient(ellipse 34% 17% at 84% 14%,var(--stain) 82%,transparent),radial-gradient(ellipse 42% 20% at 10% 79%,var(--stain) 70%,transparent),radial-gradient(ellipse 78% 74% at 50% 48%,transparent 52%,var(--worn) 135%),var(--paper);background-size:100% 100%,100% 100%,100% 100%,${VELLUM * 4}px}
+${page} p,${page} small,${page} label{text-shadow:0 0 1px var(--soft)}
+${page} button small{text-shadow:none}
+/* (the painted first letter keeps its own red or blue; the lines are a little taller, for ink is cut off at their edges) */
+@supports ((-webkit-background-clip:text) or (background-clip:text)){@media not (forced-colors:active){
+${all((s) => `${page} ${s}`)}{background-image:var(--wash);background-size:${VELLUM * 2}px;-webkit-background-clip:text;background-clip:text;color:transparent;line-height:1.28;padding-bottom:.08em;text-shadow:none}
+}}
+`;
+}
 
 /** The styles, for a page whose root element is `root`; `data-day` on it turns the page to vellum. */
 export const controlStyles = (root = ':root') => `

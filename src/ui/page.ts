@@ -12,7 +12,7 @@ import { as, beasts, isButton, portraitOf } from './ascii.ts';
 import type { Button, CircleSeat, Plain, Row, Text, Tone } from './ascii.ts';
 import { groundOf } from './backdrop.ts';
 import type { Ground } from './backdrop.ts';
-import { ICONS, answer, controlFaces, controlStyles } from './controls.ts';
+import { ICONS, answer, controlFaces, controlStyles, inkStyles } from './controls.ts';
 import type { IconName } from './controls.ts';
 import { STONE } from './emblem.ts';
 import { initial, vine } from './leaf.ts';
@@ -604,7 +604,7 @@ export function hidePage(owner: 'book' | 'village' = 'book') {
 function ensure(): HTMLElement {
 	if (host) return host;
 	const style = document.createElement('style');
-	style.textContent = controlFaces() + controlStyles('#clean') + STYLES;
+	style.textContent = controlFaces() + controlStyles('#clean') + STYLES + inkStyles('#clean', '#clean:not(.sheet)');
 	document.head.append(style);
 	host = el('div', 'gc');
 	host.id = 'clean';
