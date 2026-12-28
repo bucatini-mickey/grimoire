@@ -31,7 +31,7 @@ const LETTERS: Record<string, string> = {
 const flicker = (is: string, bold = 0): Tongue[] => [['#f08a2c', 0], ['#ffd76a', 0.14], ['#f7a83c', -0.1], ['#e8661f', 0.08], ['#ffc04a', -0.16]].map(([hue, lean]) => ({ is, bold, hue: hue as string, lean: lean as number }));
 export const FLAMES: Record<Burning, Flame> = {
 	// (the Georgian an, which curls as a tongue of flame does, turning about)
-	fire: { high: 0.94, ms: 340, smooth: true, is: [
+	fire: { high: 0.94, ms: 240, is: [
 		{ is: '\u10d0', hue: '#f08a2c', bold: 6, lean: 0.05 }, { is: '\u10d0', hue: '#ffc04a', bold: 8, lean: -0.24, flip: true, size: 1.04 },
 		{ is: '\u10d0', hue: '#e8661f', bold: 5, lean: 0.28, size: 0.95 }, { is: '\u10d0', hue: '#ffd76a', bold: 7, lean: -0.06, flip: true },
 		{ is: '\u10d0', hue: '#f7a83c', bold: 9, lean: 0.16, size: 1.05 }, { is: '\u10d0', hue: '#ea5f22', bold: 6, lean: -0.32, flip: true, size: 0.96 }
