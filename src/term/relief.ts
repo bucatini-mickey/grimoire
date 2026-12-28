@@ -133,7 +133,8 @@ export function paintFires(g: CanvasRenderingContext2D, l: Lay, due: (up: Parame
 		n++;
 		if (!due(c.up, (x >> 1) + y)) continue;
 		const X = Math.round(x * l.cw * l.k), W = Math.round((x + 2) * l.cw * l.k) - X, Y = Math.round((y - 0.7) * l.lh * l.k), H = Math.round((y + 1.1) * l.lh * l.k) - Y;
-		g.save(); g.beginPath(); g.rect(X, Y, W, H); g.clip(); g.clearRect(X, Y, W, H);
+		g.save(); g.beginPath(); // (a flame that leans reaches a little over its neighbours)
+		const o = Math.round(W * 0.3); g.rect(X - o, Y, W + 2 * o, H); g.clip(); g.clearRect(X - o, Y, W + 2 * o, H);
 		for (let b = Math.max(0, y - 2); b <= Math.min(l.rows - 1, y + 2); b++) for (let a = Math.max(0, x - 4); a <= Math.min(l.cols - 1, x + 5); a++) if (l.cells[b * l.cols + a].up) stand(g, l, a, b);
 		over(g, y); g.restore();
 	}

@@ -20,28 +20,35 @@ const MARKS: Partial<Record<Piece, { w: number; h: number; d: string }>> = {
  * thin ones: `bold` is how many hundredths are drawn about their edge.
  */
 export interface Tongue { is: string; hue: string; bold?: number; size?: number; lean?: number; flip?: boolean }
-/** One kind of flame: how high it stands in squares, how long each of its letters is held in ms, and they. */
-export interface Flame { high: number; ms: number; is: Tongue[] }
+/** One kind of flame: how high it stands in squares, how long each of its letters is held in ms, whether it glides from one to the next (of the same letter), and they. */
+export interface Flame { high: number; ms: number; smooth?: boolean; is: Tongue[] }
 type Burning = 'fire' | 'oven' | 'torch' | 'candle';
 const LETTERS: Record<string, string> = {
-	'\u120d': 'M-39 0Q-38 -19 -35 -33Q-32 -47 -28 -56Q-23 -65 -17 -71Q-11 -76 -2 -79L-11 -100H-2L39 0H31L0 -72Q-6 -70 -12 -66Q-17 -61 -21 -53Q-24 -45 -26 -34H-13Q-4 -34 1 -30Q5 -25 5 -18Q5 -10 -0 -5Q-6 0 -16 0ZM-31 -6H-18Q-10 -6 -6 -9Q-3 -12 -3 -18Q-3 -23 -6 -25Q-9 -28 -15 -28H-28Q-28 -25 -29 -21Q-29 -17 -30 -13Q-30 -10 -31 -6Z',
-	'\u05e9': 'M-2 0Q-16 0 -26 -7Q-37 -13 -42 -26Q-47 -39 -47 -57V-100H-39V-57Q-39 -41 -35 -29Q-30 -18 -22 -12Q-14 -6 -2 -6H1Q13 -6 22 -12Q30 -18 35 -29Q39 -41 39 -57V-100H47V-57Q47 -39 41 -26Q36 -13 26 -7Q16 0 1 0ZM-41 -39 -41 -44Q-30 -44 -22 -48Q-13 -52 -9 -60Q-4 -68 -4 -79V-100H4V-80Q4 -70 1 -62Q-2 -54 -8 -49Q-14 -44 -22 -41Q-30 -38 -41 -39Z',
-	'\u10d0': 'M-0 0Q-12 0 -21 -5Q-30 -9 -34 -17Q-39 -25 -39 -36Q-39 -41 -38 -44Q-38 -48 -37 -50H-27Q-27 -48 -28 -44Q-29 -41 -29 -36Q-29 -28 -25 -22Q-22 -16 -15 -12Q-9 -9 -0 -9Q9 -9 16 -13Q22 -16 25 -23Q28 -29 28 -38Q28 -48 24 -55Q19 -61 13 -67Q9 -71 5 -76Q0 -81 -3 -86Q-6 -92 -6 -100H5Q5 -92 10 -86Q15 -80 21 -74Q25 -69 30 -64Q34 -59 37 -53Q39 -46 39 -38Q39 -27 35 -19Q30 -10 21 -5Q12 0 -0 0Z',
-	'\u706b': 'M-33 -79 -25 -77Q-26 -71 -28 -64Q-29 -58 -32 -53Q-35 -47 -40 -43L-48 -48Q-43 -51 -40 -56Q-37 -61 -36 -67Q-34 -73 -33 -79ZM36 -79 45 -76Q42 -71 39 -65Q36 -59 33 -54Q30 -49 27 -45L20 -48Q23 -52 26 -58Q29 -63 32 -69Q34 -75 36 -79ZM-1 -100H4V-64Q4 -61 5 -57Q5 -52 7 -47Q9 -42 12 -36Q16 -31 21 -25Q26 -20 33 -16Q40 -11 50 -8Q49 -7 48 -5Q47 -4 46 -3Q45 -1 44 0Q35 -4 28 -9Q20 -14 15 -19Q10 -25 7 -30Q4 -36 2 -40Q0 -45 -1 -48Q-1 -45 -3 -40Q-5 -36 -8 -30Q-11 -25 -16 -19Q-21 -14 -28 -9Q-35 -4 -44 0Q-45 -1 -46 -2Q-47 -3 -48 -5Q-49 -6 -50 -7Q-39 -11 -31 -17Q-23 -23 -18 -29Q-13 -36 -10 -43Q-7 -49 -6 -55Q-5 -60 -5 -64V-100Z',
+	'\u10d0': 'M-0.2 0Q-11.8 0 -20.7 -4.5Q-29.5 -9 -34.4 -17.1Q-39.3 -25.1 -39.3 -36.2Q-39.3 -40.6 -38.5 -44.2Q-37.6 -47.8 -37.1 -49.6H-26.9Q-27.5 -47.8 -28 -44.3Q-28.6 -40.8 -28.6 -36.2Q-28.6 -28 -25.2 -22Q-21.8 -15.9 -15.4 -12.5Q-9 -9 -0.2 -9Q9.4 -9 15.7 -12.6Q22 -16.2 25.2 -22.8Q28.4 -29.3 28.4 -38Q28.4 -48.2 23.9 -54.7Q19.4 -61.3 13.5 -67Q8.9 -71.4 4.5 -76Q0.2 -80.6 -2.8 -86.4Q-5.7 -92.3 -5.7 -100H4.8Q4.8 -92.1 9.7 -85.9Q14.6 -79.7 20.7 -73.8Q25.3 -69.4 29.5 -64.3Q33.8 -59.2 36.5 -52.9Q39.3 -46.5 39.3 -38Q39.3 -27.3 34.7 -18.6Q30.1 -10 21.2 -5Q12.4 0 -0.2 0Z',
+	'\u2766': 'M8 -78Q9 -81 9 -84Q9 -89 7 -92Q5 -94 1 -94Q-1 -94 -2 -93Q-4 -92 -4 -90Q-4 -86 -1 -83Q5 -79 8 -78ZM12 -69Q11 -64 8 -58Q14 -63 21 -63Q29 -63 34 -57Q37 -53 37 -46Q37 -30 15 -22Q4 -18 4 -12Q4 -5 11 -5Q20 -5 21 -8Q24 -18 28 -18Q33 -18 33 -11Q33 0 10 0Q-4 0 -18 -11Q-32 -23 -32 -41Q-32 -66 -13 -66Q-6 -66 -0 -56Q5 -67 7 -72Q-1 -75 -17 -88Q-22 -91 -27 -91Q-33 -91 -38 -86Q-41 -82 -41 -78Q-41 -76 -39 -74Q-38 -73 -38 -71Q-38 -69 -40 -68Q-42 -66 -44 -66Q-46 -66 -48 -69Q-49 -71 -49 -76Q-49 -84 -40 -91Q-34 -96 -25 -96Q-18 -96 -14 -94Q-14 -94 -9 -90Q-9 -95 -6 -98Q-3 -100 3 -100Q8 -100 12 -96Q15 -91 15 -85Q15 -79 14 -75Q18 -73 25 -73Q30 -73 33 -76Q36 -78 36 -81Q36 -85 35 -86Q32 -89 32 -90Q32 -94 33 -96Q35 -99 40 -99Q44 -99 47 -94Q49 -92 49 -88Q49 -79 38 -73Q32 -68 23 -68Q18 -68 12 -69Z',
 	'\u2660': 'M0 -100Q6 -89 21 -70Q37 -52 37 -48Q40 -42 40 -37V-34Q40 -23 29 -16Q25 -15 21 -15Q11 -15 4 -30H2V-29Q2 -10 7 0H-7V-0Q-2 -11 -2 -30L-2 -30H-4L-7 -24Q-13 -15 -22 -15Q-34 -15 -39 -29L-40 -34V-37Q-40 -49 -27 -63Q-6 -89 -0 -100L-0 -100Z'
 };
 const flicker = (is: string, bold = 0): Tongue[] => [['#f08a2c', 0], ['#ffd76a', 0.14], ['#f7a83c', -0.1], ['#e8661f', 0.08], ['#ffc04a', -0.16]].map(([hue, lean]) => ({ is, bold, hue: hue as string, lean: lean as number }));
 export const FLAMES: Record<Burning, Flame> = {
-	fire: { high: 0.94, ms: 260, is: [{ is: '\u120d', hue: '#f08a2c' }, { is: '\u05e9', hue: '#ffd76a' }, { is: '\u10d0', hue: '#f7a83c' }, { is: '\u706b', hue: '#e8661f' }] },
+	// (the Georgian an, which curls as a tongue of flame does, turning about)
+	fire: { high: 0.94, ms: 340, smooth: true, is: [
+		{ is: '\u10d0', hue: '#f08a2c', bold: 6, lean: 0.05 }, { is: '\u10d0', hue: '#ffc04a', bold: 8, lean: -0.24, flip: true, size: 1.04 },
+		{ is: '\u10d0', hue: '#e8661f', bold: 5, lean: 0.28, size: 0.95 }, { is: '\u10d0', hue: '#ffd76a', bold: 7, lean: -0.06, flip: true },
+		{ is: '\u10d0', hue: '#f7a83c', bold: 9, lean: 0.16, size: 1.05 }, { is: '\u10d0', hue: '#ea5f22', bold: 6, lean: -0.32, flip: true, size: 0.96 }
+	] },
 	oven: { high: 0.3, ms: 260, is: flicker('\u2660') },
-	torch: { high: 0.7, ms: 260, is: flicker('\u10d0', 7).map((t, i) => ({ ...t, flip: i % 2 > 0 })) },
+	// (a printer's flower: the ornament of a page, and a flame that curls)
+	torch: { high: 0.56, ms: 300, is: flicker('\u2766').map((t, i) => ({ ...t, flip: i % 2 > 0 })) },
 	candle: { high: 0.28, ms: 320, is: flicker('\u2660') }
 };
 export const burns = (u: string | undefined): u is Burning => !!u && u in FLAMES;
 /** The time all fire keeps, in ms, moved on by whoever paints it (brush.ts). */
 export const fire = { now: 0 };
-/** Which of its letters a flame is at: no two side by side keep step. */
-export const tongueAt = (up: Burning, turn: number, now = fire.now) => Math.floor(now / FLAMES[up].ms + turn * 2.37);
+/** How far through its letters a flame is: no two side by side keep step. */
+const through = (up: Burning, turn: number, now: number) => now / FLAMES[up].ms + turn * 2.37;
+/** The step a flame is at: painted again when it moves on. One that glides has eight to a letter, half of them at rest. */
+export const tongueAt = (up: Burning, turn: number, now = fire.now) => { const q = through(up, turn, now); return FLAMES[up].smooth ? Math.floor(q) * 5 + Math.max(0, Math.floor((q % 1) * 8) - 3) : Math.floor(q); };
+
 /** What each is coloured in full daylight (look.ts): by how far its ink is from this, its other colours are lit too. */
 const DAYLIT: Partial<Record<Piece, number[]>> = { shelf: [204, 144, 80], bed: [100, 100, 100], altar: [202, 198, 188], chest: [198, 152, 64], well: [202, 198, 188] };
 const parts = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -73,10 +80,13 @@ export function paintPiece(g: CanvasRenderingContext2D, up: Piece, s: Spot, mix:
 	/** Its flame, standing on `y`. */
 	const flame = (y: number) => {
 		if (!burns(up) || typeof Path2D === 'undefined') return;
-		const f = FLAMES[up], t = f.is[tongueAt(up, s.turn) % f.is.length], d = LETTERS[t.is], k = (W * f.high * (t.size ?? 1)) / 100;
+		const f = FLAMES[up], step = tongueAt(up, s.turn), at = f.smooth ? Math.floor(step / 5) : step, t = f.is[at % f.is.length], next = f.is[(at + 1) % f.is.length];
+		// (part of the way to the next, slow to leave and to arrive)
+		const q = f.smooth ? (step % 5) / 5 : 0, e = q * q * (3 - 2 * q), to = (a: number, b: number) => a + (b - a) * e;
+		const bold = to(t.bold ?? 0, next.bold ?? 0), k = (W * f.high * to(t.size ?? 1, next.size ?? 1)) / 100, face = to(t.flip ? -1 : 1, next.flip ? -1 : 1), d = LETTERS[t.is];
 		let p = paths.get(d); if (!p) paths.set(d, p = new Path2D(d));
-		g.save(); g.translate(mid, y); g.transform(1, 0, t.lean ?? 0, 1, 0, 0); g.scale(t.flip ? -k : k, k); g.fillStyle = g.strokeStyle = glow(t.hue); g.fill(p);
-		if (t.bold) { g.lineWidth = t.bold; g.lineJoin = 'round'; g.stroke(p); }
+		g.save(); g.translate(mid, y); g.transform(1, 0, to(t.lean ?? 0, next.lean ?? 0), 1, 0, 0); g.scale(k * face, k); g.fillStyle = g.strokeStyle = glow(e ? mix(t.hue, next.hue, e) : t.hue); g.fill(p);
+		if (bold) { g.lineWidth = bold; g.lineJoin = 'round'; g.stroke(p); }
 		g.restore();
 	};
 	/** A box from `x`, `w` wide, whose top is `d` deep and whose foot is at `foot`, `h` high. */
