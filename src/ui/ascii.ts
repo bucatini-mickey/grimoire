@@ -523,7 +523,7 @@ let townBig = () => true;
 /** Whether the town wants its big cells now (the village's council room does not). */
 export const setTownBig = (f: () => boolean) => { townBig = f; };
 let townSlides = () => false;
-/** Whether the town slides under those who walk it, and so needs a square to spare off every edge of the screen. */
+/** Whether the town slides under those who walk it, and so needs squares to spare off every edge (one to slide by, and one beyond it where new ground is laid roughly first) of the screen. */
 export const setTownSlides = (f: () => boolean) => { townSlides = f; };
 let hoverFn: ((cell: { x: number; y: number } | null) => void) | null = null;
 /** Where the mouse is over the grid (the village shows a name there). */
@@ -2626,7 +2626,7 @@ function frame(g: Grid) {
 	}
 	if (fit) term!.setScale(fit.maxFont, fit.rows);
 	else term!.setScale(22, 40);
-	term!.setSpare(fit && townSlides() ? 1 : 0);
+	term!.setSpare(fit && townSlides() ? 2 : 0);
 	term!.setMinFont(8);
 	term!.setCols(fit ? fit.cols : key.startsWith('folio') ? (wideScreen() ? 2 * (COLS + 12) : COLS + 12) : key === 'leather' ? COLS + 6 : COLS);
 	document.body.style.background = term!.palette[0];

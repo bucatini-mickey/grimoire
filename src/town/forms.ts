@@ -14,13 +14,13 @@ export const FORM_NAME: Record<Form, string> = { cloak: 'Cloak', hood: 'Hood', h
 export type Way = 'down' | 'up' | 'left' | 'right';
 
 /** A square at an easy walk; under `RUN` they are running; and how long after a step the next still belongs to the same walk (others are heard of some six times a second). */
-export const WALK = 180;
-const RUN = 130, REST = 330;
+export const WALK = 150;
+const RUN = 108, REST = 330;
 /** How long someone who has stopped goes on facing the way they went, before they turn to whoever is looking. */
 export const TURN = 420;
 const AGAINST: Record<Way, Way> = { up: 'down', down: 'up', left: 'right', right: 'left' };
 /** How long each square of a way `n` squares long takes: a brisk walk for a few, quicker the farther there is to go. */
-export const paceFor = (n: number) => Math.max(135, WALK - Math.max(0, n - 4) * 4);
+export const paceFor = (n: number) => Math.max(112, WALK - Math.max(0, n - 4) * 3.5);
 /** Someone on their way between squares: from where they were drawn when they last stepped, to where they stand. */
 export interface Slide { fx: number; fy: number; x: number; y: number; at: number; ms: number }
 /**
@@ -39,6 +39,9 @@ export function slideOf(s: Slide | undefined, x: number, y: number, now: number,
 	}
 	return { slide: s, ...spot(s) };
 }
+
+/** How much of a pace a square is, walking: the paces are long, so the feet stay unhurried. */
+const PACE = 0.83;
 
 /** How someone is walking: the square they stand on, when they came to it and how long each takes them; the way they face, and of their last step; where they were last drawn, and when they last moved; and how far through a pace they are, and how fully. */
 export interface Gait { x: number; y: number; at: number; each: number; way: Way; last: Way; sx: number; sy: number; seen: number; moved: number; phase: number; full: number }
@@ -61,7 +64,7 @@ export function gaitOf(g: Gait | undefined, x: number, y: number, sx: number, sy
 	if (gone > 0.001 && gone < 2) {
 		// (each walk sets off on the foot the last did not; running, the paces are longer)
 		if (!g.full) g.phase = Math.round(g.phase / Math.PI) * Math.PI;
-		g.phase += gone * Math.PI * (g.each < RUN ? 0.62 : 1);
+		g.phase += gone * Math.PI * (g.each < RUN ? 0.62 : PACE);
 		g.full = Math.min(1, g.full + dt / 60); g.moved = now;
 	} else g.full = Math.max(0, g.full - dt / 90);
 	Object.assign(g, { sx, sy, seen: now });

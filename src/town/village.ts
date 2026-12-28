@@ -1063,6 +1063,7 @@ let dyn: Float32Array | null = null;
 let litAt = 0, drawnAt = 0, litFor = '';
 /** Where you were when the map was last lettered. */
 let letteredAt = '';
+const spotOf = (p: Person) => `${p.x},${p.y},${p.z ?? 0},${S.phase}`;
 /** Where each person is drawn: on their way to where they are, so steps slide instead of jump. */
 const shownAt = new Map<string, { x: number; y: number }>();
 const slides = new Map<string, Slide>();
@@ -1076,9 +1077,10 @@ function slide(now: number): boolean {
 	let on = false;
 	for (const q of S.people.values()) {
 		const mine = q.id === S.me;
+		// (your own step noticed late is over no later for it: the next begins from where this one ends)
 		// (a painted map moves a whole square at a time, and you are fixed in the middle of it)
 		if (CALM?.matches || (mine && !afoot)) { slides.delete(q.id); shownAt.set(q.id, { x: q.x, y: q.y }); continue; }
-		const r = slideOf(slides.get(q.id), q.x, q.y, now, mine ? due : undefined);
+		const r = slideOf(slides.get(q.id), q.x, q.y, now, mine ? Math.max(due * 0.6, due - Math.max(0, now - steppedAt)) : undefined);
 		slides.set(q.id, r.slide);
 		// (you are never more than a square behind yourself: that is all the map has to spare at its edges)
 		shownAt.set(q.id, mine ? { x: Math.max(q.x - 1, Math.min(q.x + 1, r.x)), y: Math.max(q.y - 1, Math.min(q.y + 1, r.y)) } : { x: r.x, y: r.y });
@@ -1218,7 +1220,7 @@ function tickMap(): boolean {
 	const between = slide(now);
 	// The map is lettered at once for a step of your own; for all else (others' steps, voices, the flicker of a flame)
 	// it can wait for that, or a moment: they are drawn over it, and a walk is not to be held up for them.
-	const spot = `${p.x},${p.y},${p.z ?? 0},${S.phase}`;
+	const spot = spotOf(p);
 	if (afoot && dyn && spot === letteredAt && now - drawnAt < (between ? 320 : 90)) {
 		if (between || striding) { afoot.paint(now); lookAhead(p, now); if (now - drawnAt > 34) floorAhead(p); }
 		return between || striding;
@@ -1568,11 +1570,14 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		paintFolk([], [], { w: lh, d: lh });
 		return true;
 	}
+	// A step taken since this drawing was asked for: the map is lettered for where you stand now, not for where you stood.
+	Object.assign(cam, { x: p.x, y: p.y }); letteredAt = spotOf(p);
 	const top = Math.max(0, Math.ceil((off.top - b.top) / lh)), bottom = Math.min(g.rows - 1, Math.floor((innerHeight - off.bottom - b.top) / lh) - 1);
 	folkAt = { people: [], x0: 0, y0: 0, side: Math.ceil(off.right / cw), spare: theTerm()!.spare, marks: [] };
 	// The town is centred over the dock at its plainest, whatever else stands on it just now: what comes and goes
 	// (a door's button, faces, a question) lies over the scene and never moves it.
-	const shift = Math.round(((innerHeight - DOCK_PX) / 2 - b.top) / lh - g.rows / 2), mapH = g.rows + 2 * Math.abs(shift), mapY = shift < 0 ? 2 * shift : 0;
+	// (a hair off the half, where some screens fall exactly: there it went up a row and down again with the last digit of a measurement)
+	const shift = Math.round(((innerHeight - DOCK_PX) / 2 - b.top) / lh - g.rows / 2 - 0.004), mapH = g.rows + 2 * Math.abs(shift), mapY = shift < 0 ? 2 * shift : 0;
 	const { people, x0, y0, marks } = (mapCells(g, mapY, mapH, p, lvl(p), now, { top: top - mapY, bottom: bottom - mapY }), folkAt);
 	folkAt = null;
 	const X = (x: number) => b.left + ((x - x0) * CW + CW / 2) * cw, Y = (y: number) => b.top + (y - y0 + mapY + 0.5) * lh, on = { x: p.x, y: p.y };
@@ -1600,8 +1605,10 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 				c.restore();
 			});
 	};
-	if (!afoot) { afoot = { paint }; slide(now); } else afoot.paint = paint;
-	paint(now);
+	// (lettering takes a moment: everyone is put where they are by the end of it, not where they were at its start)
+	const by = performance.now();
+	if (!afoot) afoot = { paint }; else afoot.paint = paint;
+	slide(by); paint(by);
 	return true;
 }
 

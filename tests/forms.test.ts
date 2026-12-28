@@ -65,6 +65,12 @@ test('one who is sent far off is there at once, and does not run there', () => {
 	assert.ok(s.every((q) => q.x === 30 && q.y === 4 && q.stride === 0));
 });
 
+test('quicker on their way, but no quicker on their feet: the paces are longer', () => {
+	const swings = (each: number) => { const s = walked(right(8), each).map((q) => Math.sign(Math.round(q.stride * 1e6))).filter(Boolean); return s.filter((q, i) => i && q !== s[i - 1]).length / (8 * each); };
+	// (when a square took 180 ms, there was a pace to each)
+	assert.ok(swings(WALK) <= 1.05 / 180, `${swings(WALK)}`);
+});
+
 test('a short way is walked briskly, not strolled, and a long one hurried', () => {
 	assert.equal(paceFor(1), paceFor(4));
 	assert.ok(paceFor(4) >= 150 && paceFor(4) <= 180 && paceFor(12) < paceFor(4) && paceFor(40) < paceFor(12) && paceFor(400) >= 90);

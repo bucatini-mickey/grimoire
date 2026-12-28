@@ -470,6 +470,10 @@ export class Term extends Grid {
 		this.cw = font * ratio;
 		// (a map that slides is seen a little aslant: its rows are nearer together)
 		this.lh = Math.round(font * 1.2 * (this.spare ? TILT : 1));
+		const k = Math.min(3, win.devicePixelRatio || 1);
+		// A square of a painted map is a whole number of the screen's dots each way: else its ground is drawn a little
+		// differently on every column, and seems to shift underfoot as the map slides by.
+		if (this.spare) { this.cw = Math.round(this.cw * 2 * k) / (2 * k); this.lh = Math.round(this.lh * k) / k; }
 		const cols = Math.max(20, Math.floor(W / this.cw)) + 4 * this.spare;
 		// (with some to spare, the sliver under the last whole row is covered too)
 		const rows = this.spare ? Math.max(10, Math.ceil(H / this.lh)) + 2 * this.spare : Math.max(10, Math.floor(H / this.lh));
@@ -490,7 +494,6 @@ export class Term extends Grid {
 				// (a face that comes late is lettered in when it does)
 				doc.fonts?.addEventListener?.('loadingdone', () => { if (this.brush) { this.brush.forget(); this.draw(); } });
 			}
-			const k = Math.min(3, win.devicePixelRatio || 1);
 			this.brush.fit(cols, rows, this.cw, this.lh, this.pre.style.fontFamily, font, figurePx(font, this.lh), k);
 			this.pre.replaceChildren(this.brush.canvas, this.brush.above, this.brush.air);
 			// On whole pixels of the screen, wherever the middle falls.
