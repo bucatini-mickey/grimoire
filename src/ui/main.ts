@@ -65,6 +65,7 @@ import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, ne
 import { recallRows, startRecall } from './recallflow.ts';
 import { SECTION_EMBLEMS, scriptEmblem } from './emblem.ts';
 import { showCover } from './cover.ts';
+import { fromLibrary, showShelf, toLibrary } from './library.ts';
 import { openSheet, scriptOfLink, seatsOfLink, sheetFileName, sheetHtml, sheetLink, showSheet } from './sheet.ts';
 import { seatAngle } from './pov.ts';
 import { forgetName, keepName, keepTable, otherNames, readNames } from './names.ts';
@@ -1007,7 +1008,7 @@ function homeScreen(): Row[] {
 function frontPage(busy: boolean, toLeaf: (l: typeof ui.leaf) => () => void): Row[] {
 	const mine = lastRoom();
 	return [
-		navRow('Close the book', () => { ui.coverOpen = false; render(); }),
+		navRow('Close the book', () => { ui.coverOpen = false; render(); }, fromLibrary() ? btn('Back to the Library', toLibrary) : undefined),
 		illuminatedRow([{ t: 'The Storyteller\u2019s book for Blood on the Clocktower.' }]),
 		...resumeRows(busy),
 		...(mine.room && mine.name && !busy ? [buttonBlock([btn(`Back to room ${mine.room} as ${mine.name}`, () => go('#join=' + mine.room), { style: 'primary', width: INNER })])] : []),
@@ -4828,6 +4829,7 @@ function draw() {
 	document.documentElement.dataset.phase = state.phase.kind === 'night' ? 'night' : 'day';
 	document.documentElement.dataset.theme = theme;
 	showCover(ui.page === 'home' && !ui.coverOpen);
+	showShelf(ui.page === 'home' && !ui.coverOpen);
 	// The home page is the book shut, its leather cover; inside, the pages by night or day.
 	setPalette(() => (ui.page === 'home' ? (ui.coverOpen ? 'folio' : 'cover') : bookKey(theme, state.phase.kind === 'night')));
 	// A look at a player's screen ends with the night, or when their seat is given up.
