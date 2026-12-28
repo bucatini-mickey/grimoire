@@ -50,7 +50,7 @@ import { hostRoom, joinRoom, newRoomCode } from '../net/link.ts';
 import type { LinkStatus } from '../net/link.ts';
 import type { Peer } from 'peerjs';
 import { parseBlueprint } from './blueprint.ts';
-import { at, atSpeakingPlace, canWorkDoor, DOOR_REACH, doorLeaves, doorStepIn, doorsOf, inMeeting, isAir, loudness, makeWorld, path, perceives, roomsAt, sameRoom, stairGoes, visitedBy, visibleCells, walkable } from './map.ts';
+import { at, atSpeakingPlace, canWorkDoor, DOOR_REACH, doorLeaves, doorStepIn, doorsOf, inMeeting, isAir, loudness, makeWorld, path, perceives, roomsAt, sameRoom, stairGoes, visitedBy, canSee, visibleCells, walkable } from './map.ts';
 import type { P, Phase, Town } from './map.ts';
 import { Brush } from '../term/brush.ts';
 import { ahead as layAhead } from '../term/ground.ts';
@@ -2026,7 +2026,9 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 			// A wall's line runs on through both columns; anything else sits in the middle of its square.
 			if (look.wall || look.glass) { g.set(sx, mapY + sy, ch, fgi, bgi); g.set(sx + 1, mapY + sy, look.glass ? '▒' : filler(ch, look.wall, x, y), fgi, bgi); }
 			else g.setWide(sx, mapY + sy, ch, fgi, bgi);
-			const up = veiled ? upOf(cell, look) : null;
+			// (a flame as small as a candle's is seen only from where it is in sight, by the Storyteller too, who sees all the rest)
+			let up = veiled ? upOf(cell, look) : null;
+			if (up === 'candle' && !(p.st ? canSee(t, p, { x, y }) : shown)) up = 'wick';
 			if (up) g.lift(sx, mapY + sy, up);
 			if (veiled && Brush.look) {
 				const M = MATS[cell.mat] ?? MATS.soil, l = litMap.get(i) ?? (edge ? lightHere(x, y, i) : null), c = g.get(sx, mapY + sy), seenNow = shown || edge > 0.4;

@@ -5,14 +5,14 @@
  */
 import type { Cell } from './pterm.ts';
 import { DH, DW, Ground, type GroundLook } from './ground.ts';
-import { fire } from './pieces.ts';
+import { fire, tongueAt } from './pieces.ts';
 import { paintFires, paintRelief, stand, type Lay } from './relief.ts';
 
 /** How often firelight is followed on what stands, in ms: the ground flickers faster, and it is not missed. */
 const EASE = 520;
 
-/** The beat of a fire, in ms: each flame changes on every other one. */
-const BEAT = 130;
+/** How often fires are looked to, in ms: each changes in its own time (pieces.ts FLAMES). */
+const BEAT = 80;
 const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
 /** A floor that takes longer than this to paint at each step is felt, in ms (the walls and the letters are not counted: they cost the same on any floor). */
@@ -164,8 +164,8 @@ export class Brush {
 			// (taken off the page, it stops: the next painting starts it again)
 			if (!this.lay || !this.above.isConnected) return;
 			if (!document.hidden) {
-				const l = this.lay; fire.beat++;
-				if (!paintFires(this.h, l, (turn) => !((fire.beat + turn * 7) & 1), (g, y) => this.names(g, l.cells, l.colour, y))) return;
+				const l = this.lay, was = fire.now; fire.now = performance.now();
+				if (!paintFires(this.h, l, (up, turn) => tongueAt(up, turn, was) !== tongueAt(up, turn), (g, y) => this.names(g, l.cells, l.colour, y))) return;
 			}
 			this.burn();
 		}, BEAT) as unknown as number;

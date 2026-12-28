@@ -5,7 +5,7 @@
  * reckoned in them, are as they were.
  */
 import type { Cell } from './pterm.ts';
-import { PIECE_HIGH, burns, isPiece, paintPiece, type Piece } from './pieces.ts';
+import { PIECE_HIGH, burns, tongueAt, isPiece, paintPiece, type Piece } from './pieces.ts';
 
 /** How deep a square of ground looks beside its width. */
 export const TILT = 0.82;
@@ -123,16 +123,19 @@ export function paintRelief(g: CanvasRenderingContext2D, l: Lay) {
 
 /**
  * Paint again only the squares fire burns on, which it has moved on at: what is about each goes again too, in its
- * order, inside a square cut out for it, so a flame is still behind a wall that stands before it. `over` is what lies on top.
+ * order, inside a square cut out for it, so a flame is still behind a wall that stands before it. `over` is what lies on top. How many fires there are.
  */
-export function paintFires(g: CanvasRenderingContext2D, l: Lay, due: (turn: number) => boolean, over: (g: CanvasRenderingContext2D, y: number) => void): number {
+export function paintFires(g: CanvasRenderingContext2D, l: Lay, due: (up: Parameters<typeof tongueAt>[0], turn: number) => boolean, over: (g: CanvasRenderingContext2D, y: number) => void): number {
 	let n = 0;
 	for (let y = 0; y < l.rows; y++) for (let x = 0; x < l.cols; x++) {
-		if (!burns(l.cells[y * l.cols + x].up) || !due((x >> 1) + y)) continue;
+		const c = l.cells[y * l.cols + x];
+		if (!burns(c.up)) continue;
+		n++;
+		if (!due(c.up, (x >> 1) + y)) continue;
 		const X = Math.round(x * l.cw * l.k), W = Math.round((x + 2) * l.cw * l.k) - X, Y = Math.round((y - 0.7) * l.lh * l.k), H = Math.round((y + 1.1) * l.lh * l.k) - Y;
 		g.save(); g.beginPath(); g.rect(X, Y, W, H); g.clip(); g.clearRect(X, Y, W, H);
 		for (let b = Math.max(0, y - 2); b <= Math.min(l.rows - 1, y + 2); b++) for (let a = Math.max(0, x - 4); a <= Math.min(l.cols - 1, x + 5); a++) if (l.cells[b * l.cols + a].up) stand(g, l, a, b);
-		over(g, y); g.restore(); n++;
+		over(g, y); g.restore();
 	}
 	return n;
 }
