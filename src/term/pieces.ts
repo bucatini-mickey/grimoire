@@ -1,0 +1,146 @@
+/**
+ * pieces.ts - the things of a town as they stand on the map seen aslant (relief.ts). What is a box is a box: tables,
+ * benches, chests, beds are a few blocks of wood in the way of the walls. What is not is one good letter: the king of
+ * a game of draughts makes a barrel, a pawn a statue, the wheel of dharma a cart's. Those letters are kept here as
+ * outlines (from DejaVu Sans, whose licence allows it), so that no phone draws them its own way, or as an emoji.
+ */
+export type Piece = 'table' | 'stool' | 'pew' | 'bed' | 'chest' | 'shelf' | 'coffin' | 'altar' | 'hay' | 'oven' | 'fire' | 'torch' | 'barrel' | 'statue' | 'cart' | 'anvil' | 'well' | 'candle' | 'grave';
+/** How high each stands, in squares. */
+export const PIECE_HIGH: Record<Piece, number> = { table: 0.24, stool: 0.16, pew: 0.16, bed: 0.16, chest: 0.24, shelf: 0.56, coffin: 0.16, altar: 0.34, hay: 0.3, oven: 0.5, fire: 0.16, torch: 0.4, barrel: 0.3, statue: 0.4, cart: 0.2, anvil: 0.2, well: 0.22, candle: 0.2, grave: 0.5 };
+export const isPiece = (u: string | undefined): u is Piece => !!u && u in PIECE_HIGH;
+
+const MARKS: Partial<Record<Piece, { w: number; h: number; d: string }>> = {
+	barrel: { w: 100, h: 96, d: 'M79 19Q83 21 85 23Q87 24 87 25Q87 26 85 28Q83 29 79 31Q68 37 50 37Q32 37 21 31Q17 29 15 28Q13 26 13 25Q13 24 15 23Q17 21 21 19Q32 13 50 13Q68 13 79 19ZM85 50Q83 52 79 54Q68 60 50 60Q32 60 21 54Q17 52 15 50Q30 57 50 57Q70 57 85 50ZM85 73Q83 75 79 77Q68 83 50 83Q32 83 21 77Q17 75 15 73Q30 79 50 79Q70 79 85 73ZM18 13Q6 19 6 25Q6 31 18 37Q31 44 50 44Q69 44 82 37Q94 31 94 25Q94 19 82 13Q69 6 50 6Q31 6 18 13ZM6 38V48Q6 54 18 60Q31 66 50 66Q69 66 82 60Q94 54 94 48V38Q91 41 87 42Q71 50 50 50Q29 50 13 42Q9 40 6 38ZM6 61V71Q6 77 18 82Q31 89 50 89Q69 89 82 82Q94 77 94 71V61Q91 63 87 65Q71 73 50 73Q29 73 13 65Q9 63 6 61ZM85 7Q93 11 96 16Q100 20 100 25V48V71Q100 76 96 80Q93 84 85 88Q71 96 50 96Q30 96 15 88Q7 84 4 80Q0 76 0 71V48V25Q0 20 4 16Q7 11 15 7Q29 0 50 0Q70 0 85 7Z' },
+	statue: { w: 82, h: 100, d: 'M1 100Q0 96 0 92Q0 82 6 72Q11 62 21 57Q23 55 26 54Q24 52 23 50Q20 45 20 39Q20 34 23 29Q25 24 31 21Q32 20 34 19Q33 18 32 16Q30 14 30 11Q30 8 32 5Q33 3 36 1Q38 0 41 0Q44 0 46 1Q49 3 50 5Q52 8 52 11Q52 14 50 16Q49 18 48 19Q49 20 51 21Q56 24 59 29Q62 34 62 39Q62 45 59 50Q58 52 56 54Q59 55 61 57Q71 62 76 72Q82 82 82 92Q82 96 81 100Z' },
+	cart: { w: 100, h: 98, d: 'M43 56Q46 59 50 59Q54 59 57 56Q60 53 60 49Q60 45 57 42Q54 39 50 39Q46 39 43 42Q40 45 40 49Q40 53 43 56ZM2 54Q0 52 0 49Q0 47 2 44H9Q11 32 17 24L12 19Q13 13 19 12L25 17Q33 11 45 9V2Q47 0 50 0Q52 0 55 2V9Q67 10 75 17L80 12Q87 13 88 19L83 25Q89 32 91 44H98Q100 47 100 49Q100 52 98 54H91Q90 65 83 74L88 79Q87 85 80 85L75 80Q67 87 55 89V96Q52 98 50 98Q50 98 45 96V89Q33 87 25 80L19 85Q13 85 12 79L17 74Q11 66 9 54ZM41 35Q43 34 46 33L45 16Q36 17 30 22ZM54 33Q57 34 59 35L70 22Q64 17 55 16ZM33 45Q34 42 35 41L22 30Q18 36 16 44ZM65 41Q66 42 66 45L84 44Q83 36 78 30ZM35 58Q34 56 33 53L16 54Q17 63 22 68ZM66 53Q66 55 65 57L78 68Q83 62 84 54ZM59 63Q57 64 54 65L55 82Q64 80 70 75ZM46 65Q44 64 41 63L30 75Q36 80 45 82Z' }
+};
+/**
+ * Fire is a letter, as it always was in a terminal, that will not keep still: its colour changes, and which way it
+ * leans. A small flame is a spade (80 by 100, from the same letters); a fire you could sit at is a great ampersand,
+ * turned about so that its curls lick one way and the other.
+ */
+const SPADE = 'M40 0Q46 11 61 30Q77 48 77 52Q80 58 80 63V66Q80 77 69 84Q65 85 61 85Q51 85 44 70H41V71Q41 90 47 100H33V100Q38 89 38 70L38 70H36L32 76Q27 85 18 85Q6 85 1 71L0 66V63Q0 51 13 37Q34 11 40 0L40 0Z';
+const HUES = ['#f08a2c', '#ffd76a', '#f7a83c', '#e8661f', '#ffc04a'], LEANS = [0, 0.14, -0.1, 0.08, -0.16];
+const FLAMES = new Set<string>(['fire', 'oven', 'torch', 'candle'] satisfies Piece[]);
+export const burns = (u: string | undefined): u is Piece => !!u && FLAMES.has(u);
+/** The beat all fire keeps, moved on by whoever paints it (brush.ts); each flame changes on every other, and not all on the same. */
+export const fire = { beat: 0 };
+/** What each is coloured in full daylight (look.ts): by how far its ink is from this, its other colours are lit too. */
+const DAYLIT: Partial<Record<Piece, number[]>> = { shelf: [204, 144, 80], bed: [100, 100, 100], altar: [202, 198, 188], chest: [198, 152, 64], well: [202, 198, 188] };
+const parts = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const paths = new Map<string, Path2D>();
+/** An outline filled at (x, y), `size` of its hundredths to the canvas's pixels. */
+function mark(g: CanvasRenderingContext2D, d: string, x: number, y: number, size: number, s: string) {
+	if (typeof Path2D === 'undefined') return;
+	let p = paths.get(d); if (!p) paths.set(d, p = new Path2D(d));
+	g.save(); g.translate(x, y); g.scale(size, size); g.fillStyle = s; g.fill(p); g.restore();
+}
+
+/** Where a piece goes: its square's corner, width and depth, a pixel of its art, its two colours, and which neighbours are the same thing. */
+export interface Spot { X: number; Y: number; W: number; D: number; u: number; ink: string; ground: string; left: boolean; right: boolean; turn: number; face: string }
+type Mix = (a: string, b: string, k: number) => string;
+
+export function paintPiece(g: CanvasRenderingContext2D, up: Piece, s: Spot, mix: Mix) {
+	const { X, Y, W, D, u, ink, ground, left, right } = s, H = Math.round(PIECE_HIGH[up] * W), dark = (c: string, k: number) => mix(c, c, -k);
+	const R = (x: number, y: number, w: number, h: number, c: string) => { if (w > 0 && h > 0) { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); } };
+	// (its wood, or whatever it is of, in four lights: the top's edge, the top, its front, and the lines on it)
+	const wood = mix(ground, ink, 0.62), lip = mix(ground, ink, 0.86), front = mix(dark(ground, 0.3), ink, 0.36), line = mix(dark(ground, 0.4), ink, 0.2);
+	const seen = parts(ink), day = DAYLIT[up], cold = Math.max(...seen) - Math.min(...seen) < 16;
+	/** A colour of its own in the light it stands in: books are not bright in a dark room. */
+	// (a blanket may be of any dye: a bed goes by how light it is alone)
+	const light = (c: number[]) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+	if (up === 'bed') seen.fill(Math.min(1.15, light(seen) / 134) * 100);
+	const hue = (c: string) => (day ? '#' + parts(c).map((v, i) => Math.min(255, Math.round((v * seen[i]) / day[i])).toString(16).padStart(2, '0')).join('') : c);
+	/** A flame lights itself; one only remembered is as grey as the rest of what is. */
+	const glow = (c: string) => (cold ? mix(ground, ink, 0.75) : c);
+	const turn = (fire.beat + s.turn * 7) >> 1, blaze = glow(HUES[turn % 5]), lean = LEANS[turn % 5];
+	/** A flame standing on `y`, `size` high. */
+	const flame = (y: number, size: number) => { g.save(); g.translate(mid, y); g.transform(1, 0, lean, 1, 0, 0); mark(g, SPADE, -0.4 * size, -size, size / 100, blaze); g.restore(); };
+	/** A box from `x`, `w` wide, whose top is `d` deep and whose foot is at `foot`, `h` high. */
+	const box = (x: number, w: number, foot: number, d: number, h: number, top = wood, face = front, edge = lip) => {
+		const t = Math.round(foot - h - d);
+		R(x, t, w, d, top); R(x, t, w, u, edge); R(x, foot - h, w, h, face); R(x, foot - h, w, u, edge); R(x, foot - u, w, u, dark(face, 0.4));
+	};
+	const shade = (x: number, w: number, foot: number) => { g.fillStyle = 'rgba(8,6,5,.32)'; g.fillRect(Math.round(x), Math.round(foot), Math.round(w), Math.round(D * 0.12)); };
+	const mid = X + W / 2, foot = Math.round(Y + D * 0.86);
+	const glyph = (size: number, at: number, c: string, back?: string) => { const m = MARKS[up]!, k = (W * size) / 100, x = mid - (m.w * k) / 2, y = at - m.h * k; if (back) mark(g, m.d, x, y + u, k, back); mark(g, m.d, x, y, k, c); };
+	switch (up) {
+		case 'table': case 'pew': case 'stool': {
+			// (tables, and benches, set side by side are one long one)
+			const slim = up === 'stool' ? W * 0.27 : up === 'pew' ? u : 2 * u, a = X + (left ? 0 : slim), b = X + W - (right ? 0 : slim), w = b - a, d = D * (up === 'table' ? 0.62 : up === 'pew' ? 0.34 : 0.4), slab = Math.max(2 * u, Math.round(H * 0.42)), t = foot - H - d;
+			shade(a, w, foot - u);
+			R(a, foot - H, w, H - u, 'rgba(8,6,5,.42)');
+			for (const x of [left ? NaN : a + u, right ? NaN : b - 4 * u]) if (x === x) R(x, foot - H, 3 * u, H, front);
+			R(a, t, w, d, wood); R(a, t, w, u, lip); R(a, foot - H, w, slab, front); R(a, foot - H, w, u, lip);
+			// (its boards)
+			if (up === 'table') for (const k of [0.36, 0.68]) R(a, t + d * k, w, Math.max(1, u * 0.7), mix(wood, line, 0.55));
+			break;
+		}
+		case 'bed': {
+			const a = X + 2 * u, w = W - 4 * u, d = D * 0.72, t = foot - H - d, oak = hue('#8a6238'), linen = hue('#d8cdb4');
+			shade(a, w, foot - u); box(a, w, foot, d, H, oak, dark(oak, 0.35), mix(oak, '#ffffff', 0.15));
+			R(a + u, t + u, w * 0.3, d - 2 * u, linen); R(a + u + w * 0.3, t + u, w * 0.7 - 2 * u, d - u, mix(ground, ink, 0.66)); R(a + u + w * 0.3, t + u, 2 * u, d - u, mix(ground, ink, 0.88));
+			break;
+		}
+		case 'chest': {
+			const a = X + 4 * u, w = W - 8 * u; shade(a, w, foot - u); box(a, w, foot, D * 0.42, H);
+			R(a, foot - H * 0.62, w, u, line); R(mid - 1.5 * u, foot - H * 0.72, 3 * u, 3 * u, hue('#ffe08a'));
+			break;
+		}
+		case 'coffin': { const a = X + 2 * u, w = W - 4 * u; shade(a, w, foot - u); box(a, w, foot, D * 0.46, H); R(a + 4 * u, foot - H - D * 0.24, w - 8 * u, u, lip); R(a + 7 * u, foot - H - D * 0.38, u, D * 0.3, lip); break; }
+		case 'altar': { const a = X + (left ? 0 : 2 * u), w = W - (left ? 0 : 2 * u) - (right ? 0 : 2 * u), cloth = hue('#d8ccb0'); shade(a, w, foot - u); box(a, w, foot, D * 0.5, H); R(mid - W * 0.2, foot - H - D * 0.5, W * 0.4, D * 0.5 + H * 0.55, cloth); R(mid - W * 0.2, foot - H * 0.55, W * 0.4, u, hue('#b84a34')); break; }
+		case 'hay': { const a = X + 3 * u, w = W - 6 * u; shade(a, w, foot - u); box(a, w, foot, D * 0.44, H); for (let i = 0; i < 6; i++) R(a + 2 * u + ((i * 7 + s.turn * 3) % 16) * u, foot - H + (1 + (i * 5) % 6) * u, 2 * u, u, i & 1 ? line : lip); for (const k of [0.28, 0.68]) R(a + w * k, foot - H - D * 0.44, u, D * 0.44 + H, line); break; }
+		case 'shelf': {
+			const a = X + (left ? 0 : u), w = W - (left ? 0 : u) - (right ? 0 : u), hues = ['#9c3f32', '#4c6a8e', '#b08a3c', '#5f7a48', '#83607e'];
+			shade(a, w, foot - u); box(a, w, foot, D * 0.24, H, wood, dark(front, 0.35));
+			// (its books, no two shelves alike)
+			const deep = (H - 2 * u) / 2;
+			for (let r = 0; r < 2; r++) { const base = foot - u - (1 - r) * deep; for (let i = 0, x = a + 2 * u; x < a + w - 3 * u; i++) { const n = (i * 7 + r * 5 + s.turn * 3) % 5, bw = (2 + (n & 1)) * u; if (n !== 4 || i % 3) R(x, base - deep + (2 + (n % 3) * 0.6) * u, bw - Math.max(1, u * 0.5), deep - (2 + (n % 3) * 0.6) * u, hue(hues[n])); x += bw; } R(a, base, w, u, lip); }
+			break;
+		}
+		case 'oven': {
+			const a = X + u, w = W - 2 * u, stone = mix(ground, '#a89c8c', 0.36); shade(a, w, foot - u); box(a, w, foot, D * 0.4, H, mix(stone, '#ffffff', 0.08), dark(stone, 0.3), mix(stone, '#ffffff', 0.25));
+			const m = W * 0.27; R(mid - m, foot - H * 0.72, 2 * m, H * 0.72 - u, '#1a0f0a'); R(mid - m + u, foot - H * 0.72 - u, 2 * m - 2 * u, u, '#1a0f0a');
+			flame(foot - 1.5 * u, H * 0.6);
+			break;
+		}
+		case 'fire': {
+			// Logs laid across each other, and the flame off them.
+			if (!cold) { g.fillStyle = 'rgba(255,140,50,.16)'; g.beginPath(); g.ellipse(mid, foot - 2 * u, W * 0.5, D * 0.3, 0, 0, 2 * Math.PI); g.fill(); }
+			for (const [x, w, y] of [[-9, 18, 0], [-6, 12, -3]]) { R(mid + x * u, foot + (y - 3) * u, w * u, 3 * u, cold ? front : '#5a3a22'); R(mid + x * u, foot + (y - 3) * u, w * u, u, cold ? wood : '#8a5c34'); }
+			{ g.save(); g.translate(mid, foot - 3 * u); g.scale(turn & 1 ? -1 : 1, 1); g.font = `900 ${Math.round(W * 1.42)}px ${s.face}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = blaze; g.fillText('&', 0, 0); g.restore(); }
+			break;
+		}
+		case 'torch': {
+			R(mid - u, foot - W * 0.5, 2 * u, W * 0.5, mix(ground, '#8a5c34', 0.8)); R(mid - 2 * u, foot - W * 0.5, 4 * u, 2 * u, mix(ground, '#b9b0a0', 0.6));
+			flame(foot - W * 0.44, W * 0.56);
+			break;
+		}
+		case 'candle': {
+			R(mid - 4 * u, foot - 2 * u, 8 * u, 2 * u, mix(ground, '#a8883f', 0.75)); R(mid - 2 * u, foot - W * 0.34, 4 * u, W * 0.34 - 2 * u, mix(ground, '#efe4cc', 0.9)); R(mid + u, foot - W * 0.34, u, W * 0.34 - 2 * u, mix(ground, '#c9b892', 0.9));
+			flame(foot - W * 0.3, W * 0.46);
+			break;
+		}
+		case 'well': {
+			const a = X + 2 * u, w = W - 4 * u, d = D * 0.62; shade(a, w, foot - u); box(a + 2 * u, w - 4 * u, foot, d, H); R(a, foot - H - d + 2 * u, w, d - 4 * u, wood); R(a, foot - H - 2 * u, w, H - 2 * u, front);
+			R(a + 4 * u, foot - H - d + 3 * u, w - 8 * u, d - 6 * u, hue('#1c3040')); R(a + 6 * u, foot - H - d + 5 * u, 5 * u, u, hue('#6f93a8'));
+			for (let i = 0; i < 4; i++) R(a + 3 * u + i * 5 * u, foot - H + 2 * u, u, H - 4 * u, line);
+			break;
+		}
+		case 'barrel': {
+			// (its staves behind the letter, so that it is a thing and not a sketch of one)
+			const w = W * 0.7, h = w * 0.96; shade(mid - w / 2, w, foot - u); R(mid - w / 2 + u, foot - h * 0.82, w - 2 * u, h * 0.7, wood); R(mid - w * 0.36, foot - h * 0.14, w * 0.72, h * 0.12, front); R(mid - w * 0.36, foot - h * 0.95, w * 0.72, h * 0.16, wood);
+			R(mid - w / 2 + u, foot - h * 0.6, w * 0.16, h * 0.46, front); R(mid + w / 2 - u - w * 0.16, foot - h * 0.6, w * 0.16, h * 0.46, front); glyph(0.74, foot, line);
+			break;
+		}
+		case 'grave': { const w = W * 0.46, a = mid - w / 2; shade(a - u, w + 2 * u, foot - u); R(a, foot - H, w, H, wood); R(a + 2 * u, foot - H - 2 * u, w - 4 * u, 2 * u, wood); R(a + 2 * u, foot - H - 2 * u, w - 4 * u, u, lip); R(a, foot - H, u, H, lip); R(a + w - 2 * u, foot - H, 2 * u, H, front); R(mid - u, foot - H + 2 * u, 2 * u, H * 0.55, line); R(mid - 3 * u, foot - H + 4 * u, 6 * u, 2 * u, line); break; }
+		case 'statue': R(mid - 7 * u, foot - 3 * u, 14 * u, 3 * u, front); R(mid - 7 * u, foot - 3 * u, 14 * u, u, lip); glyph(0.86, foot - 3 * u, lip, line); break;
+		case 'cart': box(X + 2 * u, W - 4 * u, foot - 4 * u, D * 0.4, H); { const m = MARKS.cart!, k = (W * 0.42) / 100; for (const x of [X + 2 * u, X + W - 2 * u - m.w * k]) mark(g, m.d, x, foot - m.h * k, k, lip); } break;
+		case 'anvil': {
+			// (on its block: a face, a waist, and the horn off one end)
+			shade(mid - 6 * u, 12 * u, foot - u); R(mid - 5 * u, foot - 4 * u, 10 * u, 4 * u, mix(ground, '#7a5230', 0.45)); R(mid - 3 * u, foot - 7 * u, 6 * u, 3 * u, front);
+			R(mid - 6 * u, foot - 13 * u, 12 * u, 3 * u, wood); R(mid - 6 * u, foot - 13 * u, 12 * u, u, lip); R(mid - 6 * u, foot - 10 * u, 12 * u, 3 * u, front); R(mid + 6 * u, foot - 12 * u, 4 * u, 2 * u, wood); R(mid + 6 * u, foot - 12 * u, 4 * u, u, lip);
+			break;
+		}
+	}
+}

@@ -44,7 +44,9 @@ const audit = (limit) => {
 		let q = e, bg = null;
 		while (q && !bg) { const c = nums(getComputedStyle(q).backgroundColor); if (c.length === 3 || c[3] > 0.6) bg = c; q = q.parentElement; }
 		if (!bg) continue;
-		const a = light(nums(s.color)), z = light(bg), ratio = (Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05);
+		// (large lettering is cut out of a wash of ink, src/ui/controls.ts: it is as dark, or light, as its thinnest)
+		const ink = s.backgroundClip === 'text' || s.webkitBackgroundClip === 'text' ? (light(bg) > 0.2 ? [98, 74, 55] : [206, 186, 150]) : nums(s.color);
+		const a = light(ink), z = light(bg), ratio = (Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05);
 		if (ratio < limit.contrast) out.push(`faint "${name}" ${ratio.toFixed(1)}`);
 	}
 	if (document.querySelector('#clean') && !document.querySelector('#clean').hidden && document.documentElement.scrollWidth > innerWidth) out.push('wider than the screen');

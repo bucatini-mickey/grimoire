@@ -44,6 +44,8 @@ import type { Button, Row } from '../ui/ascii.ts';
 import type { CardVoice } from '../ui/cardvoice.ts';
 import type { Grid } from '../term/pterm.ts';
 import type { Up as Stands } from '../term/relief.ts';
+import { mix } from '../term/relief.ts';
+import { isPiece, paintPiece, type Piece } from '../term/pieces.ts';
 import { hostRoom, joinRoom, newRoomCode } from '../net/link.ts';
 import type { LinkStatus } from '../net/link.ts';
 import type { Peer } from 'peerjs';
@@ -1826,14 +1828,16 @@ let camPlace: Corner = 'top';
  */
 /** What stands up from a square when the town is seen aslant (relief.ts), by the topmost thing on it. */
 const STANDS: Record<string, Stands> = {
-	table: 'low', chest: 'low', bed: 'low', coffin: 'low', pew: 'low', altar: 'low', barrel: 'low', anvil: 'low', well: 'low', 'hay bale': 'low', cart: 'low', lifeboat: 'low', rail: 'low', bookshelf: 'high', oven: 'high', loom: 'high', piano: 'high',
-	oak: 'tree', 'bare tree': 'tree', torch: 'post', brazier: 'post', 'gas lamp': 'post', statue: 'post', sign: 'post', beacon: 'post', chair: 'small', candle: 'small', fern: 'small', lamp: 'small', wheel: 'small'
+	table: 'table', chest: 'chest', bed: 'bed', coffin: 'coffin', pew: 'pew', altar: 'altar', barrel: 'barrel', anvil: 'anvil', well: 'well', 'hay bale': 'hay', cart: 'cart', lifeboat: 'low', rail: 'low', bookshelf: 'shelf', oven: 'oven', loom: 'high', piano: 'high',
+	oak: 'tree', 'bare tree': 'tree', torch: 'torch', brazier: 'fire', 'gas lamp': 'post', statue: 'statue', sign: 'post', beacon: 'post', chair: 'stool', candle: 'candle', fern: 'small', lamp: 'small', wheel: 'small'
 };
+const OPEN = new Set(['grass', 'turf', 'soil', 'pasture', 'moss', 'snow', 'mud', 'dirt', 'meadow', 'heath']);
 export function upOf(c: Town['cells'][number], look: ReturnType<typeof lookAt>): Stands | null {
 	if (c.tile === 'wall') return look.glass ? 'glass' : c.mat === 'leaves' || c.mat === 'pine' ? 'tree' : c.mat === 'paling' ? 'fence' : look.wall ? (look.wall.style === 'double' ? 'stone' : 'timber') : 'rough';
 	// (an open door is an arch in a gap of the wall; barred, it fills it)
 	if (c.things.includes('door')) return look.wall ? 'door' : 'arch';
-	for (let i = c.things.length - 1; i >= 0; i--) { const u = STANDS[c.things[i]]; if (u) return u; }
+	// (a stone set up on turf or bare earth is a grave's)
+	for (let i = c.things.length - 1; i >= 0; i--) { const u = STANDS[c.things[i]]; if (u) return u === 'statue' && OPEN.has(c.mat) ? 'grave' : u; }
 	return null;
 }
 const thicks = new WeakMap<Town, Uint8Array>();
@@ -2758,14 +2762,14 @@ function sheetRows(): Row[] {
 	}
 	if (S.sheet === 'signs') {
 		// What stands in this town, each with its letter as the map has it.
-		const t = S.town!, kinds = new Map<string, { ch: string; c: string }>();
-		for (const l of t.levels) l.cells.forEach((c, i) => { const n = signOf(c); if (n && !kinds.has(n)) { const k = lookAt(l, i % l.w, Math.floor(i / l.w)); kinds.set(n, { ch: k.ch, c: `rgb(${k.fg.map((v) => Math.min(255, Math.round(v * 1.15))).join()})` }); } });
+		const t = S.town!, kinds = new Map<string, { ch: string; c: string; up: Stands | null; ink: string }>();
+		for (const l of t.levels) l.cells.forEach((c, i) => { const n = signOf(c); if (n && !kinds.has(n)) { const k = lookAt(l, i % l.w, Math.floor(i / l.w)); kinds.set(n, { ch: k.icon === 'bell' ? '♪' : k.ch, up: upOf(c, k), ink: '#' + k.fg.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join(''), c: `rgb(${k.fg.map((v) => Math.min(255, Math.round(v * 1.15))).join()})` }); } });
 		const rows = [...kinds].sort((a, b) => a[0].localeCompare(b[0])).map(([n, k]) => {
 			const r = listRow(n, undefined, []);
-			if (r.plain?.k === 'list') r.plain.draw = (g) => { g.fillStyle = '#1b1512'; g.fillRect(0, 0, 96, 96); g.fillStyle = k.c; g.font = '700 64px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k.ch, 48, 50); };
+			if (r.plain?.k === 'list') r.plain.draw = (g) => { g.fillStyle = '#1b1512'; g.fillRect(0, 0, 96, 96); if (isPiece(k.up ?? undefined)) { paintPiece(g, k.up as Piece, { X: 12, Y: 28, W: 72, D: 58, u: 3, ink: k.ink, ground: '#4a3626', left: false, right: false, turn: 1, face: '"Grimoire Hand",ui-monospace,monospace' }, mix); return; } g.fillStyle = k.c; g.font = '700 64px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k.ch, 48, 50); };
 			return r;
 		});
-		return framed('sheet-close', [rubric('Signs'), ...prose('The town is drawn in letters. Tap one to be told what it is.', 'dim'), ...rows]);
+		return framed('sheet-close', [rubric('Signs'), ...prose('What stands about the town. Tap anything on the map to be told what it is.', 'dim'), ...rows]);
 	}
 	if (S.sheet === 'faces') {
 		const rows: Row[] = [rubric('Faces'), ...prose('Faces in ASCII, from each phone’s camera: you see those you can hear, and everyone in the circle. Only small frames of letters are sent, never video.', 'dim')];

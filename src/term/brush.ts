@@ -5,10 +5,15 @@
  */
 import type { Cell } from './pterm.ts';
 import { DH, DW, Ground, type GroundLook } from './ground.ts';
-import { paintRelief, stand, type Lay } from './relief.ts';
+import { fire } from './pieces.ts';
+import { paintFires, paintRelief, stand, type Lay } from './relief.ts';
 
 /** How often firelight is followed on what stands, in ms: the ground flickers faster, and it is not missed. */
 const EASE = 520;
+
+/** The beat of a fire, in ms: each flame changes on every other one. */
+const BEAT = 130;
+const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
 /** A floor that takes longer than this to paint at each step is felt, in ms (the walls and the letters are not counted: they cost the same on any floor). */
 const SLOW = 16;
@@ -27,6 +32,7 @@ export class Brush {
 	private lit = '';
 	private raisedAt = 0;
 	private later = 0;
+	private burning = 0;
 	/** How long the last few steps took to paint, in ms. */
 	private took: number[] = [];
 	private lay: Lay | null = null;
@@ -147,15 +153,30 @@ export class Brush {
 		Object.assign(this, { stood: what, lit, raisedAt: performance.now() });
 		this.h.clearRect(0, 0, this.above.width, this.above.height);
 		paintRelief(this.h, this.lay);
-		this.names(cells, colour);
+		this.names(this.h, cells, colour);
+		this.burn();
+	}
+	/** Keep its fires going for as long as it is looked at. */
+	private burn() {
+		if (this.burning || calm?.matches) return;
+		this.burning = setTimeout(() => {
+			this.burning = 0;
+			// (taken off the page, it stops: the next painting starts it again)
+			if (!this.lay || !this.above.isConnected) return;
+			if (!document.hidden) {
+				const l = this.lay; fire.beat++;
+				if (!paintFires(this.h, l, (turn) => !((fire.beat + turn * 7) & 1), (g, y) => this.names(g, l.cells, l.colour, y))) return;
+			}
+			this.burn();
+		}, BEAT) as unknown as number;
 	}
 	/** The places' names, over the walls and roofs: pale letters with a dark edge, read on anything. */
-	private names(cells: Cell[], colour: (i: number) => string) {
-		const { h, k, cols, cw, lh, face, font } = this;
+	private names(h: CanvasRenderingContext2D, cells: Cell[], colour: (i: number) => string, near = -1) {
+		const { k, cols, cw, lh, face, font } = this;
 		h.save(); h.font = `700 ${font * k}px ${face}`; h.textAlign = 'center'; h.textBaseline = 'middle'; h.lineJoin = 'round'; h.lineWidth = Math.max(2, font * k * 0.26);
 		for (const edge of [true, false]) {
 			if (edge) h.strokeStyle = 'rgba(18,14,12,.86)'; else h.fillStyle = colour(4);
-			cells.forEach((c, i) => { if (!c.over || c.over === ' ') return; const x = ((i % cols) + 0.5) * cw * k, y = (Math.floor(i / cols) + 0.5) * lh * k; if (edge) h.strokeText(c.over, x, y); else h.fillText(c.over, x, y); });
+			cells.forEach((c, i) => { if (!c.over || c.over === ' ' || (near >= 0 && Math.abs(Math.floor(i / cols) - near) > 2)) return; const x = ((i % cols) + 0.5) * cw * k, y = (Math.floor(i / cols) + 0.5) * lh * k; if (edge) h.strokeText(c.over, x, y); else h.fillText(c.over, x, y); });
 		}
 		h.restore();
 	}

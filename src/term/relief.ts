@@ -5,6 +5,7 @@
  * reckoned in them, are as they were.
  */
 import type { Cell } from './pterm.ts';
+import { PIECE_HIGH, burns, isPiece, paintPiece, type Piece } from './pieces.ts';
 
 /** How deep a square of ground looks beside its width. */
 export const TILT = 0.82;
@@ -12,15 +13,15 @@ export const TILT = 0.82;
  * What stands on a square: a wall of stone, of timber, a window, a hedge or rock, a fence, a barred door; then furniture
  * (low, and high), a tree, something on a post, something small, an open doorway.
  */
-export type Up = 'stone' | 'timber' | 'glass' | 'rough' | 'fence' | 'door' | 'low' | 'high' | 'tree' | 'post' | 'small' | 'arch';
+export type Up = 'stone' | 'timber' | 'glass' | 'rough' | 'fence' | 'door' | 'low' | 'high' | 'tree' | 'post' | 'small' | 'arch' | Piece;
 /** How high each stands, in squares. Nothing reaches past the row behind it. */
-const HIGH: Record<Up, number> = { stone: 0.6, timber: 0.6, glass: 0.6, door: 0.6, rough: 0.5, fence: 0.3, low: 0.2, high: 0.46, tree: 0.75, post: 0.4, small: 0.1, arch: 0.5 };
+const HIGH: Record<Up, number> = { stone: 0.6, timber: 0.6, glass: 0.6, door: 0.6, rough: 0.5, fence: 0.3, low: 0.2, high: 0.46, tree: 0.75, post: 0.4, small: 0.1, arch: 0.5, ...PIECE_HIGH };
 const WALLS: ReadonlySet<Up | undefined> = new Set<Up>(['stone', 'timber', 'glass', 'rough', 'fence', 'door']);
 export const isWall = (u: Up | undefined) => WALLS.has(u);
 
 const mixed = new Map<string, string>();
 /** One colour `k` of the way to another; below nought, that much of the way to black. */
-function mix(a: string, b: string, k: number): string {
+export function mix(a: string, b: string, k: number): string {
 	const key = a + b + k, had = mixed.get(key);
 	if (had) return had;
 	const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = k < 0 ? [0, 0, 0] : p(b), j = Math.abs(k);
@@ -101,6 +102,10 @@ function whole(g: CanvasRenderingContext2D, l: Lay, x: number, y: number, only: 
 			g.restore();
 		}
 	}
+	if (isPiece(up)) {
+		const same = (dx: number) => { const a = x + 2 * dx; return a >= 0 && a < l.cols && l.cells[y * l.cols + a].up === up; };
+		return paintPiece(g, up, { X, Y, W, D, u, ink, ground, left: same(-1), right: same(1), turn: (x >> 1) + y, face: l.face }, mix);
+	}
 	const mid = X + W / 2, foot = Y + D * 0.84;
 	if (!only && up !== 'arch') { g.fillStyle = 'rgba(8,6,5,.34)'; const w = W * (up === 'tree' ? 0.42 : up === 'low' || up === 'high' ? 0.46 : 0.24); g.beginPath(); g.ellipse(mid, foot, w, w * 0.42, 0, 0, 2 * Math.PI); g.fill(); }
 	if (up === 'low' || up === 'high') {
@@ -114,4 +119,20 @@ function whole(g: CanvasRenderingContext2D, l: Lay, x: number, y: number, only: 
 /** All that stands, from the back to the front. */
 export function paintRelief(g: CanvasRenderingContext2D, l: Lay) {
 	for (let y = 0; y < l.rows; y++) for (let x = 0; x < l.cols; x++) if (l.cells[y * l.cols + x].up) stand(g, l, x, y);
+}
+
+/**
+ * Paint again only the squares fire burns on, which it has moved on at: what is about each goes again too, in its
+ * order, inside a square cut out for it, so a flame is still behind a wall that stands before it. `over` is what lies on top.
+ */
+export function paintFires(g: CanvasRenderingContext2D, l: Lay, due: (turn: number) => boolean, over: (g: CanvasRenderingContext2D, y: number) => void): number {
+	let n = 0;
+	for (let y = 0; y < l.rows; y++) for (let x = 0; x < l.cols; x++) {
+		if (!burns(l.cells[y * l.cols + x].up) || !due((x >> 1) + y)) continue;
+		const X = Math.round(x * l.cw * l.k), W = Math.round((x + 2) * l.cw * l.k) - X, Y = Math.round((y - 0.7) * l.lh * l.k), H = Math.round((y + 1.1) * l.lh * l.k) - Y;
+		g.save(); g.beginPath(); g.rect(X, Y, W, H); g.clip(); g.clearRect(X, Y, W, H);
+		for (let b = Math.max(0, y - 2); b <= Math.min(l.rows - 1, y + 2); b++) for (let a = Math.max(0, x - 4); a <= Math.min(l.cols - 1, x + 5); a++) if (l.cells[b * l.cols + a].up) stand(g, l, a, b);
+		over(g, y); g.restore(); n++;
+	}
+	return n;
 }

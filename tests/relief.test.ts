@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Grid } from '../src/term/pterm.ts';
+import { PIECE_HIGH, type Piece } from '../src/term/pieces.ts';
 import { isWall, paintRelief, stand, type Lay, type Up } from '../src/term/relief.ts';
 
 /** A canvas that only writes down what is filled on it. */
 function slate() {
 	const rects: number[][] = [], words: string[] = [], clips: number[][] = [];
 	let last: number[] = [];
-	const g = { fillStyle: '', font: '', save() {}, restore() {}, beginPath() {}, fill() {}, ellipse() {}, rect(...r: number[]) { last = r; }, clip() { clips.push(last); }, fillRect(...r: number[]) { rects.push(r); }, fillText(t: string) { words.push(t[0]); } };
+	const g = { fillStyle: '', font: '', save() {}, restore() {}, translate() {}, transform() {}, scale() {}, beginPath() {}, fill() {}, ellipse() {}, rect(...r: number[]) { last = r; }, clip() { clips.push(last); }, fillRect(...r: number[]) { rects.push(r); }, fillText(t: string) { words.push(t[0]); } };
 	return { g: g as unknown as CanvasRenderingContext2D, rects, words, clips };
 }
 function lay(put: [number, number, Up][]): Lay {
@@ -32,4 +33,12 @@ test('open ground has nothing on it, and a square written again is ground', () =
 	const s = slate(), l = lay([]); paintRelief(s.g, l); stand(s.g, l, 0, 0); assert.equal(s.rects.length + s.words.length, 0);
 	const g = new Grid(); g.resize(6, 2); g.setWide(0, 0, '#', 4, 0); g.lift(0, 0, 'stone'); assert.equal(g.get(0, 0)!.up, 'stone'); g.setWide(0, 0, '.', 4, 0); assert.equal(g.get(0, 0)!.up, undefined);
 });
-test('furniture, trees and doorways keep their letters', () => { for (const up of UPS.filter((u) => !isWall(u))) { const s = slate(); stand(s.g, lay([[1, 1, up]]), 2, 1); assert.ok(s.words.includes('T'), up); } });
+test('trees, posts and doorways keep their letters', () => { for (const up of UPS.filter((u) => !isWall(u))) { const s = slate(); stand(s.g, lay([[1, 1, up]]), 2, 1); assert.ok(s.words.includes('T'), up); } });
+
+test('every piece of furniture is painted within its square and the row behind, alone or in a row of the same', () => {
+	for (const up of Object.keys(PIECE_HIGH) as Piece[]) for (const row of [[3], [2, 3, 4]]) {
+		const s = slate(); stand(s.g, lay(row.map((x) => [x, 3, up])), 6, 3);
+		assert.ok(s.rects.length, up);
+		for (const [x, y, w, h] of s.rects) { assert.ok(w > 0 && h > 0, up); assert.ok(x >= 72 && x + w <= 96 && y >= 40 && y + h <= 82, `${up} ${[x, y, w, h]}`); }
+	}
+});

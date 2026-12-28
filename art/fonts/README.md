@@ -22,3 +22,7 @@ of `@fontsource/fondamento`, unchanged.
 (https://github.com/huertatipografica/Alegreya), under the same licence: the book's running words and buttons, weights
 kept variable. The Latin file of `@fontsource-variable/alegreya`, with its lining figures put in the place of the old-style ones.
 (Black-letter is kept for the word on the book's cover, art/title.png.)
+
+The outlines of three signs in `src/term/pieces.ts` (barrel, statue, cart) are from **DejaVu Sans**, copyright 2003
+Bitstream, Inc. (Bitstream Vera), with the DejaVu changes in the public domain, under the Bitstream Vera licence
+(https://dejavu-fonts.github.io/License.html).
