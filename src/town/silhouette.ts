@@ -13,9 +13,10 @@ export type FaceAt = [number, number, number];
 export interface FaceBox { cx: number; cy: number; w: number; h: number }
 
 /** The square of the camera's picture that is shown: all it can be, moved down only as far as a low face needs. */
-export function viewOf(vw: number, vh: number, box: { y: number; h: number }): { sx: number; sy: number; side: number } {
-	const side = Math.min(vw, vh);
-	return { sx: (vw - side) / 2, sy: Math.max(0, Math.min(vh - side, (box.y + box.h / 2) * vh - side * 0.4)), side };
+export function viewOf(vw: number, vh: number, box: { y: number; h: number }, was?: number): { sx: number; sy: number; side: number } {
+	const side = Math.min(vw, vh), want = Math.max(0, Math.min(vh - side, (box.y + box.h / 2) * vh - side * 0.4)), off = was === undefined ? 0 : want - was, give = side * 0.05;
+	// (held still while the face moves only a little: the whole outline would tremble with it)
+	return { sx: (vw - side) / 2, sy: was === undefined ? want : Math.max(0, Math.min(vh - side, Math.abs(off) <= give ? was : want - Math.sign(off) * give)), side };
 }
 /** A face's box (0..1 of the picture, unmirrored) in the shape's samples, mirrored. */
 export function boxIn(v: { sx: number; sy: number; side: number }, vw: number, vh: number, b: { x: number; y: number; w: number; h: number }): FaceBox {
@@ -59,7 +60,7 @@ export function soundMask(m: ArrayLike<number>, f: FaceBox): boolean {
 }
 
 /** The shape to show and send: only you, in light and dark, your face left out. `last` is the face's width as last told: kept until it has truly changed, so the drawn face does not flicker between two sizes. */
-export function shapeOf(lum: ArrayLike<number>, mask: ArrayLike<number>, f: FaceBox, last = 0): { f: string; at: FaceAt } {
+export function shapeOf(lum: ArrayLike<number>, mask: ArrayLike<number>, f: FaceBox, last = 0, was: FaceAt | null = null): { f: string; at: FaceAt } {
 	const n = SIL * SIL, at = (x: number, y: number) => (x < 0 || x >= SIL || y >= SIL ? -1 : y < 0 ? 0 : mask[x + y * SIL] > 0.5 ? 1 : 0);
 	const mine = Array.from({ length: n }, (_, i) => {
 		// A lone sample goes with those round it: a clean edge.
@@ -75,7 +76,9 @@ export function shapeOf(lum: ArrayLike<number>, mask: ArrayLike<number>, f: Face
 		out += face ? '1' : !mine[i] ? '0' : (2 + Math.round(Math.max(0, Math.min(1, (lum[i] - lo) / span)) * 13)).toString(16);
 	}
 	const whole = (v: number, a: number, b: number) => Math.max(a, Math.min(b, Math.round(v)));
-	return { f: out, at: [whole(f.cx, 0, SIL), whole(f.cy, 0, SIL), last && Math.abs(f.w - last) < 0.8 ? last : whole(f.w, 2, SIL)] };
+	// (the drawn face stays on its square until theirs is clearly on the next)
+	const keep = (v: number, old: number | undefined) => (old !== undefined && Math.abs(v - old) < 0.7 ? old : whole(v, 0, SIL));
+	return { f: out, at: [keep(f.cx, was?.[0]), keep(f.cy, was?.[1]), last && Math.abs(f.w - last) < 0.8 ? last : whole(f.w, 2, SIL)] };
 }
 
 /** To send: runs of room as one letter each (g is one, z twenty), which halves it. */

@@ -43,3 +43,14 @@ test('a face that only wavers keeps its size', () => {
 	const lum = new Array(n).fill(100), m = new Float32Array(n).fill(1), w = (v: number, last: number) => shapeOf(lum, m, { ...face, w: v }, last).at[2];
 	assert.equal(w(6.6, 6), 6); assert.equal(w(6.4, 7), 7); assert.equal(w(8.2, 6), 8); assert.equal(w(6.6, 0), 7);
 });
+
+test('the drawn face and the outline hold still while a face only trembles, and follow when it moves', () => {
+	const n = SIL * SIL, f = { cx: 9.5, cy: 8.5, w: 6, h: 7 }, lum = new Array(n).fill(100), m = new Float32Array(n).fill(1);
+	let at = shapeOf(lum, m, f).at;
+	const first = at.join();
+	for (let i = 0; i < 40; i++) { at = shapeOf(lum, m, { ...f, cx: 9.5 + 0.18 * Math.sin(i * 2.1), cy: 8.5 + 0.18 * Math.cos(i * 1.7) }, at[2], at).at; assert.equal(at.join(), first); }
+	assert.equal(shapeOf(lum, m, { ...f, cx: 13 }, at[2], at).at[0], 13);
+	const v = viewOf(480, 900, { y: 0.3, h: 0.3 });
+	assert.equal(viewOf(480, 900, { y: 0.31, h: 0.3 }, v.sy).sy, v.sy);
+	assert.ok(viewOf(480, 900, { y: 0.45, h: 0.3 }, v.sy).sy > v.sy + 40);
+});

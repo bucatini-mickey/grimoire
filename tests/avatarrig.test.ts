@@ -7,7 +7,7 @@ import {
 } from '../src/avatar/rig.ts';
 import { AVATAR_TILE, barHeight, camLayout, CORNERS, isBar } from '../src/town/camwin.ts';
 import type { Detail, Rig, RigSent } from '../src/avatar/rig.ts';
-import { eyeMeasure, mouthMeasure, poseFromMatrix, poseFromPoints, Range, rawFromBlendshapes, RAW_ZERO, Recentre, RigSmoother, rigOf } from '../src/avatar/trackers.ts';
+import { eyeMeasure, mouthMeasure, poseFromMatrix, poseFromPoints, Range, rawFromBlendshapes, RAW_ZERO, type Raw, Recentre, RigSmoother, rigOf } from '../src/avatar/trackers.ts';
 
 const rig = (p: Partial<Rig> = {}): Rig => ({ ...NEUTRAL, ...p });
 
@@ -283,6 +283,33 @@ test('brows and smile read against their resting level: glasses or a resting fro
 	assert.ok(glum.smile < -0.1, JSON.stringify(glum));
 	c.reset();
 	assert.equal(c.push({ ...RAW_ZERO, browL: 0.3 }).browL, 0);
+});
+
+test('an evening of small smiles, glances and shifting about leaves a resting face at rest', () => {
+	const c = new Recentre(), wob = (i: number, k: number) => Math.sin(i * 12.9898 + k * 78.233) * 0.5;
+	const at = (i: number, p: Partial<Raw> = {}) => ({ ...RAW_ZERO, smile: 0.03 * wob(i, 1), yaw: 2 * wob(i, 2), pitch: 2 * wob(i, 3), ...p });
+	let out = RAW_ZERO as Raw, i = 0;
+	const go = (n: number, p?: Partial<Raw>) => { for (const to = i + n; i < to; i++) out = c.push(at(i, p)); };
+	go(30);
+	for (let k = 0; k < 40; k++) { go(100); go(45, { smile: 0.15 }); go(30, { yaw: 25 }); }
+	go(60);
+	assert.ok(Math.abs(out.smile) < 0.05 && Math.abs(out.yaw) < 3 && Math.abs(out.pitch) < 3, JSON.stringify(out));
+	// Turned aside for a moment it shows; sat differently, it is the new rest before long.
+	go(45, { yaw: 25 });
+	assert.ok(out.yaw > 20, JSON.stringify(out));
+	go(330, { yaw: 25 });
+	assert.ok(Math.abs(out.yaw) < 3, JSON.stringify(out));
+});
+
+test('resync goes into the resting levels, and nothing is left over to drift', () => {
+	const c = new Recentre();
+	// (the head is tipped to the button at first)
+	for (let i = 0; i < 20; i++) c.push({ ...RAW_ZERO, pitch: -14 });
+	const n = c.push({ ...RAW_ZERO, pitch: 6 });
+	assert.ok(n.pitch > 15);
+	c.settle({ yaw: 0, pitch: n.pitch, roll: 0, gazeX: 0, gazeY: 0, smile: 0, browL: 0, browR: 0 });
+	let last = n;
+	for (let i = 0; i < 900; i++) { last = c.push({ ...RAW_ZERO, pitch: 6 }); assert.ok(Math.abs(last.pitch) < 1.5, i + ': ' + last.pitch); }
 });
 
 test('the camera window as a bar: the whole width, one row of tiles, centred; a corner as before', () => {

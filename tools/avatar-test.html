@@ -974,29 +974,65 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
       this.hi = -Infinity;
     }
   };
+  var RESTS = {
+    browL: { near: 0.2, close: 0.06, limit: 0.5 },
+    browR: { near: 0.2, close: 0.06, limit: 0.5 },
+    smile: { near: 0.2, close: 0.06, limit: 0.5 },
+    yaw: { near: 9, close: 5, limit: 30 },
+    pitch: { near: 9, close: 5, limit: 30 },
+    gazeX: { near: 0.22, close: 0.12, limit: 0.6 },
+    gazeY: { near: 0.22, close: 0.12, limit: 0.6 }
+  };
+  var RESTING = Object.keys(RESTS);
+  var SETTLE = 15;
+  var SHIFTED = 90;
+  var HELD = 600;
   var Recentre = class {
-    constructor() {
+    constructor(near = true) {
       __publicField(this, "rest", null);
-      __publicField(this, "n", 0);
-      /** How far the resting level may drift from zero (it is a correction, not a reading). */
-      __publicField(this, "limit", 0.5);
+      __publicField(this, "first", []);
+      /** Where each measure has been lately, and for how many frames it has stayed about there. */
+      __publicField(this, "lately", {});
+      __publicField(this, "still", {});
+      /** Whether the resting levels are kept within reach of zero (the mesh's raw levels are nowhere near it). */
+      __publicField(this, "near");
+      this.near = near;
+    }
+    hold(k, v) {
+      const l = RESTS[k].limit;
+      return this.near || !/brow|smile/.test(k) ? clamp2(v, -l, l) : v;
     }
     push(raw) {
-      const keys = ["browL", "browR", "smile"];
-      if (!this.rest) this.rest = { browL: raw.browL, browR: raw.browR, smile: raw.smile };
-      this.n++;
-      const out = { ...raw };
-      for (const k of keys) {
-        const v = raw[k], r = this.rest[k];
-        const rate = this.n < 15 ? 0.2 : Math.abs(v - r) < 0.2 && !(k === "smile" && v < r - 0.04) ? 0.01 : 0;
-        this.rest[k] = clamp2(r + (v - r) * rate, -this.limit, this.limit);
-        out[k] = v - this.rest[k];
+      if (!this.rest || this.first.length < SETTLE) {
+        this.first.push(raw);
+        this.rest ?? (this.rest = {});
+        for (const k of RESTING) {
+          const all = this.first.map((r) => r[k] ?? 0).sort((a, b) => a - b);
+          this.lately[k] = this.rest[k] = this.hold(k, all[all.length >> 1]);
+          this.still[k] = 0;
+        }
+      } else for (const k of RESTING) {
+        const v = raw[k] ?? 0, r = this.rest[k], { near, close } = RESTS[k], off = Math.abs(v - r), pose = !/brow|smile/.test(k);
+        this.still[k] = Math.abs(v - this.lately[k]) < close ? this.still[k] + 1 : 0;
+        this.lately[k] += (v - this.lately[k]) * (this.still[k] ? 0.1 : 1);
+        const rate = off < close ? 0.01 : off < near ? pose ? 6e-3 : 1e-3 : this.still[k] > (pose ? SHIFTED : HELD) ? 0.03 : 0;
+        this.rest[k] = this.hold(k, r + (v - r) * rate);
       }
+      const out = { ...raw };
+      for (const k of RESTING) out[k] = (raw[k] ?? 0) - this.rest[k];
       return out;
+    }
+    /** Resync: what still showed of a face at rest goes into the rest itself, so that there is one level to keep and not two that part. */
+    settle(n) {
+      if (!this.rest) return;
+      for (const k of RESTING) {
+        this.lately[k] = this.rest[k] = this.hold(k, this.rest[k] + (n[k] ?? 0));
+        this.still[k] = 0;
+      }
     }
     reset() {
       this.rest = null;
-      this.n = 0;
+      this.first = [];
     }
   };
   var MP_VERSION = "0.10.35";
@@ -1151,6 +1187,9 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
         baseOptions: { modelAssetBuffer: model, delegate },
         runningMode: "VIDEO",
         numFaces: 1,
+        // (a face followed loosely slides off it: found afresh as soon as it is in doubt)
+        minFacePresenceConfidence: 0.6,
+        minTrackingConfidence: 0.6,
         outputFaceBlendshapes: true,
         outputFacialTransformationMatrixes: true
       });
@@ -1178,6 +1217,10 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
     }
     relearn() {
       this.centre.reset();
+    }
+    settle(n) {
+      this.centre.settle(n);
+      return true;
     }
     close() {
       this.fl.close();
@@ -1311,7 +1354,7 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
       /** Where the nose sits between the eyes and the mouth at rest, learnt over the first frames (for the tip). */
       __publicField(this, "rest", 0);
       __publicField(this, "restN", 0);
-      __publicField(this, "centre", new Recentre());
+      __publicField(this, "centre", new Recentre(false));
     }
     async load() {
       const t0 = performance.now();
@@ -1352,6 +1395,10 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
     relearn() {
       this.centre.reset();
       if (this.restN) this.restN = 20;
+    }
+    settle(n) {
+      this.centre.settle(n);
+      return true;
     }
     close() {
     }

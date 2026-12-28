@@ -356,35 +356,63 @@ export class Range {
 	reset() { this.lo = Infinity; this.hi = -Infinity; }
 }
 
-// ---- resting levels: brows behind glasses, a face that rests smiling or not --------------------------------
+// ---- resting levels: brows behind glasses, a phone propped to one side --------------------------------------
+
+type Resting = keyof Neutral;
+/** For each measure that has a rest: how far from it still counts as resting, a small part of that, and how far the rest may be from zero. */
+const RESTS: Partial<Record<Resting, { near: number; close: number; limit: number }>> = {
+	browL: { near: 0.2, close: 0.06, limit: 0.5 }, browR: { near: 0.2, close: 0.06, limit: 0.5 }, smile: { near: 0.2, close: 0.06, limit: 0.5 },
+	yaw: { near: 9, close: 5, limit: 30 }, pitch: { near: 9, close: 5, limit: 30 }, gazeX: { near: 0.22, close: 0.12, limit: 0.6 }, gazeY: { near: 0.22, close: 0.12, limit: 0.6 }
+};
+const RESTING = Object.keys(RESTS) as Resting[];
+/** Frames read before the first rest is settled on, and how long (in frames) a new posture, or a new look, is held before it is taken for the rest. */
+const SETTLE = 15, SHIFTED = 90, HELD = 600;
 
 /**
- * Measures each face rests at differently: brows (glasses' frames sit near them, and some faces rest with
- * brows high or low) and the smile (a resting face is rarely exactly neutral). Each is measured against its
- * own resting level, learnt as it goes: quickly in the first second, then slowly, and only from values near
- * it, so a held frown or smile is not learnt away. A steady offset reads as rest; only movement shows.
+ * Measures each face rests at differently, or each seat does: brows (glasses' frames sit near them), the smile (a
+ * resting face is rarely exactly neutral), and which way the head and eyes point when they look at the screen (a phone
+ * is seldom straight ahead). Each is measured against its own resting level: the middle of the first second, then
+ * followed slowly, up and down alike (a rest that could only rise made every face sadder as the evening went on).
+ * What is near the rest is learnt from, a little at a time; what is far from it only if it is held quite still for
+ * long: some seconds for a turn of the head (they have moved in their seat), most of a minute for an expression, so
+ * neither a glance aside nor a frown is learnt away.
  */
 export class Recentre {
-	private rest: Record<'browL' | 'browR' | 'smile', number> | null = null;
-	private n = 0;
-	/** How far the resting level may drift from zero (it is a correction, not a reading). */
-	limit = 0.5;
+	private rest: Record<string, number> | null = null;
+	private first: Raw[] = [];
+	/** Where each measure has been lately, and for how many frames it has stayed about there. */
+	private lately: Record<string, number> = {};
+	private still: Record<string, number> = {};
+	/** Whether the resting levels are kept within reach of zero (the mesh's raw levels are nowhere near it). */
+	private near: boolean;
+	constructor(near = true) { this.near = near; }
+	private hold(k: Resting, v: number) { const l = RESTS[k]!.limit; return this.near || !/brow|smile/.test(k) ? clamp(v, -l, l) : v; }
 	push(raw: Raw): Raw {
-		const keys = ['browL', 'browR', 'smile'] as const;
-		if (!this.rest) this.rest = { browL: raw.browL, browR: raw.browR, smile: raw.smile };
-		this.n++;
-		const out = { ...raw };
-		for (const k of keys) {
-			const v = raw[k], r = this.rest[k];
-			// After the first moments, the resting smile is never learnt downward: a mild frown held a while
-			// stays a frown (17 Nov: sad was being learnt away).
-			const rate = this.n < 15 ? 0.2 : Math.abs(v - r) < 0.2 && !(k === 'smile' && v < r - 0.04) ? 0.01 : 0;
-			this.rest[k] = clamp(r + (v - r) * rate, -this.limit, this.limit);
-			out[k] = v - this.rest[k];
+		if (!this.rest || this.first.length < SETTLE) {
+			this.first.push(raw);
+			this.rest ??= {};
+			for (const k of RESTING) {
+				const all = this.first.map((r) => r[k] ?? 0).sort((a, b) => a - b);
+				this.lately[k] = this.rest[k] = this.hold(k, all[all.length >> 1]);
+				this.still[k] = 0;
+			}
+		} else for (const k of RESTING) {
+			const v = raw[k] ?? 0, r = this.rest[k], { near, close } = RESTS[k]!, off = Math.abs(v - r), pose = !/brow|smile/.test(k);
+			this.still[k] = Math.abs(v - this.lately[k]) < close ? this.still[k] + 1 : 0;
+			this.lately[k] += (v - this.lately[k]) * (this.still[k] ? 0.1 : 1);
+			const rate = off < close ? 0.01 : off < near ? (pose ? 0.006 : 0.001) : this.still[k] > (pose ? SHIFTED : HELD) ? 0.03 : 0;
+			this.rest[k] = this.hold(k, r + (v - r) * rate);
 		}
+		const out = { ...raw };
+		for (const k of RESTING) out[k] = (raw[k] ?? 0) - this.rest[k];
 		return out;
 	}
-	reset() { this.rest = null; this.n = 0; }
+	/** Resync: what still showed of a face at rest goes into the rest itself, so that there is one level to keep and not two that part. */
+	settle(n: Neutral) {
+		if (!this.rest) return;
+		for (const k of RESTING) { this.lately[k] = this.rest[k] = this.hold(k, this.rest[k] + (n[k] ?? 0)); this.still[k] = 0; }
+	}
+	reset() { this.rest = null; this.first = []; }
 }
 
 // ---- browser trackers -------------------------------------------------------------------------------------
@@ -418,6 +446,8 @@ export interface Tracker {
 	trackAsync?(src: HTMLVideoElement | HTMLCanvasElement, sw: number, sh: number, t: number): Promise<Track>;
 	/** Forget the learnt ranges (a new face, new light). */
 	relearn(): void;
+	/** Take what a resting face still showed into its own resting levels; not there (or false) where it keeps none. */
+	settle?(n: Neutral): boolean;
 	close(): void;
 }
 
@@ -574,6 +604,8 @@ export class LandmarkerTracker implements Tracker {
 		const model = await fetchModel(MODEL_URL.landmarker);
 		const opts = (delegate: 'CPU') => ({
 			baseOptions: { modelAssetBuffer: model, delegate }, runningMode: 'VIDEO', numFaces: 1,
+			// (a face followed loosely slides off it: found afresh as soon as it is in doubt)
+			minFacePresenceConfidence: 0.6, minTrackingConfidence: 0.6,
 			outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true
 		});
 		const note = await this.fl.start((d, canvas) => mod.FaceLandmarker.createFromOptions(fileset, { ...opts(d), canvas }));
@@ -596,6 +628,7 @@ export class LandmarkerTracker implements Tracker {
 		return { raw: this.centre.push(rawFromBlendshapes(cats, m, this.shut, lm)), points, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, ms };
 	}
 	relearn() { this.centre.reset(); }
+	settle(n: Neutral) { this.centre.settle(n); return true; }
 	close() { this.fl.close(); }
 }
 
@@ -749,7 +782,7 @@ export class MeshTracker implements Tracker {
 	/** Where the nose sits between the eyes and the mouth at rest, learnt over the first frames (for the tip). */
 	private rest = 0;
 	private restN = 0;
-	centre = new Recentre();
+	centre = new Recentre(false);
 
 	async load(): Promise<Loaded> {
 		const t0 = performance.now();
@@ -779,6 +812,7 @@ export class MeshTracker implements Tracker {
 	// (the tip's rest stays as learnt, and stops learning: Resync's neutral is measured against it, so
 	// learning it afresh would leave the old offset standing the other way round)
 	relearn() { this.centre.reset(); if (this.restN) this.restN = 20; }
+	settle(n: Neutral) { this.centre.settle(n); return true; }
 	close() { /* the detector is kept for the page: loading it again costs seconds */ }
 }
 

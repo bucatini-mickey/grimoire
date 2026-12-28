@@ -2253,6 +2253,8 @@ const avatar = {
 	/** My outline as last drawn (Letters), and when. */
 	shape: null as { f: string; at: FaceAt } | null,
 	shapeAt: 0,
+	/** How far down the picture my outline was last cut from. */
+	viewAt: undefined as number | undefined,
 	faceSent: false,
 	/** When a face was last found, and whether "no face found" has been said since the camera came on. */
 	seenAt: 0,
@@ -2329,6 +2331,7 @@ function trackerFailed(t: Tracker, why: string) {
 /** My letters picture is no longer shown: say so, so no phone keeps the last one. */
 function stopLetters() {
 	avatar.shape = null;
+	avatar.viewAt = undefined;
 	if (avatar.faceSent) up({ t: 'face', f: null });
 	avatar.faceSent = false;
 }
@@ -2354,7 +2357,8 @@ function findPeople() {
 }
 /** My outline to show and send, from the frame the face was found in: the room and my face are left out here, before it goes anywhere. */
 function myShape(src: HTMLCanvasElement, box: { x: number; y: number; w: number; h: number }, t: number): { f: string; at: FaceAt } {
-	const view = viewOf(src.width, src.height, box), rgb = myCam.square(src, view, SIL), face = boxIn(view, src.width, src.height, box);
+	const view = viewOf(src.width, src.height, box, avatar.viewAt), rgb = myCam.square(src, view, SIL), face = boxIn(view, src.width, src.height, box), was = avatar.shape?.at ?? null;
+	avatar.viewAt = view.sy;
 	let mask: Float32Array | null = null;
 	if (person) try {
 		const m = person.find(src, t);
@@ -2373,10 +2377,10 @@ function myShape(src: HTMLCanvasElement, box: { x: number; y: number; w: number;
 		}
 	} catch (e) { console.warn('Letters: the outline is guessed (' + String((e as Error)?.message ?? e).slice(0, 80) + ')'); person.close(); person = null; }
 	const lum = Array.from({ length: SIL * SIL }, (_, i) => 0.3 * rgb[i * 3] + 0.59 * rgb[i * 3 + 1] + 0.11 * rgb[i * 3 + 2]);
-	if (mask) return shapeOf(lum, mask, face, avatar.shape?.at[2]);
+	if (mask) return shapeOf(lum, mask, face, was?.[2], was);
 	// Guessed: where it is not sure of you the shape is plain, so nothing of the room shows through its edges.
 	const guess = guessPerson(rgb, face);
-	return shapeOf(lum.map((v, i) => (guess[i] < 0.95 ? 0 : v)), guess, face);
+	return shapeOf(lum.map((v, i) => (guess[i] < 0.95 ? 0 : v)), guess, face, was?.[2], was);
 }
 function avatarOff() {
 	if (avatar.timer) clearInterval(avatar.timer);
@@ -2447,7 +2451,8 @@ function tracked1(t: Tracker, v: HTMLVideoElement | HTMLCanvasElement, tr: Track
 	if (rest) {
 		avatar.resync = null;
 		avatar.smoother.reset();
-		avatar.neutral = rest;
+		// (into the tracker's own resting levels, where it keeps them: a second correction on top would drift from the first)
+		avatar.neutral = t.settle?.(rest) ? { ...NO_NEUTRAL } : rest;
 		toast('Face resynced: this is your face at rest.');
 	}
 	const rig = encodeRig(avatar.smoother.push(rigOf(raw, GAINS, avatar.neutral, NO_FLIPS)));

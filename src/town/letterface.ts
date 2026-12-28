@@ -60,6 +60,9 @@ function drawWhole(g: CanvasRenderingContext2D, S: number, d: FaceDraw) {
 export const MASKS = [4, 6, 8, 10, 12, 14];
 export const maskFor = (fw: number) => MASKS.reduce((a, b) => (Math.abs(b - fw * 1.15) < Math.abs(a - fw * 1.15) ? b : a));
 
+/** The mask's shape: how many squares of its twelve each of its sixteen rows is short, at either side. */
+export const OVAL = [3.5, 2, 1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0.5, 1, 1.5, 2.5, 4];
+
 /** Letters mode: the outline of whoever is at the camera, cut from the dark and filled with letters, a face of their colour where theirs was. */
 function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: string, [fx, fy, fw]: FaceAt) {
 	const hue = hueOf(d.who), n = SIL, u = S / n, on = (x: number, y: number) => x >= 0 && x < n && y >= 0 && (y >= n || f[x + y * n] !== '0'), E = Math.ceil(u);
@@ -85,9 +88,15 @@ function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: strin
 	const x0 = snap(Math.max(0, Math.min(S - 12 * k, fx * u - 6 * k))), y0 = snap(Math.max(0, Math.min(S - 16 * k, fy * u - 8 * k)));
 	const plain = mix(hue, LIGHT, 0.08), shade = mix(hue, DARK, 0.3);
 	g.save(); g.translate(x0, y0);
-	g.fillStyle = plain; g.fillRect(0, 0, whole(12 * k), whole(14 * k)); g.fillRect(whole(2 * k), whole(14 * k), whole(8 * k), whole(2 * k));
-	g.fillStyle = shade; g.fillRect(left ? 0 : whole(10 * k), 0, whole(2 * k), whole(14 * k));
-	g.beginPath(); g.rect(0, 0, whole(12 * k), whole(16 * k)); g.clip();
+	// (an oval in steps, the far side of each row in shade; what is drawn on it stays within it)
+	const row = (y: number, a: number, w: number) => [whole(a * k), whole(y * k), whole((a + w) * k) - whole(a * k), whole((y + 1) * k) - whole(y * k)] as const;
+	g.beginPath();
+	OVAL.forEach((cut, y) => {
+		g.fillStyle = plain; g.fillRect(...row(y, cut, 12 - 2 * cut));
+		g.fillStyle = shade; g.fillRect(...row(y, left ? cut : 10 - cut, 2));
+		g.rect(...row(y, cut, 12 - 2 * cut));
+	});
+	g.clip();
 	lay(g, blockFace(rig, decodeStyle(d.who.look?.style), 12), k, { ink: INK, white: LIGHT, nose: shade, tongue: TONGUE, glint: mix(hue, LIGHT, 0.4) });
 	g.restore();
 }
