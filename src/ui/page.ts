@@ -15,7 +15,7 @@ import type { Ground } from './backdrop.ts';
 import { ICONS, answer, controlFaces, controlStyles, inkStyles } from './controls.ts';
 import type { IconName } from './controls.ts';
 import { STONE } from './emblem.ts';
-import { initial, vine } from './leaf.ts';
+import { cupRing, initial, vine } from './leaf.ts';
 import { seatAngle } from './pov.ts';
 import { breakable } from './sheet.ts';
 
@@ -718,6 +718,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const sign = (list ? list.text + tabs!.tabs.find((t) => t.on)?.label : title ?? '') + opts.place;
 	const back = nav ? { label: nav.label, act: nav.act } : undefined;
 	h.hidden = false;
+	h.style.setProperty('--cup', cupRing(sign));
 	h.toggleAttribute('data-day', opts.day);
 	h.classList.toggle('sheet', !!opts.sheet);
 	h.classList.toggle('leaf', !!opts.leaf || !!opts.card);

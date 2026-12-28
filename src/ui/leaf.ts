@@ -68,21 +68,6 @@ export function vellum(skin: number[] = SKIN): string {
 	return laid(px);
 }
 
-/** The hairs and fibres in a sheet, `side` of the screen's pixels square and meeting itself on every side: fine strokes this way and that, in one ink. */
-export function fibres(ink: string, strong: number, side = 340): string {
-	const lines: string[] = [];
-	for (let i = 0; i < 90; i++) {
-		const x = shaken(i, 11) * side, y = shaken(i, 23) * side, turn = (shaken(i, 37) - 0.5) * 2.4 + (i % 4 ? 0 : 1.5), long = 4 + shaken(i, 41) * 15, bow = (shaken(i, 53) - 0.5) * 9;
-		const dx = Math.cos(turn) * long, dy = Math.sin(turn) * long, n = (v: number) => v.toFixed(1);
-		// (one that runs off an edge comes in again at the other)
-		for (const [a, b] of [[0, 0], [side, 0], [0, side], [side, side]]) {
-			if ((a && x + dx + 5 < side) || (b && y + Math.abs(dy) + 5 < side)) continue;
-			lines.push(`<path d='M${n(x - a)} ${n(y - b)}q${n(dx / 2 - (dy / long) * bow)} ${n(dy / 2 + (dx / long) * bow)} ${n(dx)} ${n(dy)}' stroke-opacity='${(strong * (0.35 + shaken(i, 61) * 0.65)).toFixed(2)}'/>`);
-		}
-	}
-	return `url("data:image/svg+xml,${`<svg xmlns='http://www.w3.org/2000/svg' width='${side}' height='${side}' fill='none' stroke='${ink}' stroke-width='.9' stroke-linecap='round'>${lines.join('')}</svg>`.replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E')}")`;
-}
-
 /** The margin's vine: its width and the length after which it comes round, in its own pixels. */
 export const VINE = { w: 7, h: 48 };
 
@@ -133,4 +118,12 @@ export function initial(letter: string, colour: 'blue' | 'red' = 'blue'): string
 	}
 	cap.forEach((r, j) => [...r].forEach((p, i) => { if (p === '#') px[j + 2][i + 2] = '#f6d680'; }));
 	return drawing(px, 'initial');
+}
+
+/** The ring of a cup set down on a page: on about one in seven, always the same ones, each in its own place. */
+export function cupRing(page: string): string {
+	let h = 7; for (const c of page) h = Math.imul(h, 31) + c.codePointAt(0)! | 0;
+	if (shaken(h, 1) > 0.15) return 'none';
+	const x = Math.round(shaken(h, 2) * 100), y = Math.round(12 + shaken(h, 3) * 76), r = Math.round(48 + shaken(h, 4) * 16);
+	return `radial-gradient(circle ${r}px at ${x}% ${y}%,transparent 84%,var(--stain) 87%,var(--stain) 91%,transparent 96%)`;
 }

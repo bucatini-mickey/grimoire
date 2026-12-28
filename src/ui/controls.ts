@@ -7,7 +7,7 @@
  * Every button is at least 44px tall. Red is the one next step; gold is what is chosen; blue and red
  * together are a pair of answers.
  */
-import { VELLUM, fibres, inkwash, vellum } from './leaf.ts';
+import { VELLUM, inkwash, vellum } from './leaf.ts';
 import { GROUNDS, type Ground } from './backdrop.ts';
 
 declare const __FACE_SANS__: string | null | undefined;
@@ -35,17 +35,16 @@ const ruled = (c: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg
 
 /**
  * Ink on a page: the lettering is uneven, dark where it pooled and brown and thin where the pen ran dry (the large more
- * than the small, which must read as clearly as ever), and it has sunk a little way into the sheet. The page shows its
- * fibres, a stain or two and the ring of a cup, and is worn dark at its edges. All of it stands still, and costs nothing to scroll.
+ * than the small, which must read as clearly as ever), and it has sunk a little way into the sheet. The page has
+ * a stain or two, on a few the ring of a cup (leaf.ts), and is worn dark at its edges. All of it stands still, and costs nothing to scroll.
  */
 export function inkStyles(root: string, page: string): string {
 	const large = ['h2', '.title', '.plate', '.bigger', '.huge', '.bookhead b', '.role b', '.middle b'], small = ['p:not([class])', '.seat:not(.now) .name'];
 	const all = (list: string[]) => list.map((s) => `${page} ${s}`).join(',');
-	const ring = (x: string, y: string) => `radial-gradient(circle 58px at ${x} ${y},transparent 84%,var(--stain) 87%,var(--stain) 91%,transparent 96%)`;
 	return `
-${root}{--wash:${inkwash([255, 249, 234], [172, 140, 94])};--wash2:${inkwash([248, 239, 219], [201, 182, 148])};--fibre:${fibres('#e8cfa0', 0.13)};--soft:rgba(255,236,200,.24);--worn:rgba(0,0,0,.62);--stain:rgba(176,120,62,.1)}
-${root}[data-day]{--wash:${inkwash([26, 17, 13], [136, 96, 62])};--wash2:${inkwash([28, 20, 15], [92, 69, 50])};--fibre:${fibres('#7a5426', 0.3)};--soft:rgba(70,38,16,.34);--worn:rgba(112,70,26,.46);--stain:rgba(134,84,32,.15)}
-${page}{background-image:var(--fibre),${ring('88%', '71%')},radial-gradient(ellipse 34% 17% at 84% 14%,var(--stain) 76%,transparent),radial-gradient(ellipse 42% 20% at 10% 79%,var(--stain) 64%,transparent),radial-gradient(ellipse 78% 74% at 50% 48%,transparent 50%,var(--worn) 135%),var(--paper);background-size:340px,100% 100%,100% 100%,100% 100%,100% 100%,${VELLUM * 4}px}
+${root}{--wash:${inkwash([255, 249, 234], [172, 140, 94])};--wash2:${inkwash([248, 239, 219], [201, 182, 148])};--soft:rgba(255,236,200,.24);--worn:rgba(0,0,0,.62);--stain:rgba(176,120,62,.1)}
+${root}[data-day]{--wash:${inkwash([26, 17, 13], [136, 96, 62])};--wash2:${inkwash([28, 20, 15], [92, 69, 50])};--soft:rgba(70,38,16,.34);--worn:rgba(112,70,26,.46);--stain:rgba(134,84,32,.15)}
+${page}{background-image:var(--cup,none),radial-gradient(ellipse 34% 17% at 84% 14%,var(--stain) 76%,transparent),radial-gradient(ellipse 42% 20% at 10% 79%,var(--stain) 64%,transparent),radial-gradient(ellipse 78% 74% at 50% 48%,transparent 50%,var(--worn) 135%),var(--paper);background-size:100% 100%,100% 100%,100% 100%,100% 100%,${VELLUM * 4}px}
 ${page} p,${page} small,${page} label{text-shadow:0 0 1.5px var(--soft)}
 ${page} button small{text-shadow:none}
 /* (the painted first letter keeps its own red or blue; the lines are a little taller, for ink is cut off at their edges) */
