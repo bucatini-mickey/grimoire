@@ -10,6 +10,8 @@ type Pixels = (string | null)[][];
 const hex = (c: number[]) => '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 /** A steady scatter, 0-1, for a pair of numbers. */
 const luck = (a: number, b: number) => ((Math.imul(a * 374761393 + b * 668265263 + 1013, 1274126177) >>> 0) % 4096) / 4096;
+/** The same, well shaken: `luck` falls into slanting lines where many are seen together, as on a sheet of paper. */
+const shaken = (a: number, b: number) => { let h = Math.imul(a + 101, 374761393) ^ Math.imul(b + 57, 668265263); h = Math.imul(h ^ (h >>> 15), 2246822519); h = Math.imul(h ^ (h >>> 13), 3266489917); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const blank = (w: number, h: number): Pixels => Array.from({ length: h }, () => Array<string | null>(w).fill(null));
 
 /** The pixels as an SVG, one path to a colour (runs of a colour joined). */
@@ -39,7 +41,7 @@ const SKIN = [241, 233, 214];
 function blot(x: number, y: number, cell: number, seed: number): number {
 	const n = VELLUM / cell, xi = Math.floor(x / cell), yi = Math.floor(y / cell), sm = (t: number) => t * t * (3 - 2 * t);
 	const fx = sm(x / cell - xi), fy = sm(y / cell - yi);
-	const r = (a: number, b: number) => luck((a % n) + seed * 97, (b % n) + seed);
+	const r = (a: number, b: number) => shaken((a % n) + seed * 97, (b % n) + seed);
 	const top = r(xi, yi) + (r(xi + 1, yi) - r(xi, yi)) * fx, foot = r(xi, yi + 1) + (r(xi + 1, yi + 1) - r(xi, yi + 1)) * fx;
 	return top + (foot - top) * fy;
 }
@@ -48,7 +50,7 @@ function blot(x: number, y: number, cell: number, seed: number): number {
 export function inkwash(full: number[], thin: number[]): string {
 	const px = blank(VELLUM, VELLUM);
 	for (let y = 0; y < VELLUM; y++) for (let x = 0; x < VELLUM; x++) {
-		const v = blot(x, y, 6, 5) * 0.65 + blot(x, y, 3, 6) * 0.35, t = Math.round(Math.max(0, Math.min(1, (v - 0.42) * 2.6)) * 6) / 6;
+		const v = blot(x, y, 6, 5) * 0.65 + blot(x, y, 3, 6) * 0.35, t = Math.round(Math.max(0, Math.min(1, (v - 0.36) * 2.7)) * 6) / 6;
 		px[y][x] = hex(full.map((c, k) => c + (thin[k] - c) * t));
 	}
 	return laid(px);
@@ -58,12 +60,27 @@ export function inkwash(full: number[], thin: number[]): string {
 export function vellum(skin: number[] = SKIN): string {
 	const px = blank(VELLUM, VELLUM);
 	for (let y = 0; y < VELLUM; y++) for (let x = 0; x < VELLUM; x++) {
-		const fine = luck(x * 5 + 1, y * 9 + 2);
-		const v = (blot(x, y, 12, 1) - 0.5) * 1.1 + (blot(x, y, 4, 2) - 0.5) * 0.55 + (fine - 0.5) * 0.35;
-		const tone = v < -0.42 ? [-5, -7, -10] : v < -0.18 ? [-2, -3, -5] : v < 0.24 ? [0, 0, 0] : v < 0.46 ? [2, 2, 2] : [4, 4, 4];
-		px[y][x] = hex(skin.map((c, k) => Math.max(0, c + (luck(x + 71, y + 13) < 0.003 ? (skin === SKIN ? [-22, -32, -44] : [-8, -8, -8])[k] : tone[k]))));
+		const fine = shaken(x, y + 200);
+		const v = (blot(x, y, 12, 1) - 0.5) * 0.62 + (blot(x, y, 4, 2) - 0.5) * 0.6 + (fine - 0.5) * 0.35;
+		const tone = v < -0.5 ? [-13, -17, -24] : v < -0.34 ? [-9, -12, -17] : v < -0.16 ? [-5, -7, -10] : v < 0.1 ? [0, 0, 0] : v < 0.28 ? [2, 2, 1] : v < 0.46 ? [5, 5, 4] : [8, 8, 7];
+		px[y][x] = hex(skin.map((c, k) => Math.max(0, c + (shaken(x + 71, y + 13) < 0.002 ? (skin === SKIN ? [-22, -32, -44] : [-8, -8, -8])[k] : tone[k]))));
 	}
 	return laid(px);
+}
+
+/** The hairs and fibres in a sheet, `side` of the screen's pixels square and meeting itself on every side: fine strokes this way and that, in one ink. */
+export function fibres(ink: string, strong: number, side = 340): string {
+	const lines: string[] = [];
+	for (let i = 0; i < 90; i++) {
+		const x = shaken(i, 11) * side, y = shaken(i, 23) * side, turn = (shaken(i, 37) - 0.5) * 2.4 + (i % 4 ? 0 : 1.5), long = 4 + shaken(i, 41) * 15, bow = (shaken(i, 53) - 0.5) * 9;
+		const dx = Math.cos(turn) * long, dy = Math.sin(turn) * long, n = (v: number) => v.toFixed(1);
+		// (one that runs off an edge comes in again at the other)
+		for (const [a, b] of [[0, 0], [side, 0], [0, side], [side, side]]) {
+			if ((a && x + dx + 5 < side) || (b && y + Math.abs(dy) + 5 < side)) continue;
+			lines.push(`<path d='M${n(x - a)} ${n(y - b)}q${n(dx / 2 - (dy / long) * bow)} ${n(dy / 2 + (dx / long) * bow)} ${n(dx)} ${n(dy)}' stroke-opacity='${(strong * (0.35 + shaken(i, 61) * 0.65)).toFixed(2)}'/>`);
+		}
+	}
+	return `url("data:image/svg+xml,${`<svg xmlns='http://www.w3.org/2000/svg' width='${side}' height='${side}' fill='none' stroke='${ink}' stroke-width='.9' stroke-linecap='round'>${lines.join('')}</svg>`.replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E')}")`;
 }
 
 /** The margin's vine: its width and the length after which it comes round, in its own pixels. */
