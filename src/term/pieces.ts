@@ -17,12 +17,15 @@ const MARKS: Partial<Record<Piece, { w: number; h: number; d: string }>> = {
 /**
  * Fire is a letter, as it always was in a terminal, that will not keep still: its colour changes, and which way it
  * leans. A small flame is a spade (80 by 100, from the same letters); a fire you could sit at goes
- * through two letters shaped like a tongue of flame, the Georgian an and the Ethiopic la, each one way about and then
- * the other. (a hundred high, standing on nought and either side of it; [outline, how much bolder])
+ * through four letters in as many alphabets: a tongue of flame (the Ethiopic la), three (the Hebrew shin), one the
+ * other way (the Georgian an), and the sparks flying (the Chinese for fire). A hundred high, standing on nought and
+ * either side of it, and of such weights that their strokes are as thick as each other's.
  */
-const TONGUES: [string, number][] = [
-	['M34 -37Q34 0 -0 0Q-34 0 -34 -37L-31 -54H-17L-19 -37Q-19 -11 0 -11Q19 -11 19 -37Q19 -54 4 -68Q-12 -83 -12 -100H3Q3 -87 18 -72Q34 -58 34 -37Z', 9],
-	['M25 0Q23 -1 22 -3Q20 -5 19 -8Q17 -11 15 -16L-3 -64Q-12 -59 -17 -52Q-23 -45 -25 -36H-17Q-6 -36 -1 -32Q4 -29 4 -21Q4 -12 -2 -7Q-7 -1 -19 -1H-37Q-40 -2 -42 -4Q-45 -6 -46 -11Q-48 -15 -48 -22Q-48 -34 -43 -45Q-39 -55 -30 -64Q-22 -72 -10 -78L-18 -100H5L35 -22Q38 -15 41 -12Q44 -9 48 -9V-2ZM-21 -8Q-18 -8 -16 -11Q-14 -14 -14 -20Q-14 -25 -16 -27Q-18 -29 -22 -29H-27Q-28 -27 -28 -25Q-28 -23 -28 -21Q-28 -18 -27 -15Q-27 -13 -26 -11Q-25 -10 -24 -9Q-23 -8 -21 -8Z', 0]
+const TONGUES = [
+	'M-39 0Q-38 -19 -35 -33Q-32 -47 -28 -56Q-23 -65 -17 -71Q-11 -76 -2 -79L-11 -100H-2L39 0H31L0 -72Q-6 -70 -12 -66Q-17 -61 -21 -53Q-24 -45 -26 -34H-13Q-4 -34 1 -30Q5 -25 5 -18Q5 -10 -0 -5Q-6 0 -16 0ZM-31 -6H-18Q-10 -6 -6 -9Q-3 -12 -3 -18Q-3 -23 -6 -25Q-9 -28 -15 -28H-28Q-28 -25 -29 -21Q-29 -17 -30 -13Q-30 -10 -31 -6Z',
+	'M-2 0Q-16 0 -26 -7Q-37 -13 -42 -26Q-47 -39 -47 -57V-100H-39V-57Q-39 -41 -35 -29Q-30 -18 -22 -12Q-14 -6 -2 -6H1Q13 -6 22 -12Q30 -18 35 -29Q39 -41 39 -57V-100H47V-57Q47 -39 41 -26Q36 -13 26 -7Q16 0 1 0ZM-41 -39 -41 -44Q-30 -44 -22 -48Q-13 -52 -9 -60Q-4 -68 -4 -79V-100H4V-80Q4 -70 1 -62Q-2 -54 -8 -49Q-14 -44 -22 -41Q-30 -38 -41 -39Z',
+	'M-0 0Q-12 0 -21 -5Q-30 -9 -34 -17Q-39 -25 -39 -36Q-39 -41 -38 -44Q-38 -48 -37 -50H-27Q-27 -48 -28 -44Q-29 -41 -29 -36Q-29 -28 -25 -22Q-22 -16 -15 -12Q-9 -9 -0 -9Q9 -9 16 -13Q22 -16 25 -23Q28 -29 28 -38Q28 -48 24 -55Q19 -61 13 -67Q9 -71 5 -76Q0 -81 -3 -86Q-6 -92 -6 -100H5Q5 -92 10 -86Q15 -80 21 -74Q25 -69 30 -64Q34 -59 37 -53Q39 -46 39 -38Q39 -27 35 -19Q30 -10 21 -5Q12 0 -0 0Z',
+	'M-33 -79 -25 -77Q-26 -71 -28 -64Q-29 -58 -32 -53Q-35 -47 -40 -43L-48 -48Q-43 -51 -40 -56Q-37 -61 -36 -67Q-34 -73 -33 -79ZM36 -79 45 -76Q42 -71 39 -65Q36 -59 33 -54Q30 -49 27 -45L20 -48Q23 -52 26 -58Q29 -63 32 -69Q34 -75 36 -79ZM-1 -100H4V-64Q4 -61 5 -57Q5 -52 7 -47Q9 -42 12 -36Q16 -31 21 -25Q26 -20 33 -16Q40 -11 50 -8Q49 -7 48 -5Q47 -4 46 -3Q45 -1 44 0Q35 -4 28 -9Q20 -14 15 -19Q10 -25 7 -30Q4 -36 2 -40Q0 -45 -1 -48Q-1 -45 -3 -40Q-5 -36 -8 -30Q-11 -25 -16 -19Q-21 -14 -28 -9Q-35 -4 -44 0Q-45 -1 -46 -2Q-47 -3 -48 -5Q-49 -6 -50 -7Q-39 -11 -31 -17Q-23 -23 -18 -29Q-13 -36 -10 -43Q-7 -49 -6 -55Q-5 -60 -5 -64V-100Z'
 ];
 const SPADE = 'M40 0Q46 11 61 30Q77 48 77 52Q80 58 80 63V66Q80 77 69 84Q65 85 61 85Q51 85 44 70H41V71Q41 90 47 100H33V100Q38 89 38 70L38 70H36L32 76Q27 85 18 85Q6 85 1 71L0 66V63Q0 51 13 37Q34 11 40 0L40 0Z';
 const HUES = ['#f08a2c', '#ffd76a', '#f7a83c', '#e8661f', '#ffc04a'], LEANS = [0, 0.14, -0.1, 0.08, -0.16];
@@ -63,8 +66,8 @@ export function paintPiece(g: CanvasRenderingContext2D, up: Piece, s: Spot, mix:
 	const flame = (y: number, size: number) => { g.save(); g.translate(mid, y); g.transform(1, 0, lean, 1, 0, 0); mark(g, SPADE, -0.4 * size, -size, size / 100, blaze); g.restore(); };
 	const tongue = (y: number, size: number) => {
 		if (typeof Path2D === 'undefined') return;
-		const [d, bold] = TONGUES[turn & 1]; let p = paths.get(d); if (!p) paths.set(d, p = new Path2D(d));
-		g.save(); g.translate(mid, y); g.scale((turn & 2 ? -size : size) / 100, size / 100); g.fillStyle = g.strokeStyle = blaze; g.lineWidth = bold; g.lineJoin = 'round'; g.fill(p); if (bold) g.stroke(p); g.restore();
+		const d = TONGUES[turn % 4]; let p = paths.get(d); if (!p) paths.set(d, p = new Path2D(d));
+		g.save(); g.translate(mid, y); g.scale(size / 100, size / 100); g.fillStyle = blaze; g.fill(p); g.restore();
 	};
 	/** A box from `x`, `w` wide, whose top is `d` deep and whose foot is at `foot`, `h` high. */
 	const box = (x: number, w: number, foot: number, d: number, h: number, top = wood, face = front, edge = lip) => {

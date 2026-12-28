@@ -23,8 +23,9 @@ of `@fontsource/fondamento`, unchanged.
 kept variable. The Latin file of `@fontsource-variable/alegreya`, with its lining figures put in the place of the old-style ones.
 (Black-letter is kept for the word on the book's cover, art/title.png.)
 
-The outlines of some signs in `src/term/pieces.ts` (barrel, statue, cart, spade, the Georgian an) are from **DejaVu Sans**, copyright 2003
+The outlines of some signs in `src/term/pieces.ts` (barrel, statue, cart, spade) are from **DejaVu Sans**, copyright 2003
 Bitstream, Inc. (Bitstream Vera), with the DejaVu changes in the public domain, under the Bitstream Vera licence
 (https://dejavu-fonts.github.io/License.html).
-The Ethiopic la there is from **Noto Serif Ethiopic**, copyright 2022 The Noto Project Authors
-(https://github.com/notofonts/ethiopic), under the SIL Open Font License, Version 1.1.
+The four letters a fire goes through are from **Noto Sans Ethiopic** (copyright 2022), **Noto Sans Hebrew**, **Noto Sans
+Georgian** (copyright 2022) and **Noto Sans JP** (copyright 2014-2021 Adobe), by The Noto Project Authors
+(https://github.com/notofonts), under the SIL Open Font License, Version 1.1.
