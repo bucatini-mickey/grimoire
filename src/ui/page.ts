@@ -10,7 +10,7 @@ import { sign, signOf } from './marks.ts';
 import { lowHeight, sideWidth, take } from './view.ts';
 import { deskbound, showKeys } from './keys.ts';
 import { pageTurned } from './onetap.ts';
-import { as, isButton, portraitOf } from './ascii.ts';
+import { as, beasts, isButton, portraitOf } from './ascii.ts';
 import type { Button, CircleSeat, Plain, Row, Text, Tone } from './ascii.ts';
 import { groundOf } from './backdrop.ts';
 import type { Ground } from './backdrop.ts';
@@ -18,7 +18,7 @@ import { ICONS, answer, controlFaces, controlStyles, inkStyles } from './control
 import type { IconName } from './controls.ts';
 import { STONE } from './emblem.ts';
 import { cupRing, initial } from './leaf.ts';
-import { garden, ivy, seedOf, type Bed } from './herbs.ts';
+import { ivy } from './ivy.ts';
 import { seatAngle } from './pov.ts';
 import { breakable } from './sheet.ts';
 
@@ -37,7 +37,7 @@ export interface PageOptions {
 	owner?: 'book' | 'village';
 	/** A sheet over what is behind it (the town), not a page of its own. */
 	sheet?: boolean;
-	/** A leaf of the book itself (before a game): ivy grows up its margins. */
+	/** A leaf of the book itself (before a game): ivy up its margins, and the beasts of this look at its foot. */
 	leaf?: { theme: string; seed: string };
 	/** A page put in a player's hands: one leaf, its words in the middle, the ways off it at the foot. */
 	card?: boolean;
@@ -56,8 +56,10 @@ const STYLES = `
 #clean .dock:not(.next) .btns.both{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #clean.leaf{--vine:24px}
 #clean.leaf .body{padding-left:calc(16px + var(--vine));padding-right:calc(16px + var(--vine))}
-#clean .ivy,#clean .herbs{position:absolute;left:0;bottom:0;image-rendering:pixelated;pointer-events:none}
+#clean .ivy{position:absolute;left:0;bottom:0;image-rendering:pixelated;pointer-events:none}
 #clean .ivy{z-index:1}
+#clean .beasts{margin-top:auto;padding-top:26px;display:flex;justify-content:space-evenly;align-items:flex-end;border-bottom:4px solid #5a6e3c;pointer-events:none}
+#clean .beasts canvas{image-rendering:pixelated;display:block}
 #clean.leaf .top,#clean.leaf .dock{padding-left:calc(16px + var(--vine));padding-right:calc(16px + var(--vine))}
 #clean.leaf .in{min-height:100%}
 /* the book's own opening, as a scribe sets it: a painted initial at the left, what follows run on beside it and then under it */
@@ -284,6 +286,7 @@ const STYLES = `
 #clean .in.pages.first>*{grid-column:2;margin:0 0 14px}
 #clean .in.pages.first>.bookhead{grid-column:1;grid-row:1/span 6;align-self:start;padding-top:18px}
 #clean .in.pages.first>.bookhead svg{width:168px;margin:4px 24px 10px 0}#clean .in.pages.first>.bookhead i{font-size:19px;margin-bottom:10px}#clean .in.pages.first>.bookhead b{font-size:76px;margin-bottom:12px}#clean .in.pages.first>.bookhead span{font-size:26px;line-height:1.45}
+#clean .in.pages.first>.beasts{grid-column:1;align-self:end}
 #clean.leaf:not(.sheet):not(.card) .body,#clean.leaf:not(.sheet):not(.card) .top{padding-left:72px;padding-right:72px}
 /* the circle on one page, what is to be done on the other */
 #clean:not(.sheet) .in.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:104px;max-width:none}
@@ -768,23 +771,6 @@ function sheet(h: HTMLElement, rows: Row[], title: string, at: number, sign: str
 function keepWhole(inner: HTMLElement, high: number) {
 	for (const s of inner.querySelectorAll<HTMLElement>(':scope>section')) s.classList.toggle('whole', s.offsetHeight < high * 0.62);
 }
-/** What grows at the foot of a page, on each side of it that the words leave room. */
-function plant(body: HTMLElement, inner: HTMLElement, seed: number) {
-	body.querySelector('.herbs')?.remove();
-	if (body.scrollHeight > body.clientHeight + 1) return;
-	const box = body.getBoundingClientRect(), W = body.clientWidth, foot = box.top + body.clientHeight, two = inner.classList.contains('pages'), wide = pageW() >= 900;
-	const edge = opts.leaf ? (wide ? 60 : 34) : wide ? 40 : 14, low = [box.top, box.top];
-	for (const e of inner.querySelectorAll<HTMLElement>('*')) {
-		if (e.firstElementChild && !e.matches('button,p')) continue;
-		const r = e.getBoundingClientRect();
-		if (!r.height || e.closest('.unseen')) continue;
-		const side = two && r.left + r.width / 2 > box.left + W / 2 ? 1 : 0;
-		low[side] = Math.max(low[side], r.bottom);
-	}
-	const beds: Bed[] = two ? [{ x: edge, w: W / 2 - edge - 44, room: foot - low[0] }, { x: W / 2 + 48, w: W / 2 - edge - 48, room: foot - low[1] }] : [{ x: edge, w: W - edge * 2, room: foot - low[0] }];
-	const g = garden(beds, W, wide, !opts.day, seed);
-	if (g) body.prepend(g);
-}
 function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const at = h.querySelector('.body')?.scrollTop ?? 0, overAt = h.querySelector('.panel')?.scrollTop ?? 0;
 	const held = document.activeElement instanceof HTMLButtonElement && h.contains(document.activeElement) ? document.activeElement : null;
@@ -875,11 +861,10 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	// (a page with words enough runs over both sides of the opening)
 	if (!ring && !opts.card && pageW() >= 900 && !inner.querySelector('.told')) { inner.classList.add('pages'); if (inner.querySelector('.bookhead')) inner.classList.add('first'); keepWhole(inner, body.clientHeight); }
 	if (opts.leaf || opts.card) h.append(ivy(h.clientWidth, h.clientHeight, pageW() >= 900 && !opts.card, !opts.day));
-	if (!ring && !opts.card && stand !== 'low') {
-		const sow = () => { if (inner.isConnected) plant(body, inner, seedOf(sign)); };
-		sow();
-		// (letters of another face may take more room, once they come)
-		if (document.fonts?.status === 'loading') void document.fonts.ready.then(sow);
+	// The beasts stand at the foot of a leaf with room for them.
+	if (opts.leaf && !ring && (!inner.classList.contains('pages') || inner.classList.contains('first')) && inner.offsetHeight <= body.clientHeight) {
+		const last = inner.lastElementChild, free = body.getBoundingClientRect().bottom - (last?.getBoundingClientRect().bottom ?? 0);
+		if (free > 150) inner.append(el('div', 'beasts', ...beasts(opts.leaf.theme, opts.leaf.seed).map((m) => pixels(m.px, innerWidth >= 700 ? 4 : 3))));
 	}
 	// (the same page drawn again stays where it was read to)
 	body.scrollTop = sign === shown ? at : 0;
