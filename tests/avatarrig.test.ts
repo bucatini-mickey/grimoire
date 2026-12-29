@@ -253,7 +253,7 @@ test('tools/avatar-test.html carries the current compiled test page', () => {
 	const html = readFileSync(new URL('../tools/avatar-test.html', import.meta.url), 'utf8');
 	// The only things fetched are MediaPipe's runtime and models, and a report sent back on request.
 	const urls = [...html.matchAll(/https?:\/\/[a-z0-9.-]+/g)].map((m) => m[0]);
-	for (const u of urls) assert.ok(['https://cdn.jsdelivr.net', 'https://storage.googleapis.com', 'http://x'].includes(u) || u.startsWith('http://www.w3.org'), u);
+	for (const u of urls) assert.ok(['https://cdn.jsdelivr.net', 'https://storage.googleapis.com', 'https://bucatini-mickey.github.io', 'http://x'].includes(u) || u.startsWith('http://www.w3.org'), u);
 });
 
 test('the voice opens the mouth: loud enough, in step with it; never shuts one the camera opened', () => {

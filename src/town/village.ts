@@ -88,7 +88,7 @@ import type { AvatarPlaces, Detail, RigFrom, RigSent } from '../avatar/rig.ts';
 import { GAINS, makeTracker, NO_FLIPS, PersonFinder, NO_NEUTRAL, Resync, RigSmoother, rigOf, TRACKER_LABEL, webgl2 } from '../avatar/trackers.ts';
 import type { Neutral, Track, Tracker, TrackerName } from '../avatar/trackers.ts';
 /** The village's trackers: BlazeFace was tried and dropped (Lavender, 14 Nov: "terrible"). */
-const TRACKER_NAMES: TrackerName[] = ['landmarker', 'pixel'];
+const TRACKER_NAMES: TrackerName[] = ['builtin', 'pixel'];
 import type { Voice, VoiceMode } from './voice.ts';
 import TALMBERG from '../../town/talmberg.tbp';
 import SALTGRAVE from '../../town/victorian.tbp';
@@ -293,7 +293,7 @@ const S = {
 		/** Where avatars show (the Storyteller's choice, as their phone passes rigs on): rig.ts AvatarPlaces. */
 		places: 'talk' as AvatarPlaces,
 		/** Which face tracker reads this phone's camera. */
-		tracker: 'landmarker' as TrackerName
+		tracker: 'builtin' as TrackerName
 	},
 	/** The avatars this phone may draw, by person: their rig and the detail it was sent for. */
 	rigs: new Map<string, { rig: string; detail: Detail }>(),
@@ -330,8 +330,8 @@ S.cams.open = store.get('grimoire.cams') !== 'off';
 S.cams.place = PLACES.find((c) => c === store.get('grimoire.camsPlace')) ?? 'auto';
 S.cams.look = CAM_LOOKS.find((l) => l === store.get('grimoire.camsLook')) ?? 'avatar';
 S.cams.places = store.get('grimoire.avatarPlaces') === 'earshot' ? 'earshot' : 'talk';
-// Always the Face Landmarker (17 Nov): the test page compares trackers, the village does not.
-S.cams.tracker = 'landmarker';
+// Always the built-in one: the test page compares trackers, the village does not.
+S.cams.tracker = 'builtin';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const me = () => S.people.get(S.me);
 /** The level someone is on, as a town of its own (the ground holds them all). */
@@ -2183,7 +2183,7 @@ async function faceCamToggle() {
 		faceTimer = null;
 		up({ t: 'face', f: null });
 	} else {
-		if (!(await faceCam.start())) { toast('No camera (or it was refused).'); return; }
+		if (!(await faceCam.start())) { toast(myCam.why || 'No camera (or it was refused).'); return; }
 		faceTimer = setInterval(() => { const f = faceCam.frame(); if (f) up({ t: 'face', f }); }, 300);
 	}
 	drawChrome();
@@ -2217,7 +2217,7 @@ const standInOf = (id: string) => [...id].reduce((k, c) => (k * 31 + c.charCodeA
 async function myCamToggle() {
 	if (myCam.on) { myCam.stop(); avatarOff(); }
 	else {
-		if (!(await myCam.start())) { toast('No camera (or it was refused).'); drawChrome(); return; }
+		if (!(await myCam.start())) { toast(myCam.why || 'No camera (or it was refused).'); drawChrome(); return; }
 		if (!S.cams.open) { S.cams.open = true; store.set('grimoire.cams', 'on'); }
 		S.cams.folded = false;
 		if (tracked()) void avatarOn();
@@ -2266,8 +2266,6 @@ const avatar = {
 	sent: '',
 	sentAt: 0,
 	timer: null as ReturnType<typeof setInterval> | null,
-	/** A background tracker (the mesh) is working on a frame: the next waits for it. */
-	busy: false,
 	/** My face at rest (Resync takes it), and a resync under way. */
 	neutral: { ...NO_NEUTRAL } as Neutral,
 	resync: null as Resync | null
@@ -2295,12 +2293,11 @@ async function avatarOn() {
 	avatar.onAt = performance.now();
 	avatar.timer = setInterval(avatarTick, 66);
 	if (avatar.tracker) return;
-	// No WebGL here (18 Nov: Edge after a GPU crash, until it restarts): straight to the face mesh, which
-	// needs none. Otherwise the Landmarker, and the mesh if the Landmarker cannot start.
-	const gl = webgl2();
-	await startTracker(gl.offscreen || gl.page ? S.cams.tracker : 'mesh');
+	await startTracker(S.cams.tracker);
 }
-/** Load a tracker and run it; the Landmarker failing to load moves on to the mesh. */
+/** MediaPipe's own, for a browser that somehow cannot run the built-in tracker but has WebGL. */
+const another = (n: TrackerName) => n !== 'landmarker' && Object.values(webgl2()).some(Boolean);
+/** Load a tracker and run it; the built-in one failing moves on to MediaPipe's. */
 async function startTracker(name: TrackerName) {
 	avatar.note = 'loading ' + TRACKER_LABEL[name];
 	drawChrome();
@@ -2308,7 +2305,7 @@ async function startTracker(name: TrackerName) {
 	try { await t.load(); if (avatar.timer) avatar.tracker = t; avatar.note = ''; }
 	catch (e) {
 		const why = String((e as Error)?.message ?? e).slice(0, 60);
-		if (name !== 'mesh') { console.warn('Faces: ' + name + ' could not start (' + why + '); the face mesh instead'); await startTracker('mesh'); return; }
+		if (another(name)) { console.warn('Faces: ' + name + ' could not start (' + why + '); MediaPipe instead'); await startTracker('landmarker'); return; }
 		// No quiet fall to Pixels (a poor face, 17 Nov): said, and the tile stays your letter.
 		avatar.note = 'error';
 		toast(`Faces could not start here (${why}).`);
@@ -2323,8 +2320,7 @@ function trackerFailed(t: Tracker, why: string) {
 	t.close();
 	avatar.tracker = null;
 	S.dirty = true;
-	// The Landmarker broke (its WebGL lost, mid-run): the face mesh takes over, no restart needed.
-	if (t.name !== 'mesh') { console.warn('Faces: ' + t.name + ' failed (' + why + '); the face mesh instead'); void startTracker('mesh'); return; }
+	if (another(t.name)) { console.warn('Faces: ' + t.name + ' failed (' + why + '); MediaPipe instead'); void startTracker('landmarker'); return; }
 	avatar.note = 'error';
 	toast(`Faces stopped (${why.slice(0, 80)}).`);
 }
@@ -2361,7 +2357,7 @@ function myShape(src: HTMLCanvasElement, box: { x: number; y: number; w: number;
 	avatar.viewAt = view.sy;
 	let mask: Float32Array | null = null;
 	if (person) try {
-		const m = person.find(src, t);
+		const m = person.find(src);
 		if (m) {
 			mask = new Float32Array(SIL * SIL);
 			for (let i = 0; i < mask.length; i++) {
@@ -2396,7 +2392,7 @@ function avatarOff() {
 }
 function avatarTick() {
 	const t = avatar.tracker;
-	if (!t || !tracked() || avatar.busy) return;
+	if (!t || !tracked()) return;
 	// Letters: the tracker reads a copy, and the letters are drawn from that same copy.
 	const v = S.cams.look === 'letters' ? myCam.snap() : myCam.picture;
 	if (!v) return;
@@ -2406,13 +2402,6 @@ function avatarTick() {
 	const t0 = performance.now();
 	if (t0 < avatar.nextAt) return;
 	let tr;
-	if (t.trackAsync) {
-		// The mesh works in the background: this frame (its copy kept till then) is finished when it answers.
-		avatar.busy = true;
-		t.trackAsync(v, vw, vh, t0).then((r) => { avatar.busy = false; if (avatar.tracker === t && avatar.timer) tracked1(t, v, r, t0); },
-			(e) => { avatar.busy = false; trackerFailed(t, (e as Error)?.message ?? String(e)); });
-		return;
-	}
 	try { tr = t.track(v, vw, vh, t0); } catch (e) {
 		// Said, not hidden (17 Nov: a broken GPU read as "no face" on Rosemary).
 		trackerFailed(t, (e as Error)?.message ?? String(e));

@@ -253,12 +253,21 @@ export class FaceCam {
 	/** The camera's live picture, on this phone only (null while off or starting). */
 	get picture(): HTMLVideoElement | null { return this.video && this.video.readyState >= 2 ? this.video : null; }
 
+	/** Why the camera last did not start, in words for its owner. */
+	why = '';
 	/** Ask for the camera (video only); false if refused or missing. */
 	async start(): Promise<boolean> {
 		if (this.stream) return true;
+		this.why = '';
 		try {
-			this.stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: 'user' }, audio: false });
-		} catch {
+			if (!navigator.mediaDevices?.getUserMedia) { this.why = 'This page may not use a camera: open Grimoire at its https address.'; return false; }
+			this.stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: 'user' }, audio: false })
+				// (a camera that will not have that size or side is taken as it comes; a refusal is a refusal)
+				.catch((e) => { if (e?.name === 'NotAllowedError') throw e; return navigator.mediaDevices.getUserMedia({ video: true, audio: false }); });
+		} catch (e) {
+			const n = (e as Error)?.name;
+			this.why = n === 'NotAllowedError' ? 'The camera was refused: allow it for this page (by the address bar), then try again.'
+				: n === 'NotFoundError' ? 'No camera was found.' : n === 'NotReadableError' ? 'Another app is using the camera: close it, then try again.' : 'The camera would not start.';
 			return false;
 		}
 		const v = document.createElement('video');

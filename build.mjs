@@ -6,7 +6,7 @@
 //   node build.mjs          build once
 //   node build.mjs --serve  rebuild on change and serve on http://localhost:5317
 import * as esbuild from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,6 +99,8 @@ function writeAppFiles() {
 	// The webcam avatar's test page (one self-contained file, from queue/grimoire-avatar) rides along, so a laptop
 	// with a camera can open it over https: <site>/avatar-test.html. The game itself does not load it.
 	if (existsSync('tools/avatar-test.html')) copyFileSync('tools/avatar-test.html', 'dist/avatar-test.html');
+	// The face models and what runs them (src/avatar/facerun.ts): fetched when a camera is first used, and kept.
+	cpSync('tools/face', 'dist/face', { recursive: true });
 	writeFileSync('dist/icon-192.png', icon(192));
 	writeFileSync('dist/icon-512.png', icon(512));
 	writeFileSync('dist/manifest.webmanifest', JSON.stringify({
@@ -120,11 +122,12 @@ function writeAppFiles() {
 	// kept copy when there is no network, or when it has not all come in a few seconds (a weak signal; the
 	// download carries on and is kept for next time); fonts kept once fetched.
 	writeFileSync('dist/sw.js', `const CACHE = 'grimoire-${Date.now()}';
+const FACES = 'grimoire-faces-1';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const PATIENCE_MS = 3500;
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
-	e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
+	e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== FACES).map((k) => caches.delete(k)))));
 	self.clients.claim();
 });
 self.addEventListener('fetch', (e) => {
@@ -136,6 +139,11 @@ self.addEventListener('fetch', (e) => {
 		return;
 	}
 	if (url.origin !== location.origin) return;
+	// (the face models never change under one name: kept once fetched, and kept from one version of the app to the next)
+	if (url.pathname.includes('/face/')) {
+		e.respondWith(caches.open(FACES).then((c) => c.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok) e.waitUntil(c.put(req, res.clone())); return res; }))));
+		return;
+	}
 	const net = fetch(req).then((res) => {
 		const copy = res.ok ? res.clone() : null;
 		return { res, stored: copy ? caches.open(CACHE).then((c) => c.put(req, copy)) : Promise.resolve() };

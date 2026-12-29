@@ -769,6 +769,172 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
     }
   };
 
+  // src/avatar/facerun.ts
+  var ANCHORS = [[16, 2], [8, 6]].flatMap(([n, each]) => Array.from({ length: n * n * each }, (_, i) => {
+    const c = Math.floor(i / each);
+    return { x: (c % n + 0.5) / n, y: (Math.floor(c / n) + 0.5) / n };
+  }));
+  var FIND = 128;
+  var READ = 256;
+  function bestFace(boxes, scores, sure = 0.5) {
+    let at = 0;
+    for (let i = 1; i < ANCHORS.length; i++) if (scores[i] > scores[at]) at = i;
+    const score = 1 / (1 + Math.exp(-Math.max(-100, Math.min(100, scores[at]))));
+    if (!(score >= sure)) return null;
+    const a = ANCHORS[at], v = (k) => boxes[at * 16 + k] / FIND, w = v(2), h = v(3);
+    return { score, x: a.x + v(0) - w / 2, y: a.y + v(1) - h / 2, w, h, eyes: [{ x: a.x + v(4), y: a.y + v(5) }, { x: a.x + v(6), y: a.y + v(7) }] };
+  }
+  function roiOfFace(f) {
+    return { cx: f.x + f.w / 2, cy: f.y + f.h / 2, side: Math.max(f.w, f.h) * 1.5, turn: Math.atan2(f.eyes[1].y - f.eyes[0].y, f.eyes[1].x - f.eyes[0].x) };
+  }
+  function roiOfPoints(p) {
+    const turn = Math.atan2(p[263].y - p[33].y, p[263].x - p[33].x), c = Math.cos(turn), s = Math.sin(turn);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of p) {
+      const x = q.x * c + q.y * s, y = q.y * c - q.x * s;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    return { cx: mx * c - my * s, cy: mx * s + my * c, side: Math.max(x1 - x0, y1 - y0) * 1.5, turn };
+  }
+  function pointsOn(raw, r) {
+    const k = r.side / READ, c = Math.cos(r.turn), s = Math.sin(r.turn);
+    return Array.from({ length: Math.floor(raw.length / 3) }, (_, i) => {
+      const x = raw[i * 3] * k - r.side / 2, y = raw[i * 3 + 1] * k - r.side / 2;
+      return { x: r.cx + x * c - y * s, y: r.cy + x * s + y * c, z: raw[i * 3 + 2] * k };
+    });
+  }
+  function poseOf(p) {
+    const sub = (a2, b) => [a2.x - b.x, a2.y - b.y, a2.z - b.z], len = (v) => Math.hypot(...v) || 1;
+    const add = (u, v) => u.map((n, i) => n + v[i]);
+    let a = add(sub(p[263], p[33]), sub(p[454], p[234])), d = sub(p[152], p[10]);
+    a = a.map((n) => n / len(a));
+    const along = a[0] * d[0] + a[1] * d[1] + a[2] * d[2];
+    d = d.map((n, i) => n - along * a[i]);
+    d = d.map((n) => n / len(d));
+    const DEG2 = 180 / Math.PI, clip = (v) => Math.max(-1, Math.min(1, v));
+    return { yaw: -Math.asin(clip(a[2])) * DEG2, pitch: -Math.asin(clip(d[2])) * DEG2, roll: -Math.atan2(a[1], a[0]) * DEG2 };
+  }
+  var EXPRESSIVE = [0, 1, 4, 5, 6, 7, 8, 10, 13, 14, 17, 21, 33, 37, 39, 40, 46, 52, 53, 54, 55, 58, 61, 63, 65, 66, 67, 70, 78, 80, 81, 82, 84, 87, 88, 91, 93, 95, 103, 105, 107, 109, 127, 132, 133, 136, 144, 145, 146, 148, 149, 150, 152, 153, 154, 155, 157, 158, 159, 160, 161, 162, 163, 168, 172, 173, 176, 178, 181, 185, 191, 195, 197, 234, 246, 249, 251, 263, 267, 269, 270, 276, 282, 283, 284, 285, 288, 291, 293, 295, 296, 297, 300, 308, 310, 311, 312, 314, 317, 318, 321, 323, 324, 332, 334, 336, 338, 356, 361, 362, 365, 373, 374, 375, 377, 378, 379, 380, 381, 382, 384, 385, 386, 387, 388, 389, 390, 397, 398, 400, 402, 405, 409, 415, 454, 466, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477];
+  var EXPRESSIONS = ["_neutral", "browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight", "cheekPuff", "cheekSquintLeft", "cheekSquintRight", "eyeBlinkLeft", "eyeBlinkRight", "eyeLookDownLeft", "eyeLookDownRight", "eyeLookInLeft", "eyeLookInRight", "eyeLookOutLeft", "eyeLookOutRight", "eyeLookUpLeft", "eyeLookUpRight", "eyeSquintLeft", "eyeSquintRight", "eyeWideLeft", "eyeWideRight", "jawForward", "jawLeft", "jawOpen", "jawRight", "mouthClose", "mouthDimpleLeft", "mouthDimpleRight", "mouthFrownLeft", "mouthFrownRight", "mouthFunnel", "mouthLeft", "mouthLowerDownLeft", "mouthLowerDownRight", "mouthPressLeft", "mouthPressRight", "mouthPucker", "mouthRight", "mouthRollLower", "mouthRollUpper", "mouthShrugLower", "mouthShrugUpper", "mouthSmileLeft", "mouthSmileRight", "mouthStretchLeft", "mouthStretchRight", "mouthUpperUpLeft", "mouthUpperUpRight", "noseSneerLeft", "noseSneerRight"];
+  var faceBase = (page) => /^https?:/.test(page) ? new URL("face/", page).href : "https://bucatini-mickey.github.io/grimoire/face/";
+  var runtime = null;
+  function tflite(base) {
+    return runtime ?? (runtime = new Promise((ok, no) => {
+      const s = document.createElement("script");
+      s.src = base + "tflite.js";
+      s.crossOrigin = "anonymous";
+      s.onload = () => {
+        const w = window.tfweb;
+        if (!w) {
+          no(new Error("the face runtime did not start"));
+          return;
+        }
+        w.tflite_web_api.setWasmPath(base);
+        ok(w);
+      };
+      s.onerror = () => no(new Error("could not load the face runtime"));
+      document.head.appendChild(s);
+    }).catch((e) => {
+      runtime = null;
+      throw e;
+    }));
+  }
+  async function runner(name) {
+    const base = faceBase(document.baseURI), [w, r] = await Promise.all([tflite(base), fetch(base + name + ".tflite")]);
+    if (!r.ok) throw new Error(`the face model ${name} could not be fetched (${r.status})`);
+    const model = await r.arrayBuffer();
+    return { run: await w.TFLiteWebModelRunner.create(model, { numThreads: 1 }), bytes: model.byteLength };
+  }
+  var Cutter = class {
+    constructor(n) {
+      __publicField(this, "g");
+      __publicField(this, "n");
+      const cv = document.createElement("canvas");
+      this.n = cv.width = cv.height = n;
+      this.g = cv.getContext("2d", { willReadFrequently: true });
+    }
+    into(out, src, r, lo, hi) {
+      const g = this.g, n = this.n, k = n / r.side;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = "#000";
+      g.fillRect(0, 0, n, n);
+      g.translate(n / 2, n / 2);
+      g.rotate(-r.turn);
+      g.scale(k, k);
+      g.translate(-r.cx, -r.cy);
+      g.drawImage(src, 0, 0);
+      const px = g.getImageData(0, 0, n, n).data, by = (hi - lo) / 255;
+      for (let i = 0, j = 0; i < px.length; i += 4) {
+        out[j++] = px[i] * by + lo;
+        out[j++] = px[i + 1] * by + lo;
+        out[j++] = px[i + 2] * by + lo;
+      }
+    }
+  };
+  var FaceRunner = class {
+    constructor() {
+      __publicField(this, "find");
+      __publicField(this, "read");
+      __publicField(this, "feel");
+      __publicField(this, "small", new Cutter(FIND));
+      __publicField(this, "large", new Cutter(READ));
+      __publicField(this, "roi", null);
+      __publicField(this, "bytes", 0);
+    }
+    async load() {
+      const [a, b, c] = await Promise.all(["find", "points", "expression"].map(runner));
+      this.find = a.run;
+      this.read = b.run;
+      this.feel = c.run;
+      this.bytes = a.bytes + b.bytes + c.bytes;
+    }
+    look(src, w, h) {
+      const side = Math.max(w, h), whole = { cx: w / 2, cy: h / 2, side, turn: 0 };
+      this.small.into(this.find.getInputs()[0].data(), src, whole, -1, 1);
+      this.find.infer();
+      const [p, q] = this.find.getOutputs().map((t) => t.data()), f = p.length > q.length ? bestFace(p, q) : bestFace(q, p);
+      if (!f) return null;
+      const X = (v) => v * side - (side - w) / 2, Y = (v) => v * side - (side - h) / 2;
+      return roiOfFace({ x: X(f.x), y: Y(f.y), w: f.w * side, h: f.h * side, eyes: [{ x: X(f.eyes[0].x), y: Y(f.eyes[0].y) }, { x: X(f.eyes[1].x), y: Y(f.eyes[1].y) }] });
+    }
+    next(src, w, h) {
+      for (const roi of [this.roi, void 0]) {
+        if (roi === null) continue;
+        const r = roi ?? this.look(src, w, h);
+        this.roi = null;
+        if (!r) return null;
+        this.large.into(this.read.getInputs()[0].data(), src, r, 0, 1);
+        this.read.infer();
+        const outs = this.read.getOutputs().map((t) => t.data()), raw = outs.find((o) => o.length === 1434), sure = outs.find((o) => o.length === 1);
+        if (sure[0] < 0.5) continue;
+        const points = pointsOn(raw, r);
+        this.roi = roiOfPoints(points);
+        const into = this.feel.getInputs()[0].data();
+        EXPRESSIVE.forEach((k, i) => {
+          into[i * 2] = points[k].x;
+          into[i * 2 + 1] = points[k].y;
+        });
+        this.feel.infer();
+        const out = this.feel.getOutputs()[0].data();
+        return { points, expression: EXPRESSIONS.map((categoryName, i) => ({ categoryName, score: out[i] })) };
+      }
+      return null;
+    }
+    forget() {
+      this.roi = null;
+    }
+    close() {
+      for (const r of [this.find, this.read, this.feel]) try {
+        r?.cleanUp();
+      } catch {
+      }
+    }
+  };
+
   // src/avatar/trackers.ts
   var GAINS = { yawDeg: 35, pitchDeg: 25, rollDeg: 30, gaze: 0.6, smile: 0.5, mouth: 0.7, brow: 0.45 };
   var NO_FLIPS = { eyes: false, yaw: false, pitch: false, roll: false, gazeX: false, gazeY: false };
@@ -878,34 +1044,6 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
       gazeY: (v("eyeLookUpLeft") + v("eyeLookUpRight") - v("eyeLookDownLeft") - v("eyeLookDownRight")) / 2
     };
   }
-  function rawFromMesh(lm) {
-    const d = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y);
-    const faceH = d(10, 152) || 1;
-    const eye = (up, low, a, b) => {
-      const r = d(up, low) / (d(a, b) || 1);
-      return clamp2((r - 0.09) / 0.17, 0, 1) + Math.max(0, r - 0.33) * 2;
-    };
-    const mouth = clamp2((d(13, 14) / faceH - 0.012) / 0.12, 0, 1);
-    const midY = (lm[13].y + lm[14].y) / 2, cornerY = (lm[61].y + lm[291].y) / 2;
-    const smile = (midY - cornerY) / faceH * 12 + d(61, 291) / (d(33, 263) || 1) * 2;
-    const brow = (b, e) => (lm[e].y - lm[b].y) / faceH / 0.03;
-    const iris = (c, a, b, up, low) => {
-      const x0 = Math.min(lm[a].x, lm[b].x), x1 = Math.max(lm[a].x, lm[b].x), w = x1 - x0 || 1;
-      return { x: ((lm[c].x - x0) / w - 0.5) * 2, y: (lm[c].y - (lm[up].y + lm[low].y) / 2) / w };
-    };
-    const hasIris = lm.length >= 478;
-    const ia = hasIris ? iris(468, 33, 133, 159, 145) : { x: 0, y: 0 }, ib = hasIris ? iris(473, 362, 263, 386, 374) : { x: 0, y: 0 };
-    return {
-      eyeL: eye(386, 374, 362, 263),
-      eyeR: eye(159, 145, 33, 133),
-      mouth,
-      smile,
-      browL: brow(334, 386),
-      browR: brow(105, 159),
-      gazeX: clamp2(-(ia.x + ib.x) / 2 * 1.8, -1, 1),
-      gazeY: clamp2(-(ia.y + ib.y) / 2 * 6, -1, 1)
-    };
-  }
   function darkness(lum) {
     const sorted = Float32Array.from(lum).sort();
     const med = Math.max(8, sorted[Math.floor(sorted.length * 0.6)]);
@@ -988,19 +1126,16 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
   var SHIFTED = 90;
   var HELD = 600;
   var Recentre = class {
-    constructor(near = true) {
+    constructor() {
       __publicField(this, "rest", null);
       __publicField(this, "first", []);
       /** Where each measure has been lately, and for how many frames it has stayed about there. */
       __publicField(this, "lately", {});
       __publicField(this, "still", {});
-      /** Whether the resting levels are kept within reach of zero (the mesh's raw levels are nowhere near it). */
-      __publicField(this, "near");
-      this.near = near;
     }
     hold(k, v) {
       const l = RESTS[k].limit;
-      return this.near || !/brow|smile/.test(k) ? clamp2(v, -l, l) : v;
+      return clamp2(v, -l, l);
     }
     push(raw) {
       if (!this.rest || this.first.length < SETTLE) {
@@ -1042,8 +1177,8 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
     blazeface: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
     person: "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite"
   };
-  var TRACKER_NAMES = ["landmarker", "blazeface", "pixel"];
-  var TRACKER_LABEL = { landmarker: "Face Landmarker", blazeface: "BlazeFace + pixels", pixel: "Pixels only", mesh: "Face mesh (no WebGL)" };
+  var TRACKER_NAMES = ["builtin", "landmarker", "blazeface", "pixel"];
+  var TRACKER_LABEL = { landmarker: "Face Landmarker", blazeface: "BlazeFace + pixels", pixel: "Pixels only", builtin: "Built in (no WebGL)" };
   var load = (u) => import(
     /* @vite-ignore */
     u
@@ -1295,116 +1430,44 @@ textarea { width: 100%; min-height: 60px; font: inherit; background: var(--bg); 
     close() {
     }
   };
-  var TFJS = "4.21.0";
-  var FLD = "1.0.6";
-  var JSD = "https://cdn.jsdelivr.net/npm/";
-  var meshDetector = null;
-  function script(src) {
-    return new Promise((ok, no) => {
-      const s = document.createElement("script");
-      s.src = src;
-      s.crossOrigin = "anonymous";
-      s.onload = () => ok();
-      s.onerror = () => no(new Error("could not load " + src.split("/npm/")[1]));
-      document.head.appendChild(s);
-    });
-  }
-  function loadMesh() {
-    return meshDetector ?? (meshDetector = (async () => {
-      const w = window;
-      if (!w.tf?.wasm) {
-        await script(JSD + "@tensorflow/tfjs-core@" + TFJS + "/dist/tf-core.min.js");
-        await script(JSD + "@tensorflow/tfjs-converter@" + TFJS + "/dist/tf-converter.min.js");
-        await script(JSD + "@tensorflow/tfjs-backend-wasm@" + TFJS + "/dist/tf-backend-wasm.min.js");
-      }
-      const tf = w.tf;
-      tf.wasm.setWasmPaths(JSD + "@tensorflow/tfjs-backend-wasm@" + TFJS + "/dist/");
-      if (!await tf.setBackend("wasm")) throw new Error("WebAssembly is not available");
-      await tf.ready();
-      const mm = tf.getKernel("BatchMatMul", "wasm"), cast = tf.getKernel("Cast", "wasm");
-      if (mm && cast && !w.__grimoireMatMul) {
-        w.__grimoireMatMul = true;
-        tf.unregisterKernel("BatchMatMul", "wasm");
-        tf.registerKernel({ kernelName: "BatchMatMul", backendName: "wasm", setupFunc: mm.setupFunc, kernelFunc: (args) => {
-          const { a, b } = args.inputs, be = args.backend;
-          if (a.dtype === "float32" && b.dtype === "float32") return mm.kernelFunc(args);
-          const fa = cast.kernelFunc({ inputs: { x: a }, backend: be, attrs: { dtype: "float32" } });
-          const fb = cast.kernelFunc({ inputs: { x: b }, backend: be, attrs: { dtype: "float32" } });
-          try {
-            return mm.kernelFunc({ ...args, inputs: { a: fa, b: fb } });
-          } finally {
-            be.disposeData(fa.dataId);
-            be.disposeData(fb.dataId);
-          }
-        } });
-      }
-      if (!w.faceLandmarksDetection) await script(JSD + "@tensorflow-models/face-landmarks-detection@" + FLD + "/dist/face-landmarks-detection.min.js");
-      const fld = w.faceLandmarksDetection;
-      return fld.createDetector(fld.SupportedModels.MediaPipeFaceMesh, { runtime: "tfjs", refineLandmarks: true, maxFaces: 1 });
-    })().catch((e) => {
-      meshDetector = null;
-      throw e;
-    }));
-  }
-  var fromTfjs = (u) => u.includes("@tensorflow") || u.includes("tfhub.dev") || u.includes("kaggle");
-  var MeshTracker = class {
+  var BuiltInTracker = class {
     constructor() {
-      __publicField(this, "name", "mesh");
-      __publicField(this, "det", null);
-      /** Where the nose sits between the eyes and the mouth at rest, learnt over the first frames (for the tip). */
-      __publicField(this, "rest", 0);
-      __publicField(this, "restN", 0);
-      __publicField(this, "centre", new Recentre(false));
+      __publicField(this, "name", "builtin");
+      __publicField(this, "run", new FaceRunner());
+      __publicField(this, "centre", new Recentre());
     }
     async load() {
       const t0 = performance.now();
-      this.det = await loadMesh();
-      const files = downloaded(fromTfjs);
-      return { bytes: files.reduce((a, f) => a + f.bytes, 0), ms: performance.now() - t0, files, note: "no WebGL: face mesh on WebAssembly" };
+      await this.run.load();
+      return { bytes: this.run.bytes, ms: performance.now() - t0, files: [], note: "no WebGL needed" };
     }
-    track() {
-      throw new Error("the face mesh tracks in the background (trackAsync)");
-    }
-    async trackAsync(src, sw, sh) {
-      const t0 = performance.now();
-      const faces = this.det ? await this.det.estimateFaces(src) : [];
-      const ms = performance.now() - t0;
-      const kp = faces?.[0]?.keypoints;
-      if (!kp || kp.length < 468) return { raw: null, points: [], box: null, ms };
-      const n = (p) => ({ x: p.x / sw, y: p.y / sh });
-      const mid = (a, b) => n({ x: (kp[a].x + kp[b].x) / 2, y: (kp[a].y + kp[b].y) / 2 });
-      const at = { eyeA: mid(33, 133), eyeB: mid(362, 263), nose: n(kp[1]), mouth: mid(13, 14) };
-      const share = -poseFromPoints(at, sw / sh, 0).pitch / 160;
-      if (this.restN < 20) {
-        this.restN++;
-        this.rest += (share - this.rest) / this.restN;
-      }
-      const pose = poseFromPoints(at, sw / sh, this.rest);
+    track(src, sw, sh) {
+      const t0 = performance.now(), r = this.run.next(src, sw, sh), ms = performance.now() - t0;
+      if (!r) return { raw: null, points: [], box: null, ms };
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (const p of kp) {
+      for (const p of r.points) {
         x0 = Math.min(x0, p.x);
         y0 = Math.min(y0, p.y);
         x1 = Math.max(x1, p.x);
         y1 = Math.max(y1, p.y);
       }
-      const points = [33, 133, 362, 263, 1, 61, 291, 152, 10].map((i) => n(kp[i]));
-      return { raw: this.centre.push({ ...rawFromMesh(kp), ...pose }), points, box: { x: x0 / sw, y: y0 / sh, w: (x1 - x0) / sw, h: (y1 - y0) / sh }, ms };
+      const points = [33, 133, 362, 263, 1, 61, 291, 152, 10].map((i) => ({ x: r.points[i].x / sw, y: r.points[i].y / sh }));
+      return { raw: this.centre.push({ ...rawFromBlendshapes(r.expression, null, 0.55, r.points), ...poseOf(r.points) }), points, box: { x: x0 / sw, y: y0 / sh, w: (x1 - x0) / sw, h: (y1 - y0) / sh }, ms };
     }
-    // (the tip's rest stays as learnt, and stops learning: Resync's neutral is measured against it, so
-    // learning it afresh would leave the old offset standing the other way round)
     relearn() {
       this.centre.reset();
-      if (this.restN) this.restN = 20;
+      this.run.forget();
     }
     settle(n) {
       this.centre.settle(n);
       return true;
     }
     close() {
+      this.run.close();
     }
   };
   function makeTracker(name) {
-    return name === "landmarker" ? new LandmarkerTracker() : name === "blazeface" ? new BlazeTracker() : name === "mesh" ? new MeshTracker() : new PixelTracker();
+    return name === "landmarker" ? new LandmarkerTracker() : name === "blazeface" ? new BlazeTracker() : name === "builtin" ? new BuiltInTracker() : new PixelTracker();
   }
 
   // src/avatar/testpage.ts
