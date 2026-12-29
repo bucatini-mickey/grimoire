@@ -237,7 +237,7 @@ const options = {
 	write: false,
 	outdir: 'dist/.js',
 	loader: { '.tbp': 'text' },
-	define: { __LOGO__: JSON.stringify(logoPixels()), __TITLE__: JSON.stringify(titleAlpha()), __MARGINS__: JSON.stringify(margins()), __MARGIN_THEMES__: JSON.stringify(marginThemes()), __PORTRAITS__: JSON.stringify(portraits()), __ORNAMENTS__: JSON.stringify(ornaments()), __FACE__: JSON.stringify(face()), __FACE_SANS__: JSON.stringify(face('recursive-sans')), __FACE_TITLE__: JSON.stringify(face('fondamento')), __FACE_TEXT__: JSON.stringify(face('alegreya')) },
+	define: { __LOGO__: JSON.stringify(logoPixels()), __TITLE__: JSON.stringify(titleAlpha()), __MARGINS__: JSON.stringify(margins()), __MARGIN_THEMES__: JSON.stringify(marginThemes()), __PORTRAITS__: JSON.stringify(portraits()), __ORNAMENTS__: JSON.stringify(ornaments()), __FACE__: JSON.stringify(face()), __FACE_SANS__: JSON.stringify(face('recursive-sans')), __FACE_TITLE__: JSON.stringify(face('fondamento')), __FACE_TEXT__: JSON.stringify(face('alegreya')), __FACE_COUNT__: JSON.stringify(face('count')) },
 	plugins: [inline],
 	logLevel: 'warning'
 };

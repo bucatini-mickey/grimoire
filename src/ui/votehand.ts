@@ -5,6 +5,10 @@
  */
 import { FACE_FAMILY } from './typeface.ts';
 
+/** Black letter for the count: its figures and the word "of", and no more (art/fonts). */
+declare const __FACE_COUNT__: string | null | undefined;
+const COUNT = typeof __FACE_COUNT__ === 'string' ? __FACE_COUNT__ : '';
+
 export interface VoteHand {
 	/** The seat it is at, or on its way to: its place among the seats drawn; -1 when all are counted. */ to: number;
 	/** The leg: another key, another movement. */ key: string;
@@ -16,7 +20,7 @@ export interface VoteHand {
 /** One name for each movement of the hand, the same on every screen. */
 export const handKey = (v: { nominee: number; at: number | null; legMs?: number | null }) => [v.nominee, v.at, v.legMs ?? 'still'].join(':');
 
-export const HAND_STYLES = `
+export const HAND_STYLES = `${COUNT ? `@font-face{font-family:"Grimoire Count";src:url("data:font/woff2;base64,${COUNT}") format("woff2")}` : ''}
 .voteglass{position:absolute;pointer-events:none;z-index:0}
 .glazed>.middle{opacity:0}
 .glazed>.seat{z-index:1}
@@ -161,9 +165,16 @@ function draw(w: Glass, now: number) {
 	g.font = `700 ${p.ch * 0.98}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
 	let ink = '';
 	for (const [i, [ch, c]] of field) { const [x, y] = p.at(i % p.cols, Math.floor(i / p.cols)); if (Math.hypot(x, y) < p.hub - 1) continue; if (c !== ink) g.fillStyle = ink = c; g.fillText(ch, x, y); }
-	const small = Math.max(11, p.hub * 0.42), both = p.hub >= 21;
-	g.fillStyle = P.ink; g.font = `700 ${p.hub * (both ? 0.95 : 1.15)}px ${FONT}`; g.fillText(String(w.hand.up.length), 0, both ? -p.hub * 0.2 : 1);
-	if (both) { g.font = `700 ${small}px ${FONT}`; g.fillText('of ' + w.hand.need, 0, p.hub * 0.48); }
+	const both = p.hub >= 19, black = `"Grimoire Count",${FONT}`;
+	/** Lettered `size` high and no wider than it may be, its middle at y. */
+	const say = (text: string, size: number, wide: number, y: number) => {
+		g.font = `${size}px ${black}`; g.textBaseline = 'alphabetic';
+		const m = g.measureText(text), s = Math.min(size, size * wide / m.width);
+		g.font = `${s}px ${black}`; g.fillText(text, 0, y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 * s / size);
+	};
+	g.fillStyle = P.ink;
+	say(String(w.hand.up.length), p.hub * (both ? 1.3 : 1.5), p.hub * 1.5, both ? -p.hub * 0.2 : 0);
+	if (both) say('of ' + w.hand.need, Math.max(12.5, p.hub * 0.52), p.hub * 1.5, p.hub * 0.56);
 }
 function turn(w: Glass) {
 	cancelAnimationFrame(w.raf);
@@ -193,6 +204,8 @@ export function layHand(where: string, ring: HTMLElement, cx: number, cy: number
 	if (!hand || !seats.length) { if (w) { w.canvas.remove(); cancelAnimationFrame(w.raf); glasses.delete(where); } ring.classList.remove('glazed'); return; }
 	const now = performance.now(), first = firstPane(seats, cx, cy), half = TURN / seats.length / 2, way = (i: number) => first + i * 2 * half;
 	if (!w) {
+		// (a canvas does not wait for its lettering: it is drawn again once that is ready)
+		if (COUNT) document.fonts?.load('40px "Grimoire Count"', '0').then(() => { const g = glasses.get(where); if (g?.pane) turn(g); }, () => {});
 		const canvas = document.createElement('canvas'), from = way(Math.max(0, hand.to)) - (hand.ms === null ? 0 : half);
 		canvas.className = 'voteglass'; canvas.setAttribute('aria-hidden', 'true');
 		w = { canvas, hand: { ...hand, key: '' }, pane: null, fit: '', a0: from, a1: from, at: now, ms: 1, lit: new Map(hand.up.map((i) => [i, now - 9000])), raf: 0, drawn: 0 };

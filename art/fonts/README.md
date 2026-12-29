@@ -21,7 +21,11 @@ of `@fontsource/fondamento`, unchanged.
 `alegreya.woff2` is **Alegreya**, copyright 2011 The Alegreya Project Authors
 (https://github.com/huertatipografica/Alegreya), under the same licence: the book's running words and buttons, weights
 kept variable. The Latin file of `@fontsource-variable/alegreya`, with its lining figures put in the place of the old-style ones.
-(Black-letter is kept for the word on the book's cover, art/title.png.)
+(Black-letter is kept for the word on the book's cover, art/title.png, and the count in the vote's window.)
+
+`count.woff2` is made from **New Rocker**, copyright 2011 Pablo Impallari, Brenda Gallo and Rodrigo Fuenzalida, with
+Reserved Font Name "New Rocker", under the same licence: its figures and the word "of" alone, cut from
+`@fontsource/new-rocker` with fontTools and renamed "Grimoire Count", as the licence asks of a changed copy.
 
 The outlines of some signs in `src/term/pieces.ts` (barrel, statue, cart, spade) are from **DejaVu Sans**, copyright 2003
 Bitstream, Inc. (Bitstream Vera), with the DejaVu changes in the public domain, under the Bitstream Vera licence
