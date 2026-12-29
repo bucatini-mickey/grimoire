@@ -12,6 +12,8 @@
  * Time is the table's own: `tick(ms)` moves it on, so that a game can be run at any pace, paused, or played through
  * in a test in no time at all.
  */
+import { nextPage } from '../ui/wakepages.ts';
+import type { Page } from '../ui/wakepages.ts';
 import type { SeatId } from '../core/index.ts';
 import { rng } from '../core/index.ts';
 import type { HostMsg, PlayerMsg } from '../net/protocol.ts';
@@ -36,7 +38,7 @@ export function gather(count: number, level: Level, seed: number, folk?: string[
 	return { level, seed, bots: names.map((id) => ({ client: `bot-${id}-${seed.toString(36)}`, mem: newMemory(id, level) })), log: [], n: 0 };
 }
 
-interface Sitter { client: string; peer: string; mind: Mind; wake: { w: Wake; send: string; at: number; step: 'read' | 'wait' } | null; handAt: number; hand: boolean; quietUntil: number }
+interface Sitter { client: string; peer: string; mind: Mind; wake: { w: Wake; send: string; at: number; /** What is left to do on their pages, in turn, each after its own wait. */ left: { ms: number; run: () => void }[] } | null; handAt: number; hand: boolean; quietUntil: number }
 interface Pair { a: Sitter; b: Sitter; said: { by: SeatId; say: Say }[]; turn: Sitter; next: number; idle: number; met: boolean; since: number }
 
 const LOG_MAX = 1200;
@@ -140,7 +142,8 @@ export class Table {
 			case 'wake':
 				if (s.wake && s.wake.send === (msg.send ?? '') && s.wake.w.id === msg.wake.id) break;
 				m.onWake(msg.wake);
-				s.wake = { w: msg.wake, send: msg.send ?? '', at: this.now + 900 + this.r() * 1300, step: 'read' };
+				s.wake = { w: msg.wake, send: msg.send ?? '', at: 0, left: [] };
+				this.reads(s);
 				break;
 			case 'sleep': s.wake = null; break;
 			case 'note':
@@ -152,26 +155,45 @@ export class Table {
 				if (msg.m.t === 'welcome') this.emit(s.peer, { t: 'village', m: { t: 'look', look: { figure: 0, face: 0, ...WEAR[m.m.folk] } as Look } });
 		}
 	}
+	/** A woken player goes through their pages a page and a tap at a time, so that whoever looks on can follow. */
+	private reads(s: Sitter) {
+		const k = s.wake!, w = k.w, picked: SeatId[] = [];
+		const turn = (page: Page, made = false) => this.emit(s.peer, { t: 'turn', wakeId: w.id, send: k.send, page, picks: [...picked], made });
+		const then = (ms: number, run: () => void) => k.left.push({ ms, run });
+		const shut = () => { s.wake = null; this.emit(s.peer, { t: 'done', wakeId: w.id }); };
+		// (what they learn, sent after a choice, opens on its own page)
+		let page: Page = w.info && w.pick ? 'info' : 'who';
+		if (w.pick && !w.info) {
+			then(1800 + this.r() * 900, () => turn('pick'));
+			then(900 + this.r() * 900, () => {
+				const { picks, character } = s.mind.choose(w);
+				if (picks.length < w.pick!.count || character) this.tellSt(s, { k: 'use', role: w.role, ...(picks.length ? { who: picks[0] } : {}), ...(character ? { character } : {}) });
+				const next = picks.map((id) => ({ ms: 800 + this.r() * 700, run: () => { picked.push(id); turn('pick'); } }));
+				// (a Fortune Teller waits, their pages open, for the answer; the rest see it is sent and close them)
+				if (picks.length === w.pick!.count) next.push({ ms: 1300, run: () => { turn(w.followUp ? 'wait' : 'pick', true); if (w.followUp) s.wake = null; this.emit(s.peer, { t: 'answer', wakeId: w.id, picks }); } });
+				if (!w.followUp || picks.length !== w.pick!.count) next.push({ ms: 1900, run: shut });
+				k.left.push(...next);
+			});
+		} else {
+			if (w.role && ['philosopher', 'courtier'].includes(w.role) && !w.info) then(1500, () => { const { character } = s.mind.choose({ ...w, pick: { count: 0, prompt: '', allowed: [] } }); if (character) this.tellSt(s, { k: 'use', role: w.role, character }); });
+			for (; (page = nextPage(w, page)) !== 'done';) { const p = page; then(2000 + this.r() * 900, () => turn(p)); }
+			then(2600 + this.r() * 900, shut);
+		}
+		k.at = this.now + k.left[0].ms;
+	}
 	private night() {
 		for (const s of this.sitters) {
-			const k = s.wake;
-			if (!k || this.now < k.at) continue;
-			const w = k.w;
-			if (k.step === 'wait') { this.emit(s.peer, { t: 'done', wakeId: w.id }); s.wake = null; continue; }
-			if (w.pick) {
-				const { picks, character } = s.mind.choose(w);
-				if (picks.length < w.pick.count || character) this.tellSt(s, { k: 'use', role: w.role, ...(picks.length ? { who: picks[0] } : {}), ...(character ? { character } : {}) });
-				s.wake = null;
-				if (picks.length === w.pick.count) this.emit(s.peer, { t: 'answer', wakeId: w.id, picks });
-				// (a Fortune Teller waits, their pages open, for the answer; the rest are finished)
-				if (!w.followUp && !s.wake) s.wake = { ...k, at: this.now + 700, step: 'wait' };
-			} else {
-				if (w.role && ['philosopher', 'courtier'].includes(w.role) && !w.info) { const { character } = s.mind.choose({ ...w, pick: { count: 0, prompt: '', allowed: [] } }); if (character) this.tellSt(s, { k: 'use', role: w.role, character }); }
-				s.wake = null;
-				this.emit(s.peer, { t: 'done', wakeId: w.id });
+			for (let k = s.wake; k && k === s.wake && this.now >= k.at && k.left.length;) {
+				k.left.shift()!.run();
+				k.at = this.now + (this.hurry.has(k.w.id) ? 0 : k.left[0]?.ms ?? 0);
 			}
 		}
 	}
+	/** The wakes the Storyteller will not wait for. */
+	private hurry = new Set<string>();
+	get reading() { return this.sitters.some((s) => !!s.wake); }
+	/** Whoever is at their pages is done with them now. */
+	skip() { for (const s of this.sitters) if (s.wake) { this.hurry.add(s.wake.w.id); s.wake.at = this.now; } this.night(); }
 
 	// ---- the day ----------------------------------------------------------------------------------------
 

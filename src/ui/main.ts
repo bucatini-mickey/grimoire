@@ -17,6 +17,7 @@
  */
 import * as G from '../core/index.ts';
 import { FAVOURITES } from '../core/scripts/favourites.ts';
+import { room } from './view.ts';
 import { groundOf } from './backdrop.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
 import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, portraitRows, hasPortrait, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, youMark, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
@@ -28,17 +29,17 @@ import { THEMES, bookKey, themeOf } from './theme.ts';
 import type { Theme } from './theme.ts';
 import { LobbyVoice } from '../town/lobbyvoice.ts';
 import type { Tab as TabSpec } from './ascii.ts';
-import { COLS, INNER, Canvas, letteredRow, shade, titleRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, rule, segWidth, setDynamic, setExtra, setPalette, txt, wrap } from './ascii.ts';
+import { roleEntry, COLS, INNER, Canvas, letteredRow, shade, titleRow, blank, blockRow, boxRow, btn, buttonBlock, buttonRows, center, endPanel, field, frameBottom, frameTop, listRow, paint, paneled, pad, redraw, row, rubric, rule, segWidth, setDynamic, setExtra, setPalette, txt, wrap } from './ascii.ts';
 import { as } from './ascii.ts';
 import type { Button, CircleSeat, Row, Seg, Tone } from './ascii.ts';
 import { copyText, tell } from './tell.ts';
 import { ownBack, setAddress, wireBack } from './back.ts';
 import { onLift, pageTurned } from './onetap.ts';
-import { beside, hidePage, paragraph, showPage, tickPage } from './page.ts';
+import { beside, hidePage, paragraph, readable, showPage, tickPage } from './page.ts';
 import * as T from './timer.ts';
 import * as V from '../net/views.ts';
 import * as SV from '../net/stview.ts';
-import { stScreenRows } from './stscreen.ts';
+import { stScreenLines, stScreenRows } from './stscreen.ts';
 import { voiceKey } from './cardvoice.ts';
 import type { CardVoice } from './cardvoice.ts';
 import * as H from '../net/history.ts';
@@ -293,6 +294,12 @@ const ui = {
 	 * pages are taken back, the next wake is sent or the night ends. Never saved.
 	 */
 	shown: null as SV.StView | null,
+	/** A woken player's screen opens of itself beside the town, until the Storyteller puts it away. */
+	peek: true,
+	/** What was just chosen, in words, until the next thing is done. */
+	told: '',
+	/** The grimoire over the whole of the town, though there is room beside it. */
+	large: false,
 	/** The Storyteller is looking at them. */
 	watching: false,
 	/** The table being set, a name a line: the last one this device set (names.ts). */
@@ -454,6 +461,10 @@ function actAll(cmds: Command[]): boolean {
 	ui.compose = false;
 	clearPicks();
 	syncFlow();
+	// (a choice made on a player's own phone, or pointed out, is told to the Storyteller in words)
+	const chose = r.events.filter((e) => e.type === 'chose' && e.targets.length).map(describe).join(' ');
+	ui.told = chose;
+	if (chose && !villageGame()) ui.message = chose;
 	save();
 	render();
 	return true;
@@ -519,7 +530,8 @@ function syncFlow() {
 		if (f.dayN !== state.phase.n) {
 			f.dayN = state.phase.n;
 			const fit = (ms: number) => (st.autoClock ? T.forTheLiving(ms, G.living(state).length, state.seats.length) : ms);
-			f.dayTimer = T.newTimer(fit(st.dayMs));
+			// (the talk begins with the day)
+			f.dayTimer = T.start(T.newTimer(fit(st.dayMs)), now);
 			f.nomTimer = T.newTimer(fit(st.nominationsMs));
 			f.speech = null;
 			f.vote = null;
@@ -2032,11 +2044,11 @@ function bluffsPage(): Row[] {
 	if (state.bluffs.length) rows.push(...prose('The Demon was given: ' + state.bluffs.map(charName).join(', ') + '.', 'gold'));
 	for (const s of state.seats.filter((x) => x.character && x.alignment === 'evil')) {
 		const n = saved.bluffNotes?.[s.id] ?? {};
-		rows.push(blank(), ...prose(`${s.name}, the ${charName(s.character)}${s.alive ? '' : ' (dead)'}`, 'evil'),
+		rows.push(rubric(`${s.name}, the ${charName(s.character)}${s.alive ? '' : ' (dead)'}`),
 			buttonBlock([btn('Claims: ' + (n.claim ? charName(n.claim) : 'nothing yet'), () => { b.seat = s.id; render(); }, { width: INNER, style: n.claim ? 'on' : undefined })]),
-			field('bluff-' + s.id, 'Note', n.text ?? '', (v) => setBluff(s.id, { text: v.trim() }), 60, 'tap to write'));
+			field('bluff-' + s.id, 'Note', n.text ?? '', (v) => setBluff(s.id, { text: v.trim() }), 60, 'tap to write'), endPanel());
 	}
-	rows.push(endPanel(), footButtons(backWay(close)));
+	rows.push(footButtons(backWay(close)));
 	return rows;
 }
 
@@ -2450,6 +2462,12 @@ function groupLabel(kind: string): string {
 	return '';
 }
 
+/** A player and the character they are, with its portrait: whom the page is about. */
+const whoRow = (id: SeatId, role: CharacterId, note = ''): Row => {
+	const ground = groundOf(G.CATALOG.find((c) => c.id === role)?.team);
+	return roleEntry(role, charName(role), ground, name(id) + note, 2);
+};
+
 function nightPanel(): Row[] {
 	const rows: Row[] = [];
 	const steps = G.nightSteps(state);
@@ -2467,7 +2485,8 @@ function nightPanel(): Row[] {
 	const kind = step.kind;
 	const who = step.seat === null ? null : state.seats[step.seat];
 	rows.push(rubric('Next to wake'), progress);
-rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${WAKE_NOTE[kind] ?? ''}` : groupLabel(kind), 'gold'));
+	rows.push(...(who ? [whoRow(who.id, stepRole(kind, who.id), WAKE_NOTE[kind] ?? '')] : prose(groupLabel(kind), 'gold')));
+	rows.push(...peekRows());
 	// (what is said about the one waking: for a role that is told something it goes under the buttons, which
 	// must be on the page's first leaf however full the table)
 	const top = rows.length;
@@ -2552,6 +2571,7 @@ rows.push(...prose(who ? `${who.name}, the ${charName(stepRole(kind, who.id))}${
 	rows.push(blank(), ...buttonRows(quiet));
 	if (facts.length && ui.showAbout) rows.push(...facts);
 	if (later.length && ui.showLater) rows.push(...prose(`Then: ${later.join(', ')}.`, 'dim'));
+	rows.push(...tonightRows());
 	rows.push(...storytellerTools());
 	return rows;
 }
@@ -2567,9 +2587,12 @@ function wakePhone(step: G.NightStep, phone: string, withAnswer: boolean) {
 	const w = withNote(V.wakeFor(state, step, withAnswer ? ui.draftInfo : null), step);
 	// (each sending its own mark, so a phone can tell a new one from the same one sent again)
 	const send = Math.random().toString(36).slice(2, 10);
+	ui.told = '';
 	if (!withAnswer) ui.held = null;
 	ui.remote = { wakeId: w.id, seat: step.seat!, answered: withAnswer && !!playerPicks(step.kind, state, step.seat), send, wake: w };
-	ui.shown = saved.net?.village ? SV.sent(ui.shown, step.seat!, w, send) : null;
+	ui.shown = SV.sent(ui.shown, step.seat!, w, send);
+	// (their screen stands beside the town, where there is room, until it is put away)
+	if (villageGame() && ui.peek && room()) ui.watching = true;
 	sendTo(phone, { t: 'wake', wake: w, send });
 	keepLog(step.seat, w);
 	village?.visit(phone);
@@ -2587,7 +2610,6 @@ function takeBack(phone: string | null) {
 /** The player has closed their pages (or they are gone from their phone): there is no screen left to see. */
 function pagesClosed() {
 	if (!ui.shown) return;
-	if (ui.watching) village?.toast(`${name(ui.shown.seat)} has closed their pages.`);
 	ui.shown = null;
 	ui.watching = false;
 }
@@ -2609,9 +2631,9 @@ function watchRows(): Row[] {
 	return stScreenRows(ui.shown!, {
 		name,
 		deadAtDusk: (id) => !(view.seats.find((s) => s.id === id)?.alive ?? true),
-		close: () => { ui.watching = false; render(); },
+		close: () => { ui.watching = false; ui.peek = false; render(); },
 		away: !demoOnly && !peerOfSeat(ui.shown!.seat),
-		voice: watchVoice()
+		voice: watchVoice(), brief: villageGame() && !!room()
 	});
 }
 
@@ -2918,7 +2940,7 @@ function doneTelling() {
 /** Choosing what they learn: suggestions by whom they help, or an answer of the Storyteller's own. */
 function tellPage(kind: string, to: SeatId): Row[] {
 	const close = doneTelling;
-	const head = keptHead(`What ${name(to)} learns`, 'Back', close);
+	const head = [...keptHead(`What ${name(to)} learns`, 'Back', close), whoRow(to, stepRole(kind, to))];
 	if (ui.compose) return [...head, ...ownRows(kind, to)];
 	const { by, must } = adviceFor(kind, to), now = G.standing(state), has = (l: Lean) => by[l].length > 0;
 	const lean = ui.leaning ?? (has(now.lean) ? now.lean : has('neutral') ? 'neutral' : G.LEANS.find(has) ?? 'neutral');
@@ -3583,12 +3605,13 @@ function votePage(): { rows: Row[]; dock: Row[] } {
 		const at = v.order.indexOf(id), hand = handOf(id, at), s = state.seats[id];
 		return { flags: [], pic: undefined, role: hand === 'up' ? 'Hand up' : hand === 'down' ? 'No' : hand === 'none' ? 'No vote' : s.alive ? '' : 'Last vote', roleTone: hand === 'up' ? 'gold' : 'dim',
 			style: at === v.index ? 'primary' : hand === 'up' ? 'on' : undefined, off: hand === 'none', mark: hand === 'up' ? '\u2191' : undefined };
-	}, [`${n} up`, `${needed} needed`, highest ? `${highest + 1} to pass the block` : ''], (id) => {
+	}, [v.index < v.order.length ? name(v.order[v.index]) : 'Counted', `${n} up`, `${needed} needed`, highest ? `${highest + 1} to pass the block` : ''], (id) => {
 		const at = v.order.indexOf(id);
 		if (at < 0 || !G.canVote(state, id)) return;
 		v.index = at; save(); render();
 	});
 	const rows: Row[] = [as({ k: 'nav', label: 'Small view', act: small }, row('')), rubric(`Vote on ${name(nom.nominee)}`), as(seats!, row(''))];
+	const left = v.order.slice(v.index).filter((id) => G.canVote(state, id)).length;
 	const back = btn('Back one', backVote, { style: 'quiet', disabled: v.index === 0 });
 	const phones = link && v.index < v.order.length ? [btn(autoCount ? 'Stop counting' : 'Count by phones', countByPhones, { style: autoCount ? 'danger' : 'quiet' })] : [];
 	if (v.index >= v.order.length) {
@@ -3600,7 +3623,7 @@ function votePage(): { rows: Row[]; dock: Row[] } {
 		!s.alive && !G.voudonVoting(state) ? 'Spends their last vote.' : '',
 		G.hasWorkingAbility(state, id, 'butler') && master !== null ? `Butler: only if ${name(master)} votes.` : ''
 	].filter(Boolean).join(' ');
-	return { rows, dock: [rubric(s.name), ...(notes ? prose(notes, 'dim') : []),
+	return { rows, dock: [as({ k: 'counting', name: s.name, sub: `Is their hand up? ${left} still to count.` }, row('')), ...(notes ? prose(notes, 'dim') : []),
 		as({ k: 'buttons', buttons: [btn('\u2191 Hand up', () => answerVote(true), { style: 'on' }), btn('\u2193 No hand', () => answerVote(false))], answers: true }, row('')), ...buttonRows([back, ...phones])] };
 }
 
@@ -3796,11 +3819,14 @@ function inspectRows(): Row[] {
 
 // ---- log, ties, options -----------------------------------------------------------------------
 
+/** What a choice was for, where the word alone does not say. */
+const CHOSE_TO: Record<string, string> = { butler: ' to vote with', monk: ' to protect', poisoner: ' to poison', imp: ' to kill', innkeeper: ' to protect', exorcist: ' to keep asleep', witch: ' to curse' };
+
 function describe(e: GameEvent): string | null {
 	switch (e.type) {
 		case 'night-began': return `Night ${roman(e.n)}`;
 		case 'day-began': return `Day ${roman(e.n)}`;
-		case 'chose': return `${name(e.by)} (${charName(e.role)}) chose ${e.targets.map(name).join(', ')}${e.effective ? '' : ': no effect'}`;
+		case 'chose': return `${name(e.by)} (${charName(e.role)}) chose ${e.targets.map((id) => `${name(id)} (${charName(state.seats[id]?.character)})`).join(' and ') || 'no one'}${e.targets.length ? CHOSE_TO[e.role] ?? '' : ''}${e.effective ? '' : ': no effect'}`;
 		case 'info-given': return `${name(e.to)} (${charName(e.role)}): ${infoText(e.info, e.role)}${e.truthful ? '' : e.override ? ' [FALSE, overridden]' : ' [false]'}`;
 		case 'role-shown': return `${name(e.to)} shown their character`;
 		case 'evil-info-shown': return e.as === 'minion' ? `${name(e.to)} shown their Demon` : `${name(e.to)} shown their Minions and bluffs`;
@@ -3992,12 +4018,30 @@ function countByPhones() {
 	render();
 }
 
+/** At the practice table, not to wait for a made-up player to go through their pages. */
+const skipBots = (): Extra[] => (bots?.reading ? [{ label: 'Skip ahead', act: () => { bots!.skip(); render(); } }] : []);
+
+/** Their screen, in brief, on the Storyteller's own page: where they are on it, what it says, whom they point at. */
+function peekRows(): Row[] {
+	if (!ui.shown || villageGame()) return [];
+	const { where, lines } = stScreenLines(ui.shown, name);
+	return [rubric(`${name(ui.shown.seat)}’s screen: ${where}`), ...lines.flatMap((l) => prose(l, 'gold')), ...buttonRows([btn('See it whole', () => { ui.watching = true; render(); }, { style: 'quiet' }), ...skipBots().map((b) => btn(b.label, b.act, { style: 'quiet' }))]), endPanel()];
+}
+
+/** What the night has settled so far: who chose whom, who was told what. */
+function tonightRows(): Row[] {
+	const from = saved.events.map((e) => e.type).lastIndexOf('night-began'), said = saved.events.slice(from + 1).filter((e) => e.type === 'chose' || e.type === 'info-given').map(describe).filter((l): l is string => !!l);
+	return said.length ? [rubric('Tonight so far'), ...said.reverse().flatMap((l, i) => prose(l, i ? 'dim' : undefined)), endPanel()] : [];
+}
+
 /** The Storyteller's bar in the village: what to do next, and, while a player has night pages open, their screen. */
 function villageActions(): StActions | null {
-	const a = nextActions();
+	const next = nextActions(), a = next && ui.told ? { ...next, text: `${ui.told} ${next.text}` } : next;
 	if (!a || !ui.shown) return a;
 	// (before the way into the grimoire, which stays last; the main thing to do while only waiting for them)
-	const see: Extra = { label: `See ${name(ui.shown.seat)}’s screen`, primary: !a.buttons.some((b) => b.primary), act: () => { ui.watching = true; render(); } };
+	const see: Extra = { label: `See ${name(ui.shown.seat)}’s screen`, primary: !a.buttons.some((b) => b.primary), act: () => { ui.watching = true; ui.peek = true; render(); } };
+	const skip = skipBots();
+	if (ui.watching) return { ...a, buttons: [...skip, ...a.buttons] };
 	if (!ui.decision && stayingWith()) {
 		// Beside the one still reading: who it is, and the way on.
 		const reading = name(ui.shown.seat);
@@ -4005,11 +4049,11 @@ function villageActions(): StActions | null {
 		const step = G.nextStep(state);
 		// (with only dawn left, the way on is to start the day)
 		const on: Extra = !step ? a.buttons[0] : { label: step.seat === null || !G.wakesPlayer(step.kind) ? 'Move on' : `Move on to ${name(step.seat)}`, primary: true, act: moveOnFromReader };
-		return { text: `${reading} is still reading.${step ? '' : ' Dawn is next.'}`, buttons: [on, { ...see, primary: false }, grim] };
+		return { text: `${ui.told ? ui.told + ' ' : ''}${reading} is still reading.${step ? '' : ' Dawn is next.'}`, buttons: [on, { ...see, primary: false }, ...skip, grim] };
 	}
 	const at = a.buttons.findIndex((b) => b.label === 'Grimoire');
 	const buttons = [...a.buttons];
-	buttons.splice(at < 0 ? buttons.length : at, 0, see);
+	buttons.splice(at < 0 ? buttons.length : at, 0, see, ...skip);
 	return { ...a, buttons };
 }
 
@@ -4119,7 +4163,7 @@ function nextActions(): StActions | null {
 		const id = v.order[v.index];
 		const hand = phoneHand(id);
 		const now = hand === null ? '' : hand ? ' (hand UP on their phone)' : ' (hand down on their phone)';
-		return { text: `${tally} Now: ${name(id)}${now}${state.seats[id].alive || G.voudonVoting(state) ? '' : ', a ghost vote'}.`, buttons: [
+		return { text: `Counting ${name(id)}${now}${state.seats[id].alive || G.voudonVoting(state) ? '' : ', a ghost vote'}. ${tally}`, buttons: [
 			{ label: 'Hand up', primary: hand === true, act: () => answerVote(true) },
 			{ label: 'No hand', primary: hand === false, act: () => answerVote(false) },
 			...(link ? [{ label: autoCount ? 'Stop counting' : 'Count by phones', act: countByPhones }] : []),
@@ -4127,7 +4171,7 @@ function nextActions(): StActions | null {
 	}
 	// The bell calls the town to the round table in the great hall; nominations open once they are seated.
 	if (day.stage === 'discussion') {
-		const bell: Extra = { label: 'Ring the bell', act: () => { ui.bellRung = state.day?.n ?? 0; village?.phase('dusk'); callBack(); } };
+		const bell: Extra = { label: 'Ring the bell', act: callBack };
 		return { text: ui.bellRung === state.day?.n ? 'Bell rung: all walk to the great hall.' : 'Discussion.',buttons: [...(ui.bellRung === state.day?.n ? [] : [bell]), ...(ui.bellCall ? [{ label: 'Dismiss the bell', act: bellOff }] : []), { label: 'Open nominations', primary: true, act: openNominations }, grim] };
 	}
 	const ask = validAsks()[0];
@@ -4412,12 +4456,12 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			break;
 		}
 		case 'turn': {
-			if (!saved.net?.village || !ui.shown) return;
+			if (!ui.shown) return;
 			const next = SV.turned(ui.shown, seatOfPeer(peer), msg);
 			if (next === ui.shown) return;
 			ui.shown = next;
 			// (nothing on the screen changes unless the Storyteller is looking)
-			if (!ui.watching) return;
+			if (!ui.watching && villageGame()) return;
 			break;
 		}
 		case 'done': {
@@ -4885,7 +4929,7 @@ function restoreNight() {
 	if (sent) {
 		ui.remote = sent;
 		// (and the Storyteller can look at their screen again: their next page turn brings it up to date)
-		if (saved.net?.village) ui.shown = SV.sent(null, sent.seat, sent.wake, sent.send);
+		ui.shown = SV.sent(null, sent.seat, sent.wake, sent.send);
 	}
 	if (!held) return;
 	ui.held = held;
@@ -4935,6 +4979,8 @@ function draw() {
 	// A village game: the town is always there; the grimoire is a drawer over it.
 	const vg = villageGame();
 	if (vg && lastKind === 'setup' && state.phase.kind !== 'setup') ui.drawer = null;
+	// (at night the grimoire lies open beside the town, if there is room: it is what the Storyteller works from)
+	if (vg && lastKind !== 'night' && state.phase.kind === 'night' && room() === 'side') ui.drawer ??= 'actions';
 	lastKind = state.phase.kind;
 	if (vg && !villageShown) { villageShown = true; village!.open(); }
 	if (!vg && villageShown) { village?.close(); villageShown = false; }
@@ -4947,11 +4993,14 @@ function draw() {
 	}
 	// In the town the page layer is empty until the drawer is pulled out.
 	const under = vg && !ui.drawer ? [] : vg ? drawerScreen() : screen();
-	paint(root, paneled(under));
 	const voting = state.phase.kind === 'day' && !!flow().vote && !!openNomination() && (villageGame() ? ui.voteBig : !ui.voteSmall);
 	const pages = ui.showing && ui.showing.stage !== 'pick' ? heldRows() : ui.banner ? bannerRows() : voting ? voteStage() : ui.show ? showRows() : ui.recall ? recallScreen() : ui.watching ? watchRows() : [];
-	paint(cardRoot, pages.length ? paneled(pages, CARD_COLS) : [], CARD_COLS);
-	drawControls(under, pages, voting);
+	// (in the town they stand beside it, where there is room: the town stays in use, and nothing is painted over it)
+	const looking = ui.watching && pages.length > 0 && !voting && !ui.banner && !ui.show && !ui.recall && !(ui.showing && ui.showing.stage !== 'pick');
+	const fits = vg && (looking || !pages.length) && (looking || under.length > 0) && readable(under) && readable(pages) ? room() : null, stand = ui.large ? null : fits;
+	paint(root, stand ? [] : paneled(under));
+	paint(cardRoot, stand || !pages.length ? [] : paneled(pages, CARD_COLS), CARD_COLS);
+	drawControls(under, pages, voting, stand, fits ? () => { ui.large = !ui.large; render(); } : undefined);
 	updatePhones();
 	syncVillage();
 	tick();
@@ -4974,7 +5023,13 @@ const leafPage = (seed: string) => ({
 	shut: () => {}, leaf: { theme: themeOf(ui.scriptId), seed }
 });
 
-function drawControls(under: Row[], pages: Row[], voting: boolean) {
+/** What the Storyteller can do next, under a player's screen that has the town's own bar beneath it. */
+function nextUnder(): Row[] {
+	const a = villageActions();
+	return a ? buttonRows(a.buttons.filter((b) => b.label !== 'Grimoire').map((b) => btn(b.label, b.act, { style: b.primary ? 'primary' : 'quiet' }))) : [];
+}
+
+function drawControls(under: Row[], pages: Row[], voting: boolean, stand: 'side' | 'low' | null = null, size?: () => void) {
 	const paged = pages.length > 0;
 	if (!under.length && !paged) return hidePage();
 	if (state.phase.kind === 'setup' && !paged) {
@@ -4989,7 +5044,7 @@ function drawControls(under: Row[], pages: Row[], voting: boolean) {
 	if (paged && !page) {
 		// (what is put in a player's hands, or seen of their screen: each turn of it is a page of its own, shown from its top)
 		const sh = ui.show, r = ui.recall, at = held ? 'held ' + ui.showing!.stage : sh ? `show ${sh.step} ${sh.turn} ${sh.page}` : r ? `recall ${r.turn} ${r.open}` : 'their screen ' + JSON.stringify([ui.shown?.seat, ui.shown && SV.shownNow(ui.shown).page]);
-		showPage(pages, { place: at, card: true, day: state.phase.kind !== 'night', team: (id) => G.CATALOG.find((c) => c.id === id)?.team, clock: () => null, shut: () => {} });
+		showPage(pages, { place: at, card: true, day: state.phase.kind !== 'night', team: (id) => G.CATALOG.find((c) => c.id === id)?.team, clock: () => null, shut: () => {}, dock: stand ?? undefined }, stand === 'low' ? nextUnder() : []);
 		return;
 	}
 	const step = state.phase.kind === 'night' ? G.nextStep(state)?.id ?? 'dawn' : `${state.day?.stage} ${ui.dayMode} ${openNomination() ? flow().speech?.stage : ''}`;
@@ -4998,7 +5053,8 @@ function drawControls(under: Row[], pages: Row[], voting: boolean) {
 		day: state.phase.kind !== 'night',
 		team: (id) => G.CATALOG.find((c) => c.id === id)?.team,
 		clock: (timer) => dynamicText({ timer }),
-		shut: () => { ui.inspect = null; ui.retoken = null; render(); }
+		shut: () => { ui.inspect = null; ui.retoken = null; render(); },
+		dock: page ? undefined : stand ?? undefined, size: page ? undefined : size
 	}, page?.dock);
 }
 
@@ -5027,7 +5083,11 @@ function bellOff() {
 	render();
 }
 /** The call to come back: three tolls at full strength and a long buzz on every phone, held on their screens until heard or dismissed here. */
-const callBack = () => ringBell(village ? 'The bell: all walk to the great hall.' : 'The Storyteller calls everyone back. Come to the table.', true, true);
+const callBack = () => {
+	// (in the town, while they are still about in it, it sets them all walking to their seats)
+	if (villageGame() && state.day?.stage === 'discussion') { ui.bellRung = state.day.n; village?.phase('dusk'); }
+	ringBell(village ? 'The bell: all walk to the great hall.' : 'The Storyteller calls everyone back. Come to the table.', true, true);
+};
 /** While a bell is up: what it said, and the way to put it away. */
 const bellRows = (): Row[] => (ui.bellCall ? [blank(), ...prose('Their phones: ' + ui.bellCall.text, 'gold'), ...buttonRows([btn('Dismiss the bell', bellOff, { style: 'quiet' })])] : []);
 /** Update the clocks in place, without redrawing; buzz once when one runs out, and toll if asked to. */
@@ -5066,6 +5126,9 @@ const dynamicText = (d: Record<string, string>): string | null => {
 };
 setDynamic(dynamicText);
 setInterval(tick, 250);
+// (turned on its side, or made narrower: a page beside the town may have to stand elsewhere)
+let roomWas = room();
+addEventListener('resize', () => { if (room() !== roomWas) { roomWas = room(); if (villageGame()) render(); } });
 
 // A player's phone (#join=CODE, or "Join a game") runs the player app instead.
 const joining = location.hash.match(/^#join(?:=([A-Za-z]{4}))?/);

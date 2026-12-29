@@ -94,7 +94,7 @@ export interface DayState {
 	/** Talk first; nominations only once the Storyteller opens them. */
 	stage: 'discussion' | 'nominations';
 	nominations: Nomination[];
-	/** Who is "about to die" if the day ended now. */
+	/** Who is up for execution if the day ended now. */
 	block: SeatId | null;
 	/** The vote count a nomination must beat to take the block (ties clear it). */
 	highest: number;

@@ -17,6 +17,7 @@
  * the two identical. Edit it here.
  */
 
+import { viewH, viewW } from '../ui/view.ts';
 import { Brush } from './brush.ts';
 import type { Floor } from './ground.ts';
 import { TILT, type Up } from './relief.ts';
@@ -286,7 +287,7 @@ export class Term extends Grid {
 		this.opts = opts;
 		this.palette = opts.palette ?? PALETTE;
 		const doc = host.ownerDocument;
-		host.style.cssText = 'position:fixed;inset:0;overflow:hidden;margin:0;padding:0;display:flex;justify-content:center;align-items:flex-start;touch-action:manipulation;';
+		host.style.cssText = 'position:fixed;inset:0 var(--side,0px) var(--low,0px) 0;overflow:hidden;margin:0;padding:0;display:flex;justify-content:center;align-items:flex-start;touch-action:manipulation;';
 		doc.documentElement.style.overflow = 'hidden';
 		// Phones enlarge text they think is too small (font boosting); in a grid that breaks every line.
 		doc.documentElement.style.setProperty('-webkit-text-size-adjust', '100%');
@@ -395,7 +396,7 @@ export class Term extends Grid {
 		// (back where it was, and the right size again if the keyboard changed it)
 		const win = this.pre.ownerDocument.defaultView!;
 		win.scrollTo?.(0, 0);
-		if (win.innerWidth !== this.fitted.w || win.innerHeight !== this.fitted.h) this.fit();
+		if (viewW() !== this.fitted.w || viewH() !== this.fitted.h) this.fit();
 		this.draw();
 	}
 
@@ -453,7 +454,7 @@ export class Term extends Grid {
 	fit() {
 		const doc = this.pre.ownerDocument;
 		const win = doc.defaultView!;
-		const W = win.innerWidth, H = win.innerHeight;
+		const W = viewW(), H = viewH();
 		// (a keyboard that shortens the page while a field is open must not shrink the writing with it)
 		if (this.editing && W === this.fitted.w && H < this.fitted.h) return;
 		this.fitted = { w: W, h: H };

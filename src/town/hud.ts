@@ -4,6 +4,8 @@
  * the council's seats. The town itself goes on being drawn in letters beneath (village.ts); this knows
  * nothing of the game and is told everything it shows, so what is hidden from a phone is never here either.
  */
+import { sign as drawSign, signOf as markOf } from '../ui/marks.ts';
+import { taken, viewH, viewW } from '../ui/view.ts';
 import type { Rig } from '../avatar/rig.ts';
 import { ICONS, answer, controlFaces, controlStyles } from '../ui/controls.ts';
 import type { IconName } from '../ui/controls.ts';
@@ -48,7 +50,7 @@ export interface HudState {
 export interface Insets { top: number; bottom: number; right: number }
 
 const STYLES = `
-#town-ui{--sans:"Grimoire Sans",Recursive,"Trebuchet MS",system-ui,sans-serif;position:fixed;inset:0;z-index:20;background:none;pointer-events:none;display:flex;flex-direction:column}
+#town-ui{--sans:"Grimoire Sans",Recursive,"Trebuchet MS",system-ui,sans-serif;position:fixed;inset:0 var(--side,0px) var(--low,0px) 0;z-index:20;background:none;pointer-events:none;display:flex;flex-direction:column}
 #town-ui[hidden],#town-folk[hidden]{display:none}
 #town-ui button,#town-ui .foot,#town-ui .slip{pointer-events:auto}
 #town-folk{position:fixed;left:0;top:0;z-index:2;pointer-events:none}
@@ -62,7 +64,7 @@ const STYLES = `
 #town-ui .words b{font:700 20px/1.1 var(--title);color:var(--bright)}
 #town-ui .words b.alert{font:700 15px/1.25 var(--sans);color:var(--gold);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 #town-ui .words span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#town-ui .foot{position:relative}#town-ui .foot>.acts.over{position:absolute;left:0;right:0;bottom:calc(100% + 6px);padding:10px;pointer-events:none}
+#town-ui.above .foot{display:none}#town-ui .foot{position:relative}#town-ui .foot>.acts.over{position:absolute;left:0;right:0;bottom:calc(100% + 6px);padding:10px;pointer-events:none}
 #town-ui .acts{display:flex;flex-wrap:wrap;gap:8px}
 #town-ui .acts button{flex:1 1 auto}
 #town-ui .story{margin:0;font-weight:700;font-size:16px;line-height:1.35;color:var(--gold);max-height:7em;overflow:auto}
@@ -83,7 +85,7 @@ const STYLES = `
 #town-ui .slip.ontable b{font-size:22px}#town-ui .slip.brief{font-size:0;padding:12px 8px 18px}#town-ui .slip.brief b{font-size:18px;margin:0}
 #town-ui .slip b::first-letter{color:#a8392c}
 /* The edges of the screen fall a little into shadow, so the eye goes to the middle. */
-#town-veil{position:fixed;inset:0;z-index:1;pointer-events:none;will-change:transform;background:radial-gradient(ellipse 72% 62% at 50% 46%,rgba(0,0,0,0) 45%,rgba(0,0,0,.34) 100%)}
+#town-veil{position:fixed;inset:0 var(--side,0px) var(--low,0px) 0;z-index:1;pointer-events:none;will-change:transform;background:radial-gradient(ellipse 72% 62% at 50% 46%,rgba(0,0,0,0) 45%,rgba(0,0,0,.34) 100%)}
 #town-veil:has(~#town-ui[hidden]),#town-veil:has(~#town-ui .council){display:none}
 #town-ui .faces{display:flex;gap:6px;pointer-events:none}
 #town-ui .faces.top,#town-ui .faces.bottom{overflow-x:auto;padding:calc(8px + env(safe-area-inset-top)) 8px 4px;scrollbar-width:none}
@@ -112,7 +114,9 @@ const STYLES = `
 #town-ui .council .seat.talking .frame{--line:#e8be60}
 #town-ui .council .seat.nominee .frame{--line:#e0644f}
 #town-ui .council .seat.counted .frame{--line:#e8be60}
-#town-ui .council .seat.at .name{background:#e8be60;color:#1b1512;padding:0 5px}
+#town-ui .council .seat.at .name{background:#a8392c;color:#fff7e4;padding:1px 7px;margin-top:8px;font-size:17px}
+#town-ui .council .seat.at{z-index:2}#town-ui .council .seat.at .frame{--line:#e8be60;box-shadow:0 0 0 5px #a8392c;transform:scale(1.22)}
+#town-ui .council:has(.seat.at) .seat:not(.at):not(.counted):not(.nominee) .frame{opacity:.75}
 #town-ui .council .seat .name{color:var(--bright);font-weight:700;font-size:15px;line-height:1.2;text-shadow:0 0 4px #000}
 #town-ui .council.many .seat .name{font-size:13px}
 #town-ui .council .seat.at .name{text-shadow:none}
@@ -205,7 +209,8 @@ export const hudShown = () => !!host && !host.hidden;
 export function showHud(s: HudState): Insets {
 	const h = ensure();
 	if (h.hidden || folk!.hidden) { h.hidden = false; folk!.hidden = false; moved = true; }
-	const wide = innerWidth >= 700;
+	const wide = viewW() >= 700 && !taken.right;
+	h.classList.toggle('above', taken.bottom > 0);
 
 	const f = s.faces;
 	const order: HTMLElement[] = [];
@@ -293,7 +298,7 @@ export function showHud(s: HudState): Insets {
 		insets = { top: 0, bottom: foot + over, right: 0 };
 		if (fe) fe.style.marginBottom = over && f?.place === 'bottom' && !f.folded ? over + 'px' : '';
 		if (fe && f) {
-			if (f.place === 'side') { fe.style.maxHeight = innerHeight - foot - 20 + 'px'; if (!f.folded) insets.right = fe.offsetWidth + 14; }
+			if (f.place === 'side') { fe.style.maxHeight = viewH() - foot - 20 + 'px'; if (!f.folded) insets.right = fe.offsetWidth + 14; }
 			else if (!f.folded) insets[f.place] += fe.offsetHeight;
 		}
 	}
@@ -320,24 +325,24 @@ let kept = { at: '', foot: 0 };
 function council(h: HTMLElement, s: HudState) {
 	const c = s.council;
 	if (!c) { part('council', '', () => null); table = null; ringAt = ''; kept.at = ''; return; }
-	const at = innerWidth + 'x' + innerHeight, dock = parts.get('foot')?.e?.offsetHeight ?? 0;
-	kept = { at, foot: Math.max(kept.at === at ? kept.foot : innerHeight < 640 ? 0 : dock + 74, insets.bottom) };
+	const at = viewW() + 'x' + viewH(), dock = parts.get('foot')?.e?.offsetHeight ?? 0;
+	kept = { at, foot: Math.max(kept.at === at ? kept.foot : viewH() < 640 ? 0 : dock + 74, insets.bottom) };
 	const low = kept.foot;
-	const tiny = innerHeight - insets.top - low < 440, top = insets.top + 6, H = innerHeight - insets.top - low - 12, n = c.seats.length, many = n > 11 || (n > 9 && innerWidth < 370);
-	const W = Math.min(innerWidth - 2 * insets.right, 860);
+	const tiny = viewH() - insets.top - low < 440, top = insets.top + 6, H = viewH() - insets.top - low - 12, n = c.seats.length, many = n > 11 || (n > 9 && viewW() < 370);
+	const W = Math.min(viewW() - 2 * insets.right, 860);
 	const sign = JSON.stringify([top, H, W, c.me, c.seats.map((q) => [q.id, q.name, q.dead])]);
 	if (sign !== ringAt) {
 		ringAt = sign;
-		const high = Math.min(H, Math.max(420, n * 62, Math.min(560, W * 0.62))), y0 = top + (H - high) * (innerWidth < 900 ? 0.2 : 0.4);
+		const high = Math.min(H, Math.max(420, n * 62, Math.min(560, W * 0.62))), y0 = top + (H - high) * (viewW() < 900 ? 0.2 : 0.4);
 		const { at, rx, ry, cy } = seatPlaces(n, W, high, many, c.me);
-		table = { x: innerWidth / 2, y: y0 + cy, rx: Math.max(50, rx - (tiny ? 34 : many ? 46 : 58)), ry: Math.max(tiny ? 34 : 50, ry - (tiny ? 44 : many ? 58 : 74)) };
+		table = { x: viewW() / 2, y: y0 + cy, rx: Math.max(50, rx - (tiny ? 34 : many ? 46 : 58)), ry: Math.max(tiny ? 34 : 50, ry - (tiny ? 44 : many ? 58 : 74)) };
 		part('council', sign, () => {
 			const e = el('div', 'council' + (many ? ' many' : '') + (tiny ? ' tiny' : '') + (tiny && H < 300 ? ' flat' : ''));
 			e.style.top = y0 + 'px'; e.style.height = high + 'px';
 			c.seats.forEach((q, i) => {
 				const [x, y] = at(i), d = el('div', 'seat');
 				d.dataset.id = q.tile.id;
-				d.style.left = innerWidth / 2 - W / 2 + x + 'px'; d.style.top = y + 'px';
+				d.style.left = viewW() / 2 - W / 2 + x + 'px'; d.style.top = y + 'px';
 				d.append(el('span', 'frame', document.createElement('canvas')), el('span', 'name', q.name));
 				e.append(d);
 			});
@@ -352,10 +357,10 @@ function council(h: HTMLElement, s: HudState) {
 		const d = e.children[i] as HTMLElement;
 		const cls = ['seat', q.dead ? 'gone' : '', q.nominee ? 'nominee' : '', q.counted ? 'counted' : '', q.at ? 'at' : ''].filter(Boolean).join(' ') + (d.classList.contains('talking') ? ' talking' : '');
 		if (d.className !== cls) d.className = cls;
-		const mark = q.nominee ? '!' : q.up ? '\u2191' : q.dead ? '\u2020' : '';
+		const mark = q.up ? '\u2191' : q.nominee ? '!' : q.dead ? '\u2020' : '', pic = markOf(mark);
 		let b = d.querySelector<HTMLElement>('.badge');
 		if (!mark) b?.remove();
-		else { if (!b) { b = el('span', 'badge'); d.append(b); } if (b.textContent !== mark) b.textContent = mark; b.classList.toggle('red', q.nominee); }
+		else { if (!b) { b = el('span', 'badge'); d.append(b); } if (b.dataset.mark !== mark) { b.dataset.mark = mark; b.replaceChildren(pic ? drawSign(pic) : mark); b.className = 'badge' + (pic ? ' ' + pic : q.nominee ? ' red' : ''); } }
 	});
 	const m = e.querySelector<HTMLElement>('.middle')!, lines = table && table.ry < 90 && c.lines.length ? [c.lines.join(' \u00b7 ')] : c.lines.flatMap((l) => l.split(' \u00b7 ')), says = [c.name, c.clock, ...lines].join('\n');
 	if (m.dataset.says !== says) {
@@ -399,10 +404,10 @@ export interface Marker { x: number; y: number; angle: number; level: number; wh
 
 const dpr = () => Math.min(3, devicePixelRatio || 1);
 function size() {
-	const k = dpr(), w = Math.round(innerWidth * k), h = Math.round(innerHeight * k);
+	const k = dpr(), w = Math.round(viewW() * k), h = Math.round(viewH() * k);
 	if (folk!.width === w && folk!.height === h) return;
 	folk!.width = w; folk!.height = h;
-	folk!.style.width = innerWidth + 'px'; folk!.style.height = innerHeight + 'px';
+	folk!.style.width = viewW() + 'px'; folk!.style.height = viewH() + 'px';
 }
 
 /** How tall people stand, in squares: near enough that a block of them is whole dots of the screen. */

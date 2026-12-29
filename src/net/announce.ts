@@ -27,9 +27,9 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 			}
 			case 'vote-tallied': {
 				const block = next.day?.block ?? null;
-				const lines = [e.outcome === 'on-the-block' ? `${nm(e.nominee)} is about to die.`
-					: e.outcome === 'tied' ? 'A tie: nobody is about to die.' : `Not enough. ${e.needed} were needed.`];
-				if (e.outcome === 'not-enough' && block !== null) lines.push(`${nm(block)} is still about to die.`);
+				const lines = [e.outcome === 'on-the-block' ? `${nm(e.nominee)} is on the block.`
+					: e.outcome === 'tied' ? 'A tie: nobody is on the block.' : `Not enough. ${e.needed} were needed.`];
+				if (e.outcome === 'not-enough' && block !== null) lines.push(`${nm(block)} is still on the block.`);
 				out.push({ title: `${e.votes} vote${e.votes === 1 ? '' : 's'} for ${nm(e.nominee)}`, lines });
 				break;
 			}

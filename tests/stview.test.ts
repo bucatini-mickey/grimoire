@@ -116,7 +116,7 @@ test('the look is headed with whose it is, says when their phone is away, and on
 	assert.equal(closed, 0);
 	assert.equal(JSON.stringify(v), before, 'nothing on their page changes the look');
 	const head = drawn(rows[0]);
-	assert.match(head.text, /Back to the village/);
+	assert.match(head.text, /Close/);
 	assert.equal(head.hits.length, 1, 'with no village there is only the way out');
 	head.hits[0]();
 	assert.equal(closed, 1);

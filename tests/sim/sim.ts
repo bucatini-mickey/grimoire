@@ -1007,10 +1007,10 @@ export class Checker {
 			if (e.type === 'vote-tallied') {
 				const b = banners.find((x) => x.title === `${e.votes} vote${e.votes === 1 ? '' : 's'} for ${names[e.nominee]}`);
 				if (!b) { this.fail('announce-vote', `the vote for ${names[e.nominee]} was not announced`); continue; }
-				const about = b.lines.includes(`${names[e.nominee]} is about to die.`);
+				const about = b.lines.includes(`${names[e.nominee]} is on the block.`);
 				if (about !== (e.outcome === 'on-the-block')) this.fail('announce-vote', `"${b.lines.join(' / ')}" for a vote that was ${e.outcome}`);
-				const still = b.lines.find((l) => l.endsWith(' is still about to die.'));
-				if (e.outcome === 'not-enough' && result.day!.block !== null && still !== `${names[result.day!.block]} is still about to die.`) this.fail('announce-vote', 'the block is not named after a vote that left it standing');
+				const still = b.lines.find((l) => l.endsWith(' is still on the block.'));
+				if (e.outcome === 'not-enough' && result.day!.block !== null && still !== `${names[result.day!.block]} is still on the block.`) this.fail('announce-vote', 'the block is not named after a vote that left it standing');
 				if (e.outcome !== 'not-enough' && still) this.fail('announce-vote', 'the block is named after a vote that changed it');
 			}
 		}

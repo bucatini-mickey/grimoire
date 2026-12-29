@@ -36,8 +36,8 @@ test('the head holds the voice button (and the Storyteller’s way back), tappab
 	assert.equal(player.hits.length, 1);
 	player.hits[0].fn(0, 0);
 	assert.equal(talked, 1);
-	const st = drawn(voiceHead(v, beside('Abcdefghijklmn'), btn('‹ Back to the village', () => back++)));
-	assert.match(st.text, /Back to the village/);
+	const st = drawn(voiceHead(v, beside('Abcdefghijklmn'), btn('‹ Close', () => back++)));
+	assert.match(st.text, /Close/);
 	assert.match(st.text, /You are beside Abcdefghijklmn\./);
 	assert.equal(st.hits.length, 2);
 	const [a, b] = st.hits.map((h) => h.r);

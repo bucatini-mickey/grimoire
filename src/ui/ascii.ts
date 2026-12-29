@@ -10,6 +10,7 @@
  * Nothing here knows about the game.
  */
 
+import { viewH, viewW } from './view.ts';
 import { wireKeys } from './keys.ts';
 import { wireTaps } from './onetap.ts';
 import { CLOCK_INKS, CLOCK_SIDE, clockPixels } from './clock.ts';
@@ -104,6 +105,8 @@ export type Plain =
 	| { k: 'chips'; items: { hex: string; on: boolean; act: () => void }[] }
 	| { k: 'field'; id: string; label: string; value: string; set: (v: string) => void; max: number; placeholder: string; live?: (v: string) => void; /** Room for many lines. */ tall?: boolean }
 	| { k: 'answer'; tone: Tone; truthful: boolean; /** Words in place of TRUE or FALSE; empty for none. */ tag?: string; text: string; why: string; on: boolean; act: () => void }
+	/** Whose hand is being counted. */
+	| { k: 'counting'; name: string; sub: string }
 	| { k: 'steps'; steps: ('done' | 'now' | 'later')[] }
 	| { k: 'hands'; hands: { name: string; mark: 'up' | 'down' | 'now' | 'none' | 'later' }[] }
 	/** A page put in a player's hands (wakepages.ts): its heading; a name set large in the middle; a line in the middle. */
@@ -2280,6 +2283,8 @@ const leafText = (l: { x: number; w: number; mirror: boolean }, width: number) =
 const spreadOf = (g: Grid, width: number) => (isBook() && wideScreen() && g.cols >= 2 * (width + 12) ? Math.floor(g.cols / 2) : 0);
 /** A desktop's screen, or a tablet on its side: wide enough, and wider than tall. */
 const wideScreen = () => innerWidth >= 1000 && innerWidth > innerHeight * 1.25;
+/** The town's own part of the screen, wide enough for the desktop's bigger cells. */
+const wideTown = () => wideScreen() && viewW() > viewH() * 0.9;
 
 /**
  * A leaf of the opened book, drawn as pixels (two to a cell, top and bottom): vellum mottled and
@@ -2637,7 +2642,7 @@ function frame(g: Grid) {
 	// The town on a desktop: bigger cells, fewer of them, so its small things read.
 	// (a page or sheet over the town is written to its own width, so it takes the page's cells while it is open)
 	const town = !!extra && extraShown() && townBig() && !order.some((k) => layers.get(k)?.rows.length);
-	const fit = town ? townScale(innerWidth, innerHeight, glyphRatio(), wideScreen()) : null;
+	const fit = town ? townScale(viewW(), viewH(), glyphRatio(), wideTown()) : null;
 	// A phone held upright: the map in big cells, its bars on the finer overlay.
 	split = !!fit && !wideScreen() && innerWidth < innerHeight;
 	const ui = split ? ensureOverlay() : overlay;

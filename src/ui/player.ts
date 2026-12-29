@@ -359,9 +359,9 @@ function receive(msg: HostMsg) {
 
 /** The last place in the night pages told to the Storyteller. */
 let told = '';
-/** In the village, the Storyteller can see our night pages: tell their phone where we are, when that changes. */
+/** The Storyteller can see our night pages: tell their phone where we are, when that changes. */
 function tellTurn() {
-	if (!P.inVillage || !P.wake || !P.trail) return;
+	if (!P.wake || !P.trail) return;
 	const { wake, page, send } = here(P.trail);
 	const turn = { t: 'turn' as const, wakeId: wake.id, send, page, picks: [...P.trail.picks], made: P.trail.made };
 	const now = JSON.stringify(turn);

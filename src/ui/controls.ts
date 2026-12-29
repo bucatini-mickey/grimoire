@@ -42,7 +42,7 @@ export function inkStyles(root: string, page: string): string {
 	const large = ['h2', '.title', '.plate', '.bigger', '.huge', '.bookhead b', '.role b', '.middle b'], small = ['p:not([class])', '.seat:not(.now) .name'];
 	const all = (list: string[]) => list.map((s) => `${page} ${s}`).join(',');
 	return `
-${root}{--wash:${inkwash([255, 249, 234], [172, 140, 94])};--wash2:${inkwash([248, 239, 219], [201, 182, 148])};--soft:rgba(255,236,200,.24);--worn:rgba(0,0,0,.62);--stain:rgba(176,120,62,.1)}
+${root}{--wash:${inkwash([247, 243, 236], [182, 176, 166])};--wash2:${inkwash([240, 236, 228], [200, 194, 184])};--soft:rgba(240,236,228,.16);--worn:rgba(0,0,0,.62);--stain:rgba(176,120,62,.1)}
 ${root}[data-day]{--wash:${inkwash([26, 17, 13], [136, 96, 62])};--wash2:${inkwash([28, 20, 15], [92, 69, 50])};--soft:rgba(70,38,16,.34);--worn:rgba(112,70,26,.46);--stain:rgba(134,84,32,.15)}
 ${page}{background-image:var(--cup,none),radial-gradient(ellipse 34% 17% at 84% 14%,var(--stain) 76%,transparent),radial-gradient(ellipse 42% 20% at 10% 79%,var(--stain) 64%,transparent),radial-gradient(ellipse 78% 74% at 50% 48%,transparent 50%,var(--worn) 135%),var(--paper);background-size:100% 100%,100% 100%,100% 100%,100% 100%,${VELLUM * 4}px}
 ${page} p,${page} small,${page} label{text-shadow:0 0 1.5px var(--soft)}
@@ -117,6 +117,8 @@ ${(Object.keys(GROUNDS) as Ground[]).map((g) => { const [a, b, c] = GROUNDS[g].m
 .gc .seat .under.dim{color:var(--dim)}
 .gc .seat .badge{position:absolute;top:-7px;left:calc(50% + 14px);min-width:22px;height:22px;padding:0 4px;display:grid;place-items:center;font-size:13px;font-weight:800;line-height:1;background:#e8be60;color:#1b1512;clip-path:var(--notch2)}
 .gc .seat .badge.red{background:#a8392c;color:#fff7e4}
+.gc .seat .badge.hand{background:#e8be60;color:#1b1512;width:30px;height:32px;padding:0;top:-12px}.gc .seat .badge.skull{background:#1b1512;color:#d8d2c4;width:24px;height:24px;padding:0;left:auto;right:calc(50% + 12px)}
+.gc .sign{flex:none;vertical-align:-3px}
 .gc .seat.suspect .frame{--line:#e0644f}.gc .seat.trust .frame{--line:#6f9fd0}.gc .seat.on .frame{--line:#e8be60}
 .gc .seat.gone .frame{filter:grayscale(1);opacity:.6}
 .gc .seat.gone .name{text-decoration:line-through}

@@ -4,7 +4,7 @@
  * the token who walks the map (the figure they chose, on a plate of their colour). It draws on a canvas with
  * the terminal's own glyphs, so it belongs with the town in letters around it.
  */
-import { drawHat, DYE, DYES, FORMS, type Form, type Way } from './forms.ts';
+import { drawHat, DYE, DYES, FORMS, type Form, type Hat, type Way } from './forms.ts';
 import { drawBlocky } from './blocky.ts';
 import { decodeStyle, NEUTRAL } from '../avatar/rig.ts';
 import type { Rig } from '../avatar/rig.ts';
@@ -65,6 +65,12 @@ export const OVAL = [3.5, 2, 1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0.5, 1, 1.5, 2.5, 4];
 
 /** Letters mode: the outline of whoever is at the camera, cut from the dark and filled with letters, a face of their colour where theirs was. */
 function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: string, [fx, fy, fw]: FaceAt) {
+	const hat = d.who.look?.hat, size = maskFor(fw);
+	if (hat && hat !== 'none') {
+		// (what they wear needs room over the head: they sit that much lower in the picture)
+		const down = Math.max(0, Math.min(5, Math.ceil((TALL_HATS.has(hat) ? 1.45 : 0.95) * size - (fy - size * 0.2))));
+		f = '0'.repeat(down * SIL) + f.slice(0, (SIL - down) * SIL); fy += down;
+	}
 	const hue = hueOf(d.who), n = SIL, u = S / n, on = (x: number, y: number) => x >= 0 && x < n && y >= 0 && (y >= n || f[x + y * n] !== '0'), E = Math.ceil(u);
 	g.fillStyle = mix(hue, DARK, 0.92); g.fillRect(0, 0, S, S);
 	for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
@@ -84,7 +90,7 @@ function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: strin
 		g.fillText(INKS[Math.min(INKS.length - 1, Math.floor(v * INKS.length))], (x + 0.5) * u, (2 * y + 1) * u);
 	}
 	// The face, over where theirs was: a grid of twelve by sixteen, set on the outline's own squares.
-	const k = (maskFor(fw) / 12) * u, rig = d.rig ?? NEUTRAL, left = rig.yaw > 9, whole = (v: number) => Math.round(v), snap = (v: number) => Math.round(Math.round(v / u) * u);
+	const k = (size / 12) * u, rig = d.rig ?? NEUTRAL, left = rig.yaw > 9, whole = (v: number) => Math.round(v), snap = (v: number) => Math.round(Math.round(v / u) * u);
 	const x0 = snap(Math.max(0, Math.min(S - 12 * k, fx * u - 6 * k))), y0 = snap(Math.max(0, Math.min(S - 16 * k, fy * u - 8 * k)));
 	const plain = mix(hue, LIGHT, 0.08), shade = mix(hue, DARK, 0.3);
 	g.save(); g.translate(x0, y0);
@@ -97,8 +103,32 @@ function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: strin
 		g.rect(...row(y, cut, 12 - 2 * cut));
 	});
 	g.clip();
-	lay(g, blockFace(rig, decodeStyle(d.who.look?.style), 12), k, { ink: INK, white: LIGHT, nose: shade, tongue: TONGUE, glint: mix(hue, LIGHT, 0.4) });
+	const face = () => lay(g, blockFace(rig, decodeStyle(d.who.look?.style), 12), k, { ink: INK, white: LIGHT, nose: shade, tongue: TONGUE, glint: mix(hue, LIGHT, 0.4) });
+	face();
 	g.restore();
+	if (hat && hat !== 'none') wear(g, S, u, x0 + 6 * k, y0 + 7.4 * k, 7 * k, hat, d.who.dead ? mix(hue, LIGHT, 0.25) : DYE[d.who.look!.dye ?? DYES[0]].ink ?? mix(hue, LIGHT, 0.5));
+	// (what covers the face is worn open: the eyes and the mouth are how the others read them)
+	if (hat === 'coif' || hat === 'sallet' || hat === 'bascinet') { g.save(); g.translate(x0, y0); g.beginPath(); OVAL.forEach((cut, y) => { if (y > 3) g.rect(...row(y, cut + 1, 10 - 2 * cut)); }); g.fillStyle = plain; g.fill(); g.clip(); face(); g.restore(); }
+}
+const TALL_HATS = new Set<string>(['sugarloaf', 'hennin', 'pointed', 'antlers', 'mitre', 'candle', 'halo', 'escoffion', 'crown', 'jester', 'feather', 'horns']);
+let hatBench: CanvasRenderingContext2D | null = null;
+/** Their hat, in letters as they are: cut on the outline's own squares halved, its edge bright, letters over what is within. */
+function wear(g: CanvasRenderingContext2D, S: number, u: number, x: number, y: number, r: number, hat: Hat, ink: string) {
+	const n = SIL * 2, c = S / n;
+	hatBench ??= Object.assign(document.createElement('canvas'), { width: n, height: n }).getContext('2d', { willReadFrequently: true })!;
+	hatBench.clearRect(0, 0, n, n);
+	drawHat(hatBench, x / c, y / c, r / c, hat, 'down', ink, mix(ink, DARK, 0.8), true);
+	const px = hatBench.getImageData(0, 0, n, n).data, on = (i: number, j: number) => i >= 0 && i < n && j >= 0 && j < n && px[(i + j * n) * 4 + 3] > 120;
+	const at = (i: number, j: number) => '#' + [0, 1, 2].map((q) => px[(i + j * n) * 4 + q].toString(16).padStart(2, '0')).join('');
+	for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (on(i, j)) {
+		const rim = !on(i - 1, j) || !on(i + 1, j) || !on(i, j - 1) || !on(i, j + 1);
+		g.fillStyle = mix(at(i, j), DARK, rim ? 0.05 : 0.5); g.fillRect(Math.floor(i * c), Math.floor(j * c), Math.ceil(c), Math.ceil(c));
+	}
+	g.font = `700 ${u * 1.9}px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+	for (let j = 1; j < n - 2; j += 4) for (let i = 0; i < n - 1; i += 2) if (on(i, j) && on(i + 1, j + 2) && on(i, j + 2) && on(i + 1, j)) {
+		g.fillStyle = mix(at(i, j), LIGHT, 0.15);
+		g.fillText('#%&*+x'[(i * 7 + j * 3) % 6], (i + 1) * c, (j + 2) * c);
+	}
 }
 /** Thin to dense. */
 const INKS = ".:;+=xoa*%#&@";

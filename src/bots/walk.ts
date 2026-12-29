@@ -8,7 +8,7 @@ import { parseBlueprint } from '../town/blueprint.ts';
 import type { VillageDown, VillageUp } from '../town/village.ts';
 
 type Folk = Extract<VillageDown, { t: 'people' }>['people'][number];
-interface Feet { x: number; y: number; route: P[]; rest: number; next: number; with: string | null; spot: P | null; asked: boolean }
+interface Feet { x: number; y: number; route: P[]; rest: number; next: number; with: string | null; spot: P | null; asked: boolean; /** On the way to their seat, or in it: the bell has rung. */ bound?: boolean }
 /** A step every this many ms (a player's stroll). */
 const STEP = 240;
 
@@ -34,8 +34,9 @@ export class Walkers {
 			// (by day every phone is told of everyone; at night only of themselves)
 			if (this.phase !== 'night') this.people = m.people;
 			if (this.town) { this.town.locked.clear(); for (const d of m.locked) this.town.locked.add(d); }
-		} else if (m.t === 'phase') { this.phase = m.phase; const f = this.feet.get(peer); if (f) { f.route = []; f.with = null; f.spot = null; } }
+		} else if (m.t === 'phase') { this.phase = m.phase; const f = this.feet.get(peer); if (f) { f.route = []; f.with = null; f.spot = null; f.bound = false; } }
 		else if (m.t === 'place') { const f = this.feet.get(peer); if (f) Object.assign(f, { x: m.x, y: m.y, route: [], with: null, spot: null }); }
+		else if (m.t === 'go') { const f = this.feet.get(peer); if (f && this.town) { const spot = { x: m.x, y: m.y }; Object.assign(f, { route: path(this.town, f, spot), with: null, spot, next: now + this.r() * 2500 }); f.bound = true; } }
 		else if (m.t === 'asked') {
 			// A request from another bot is already agreed (table.ts); the Storyteller's is always granted.
 			const f = this.feet.get(peer), known = this.feet.has(m.from);
@@ -97,7 +98,7 @@ export class Walkers {
 				this.up(id, { t: 'at', x: n.x, y: n.y, z: 0 });
 				continue;
 			}
-			if (f.with) continue;
+			if (f.with || f.bound) continue;
 			if (f.rest-- > 0) { f.next = now + 700; continue; }
 			f.rest = 5 + Math.floor(this.r() * 14);
 			// Somewhere to be: now and then the square, mostly wherever takes their fancy.

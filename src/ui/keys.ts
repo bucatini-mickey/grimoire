@@ -53,10 +53,10 @@ export function wireKeys() {
 		// (a page or a question over the others has the keys to itself)
 		if (page && !page.classList.contains('sheet')) {
 			if (/^[1-9]$/.test(e.key) && !page.querySelector('.panel')) press('#clean .bar button', +e.key - 1);
-			return;
+			if (!page.matches('.side,.low')) return;
 		}
 		const part = ({ m: 'menu', c: 'camera', t: 'voice' } as Record<string, string>)[e.key.toLowerCase()];
-		if (part && (!page || part === 'menu')) press(`#town-ui:not([hidden]) button[data-act="${part}"]`);
+		if (part && (!page || part === 'menu' || !page.classList.contains('sheet'))) press(`#town-ui:not([hidden]) button[data-act="${part}"]`);
 	});
 }
 

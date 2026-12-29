@@ -64,6 +64,8 @@ export interface Town {
 	lights: P[];
 	/** Rooms with a bed: homes for the night. */
 	homes: number[];
+	/** Rooms that will do for the night once the homes are full: a door to lock, and room to lie down. */
+	spare: number[];
 	/** Doors that are locked now (cell indices). Changes during play. */
 	locked: Set<number>;
 	/** Names of places (buildings, the cave, the falls), drawn small at their cell. */
@@ -162,7 +164,7 @@ export function makeWorld(bp: Blueprint): Town {
 export function makeTown(bp: Blueprint, z = 0): Town {
 	const { w, h } = bp;
 	const cells = Array.from({ length: w * h }, (_, i) => bp.cells[i + z * w * h] ?? (z ? AIR : GRASS));
-	const t: Town = { name: bp.name, w, h, z, levels: [], cells, room: new Int32Array(w * h).fill(-1), doorRooms: new Map(), outdoors: 0, seats: [], meeting: null, council: null, lights: [], homes: [], locked: new Set(), labels: z ? [] : [...(bp.labels ?? [])] };
+	const t: Town = { name: bp.name, w, h, z, levels: [], cells, room: new Int32Array(w * h).fill(-1), doorRooms: new Map(), outdoors: 0, seats: [], meeting: null, council: null, lights: [], homes: [], spare: [], locked: new Set(), labels: z ? [] : [...(bp.labels ?? [])] };
 	t.levels = [t];
 	// Rooms: flood fill everything that is not wall or doorway.
 	let next = 0;
@@ -228,6 +230,11 @@ export function makeTown(bp: Blueprint, z = 0): Town {
 		const turn = (p: P) => (Math.atan2(p.x - at.x, -(p.y - at.y)) + 2 * Math.PI) % (2 * Math.PI);
 		t.council = { seats: round.sort((a, b) => turn(a) - turn(b)), at, room };
 	}
+	// Where more come than there are beds, the other rooms are lodgings: the largest first, never the council's.
+	const size = new Map<number, number>();
+	for (let i = 0; i < w * h; i++) { const r = t.room[i]; if (r >= 0 && r !== t.outdoors && !homes.has(r) && r !== t.council?.room && walkable(t, i % w, Math.floor(i / w))) size.set(r, (size.get(r) ?? 0) + 1); }
+	const doored = new Set([...t.doorRooms.values()].flat());
+	t.spare = [...size].filter(([r, n]) => n >= 4 && doored.has(r)).sort((a, b) => b[1] - a[1]).map(([r]) => r);
 	// The seats: the chairs in the open, round their middle (the demo puts a market cross there).
 	if (chairs.length) {
 		let cx = chairs.reduce((s, p) => s + p.x, 0) / chairs.length;
@@ -402,6 +409,9 @@ export function visitedBy(t: Town, st: Walker, people: Walker[]): string | null 
 	if (named) return named.id!;
 	return here.length === 1 ? here[0].id! : null;
 }
+
+/** The rooms `n` people sleep in: the homes, and the spare rooms once those are full. */
+export const lodgings = (t: Town, n: number): number[] => (n > t.homes.length ? [...t.homes, ...t.spare].slice(0, Math.max(n, 1)) : t.homes);
 
 /** Night: is `st` visiting `who`? (They are in the room together and `st.visiting` names `who`.) */
 function visits(t: Town, st: Walker, who: Walker): boolean {

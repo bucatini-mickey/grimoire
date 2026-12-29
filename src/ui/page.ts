@@ -6,6 +6,8 @@
  *
  * It lies over the painted page, which goes on being drawn beneath it.
  */
+import { sign, signOf } from './marks.ts';
+import { lowHeight, sideWidth, take } from './view.ts';
 import { deskbound, showKeys } from './keys.ts';
 import { pageTurned } from './onetap.ts';
 import { as, beasts, isButton, portraitOf } from './ascii.ts';
@@ -38,6 +40,10 @@ export interface PageOptions {
 	leaf?: { theme: string; seed: string };
 	/** A page put in a player's hands: one leaf, its words in the middle, the ways off it at the foot. */
 	card?: boolean;
+	/** Beside the town, or under it, with the town still in use. */
+	dock?: 'side' | 'low';
+	/** Makes a docked page the whole screen, or puts it back. */
+	size?: () => void;
 }
 
 const STYLES = `
@@ -166,8 +172,8 @@ const STYLES = `
 #clean .panel>button.x{position:absolute;right:12px;top:10px}
 #clean .panel h2{padding-right:60px;min-height:44px;font-size:34px}
 #clean .seat .under.gold{color:var(--gold)}
-#clean .seat.now .frame{--line:#d4543f}
-#clean .seat.now .name{color:var(--bad)}
+#clean .seat.now .frame{--line:#e8be60;box-shadow:0 0 0 5px #a8392c;transform:scale(1.18)}
+#clean .seat.now .name{background:#a8392c;color:#fff7e4;padding:1px 7px;margin-top:8px}
 #clean .seat.off{opacity:.45}
 #clean .middle b{color:var(--bright)}
 #clean .middle .small{font-size:15px}
@@ -243,7 +249,15 @@ const STYLES = `
 @media (min-width:700px){#clean .panel{bottom:auto;top:8vh;border:6px double var(--gold)}#clean .dock>*{width:100%;max-width:40rem;margin:0 auto}}
 /* The book it is all in: page upon page at its edges, boards of leather, the desk it lies on; one page on a phone, two on a wide screen. */
 #desk{position:fixed;inset:0;z-index:39;background:radial-gradient(ellipse at 50% 40%,transparent 30%,rgba(0,0,0,.55)),repeating-linear-gradient(0deg,rgba(0,0,0,.34) 0 3px,transparent 3px 84px),#33221a}
-#clean[hidden]+#desk,#clean.sheet+#desk{display:none}
+#clean[hidden]+#desk,#clean.sheet+#desk,#clean.side+#desk,#clean.low+#desk{display:none}
+#clean.side,#clean.low{contain:layout}
+#clean.side:not(.sheet){inset:0 0 0 auto;width:var(--side);box-shadow:-3px 0 0 var(--leafB),-6px 0 0 var(--leafA),-9px 0 0 var(--leafB),-14px 0 0 var(--board),-24px 0 30px rgba(0,0,0,.5)}
+#clean.low:not(.sheet){inset:auto 0 0 0;height:var(--low);box-shadow:0 -3px 0 var(--leafB),0 -6px 0 var(--leafA),0 -10px 0 var(--board)}
+#clean.low .panel{max-height:92%}#clean.low.card .portrait .pic{width:84px;height:84px}#clean.low.card .ornament{display:none}#clean.low.card .in{gap:6px;justify-content:start}#clean.low.card .plate{font-size:34px!important;margin-bottom:4px}#clean.low.card .plate::after{display:none}#clean.low.card h2{font-size:26px}#clean.low.card p{font-size:16px}#clean.low.card .btns.names>button{min-height:42px;font-size:16px}#clean.low.card .dock{padding-top:8px;padding-bottom:8px}#clean.low.card .dock button{min-height:46px}#clean.low.card .voice{padding-top:6px;padding-bottom:6px;border-bottom-width:2px}#clean.low .top{padding-top:6px;padding-bottom:6px}#clean.low .bar button{min-height:48px}
+#clean .role{display:flex;align-items:center;gap:12px}
+#clean .role .pic,#clean .role .letter{flex:none;width:56px;height:56px;clip-path:var(--notch2);font-size:26px}
+#clean .role b{display:block;font:700 24px/1.1 var(--title);color:var(--bright)}#clean .role small{display:block;font-size:16px;color:var(--dim)}
+#clean .counting{text-align:center}#clean .counting b{display:block;font:700 44px/1.05 var(--title);color:var(--bright);overflow-wrap:anywhere}#clean .counting small{font-size:16px;color:var(--dim)}
 #clean:not(.sheet){--leafA:#8d8878;--leafB:#5b564a;--board:#4a2219;--boardD:#23100c;right:9px;bottom:calc(9px + env(safe-area-inset-bottom));box-shadow:2px 2px 0 var(--leafB),4px 4px 0 var(--leafA),6px 6px 0 var(--leafB),9px 9px 0 var(--board)}
 #clean[data-day]:not(.sheet){--leafA:#efe4c6;--leafB:#b49f70;--board:#7a3022;--boardD:#3d150f}
 #clean .fold{position:absolute;top:0;bottom:0;left:0;width:22px;z-index:3;pointer-events:none;background:linear-gradient(90deg,rgba(30,16,8,.5),rgba(30,16,8,.18) 35%,transparent)}
@@ -260,6 +274,7 @@ const STYLES = `
 #clean .in.pages{display:block;columns:2;column-gap:104px;min-height:0!important}
 #clean .in.pages>*{break-inside:avoid;margin-bottom:14px}
 #clean .in.pages>section{break-inside:auto;display:block;border-top:0;padding-top:0}
+#clean .in.pages>section.whole{break-inside:avoid}
 #clean .in.pages>section>*{break-inside:avoid;margin-bottom:12px}
 #clean .in.pages h2,#clean .in.pages .t-dim,#clean .in.pages .t-rubric{break-after:avoid}
 #clean .in.pages .portrait{width:max-content;margin-left:auto;margin-right:auto}
@@ -286,6 +301,8 @@ const STYLES = `
 #clean.card:not(.sheet) .dock{padding-left:calc(16px + var(--vine));padding-right:calc(16px + var(--vine))}
 #clean.card .dock>*{max-width:30rem}
 }
+#clean.open .fold,#clean.open .ribbon{display:none!important}
+#clean.open:not(.side) .dock{padding-left:max(16px,calc(50% - 20rem))!important;padding-right:max(16px,calc(50% - 20rem))!important}
 /* On a computer a sheet over the town is a leaf at its side: the town is seen beside it. */
 @media (min-width:900px){#clean.sheet .scrim{background:rgba(10,7,5,.18)}#clean.sheet .panel{left:0;right:auto;top:0;bottom:0;width:27rem;max-width:none;max-height:none;margin:0;border:0;border-right:0;box-shadow:3px 0 0 #b49f70,6px 0 0 #efe4c6,9px 0 0 #b49f70,14px 0 0 #7a3022,24px 0 30px rgba(0,0,0,.5)}#clean.sheet:not([data-day]) .panel{box-shadow:3px 0 0 #5b564a,6px 0 0 #8d8878,9px 0 0 #5b564a,14px 0 0 #4a2219,24px 0 30px rgba(0,0,0,.5)}}
 
@@ -326,6 +343,19 @@ export const readable = (rows: Row[]) => rows.every((r) => r.plain || r.foot || 
 const said = (r: Row) => r.segs.map((s) => (isButton(s) ? '' : s.t)).join('').trim();
 const words = (label: string) => breakable(label.replace(/\n/g, ' ').replace(/^[‹<]\s*/, '').replace(/\s*[›>►]$/, ''));
 
+/** What is laid out for a wide screen is not for a page standing beside the town. */
+function wideOnly(css: string): string {
+	let out = '', at = 0;
+	for (let i; (i = css.indexOf('@media (min-width', at)) >= 0;) {
+		let k = css.indexOf('{', i) + 1, deep = 1;
+		const from = k;
+		while (deep) { const c = css[k++]; deep += c === '{' ? 1 : c === '}' ? -1 : 0; }
+		out += css.slice(at, from) + css.slice(from, k).replace(/#clean/g, '#clean:where(:not(.side))').replace(/#desk/g, '#desk');
+		at = k;
+	}
+	return out + css.slice(at);
+}
+
 let host: HTMLElement | null = null;
 let shown = '';
 let opts: PageOptions;
@@ -356,7 +386,8 @@ function make(b: Button, o: { cls?: string; go?: boolean } = {}): HTMLButtonElem
 	const style = b.style === 'primary' ? (o.go === false ? '' : 'go') : b.style === 'on' ? '' : b.style ?? '';
 	e.className = [style, b.truth ? 'true' : '', o.cls ?? ''].filter(Boolean).join(' ');
 	if (b.pic) e.append(face(b.pic, b.label, groundOf(opts.team(b.pic))));
-	e.append(words(b.label));
+	if (b.label.startsWith('\u2191 ')) e.append(sign('hand', 20), ' ');
+	e.append(words(b.label.replace(/^[\u2191\u2193] /, '')));
 	if (b.aria) e.setAttribute('aria-label', b.aria);
 	if (b.style === 'on') e.setAttribute('aria-pressed', 'true');
 	e.disabled = !!b.disabled;
@@ -409,15 +440,18 @@ export function seatPlaces(n: number, W: number, H: number, many: boolean, me = 
 }
 
 /** Room for the circle and what is done next side by side: a computer, or a phone on its side. */
-export const beside = () => innerWidth >= 900 || flat();
-const flat = () => innerWidth >= 640 && innerWidth < 1100 && innerHeight < 520;
+/** The page stands beside the town: it is as narrow as a phone's, whatever the screen. */
+const byTown = () => !!host?.classList.contains('side');
+const pageW = () => (byTown() ? sideWidth() : innerWidth);
+export const beside = () => pageW() >= 900 || flat();
+const flat = () => !byTown() && innerWidth >= 640 && innerWidth < 1100 && innerHeight < 520;
 
 /** The circle: each player where they sit, evenly spaced round an oval a little square at its shoulders. */
 function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number): HTMLElement {
 	// (a computer has the room for faces and names half as large again)
-	const n = p.seats.length, big = innerWidth >= 900 && width >= 600 && 1.8 * (Math.min(width - 120, 880) + Math.min(room, 960) - 154) >= n * 150, many = !big && (flat() || n > 11 || (n > 9 && width < 370));
+	const n = p.seats.length, big = pageW() >= 900 && width >= 600 && 1.8 * (Math.min(width - 120, 880) + Math.min(room, 960) - 154) >= n * 150, many = !big && (flat() || n > 11 || (n > 9 && width < 370));
 	const ring = el('div', 'ring' + (big ? ' big' : many ? ' many' : ''));
-	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : innerWidth >= 900 && !many ? Math.min(room, Math.max(480, n * 72)) : flat() ? Math.max(room, n * 30) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
+	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : pageW() >= 900 && !many ? Math.min(room, Math.max(480, n * 72)) : flat() ? Math.max(room, n * 30) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
 	ring.style.height = H + 'px';
 	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
 	const { at } = seatPlaces(n, W, H, many, p.me ?? -1, big);
@@ -442,7 +476,8 @@ function seat(s: CircleSeat): HTMLButtonElement {
 	const tone = s.tone === 'evil' ? ' evil' : s.tone === 'dim' ? ' dim' : '';
 	const under = [el('span', 'under' + tone, breakable(s.role)), s.says ? el('span', 'under gold', '\u201c' + breakable(s.says) + '\u201d') : null, s.notes.length ? el('span', 'under dim', s.notes.join(', ')) : null];
 	e.append(el('span', 'frame', face(s.pic, s.name, groundOf(s.pic ? opts.team(s.pic) : undefined))));
-	if (s.mark) e.append(el('span', 'badge' + (s.look === 'target' || s.look === 'now' ? ' red' : ''), s.mark));
+	const mark = signOf(s.mark ?? (s.dead ? '\u2020' : undefined));
+	if (s.mark || mark) e.append(el('span', 'badge' + (mark ? ' ' + mark : s.look === 'target' || s.look === 'now' ? ' red' : ''), mark ? sign(mark) : s.mark!));
 	e.append(el('span', 'name', s.name), ...under.filter((x): x is HTMLElement => !!x));
 	e.setAttribute('aria-label', [s.name, s.role, s.dead ? 'dead' : '', s.says ? 'claims ' + s.says : '', ...s.notes].filter(Boolean).join(', '));
 	if (s.look === 'on' || s.look === 'target') e.setAttribute('aria-pressed', 'true');
@@ -518,7 +553,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'list': return el('div', 'line', p.draw && picture(96, 96, 0.45, p.draw), el('span', '', p.text), ...p.buttons.map((b) => make(b)));
 		case 'field': return field(p);
 		case 'steps': { const d = el('div', 'steps', ...p.steps.map((s) => el('i', s))); d.setAttribute('role', 'img'); d.setAttribute('aria-label', `${p.steps.filter((s) => s === 'done').length} of ${p.steps.length} done tonight`); return d; }
-		case 'hands': return circled ? null : el('div', 'hands', ...p.hands.map((h) => el('span', h.mark, (h.mark === 'up' ? '\u2191 ' : '') + h.name)));
+		case 'hands': return circled ? null : el('div', 'hands', ...p.hands.map((h) => el('span', h.mark, h.mark === 'up' && sign('hand', 14), h.name)));
 		case 'ticks': return el('div', 'btns', ...p.items.map((t) => {
 			const b = make({ label: '', act: t.act, style: t.on ? 'on' : undefined }, { cls: 'tick' });
 			b.append(t.pic && portraitOf(t.pic) ? face(t.pic, t.label, groundOf(opts.team(t.pic))) : el('i'), el('span', '', t.label));
@@ -543,6 +578,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'mid': return el('p', 'mid' + (p.tone ? ' t-' + p.tone : ''), p.text);
 		case 'last': return el('p', 'last', p.text);
 		case 'big': return el('p', 'bigger', p.text);
+		case 'counting': return el('div', 'counting', el('b', '', p.name), el('small', '', p.sub));
 		case 'role': return el('div', 'role', face(p.id, p.name, p.ground), el('span', '', el('b', '', p.name), p.sub && el('small', '', p.sub)));
 		case 'ornament': return pixels(p.px, 4, 'ornament');
 		case 'table': return el('div', 'spied', el('div', 'row t-dim', ...p.head.map((t) => el('span', '', t))),
@@ -605,7 +641,8 @@ export function tickPage() {
 
 type Asked = { rows: Row[]; o: PageOptions; dock: Row[] };
 const asked = new Map<'book' | 'village', Asked>();
-const topmost = () => asked.get('book') ?? asked.get('village');
+/** (the town's own sheets lie over a page that stands beside it) */
+const topmost = () => { const b = asked.get('book'), v = asked.get('village'); return b && !(b.o.dock && v) ? b : v ?? b; };
 
 /** Put away a page of the book's, or of the village's: the other, if it is up, is seen again. */
 export function hidePage(owner: 'book' | 'village' = 'book') {
@@ -617,13 +654,15 @@ export function hidePage(owner: 'book' | 'village' = 'book') {
 	if (!host || host.hidden) return;
 	host.hidden = true;
 	host.textContent = '';
+	host.classList.remove('side', 'low');
+	take(0, 0);
 	document.getElementById('app')?.removeAttribute('inert');
 }
 
 function ensure(): HTMLElement {
 	if (host) return host;
 	const style = document.createElement('style');
-	style.textContent = controlFaces() + controlStyles('#clean') + STYLES + inkStyles('#clean', '#clean:not(.sheet)');
+	style.textContent = controlFaces() + controlStyles('#clean') + wideOnly(STYLES) + inkStyles('#clean', '#clean:not(.sheet)');
 	document.head.append(style);
 	host = el('div', 'gc');
 	host.id = 'clean';
@@ -683,7 +722,7 @@ function nextStep(page: HTMLElement, dock: HTMLElement) {
 	const part = parts.find((s) => s.querySelector('button.go')) ?? parts.find((s) => s.querySelector('.t-gold'));
 	if (!part) return;
 	const go = part.querySelector('button.go'), runs = part.querySelectorAll('.btns');
-	const take = [part.querySelector('h2'), part.querySelector('.steps,.ticker'), ...part.querySelectorAll('.t-gold'), go?.closest('.btns.both') ?? go ?? (runs.length === 1 ? runs[0] : null)];
+	const take = [part.querySelector('h2'), part.querySelector('.steps,.ticker'), part.querySelector('.role'), ...part.querySelectorAll('.t-gold'), go?.closest('.btns.both') ?? go ?? (runs.length === 1 ? runs[0] : null)];
 	for (const e of take) if (e) dock.append(e);
 	dock.classList.add('next');
 	for (const b of part.querySelectorAll('.btns')) if (!b.childElementCount) b.remove();
@@ -693,7 +732,7 @@ function nextStep(page: HTMLElement, dock: HTMLElement) {
 /** A name on a card is as large as its longest word will go on one line. */
 function fitNames(page: HTMLElement) {
 	for (const e of page.querySelectorAll<HTMLElement>('.plate')) {
-		let size = Math.min(58, Math.max(40, innerWidth * 0.14));
+		let size = Math.min(58, Math.max(40, pageW() * 0.14));
 		do e.style.fontSize = size + 'px'; while (e.scrollWidth > e.clientWidth && (size -= 2) >= 20);
 		e.classList.toggle('broken', e.scrollWidth > e.clientWidth);
 	}
@@ -726,6 +765,10 @@ function sheet(h: HTMLElement, rows: Row[], title: string, at: number, sign: str
 	shown = sign;
 }
 
+/** A part of the page that fits on one leaf is not broken over two. */
+function keepWhole(inner: HTMLElement, high: number) {
+	for (const s of inner.querySelectorAll<HTMLElement>(':scope>section')) s.classList.toggle('whole', s.offsetHeight < high * 0.62);
+}
 function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const at = h.querySelector('.body')?.scrollTop ?? 0, overAt = h.querySelector('.panel')?.scrollTop ?? 0;
 	const held = document.activeElement instanceof HTMLButtonElement && h.contains(document.activeElement) ? document.activeElement : null;
@@ -742,7 +785,12 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	h.classList.toggle('leaf', !!opts.leaf || !!opts.card);
 	h.classList.toggle('card', !!opts.card);
 	if ((opts.leaf || opts.card) && !h.style.getPropertyValue('--vineL')) { h.style.setProperty('--vineL', vine(0)); h.style.setProperty('--vineR', vine(1)); }
-	document.getElementById('app')?.setAttribute('inert', '');
+	// (beside or under the town, which stays in use; a circle of seats under it would be too small to read)
+	const stand = opts.sheet || (opts.dock === 'low' && ring) ? null : opts.dock ?? null;
+	h.classList.toggle('side', stand === 'side');
+	h.classList.toggle('low', stand === 'low');
+	take(stand === 'side' ? sideWidth() : 0, stand === 'low' ? lowHeight() : 0);
+	document.getElementById('app')?.toggleAttribute('inert', !stand);
 	h.textContent = '';
 	if (opts.sheet) { sheet(h, rows, title ?? '', overAt, sign); return; }
 
@@ -753,6 +801,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	top.append(el('h1', 'title', list?.text ?? title ?? ''));
 	for (const b of [...(list?.buttons ?? []), ...(nav?.right ? [nav.right] : [])]) top.append(make(b));
 	if (list && deskbound()) top.append(make({ label: '?', aria: 'Keys', act: showKeys, style: 'quiet' }, { cls: 'square' }));
+	if (opts.size && !(opts.dock === 'low' && ring)) top.append(make({ label: opts.dock ? 'Larger' : 'Smaller', act: opts.size, style: 'quiet' }));
 	if (list || nav) h.append(top);
 
 	const body = el('div', 'body'), inner = el('div', 'in');
@@ -804,10 +853,12 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 		h.append(scrim, panel);
 		panel.scrollTop = overAt;
 	}
+	// (a circle over both pages lies on a sheet of its own: no fold runs through its middle)
+	h.classList.toggle('open', !!ring && !inner.classList.contains('two'));
 	h.append(el('i', 'fold'), el('i', 'ribbon'));
 	scribe(inner);
 	// (a page with words enough runs over both sides of the opening)
-	if (!ring && !opts.card && innerWidth >= 900 && !inner.querySelector('.told')) { inner.classList.add('pages'); if (inner.querySelector('.bookhead')) inner.classList.add('first'); }
+	if (!ring && !opts.card && pageW() >= 900 && !inner.querySelector('.told')) { inner.classList.add('pages'); if (inner.querySelector('.bookhead')) inner.classList.add('first'); keepWhole(inner, body.clientHeight); }
 	// The beasts stand at the foot of a leaf with room for them.
 	if (opts.leaf && !ring && (!inner.classList.contains('pages') || inner.classList.contains('first')) && inner.offsetHeight <= body.clientHeight) {
 		const last = inner.lastElementChild, free = body.getBoundingClientRect().bottom - (last?.getBoundingClientRect().bottom ?? 0);

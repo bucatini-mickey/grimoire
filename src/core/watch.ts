@@ -136,7 +136,7 @@ export const WATCH: Record<string, string[]> = {
 	summoner: ['There is no Demon until the third night.', 'If you cannot make one then, good wins.', 'Clockmaker, Knight and Chef news is strange early on.'],
 	boomdandy: ['Executed, all but three die and nobody else is nominated.', 'After the countdown the most pointed-at player dies, and the dead point too.'],
 	vizier: ['You cannot die by day, so execution and Slayer fail.', 'With a good voter, you may execute a nominee at once whatever the count.'],
-	'organ-grinder': ['Nobody learns the count or who is about to die.', 'Flowergirl and Butler have a harder time.', 'Drunk yourself for a day, votes are seen again.'],
+	'organ-grinder': ['Nobody learns the count or who is on the block.', 'Flowergirl and Butler have a harder time.', 'Drunk yourself for a day, votes are seen again.'],
 	boffin: ['The Demon keeps the good ability even when drunk or poisoned.', 'It pauses if you are drunk or poisoned.'],
 	yaggababble: ['Each saying in public lets the Storyteller kill one player before dawn.', 'A town that learns the phrase can stop your kills by silencing you.'],
 	'lil-monsta': ['Whoever minds it counts as the Demon, even a good player.', 'If the minder dies, the Demon has died.', 'Fortune Teller and Slayer read the minder.'],
