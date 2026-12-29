@@ -31,6 +31,16 @@ export function onward(from: number, to: number, clockwise: boolean): number {
 	return from + d;
 }
 
+/**
+ * Where the hand goes in the pane whose middle is `mid`: over all of it to its far edge, where the vote is taken. Standing
+ * still it stays where it was stopped in the pane, or, come from elsewhere, points at the middle.
+ */
+export function goal(from: number, mid: number, half: number, moving: boolean): number {
+	if (moving) return onward(from, mid + half, true);
+	const off = turned(from - mid + Math.PI) - Math.PI;
+	return Math.abs(off) <= half + 0.01 ? from : onward(from, mid, false);
+}
+
 export type Box = [left: number, top: number, right: number, bottom: number];
 /** The largest round window that touches none of `boxes`, its middle on x = cx and within `slip` of cy. */
 export function roomFor(boxes: Box[], cx: number, cy: number, most: number, slip = 44): { y: number; r: number } {
@@ -147,7 +157,7 @@ function draw(w: Glass, now: number) {
 		put(x, y, ':+*#*+'[(x * 3 + y * 5) % 6], mix(P.dim, t < 0.7 ? mix(dyes[of], '#fff0c0', 0.6 * (1 - t / 0.7)) : dyes[of], lit * (calm ? 0.95 : 0.8 + 0.2 * Math.sin(now / 450 + x * 0.7 + y * 1.1))));
 	}
 	for (const [x, y, ch] of p.lead) put(x, y, ch, P.line);
-	if (w.hand.to >= 0) for (const [x, y, ch] of p.hand(w.a0 + (w.a1 - w.a0) * (calm ? 1 : Math.min(1, (now - w.at) / w.ms)))) put(x, y, ch, P.red);
+	if (w.hand.to >= 0) for (const [x, y, ch] of p.hand(calm ? p.first + w.hand.to * TURN / p.n : w.a0 + (w.a1 - w.a0) * Math.min(1, (now - w.at) / w.ms))) put(x, y, ch, P.red);
 	g.font = `700 ${p.ch * 0.98}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
 	let ink = '';
 	for (const [i, [ch, c]] of field) { const [x, y] = p.at(i % p.cols, Math.floor(i / p.cols)); if (Math.hypot(x, y) < p.hub - 1) continue; if (c !== ink) g.fillStyle = ink = c; g.fillText(ch, x, y); }
@@ -181,16 +191,16 @@ function standing(ring: HTMLElement): Box[] {
 export function layHand(where: string, ring: HTMLElement, cx: number, cy: number, seats: [number, number][], hand: VoteHand | null) {
 	let w = glasses.get(where);
 	if (!hand || !seats.length) { if (w) { w.canvas.remove(); cancelAnimationFrame(w.raf); glasses.delete(where); } ring.classList.remove('glazed'); return; }
-	const now = performance.now(), first = firstPane(seats, cx, cy), way = (i: number) => first + i * TURN / seats.length;
+	const now = performance.now(), first = firstPane(seats, cx, cy), half = TURN / seats.length / 2, way = (i: number) => first + i * 2 * half;
 	if (!w) {
-		const canvas = document.createElement('canvas'), from = way(hand.to < 0 ? 0 : hand.to - 1);
+		const canvas = document.createElement('canvas'), from = way(Math.max(0, hand.to)) - (hand.ms === null ? 0 : half);
 		canvas.className = 'voteglass'; canvas.setAttribute('aria-hidden', 'true');
 		w = { canvas, hand: { ...hand, key: '' }, pane: null, fit: '', a0: from, a1: from, at: now, ms: 1, lit: new Map(hand.up.map((i) => [i, now - 9000])), raf: 0, drawn: 0 };
 		glasses.set(where, w);
 	}
 	if (w.hand.key !== hand.key && hand.to >= 0) {
 		const a = w.a0 + (w.a1 - w.a0) * Math.min(1, (now - w.at) / w.ms);
-		w.a0 = a; w.a1 = onward(a, way(hand.to), hand.ms !== null); w.at = now; w.ms = hand.ms ?? 240;
+		w.a0 = a; w.a1 = goal(a, way(hand.to), half, hand.ms !== null); w.at = now; w.ms = hand.ms ?? 240;
 	}
 	for (const i of [...w.lit.keys()]) if (!hand.up.includes(i)) w.lit.delete(i);
 	for (const i of hand.up) if (!w.lit.has(i)) w.lit.set(i, now);

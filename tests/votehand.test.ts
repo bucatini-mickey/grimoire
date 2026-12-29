@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { firstPane, handKey, onward, roomFor } from '../src/ui/votehand.ts';
+import { firstPane, goal, handKey, onward, roomFor } from '../src/ui/votehand.ts';
 
 test('the hand goes on clockwise, and never all the way round for a hair', () => {
 	assert.ok(Math.abs(onward(6, 0.2, true) - (0.2 + 2 * Math.PI)) < 1e-9);
@@ -23,4 +23,13 @@ test('panes of one width lie towards their seats, wherever the first one sits', 
 		const seats = Array.from({ length: 7 }, (_, i): [number, number] => { const a = turn + i * 2 * Math.PI / 7; return [100 + 80 * Math.sin(a), 100 - 80 * Math.cos(a)]; });
 		assert.ok(Math.abs(Math.cos(firstPane(seats, 100, 100) - turn) - 1) < 1e-9);
 	}
+});
+test('the hand crosses the whole pane before the vote is taken, and stays where it is stopped', () => {
+	const mid = 1, half = 0.3, near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} for ${b}`);
+	near(goal(0.7, mid, half, true), 1.3); // from the end of the pane before to the end of this one
+	near(goal(1.1, mid, half, true), 1.3); // stopped part of the way, and on again
+	near(goal(1.1, mid, half, false), 1.1);
+	near(goal(1.3, mid, half, false), 1.3); // waiting at the edge for an answer
+	near(goal(1.3 + 2 * Math.PI, mid, half, false), 1.3 + 2 * Math.PI);
+	near(goal(1.9, mid, half, false), 1); // sent back one
 });
