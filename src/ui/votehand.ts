@@ -117,12 +117,13 @@ class Pane {
 
 const rgb = (s: string) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
 const mix = (a: string, b: string, t: number) => { const y = rgb(b); return '#' + rgb(a).map((v, i) => Math.round(v + (y[i] - v) * Math.max(0, Math.min(1, t))).toString(16).padStart(2, '0')).join(''); };
-const NIGHT = { face: '#17120d', line: '#c4964a', dim: '#4b3a20', red: '#ec6a53', ink: '#f3ead6' }, PAPER = { face: '#f4ead0', line: '#8a6a2c', dim: '#c9b487', red: '#a8392c', ink: '#241c17' };
-/** A colour that shows on the ground it is put on. */
-const shown = (c: string, paper: boolean) => { const [r, g, b] = rgb(c), l = (0.3 * r + 0.59 * g + 0.11 * b) / 255; return paper ? mix(c, '#241c17', Math.max(0.15, (l - 0.42) * 1.25)) : mix(c, '#fff0c0', Math.max(0, (0.42 - l) * 0.9)); };
+/** Dark behind the glass whatever the page is, so that the panes shine. */
+const P = { face: '#17120d', line: '#c4964a', dim: '#4b3a20', red: '#ec6a53', ink: '#f3ead6' };
+/** A seat's colour as light through glass: a book page's inks are too dark for it, and are lit. */
+const shown = (c: string) => { const [r, g, b] = rgb(c), top = Math.max(r, g, b, 1), up = Math.max(1, 214 / top), v = [r, g, b].map((x) => Math.round(x * up)), l = (0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2]) / 255; return mix('#' + v.map((x) => x.toString(16).padStart(2, '0')).join(''), '#fff0c0', Math.max(0, (0.45 - l) * 0.9)); };
 
 interface Glass {
-	canvas: HTMLCanvasElement; hand: VoteHand; paper: boolean; pane: Pane | null; fit: string;
+	canvas: HTMLCanvasElement; hand: VoteHand; pane: Pane | null; fit: string;
 	/** The hand's leg: from one way to another, since when, for how long. */ a0: number; a1: number; at: number; ms: number;
 	/** When each lit pane was lit. */ lit: Map<number, number>; raf: number; drawn: number;
 }
@@ -132,18 +133,18 @@ export const glazed = (where: string) => !!glasses.get(where)?.pane;
 const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 function draw(w: Glass, now: number) {
-	const p = w.pane!, P = w.paper ? PAPER : NIGHT, g = w.canvas.getContext('2d')!, k = w.canvas.width / (2 * p.r), calm = still();
+	const p = w.pane!, g = w.canvas.getContext('2d')!, k = w.canvas.width / (2 * p.r), calm = still();
 	g.setTransform(k, 0, 0, k, w.canvas.width / 2, w.canvas.height / 2);
 	g.clearRect(-p.r, -p.r, 2 * p.r, 2 * p.r);
 	g.beginPath(); g.arc(0, 0, p.r, 0, TURN); g.fillStyle = P.face; g.fill();
 	const field = new Map<number, [string, string]>(), put = (x: number, y: number, ch: string, ink: string) => field.set(y * p.cols + x, [ch, ink]);
-	const dyes = w.hand.dyes.map((c) => shown(c, w.paper));
+	const dyes = w.hand.dyes.map((c) => shown(c));
 	for (const { x, y, out, of } of p.glass) {
 		const since = w.lit.get(of);
 		if (since === undefined) { if ((x + y * 2) % 4 === 0) put(x, y, '.', P.dim); continue; }
 		// (the light comes in from the middle, then the glass shimmers a little)
 		const t = calm ? 9 : (now - since) / 1000, lit = Math.max(0, Math.min(1, (t * 1.6 * p.r - (out - p.hub)) / (p.r * 0.4)));
-		put(x, y, ':+*#*+'[(x * 3 + y * 5) % 6], mix(P.dim, t < 0.7 ? mix(dyes[of], '#fff0c0', w.paper ? 0 : 0.6 * (1 - t / 0.7)) : dyes[of], lit * (calm ? 0.95 : 0.8 + 0.2 * Math.sin(now / 450 + x * 0.7 + y * 1.1))));
+		put(x, y, ':+*#*+'[(x * 3 + y * 5) % 6], mix(P.dim, t < 0.7 ? mix(dyes[of], '#fff0c0', 0.6 * (1 - t / 0.7)) : dyes[of], lit * (calm ? 0.95 : 0.8 + 0.2 * Math.sin(now / 450 + x * 0.7 + y * 1.1))));
 	}
 	for (const [x, y, ch] of p.lead) put(x, y, ch, P.line);
 	if (w.hand.to >= 0) for (const [x, y, ch] of p.hand(w.a0 + (w.a1 - w.a0) * (calm ? 1 : Math.min(1, (now - w.at) / w.ms)))) put(x, y, ch, P.red);
@@ -184,7 +185,7 @@ export function layHand(where: string, ring: HTMLElement, cx: number, cy: number
 	if (!w) {
 		const canvas = document.createElement('canvas'), from = way(hand.to < 0 ? 0 : hand.to - 1);
 		canvas.className = 'voteglass'; canvas.setAttribute('aria-hidden', 'true');
-		w = { canvas, hand: { ...hand, key: '' }, paper: where === 'page', pane: null, fit: '', a0: from, a1: from, at: now, ms: 1, lit: new Map(hand.up.map((i) => [i, now - 9000])), raf: 0, drawn: 0 };
+		w = { canvas, hand: { ...hand, key: '' }, pane: null, fit: '', a0: from, a1: from, at: now, ms: 1, lit: new Map(hand.up.map((i) => [i, now - 9000])), raf: 0, drawn: 0 };
 		glasses.set(where, w);
 	}
 	if (w.hand.key !== hand.key && hand.to >= 0) {
