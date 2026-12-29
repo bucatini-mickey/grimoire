@@ -3,8 +3,8 @@
  * own. What they are like decides how they play whatever they are dealt: how well and how gladly they lie, whether they
  * keep faith, how soon they speak up, whom they believe, what they do with a grudge.
  *
- * Everyone here is long dead or made up. The portraits are broad and playful, not history; what the film people say is
- * written for this table, not taken from the films.
+ * All but one of them are long dead or made up; the one who is not, Herzog, is here with affection. The portraits are broad
+ * and playful, not history; what they say is mostly written for this table, and none of it by the film people or by Herzog.
  */
 export type Tongue = 'plain' | 'grand' | 'sly' | 'blunt' | 'homely' | 'dark' | 'gentle' | 'curious';
 
@@ -68,7 +68,26 @@ const ALL: Folk[] = [
 	f('grace', 'Grace', 'Nikki Grace, actress, lost somewhere inside the film', 'gentle', [0.15, 0.75, 0.25, 0.4, 0.8, 0.05, 0.35], 'Is it still today?', 'I think I have been in this room before.'),
 	f('horatio', 'Horatio', 'Horatio Nelson, admiral, who put the telescope to the blind eye', 'grand', [0.4, 0.85, 1, 0.6, 0.6, 0.3, 0.8], 'I see no signal.', 'Orders are a kind of advice.', 'Straight at them. It has worked so far.'),
 	f('peter', 'Peter', 'Peter the Great, tsar, whose drinking club had its own mock pope', 'blunt', [0.5, 0.45, 0.95, 0.95, 0.5, 0.7, 0.7], 'Nobody leaves until the cup is empty.', 'That beard will have to go.', 'I built a city on a swamp. Sit down.'),
-	f('ruminawi', 'Rumi\u00f1awi', 'Rumi\u00f1awi, Inca general, said to have made a drum of a former friend', 'dark', [0.7, 0.6, 0.95, 0.35, 0.1, 1, 0.7], 'Friendship means little in times of war.', 'I had a friend like you. I still have the drum.', 'I will burn it before I hand it over.')
+	f('ruminawi', 'Rumi\u00f1awi', 'Rumi\u00f1awi, Inca general, said to have made a drum of a former friend', 'dark', [0.7, 0.6, 0.95, 0.35, 0.1, 1, 0.7], 'Friendship means little in times of war.', 'I had a friend like you. I still have the drum.', 'I will burn it before I hand it over.'),
+	f('ripley', 'Ripley', 'Ellen Ripley, the only one aboard who read the rules', 'plain', [0.3, 0.85, 0.8, 0.5, 0.25, 0.4, 0.9], 'I said not to let it in.', 'Nobody listened the last time either.'),
+	f('jeanne', 'Sister Jeanne', 'Sister Jeanne of Loudun, who accuses Urbain of everything', 'dark', [0.9, 0.25, 0.7, 0.85, 0.2, 0.95, 0.65], 'I saw it in a vision.', 'Ask Urbain. It is always Urbain.'),
+	f('marianne', 'Marianne', 'Marianne, a painter told to watch in secret', 'gentle', [0.6, 0.85, 0.45, 0.3, 0.55, 0.1, 0.85], 'I notice hands. Yours moved.', 'I was asked not to say why I am here.'),
+	f('elisabet', 'Elisabet', 'Elisabet Vogler, an actress who stopped speaking', 'gentle', [0.65, 0.3, 0.15, 0.05, 0.3, 0.3, 0.8], 'No.', 'Go on. I am listening.'),
+	f('sookhee', 'Sook-hee', 'Sook-hee, a pickpocket posing as a maid', 'sly', [0.85, 0.55, 0.7, 0.65, 0.45, 0.4, 0.75], 'I came here to rob you. It got complicated.', 'Check your pockets.'),
+	f('clarice', 'Clarice', 'Clarice Starling, trainee, with the right question', 'plain', [0.3, 0.9, 0.7, 0.55, 0.4, 0.15, 0.95], 'Tell me what you saw, not what you think.', 'You answered a question I did not ask.'),
+	f('laura', 'Laura', 'Laura Palmer, whom nobody really knew', 'dark', [0.8, 0.55, 0.6, 0.6, 0.3, 0.4, 0.7], 'You only think you know me.', 'It was in the trees.'),
+	f('valerie', 'Valerie', 'Valerie, in a week of wonders, not sure who is a vampire', 'curious', [0.15, 0.7, 0.5, 0.55, 0.85, 0.05, 0.5], 'Grandmother looks younger today.', 'I think I dreamt that. Or you did.'),
+	f('viktorie', 'Viktorie', 'Viktorie, who puts something in a sister\u2019s drink', 'sly', [0.95, 0.05, 0.55, 0.55, 0.15, 0.95, 0.75], 'Drink up, you look pale.', 'The cat never liked you either.'),
+	f('popelka', 'Popelka', 'Popelka, a Cinderella who outrides the prince', 'curious', [0.5, 0.85, 0.7, 0.5, 0.65, 0.1, 0.8], 'I have one nut left.', 'I was at the ball. You did not look closely.'),
+	f('coraline', 'Coraline', 'Coraline, who has met the other mother', 'curious', [0.2, 0.8, 0.8, 0.75, 0.25, 0.2, 0.85], 'Your eyes look like buttons.', 'It is too nice in here.'),
+	f('circe', 'Circe', 'Circe, the witch who turned the crew of Odysseus into pigs', 'sly', [0.85, 0.3, 0.55, 0.6, 0.2, 0.6, 0.85], 'Do sit. Have some wine.', 'I have made pigs of better men.'),
+	f('elizabeth', 'Elizabeth I', 'Elizabeth I of England, who kept every suitor waiting', 'grand', [0.75, 0.75, 0.7, 0.6, 0.15, 0.6, 0.95], 'I shall give you an answer answerless.', 'I see, and I say nothing.'),
+	f('samwise', 'Samwise', 'Samwise, who will carry you if it comes to it', 'homely', [0.1, 1, 0.6, 0.6, 0.65, 0.4, 0.5], 'I do not trust that one, and I never did.', 'Has anybody eaten?'),
+	f('bateman', 'Bateman', 'Patrick Bateman, very proud of a business card', 'grand', [0.9, 0.05, 0.6, 0.7, 0.1, 0.8, 0.75], 'I had to return some tapes.', 'Is that bone? Mine is better.'),
+	f('angel', 'Sgt Angel', 'Nicholas Angel, who does not believe in accidents', 'plain', [0.05, 0.95, 0.9, 0.65, 0.25, 0.25, 0.95], 'That was no accident.', 'There will be paperwork for this.'),
+	f('hanshiro', 'Hanshiro', 'Tsugumo Hanshiro, who has a story to tell first', 'grand', [0.5, 1, 0.7, 0.5, 0.2, 0.85, 0.95], 'Before you vote, a story.', 'What befalls others today may be yours tomorrow.'),
+	f('death', 'Death', 'Death, who plays chess and does not lose', 'dark', [0.25, 0.5, 0.4, 0.3, 0.45, 0, 1], 'I have been at your side a long while.', 'It is your move.'),
+	f('herzog', 'Herzog', 'Werner Herzog, film-maker, for whom the facts are only a beginning', 'dark', [0.85, 0.65, 0.9, 0.8, 0.3, 0.15, 0.9], 'The forest does not care who you vote for.', 'It is not true. But it is truer.', 'I look at this village and I see only indifference.', 'I would pull a ship over that hill. You cannot raise a hand.')
 ];
 /** Those who no longer come to the table. They are kept for games put away with them still in a chair, and to be asked back. */
 const AWAY = ['iago', 'cassandra', 'quixote', 'sancho', 'cleopatra', 'hypatia', 'falstaff', 'reynard', 'livia', 'candide', 'talleyrand', 'greta'];
@@ -84,7 +103,8 @@ export const WEAR: Record<string, { form: string; hat?: string; dye?: string }> 
 	holmes: { form: 'cloak', hat: 'bycocket' }, candide: { form: 'tunic', hat: 'pointed', dye: 'green' }, talleyrand: { form: 'halved', hat: 'mitre', dye: 'violet' }, greta: { form: 'studded', hat: 'kettle' },
 	urbain: { form: 'habit', hat: 'brim' }, sanjuro: { form: 'robe', dye: 'blue' }, andrei: { form: 'habit', hat: 'coif' }, plainview: { form: 'cloak', hat: 'brim' }, armin: { form: 'surcoat', hat: 'sallet' },
 	janos: { form: 'cloak', hat: 'acorn' }, alice: { form: 'tunic', hat: 'flowers', dye: 'blue' }, mima: { form: 'robe', hat: 'flowers', dye: 'red' }, kenichi: { form: 'cloak' }, grace: { form: 'robe', hat: 'veil', dye: 'blue' },
-	horatio: { form: 'halved', hat: 'bycocket', dye: 'blue' }, peter: { form: 'surcoat', hat: 'crown', dye: 'green' }, ruminawi: { form: 'plates', hat: 'feather', dye: 'red' }
+	horatio: { form: 'halved', hat: 'bycocket', dye: 'blue' }, peter: { form: 'surcoat', hat: 'crown', dye: 'green' }, ruminawi: { form: 'plates', hat: 'feather', dye: 'red' },
+	ripley: { form: 'studded' }, jeanne: { form: 'habit', hat: 'veil', dye: 'bone' }, marianne: { form: 'robe', dye: 'red' }, elisabet: { form: 'robe', hat: 'coif', dye: 'bone' }, sookhee: { form: 'tunic', dye: 'blue' }, clarice: { form: 'cloak', dye: 'green' }, laura: { form: 'robe', hat: 'crown', dye: 'violet' }, valerie: { form: 'robe', hat: 'flowers', dye: 'bone' }, viktorie: { form: 'robe', hat: 'feather', dye: 'violet' }, popelka: { form: 'tunic', hat: 'bycocket', dye: 'green' }, coraline: { form: 'hood', dye: 'gold' }, circe: { form: 'robe', hat: 'pointed', dye: 'violet' }, elizabeth: { form: 'robe', hat: 'crown', dye: 'red' }, samwise: { form: 'cloak', hat: 'acorn', dye: 'green' }, bateman: { form: 'halved', dye: 'bone' }, angel: { form: 'studded', hat: 'helmet', dye: 'blue' }, hanshiro: { form: 'robe' }, death: { form: 'hood' }, herzog: { form: 'cloak', hat: 'brim' }
 };
 export const folkOf = (id: string) => ALL.find((x) => x.id === id);
 

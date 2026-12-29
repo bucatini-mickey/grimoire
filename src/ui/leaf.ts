@@ -68,27 +68,6 @@ export function vellum(skin: number[] = SKIN): string {
 	return laid(px);
 }
 
-/** The margin's vine: its width and the length after which it comes round, in its own pixels. */
-export const VINE = { w: 7, h: 48 };
-
-/** A length of the margin's vine, swaying, in leaf, a flower to each half; `side` 1 turns it for a right-hand margin. */
-export function vine(side: 0 | 1): string {
-	const px = blank(VINE.w, VINE.h), inward = side ? -1 : 1;
-	const set = (x: number, y: number, ink: string) => { const row = px[(y + VINE.h) % VINE.h]; if (x >= 0 && x < VINE.w) row[x] = ink; };
-	const FLOWERS = ['#b23428', '#46609a'];
-	for (let y = 0; y < VINE.h; y++) {
-		const x = 3 + Math.round(Math.sin((y / 24) * Math.PI * 2 + side * 2));
-		set(x, y, '#5a6e3c');
-		if (y % 6 === 0) { set(x + inward, y - 1, '#6e8c46'); set(x + inward * 2, y - 2, '#6e8c46'); }
-		if (y % 6 === 3) set(x - inward, y - 1, '#6e8c46');
-		if (y % 24 === 13) {
-			const ink = FLOWERS[Math.floor(y / 24)];
-			for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) set(x + dx, y + dy, dx || dy ? ink : '#d4aa46');
-		}
-	}
-	return laid(px);
-}
-
 /** The line-filler after a heading: lozenges of red and blue by turns, a point of gold between. */
 export function filler(): string {
 	const px = blank(24, 5);

@@ -103,6 +103,8 @@ export interface Memory {
 	living: SeatId[];
 	/** Once found out, or once it is time: the plain truth is out. */
 	open: boolean;
+	/** Those I went to kill, night by night: one still alive after it is no use going back to. */
+	marked?: SeatId[];
 }
 
 /** The characters by what a table expects of them: learns once, learns nightly, or has something to hide. */
@@ -669,7 +671,8 @@ export class Mind {
 			// The Imp in a corner: better a Minion inherits than the game ends.
 			const heir = this.m.mates.find((s) => this.alive(s));
 			if (role === 'imp' && can.includes(this.me) && heir !== undefined && this.m.level !== 'novice' && this.m.night >= 3 && town.demon[this.me] > 0.4 && town.evil[heir] < 0.45 && this.chance(0.7)) picks = [this.me];
-			else picks = best((s) => (mates.has(s) ? -5 : 0) + live(s) + 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.25) * this.skill.craft - 0.7 * town.evil[s] - (this.m.frame.includes(s) ? 0.5 : 0) - 0.15 * (this.m.liking[s] ?? 0));
+			else picks = best((s) => (mates.has(s) ? -5 : 0) + live(s) + 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.25) * this.skill.craft - 0.7 * town.evil[s] - (this.m.frame.includes(s) ? 0.5 : 0) - 0.15 * (this.m.liking[s] ?? 0) - 0.6 * (this.m.marked ?? []).filter((x) => x === s).length);
+			this.m.marked = [...(this.m.marked ?? []), ...picks];
 		} else if (HARMS.has(role)) picks = best((s) => (mates.has(s) ? -5 : 0) + live(s) + (NIGHTLY.has(claims.get(s) ?? '') ? 0.8 : 0) + (this.m.night === 1 ? 0 : 0.3 * this.r()));
 		else if (role === 'devils-advocate') picks = best((s) => (s === this.m.demon ? 1 + this.believe(true).evil[s] : mates.has(s) ? 0.6 : 0));
 		else if (GUARDS.has(role)) picks = best((s) => (role === 'professor' ? 0 : live(s)) - b.evil[s] + 0.5 * (DREADED[claims.get(s) ?? ''] ?? 0.1) + 0.2 * (this.m.liking[s] ?? 0));
