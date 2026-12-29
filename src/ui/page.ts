@@ -191,6 +191,17 @@ const STYLES = `
 #clean .big button.seat{width:120px;min-height:112px;font-size:18px;transform:translate(-50%,-42px)}#clean .big button.seat:active{transform:translate(-50%,-39px)}
 #clean .big .seat .pic,#clean .big .seat .letter{width:66px;height:66px;font-size:30px}#clean .big .seat .under{font-size:15px}#clean .big .seat .badge{left:calc(50% + 24px)}
 #clean .big .middle b:first-child{font-size:40px}#clean .big .middle .small{font-size:18px}
+#clean .said{display:flex;flex-direction:column;gap:10px}
+#clean .said .one{border-left:3px solid color-mix(in srgb,var(--ink) 18%,transparent);padding:0 0 0 12px}
+#clean .said .open{border-left-color:var(--gold)}
+#clean .said .by{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;font-size:14px;color:var(--dim)}
+#clean .said p{margin:1px 0 0;font-size:16px;line-height:1.35}
+#clean .said .lie p{font-style:italic}
+#clean .said .dayed{display:flex;flex-direction:column;gap:10px}#clean .said .dayed>i{font-size:14px;color:var(--dim);text-align:center}
+#clean button.who{all:unset;cursor:pointer;font-weight:700;font-size:16px;padding:6px 0;color:var(--ink)}
+#clean button.who.t-evil{color:var(--bad)}#clean button.who.dead{opacity:.6;text-decoration:line-through}#clean button.who:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+#clean .tiers{display:flex;flex-direction:column}#clean .tier{display:grid;grid-template-columns:8.5rem 1fr;gap:10px;align-items:baseline;padding:4px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 14%,transparent)}
+#clean .tier .names{display:flex;flex-wrap:wrap;gap:0 14px}
 #clean .past{display:flex;flex-direction:column;gap:7px;font-size:15px;color:var(--dim)}#clean .past p.on{color:var(--ink)}
 /* A page put in a player's hands: one leaf of the book, what it says in the middle, the ways off it at the foot */
 #clean.card .in{justify-content:center;max-width:30rem;gap:10px}
@@ -482,6 +493,13 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'none': case 'nav': return null;
 		// (a page's own tabs; those of the game itself are its bar)
 		case 'tabs': return el('div', 'seg', ...p.tabs.map((t) => make({ label: t.label, act: t.act, style: t.on ? 'on' : 'quiet' })));
+		case 'said': return el('div', 'said', ...p.lines.map((l, i) => {
+			const who = el('button', 'who' + (l.evil ? ' t-evil' : ''), l.who);
+			who.addEventListener('click', l.tap);
+			const line = el('div', 'one' + (l.open ? ' open' : '') + (l.lie ? ' lie' : ''), el('div', 'by', who, el('span', '', l.to + (l.lie ? ', a lie' : ''))), el('p', '', l.text));
+			return i && p.lines[i - 1].day !== l.day ? el('div', 'dayed', el('i', '', `Day ${l.day}`), line) : line;
+		}));
+		case 'tiers': return el('div', 'tiers', ...p.tiers.map((t) => el('div', 'tier', el('b', 't-' + t.tone, t.name), el('div', 'names', ...t.names.map((n) => { const b = el('button', 'who' + (n.dead ? ' dead' : ''), n.name); b.addEventListener('click', n.tap); return b; })))));
 		case 'past': return el('div', 'past', ...p.lines.map((l, i) => el('p', i === p.lines.length - 1 ? 'on' : '', l)));
 		case 'book': return el('div', 'bookhead', el('i', '', 'Here begins the'), drawn(initial('G', 'blue')), el('b', '', 'rimoire'), el('span', '', p.lines.join(' ')), el('em'));
 		case 'door': {

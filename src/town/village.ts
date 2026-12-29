@@ -30,7 +30,7 @@ import { seatAngle } from '../ui/pov.ts';
 import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
 import { figureRows } from '../ui/figure.ts';
-import { hideHud, hudShown, paintFaces, paintFolk, paintSign, showHud, table } from './hud.ts';
+import { hideHud, hudShown, paintFaces, paintFolk, paintSaid, paintSign, showHud, table } from './hud.ts';
 import { drawFace, MANNER, drawPerson } from './letterface.ts';
 import { stage, staging } from './scene.ts';
 import { idleWords, signOf } from './signs.ts';
@@ -278,6 +278,8 @@ const S = {
 	seen: null as Uint8Array | null,
 	voice: null as Voice | null,
 	voiceBusy: false,
+	/** At the practice table nobody has a voice: what the voice's button does there. */
+	solo: null as null | (() => void),
 	cell: 20,
 	dirty: true,
 	stOpen: false,
@@ -1073,6 +1075,8 @@ const slides = new Map<string, Slide>();
 let animating = false;
 /** Someone is walking, or has yet to turn round: draw them again. */
 let striding = false;
+/** What people at the practice table are saying, for as long as it takes to read. */
+const saying = new Map<string, { text: string; until: number }>();
 const CALM = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 /** Move everyone on to where they are drawn now. True while anybody is between two squares. */
 function slide(now: number): boolean {
@@ -1232,7 +1236,7 @@ function tickMap(): boolean {
 		// Nothing to letter again: only slide it.
 		if (afoot && between) lookAhead(p, now);
 		if (now - drawnAt > 34) floorAhead(p);
-		if (afoot && (between || striding || now - paintedAt >= (S.sign ? 300 : 900))) afoot.paint(now);
+		if (afoot && (between || striding || now - paintedAt >= (S.sign || saying.size ? 300 : 900))) afoot.paint(now);
 		return between || striding;
 	}
 	// (the new lettering comes with the next frame: this one is not to be missed)
@@ -1255,6 +1259,7 @@ function tickMap(): boolean {
 
 /** Talk, Mute or Unmute, whichever the voice offers now (the bar's, and a night page's over it). */
 function voiceButton(): Button {
+	if (S.solo) return btn('Heard', S.solo, { style: 'primary' });
 	const v = S.voice;
 	if (v) return v.mode === 'listen' ? btn('Talk', () => act('voice-talk'), { style: 'primary' })
 		: btn(v.muted ? 'Unmute' : 'Mute', () => act('mute'), { style: v.muted ? 'on' : 'primary' });
@@ -1268,6 +1273,7 @@ function voiceButton(): Button {
  * answer is the voices' own rule (loudness), and changes nothing about who hears whom.
  */
 function cardVoice(peer?: string): CardVoice | null {
+	if (S.solo) return null;
 	const p = me(), t = S.town;
 	if (!p || !t) return null;
 	if (p.st) refreshVisit();
@@ -1471,7 +1477,7 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	const notice = toastMsg && toastMsg.until > now ? toastMsg.text
 		: asker ? nameOf(asker) + ' asks for you'
 		: S.status !== 'open' ? lineSaid() : '';
-	dock(u, u.rows - DOCK_H, tools.voice, above.length ? [] : tools.context, notice ? [notice] : [when, hearing(t, p), near ? 'near: ' + near : S.voice ? '' : 'voice off'].filter(Boolean), notice ? 6 : 5);
+	dock(u, u.rows - DOCK_H, tools.voice, above.length ? [] : tools.context, notice ? [notice] : [when, hearing(t, p), near ? 'near: ' + near : S.voice || S.solo ? '' : 'voice off'].filter(Boolean), notice ? 6 : 5);
 	if (banner && banner.until > now) {
 		const w = Math.min(u.cols - 2, Math.max(banner.title.length, banner.line.length) + 4);
 		const lines = wrap(banner.line, w - 4);
@@ -1554,7 +1560,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		menuOn: S.sheet === 'menu' || S.stOpen || S.nested, camOn: S.sheet === 'cams', cameras: CAMS, key: tools.key, menu: () => act('menu'), camera: () => act('cams'),
 		voice: tools.voice, actions: tools.context, notice,
 		when: PHASE_NAME[S.phase] + (time && !circle ? ' ' + time : ''),
-		words: [hearing(t, p), near ? 'near: ' + near : S.voice ? '' : 'voice off'].filter(Boolean),
+		words: [hearing(t, p), near ? 'near: ' + near : S.voice || S.solo ? '' : 'voice off'].filter(Boolean),
 		story: stbar ? { text: stbar.text, buttons: stbar.buttons.filter((b) => b.label !== 'Grimoire').map((b) => btn(b.label, b.act, { style: b.primary ? 'primary' : undefined })) } : null,
 		note: banner && banner.until > now && !staging() ? { title: banner.title, line: banner.line, shut: () => { banner = null; S.dirty = true; } } : null,
 		hint: hintNow(p, now), candle: S.phase === 'night' && !p.st ? { left: 1 - Math.min(1, (now - nightAt) / CANDLE_MS), touch: () => toast(now - nightAt > CANDLE_MS * 0.8 ? 'It is burning low.' : idleWords('Candle')!) } : null,
@@ -1598,7 +1604,15 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 				near: me ? 0 : bannerStrength(Math.hypot(d.x - mine.x, d.y - mine.y)), glyph: tokenOf(q), cx: q.x, cy: q.y, sx: d.x, sy: d.y
 			};
 		}), edge, { w: cw * CW, d: lh }, at, undefined,
-			S.sign && S.sign.until > at && (!S.sign.from || S.sign.from === p.x + ',' + p.y) ? (c, k) => paintSign(c, S.sign!.text, (X(S.sign!.x) + dx) * k, (Y(S.sign!.y) + dy) * k, lh * k, k) : undefined,
+			S.sign && S.sign.until > at && (!S.sign.from || S.sign.from === p.x + ',' + p.y) || saying.size ? (c, k) => {
+				if (S.sign && S.sign.until > at) paintSign(c, S.sign.text, (X(S.sign.x) + dx) * k, (Y(S.sign.y) + dy) * k, lh * k, k);
+				for (const [id, said] of saying) {
+					if (said.until < at) { saying.delete(id); continue; }
+					const q = people.find((o) => o.id === id), d = q && (shownAt.get(id) ?? q);
+					// (only what you are near enough to hear)
+					if (q && d && loudness(lvl(p), p, q, S.phase) > 0.05) paintSaid(c, said.text, (X(d.x) + dx) * k, (Y(d.y) + dy) * k, lh * k, k, (said.until - at) / 400);
+				}
+			} : undefined,
 			// What stands in the row before them hides their feet.
 			(c, q) => {
 				const row = Math.round(q.sy) + 1 - y0 + mapY;
@@ -3224,6 +3238,10 @@ export interface VillageHost {
 	/** The game's clock (shown in the top bar and on the clock at the cross). */
 	clock(src: ClockSource | null): void;
 	toast(text: string): void;
+	/** Nobody here has a voice (the practice table): the voice's button opens what has been said instead. */
+	solo(open: () => void): void;
+	/** Somebody says this (a practice player: they have no voice), over their head for those who can hear. */
+	say(peer: string, text: string, ms: number): void;
 	/** The voice, for a page laid over the village: can the player on phone `peer` be spoken to? */
 	voice(peer: string | undefined): CardVoice | null;
 	/** The script being played, which picks the town. */
@@ -3264,6 +3282,12 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 		ring: (seats) => { if (JSON.stringify(seats) !== JSON.stringify(S.ring)) { S.ring = seats; S.dirty = true; } },
 		clock: (src) => { S.clock = src; },
 		toast,
+		solo: (open) => { S.solo = open; drawChrome(); },
+		say: (peer, text, ms) => {
+			// (an answer takes the place of what it answers)
+			const p = S.people.get(peer);
+			for (const id of [...saying.keys()]) { const q = S.people.get(id); if (id === peer || id === p?.with || (p && q && Math.hypot(p.x - q.x, p.y - q.y) < 4)) saying.delete(id); }
+			 saying.set(peer, { text, until: performance.now() + ms }); S.dirty = true; },
 		voice: cardVoice,
 		script: (id) => changeTown(townFor(id)),
 		stop: () => {

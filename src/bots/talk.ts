@@ -1,0 +1,127 @@
+/**
+ * talk.ts - what is said, in words. The minds deal in plain facts (mind.ts Say); this puts them in the mouth of
+ * whoever is speaking: a grand queen and a homely squire do not ask the same question the same way.
+ */
+import type { CharacterId, SeatId } from '../core/index.ts';
+import type { Clue } from './clue.ts';
+import type { Folk, Tongue } from './cast.ts';
+import type { Say, Why } from './mind.ts';
+
+export interface Names { seat: (s: SeatId) => string; char: (c: CharacterId) => string; me: SeatId; to: SeatId | null }
+
+/** A clue as its owner would tell it. */
+export function clueText(c: Clue, n: Names): string {
+	const p = (i: number) => (c.players[i] === n.me ? 'me' : c.players[i] === n.to ? 'you' : n.seat(c.players[i])), ch = (i: number) => `the ${n.char(c.characters[i])}`;
+	const when = c.night === 1 ? 'the first night' : `night ${c.night}`;
+	switch (c.kind) {
+		case 'pair': return `One of ${p(0)} and ${p(1)} is ${ch(0)}.`;
+		case 'none': return 'There are no Outsiders in play.';
+		case 'fortune': return `On ${when} I asked about ${p(0)} and ${p(1)}, and got a ${c.yes ? 'yes' : 'no'}.`;
+		case 'is': return c.role === 'undertaker' ? `The one we executed, ${p(0)}, was ${ch(0)}.` : `${cap(p(0))} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${ch(0)}.`;
+		case 'trio': return `One of ${p(0)}, ${p(1)} and ${p(2)} is evil.`;
+		case 'one-demon': return `One of ${c.players.map((_, i) => p(i)).join(' and ')} is the Demon.`;
+		case 'same': return `${cap(p(0))} and ${p(1)} are ${c.yes ? 'on the same side' : 'on different sides'}.`;
+		case 'dream': return `${cap(p(0))}: either ${ch(0)} or ${ch(1)}.`;
+		case 'woke': return `Of ${p(0)} and ${p(1)}, ${c.value === 0 ? 'neither' : c.value === 1 ? 'one' : 'both'} woke on ${when}.`;
+		case 'roles': return `I was shown ${c.characters.map((_, i) => ch(i)).join(' and ')}.`;
+		case 'yesno': return c.role === 'flowergirl' ? `The Demon ${c.yes ? 'voted' : 'did not vote'} yesterday.` : c.role === 'town-crier' ? `A Minion ${c.yes ? 'nominated' : 'did not nominate'} yesterday.` : `I got a ${c.yes ? 'yes' : 'no'}.`;
+		case 'number': {
+			const v = c.value ?? 0;
+			if (c.role === 'chef') return v === 0 ? 'I got a zero: no evil players sit side by side.' : `I got a ${v}: ${v === 1 ? 'one pair' : `${v} pairs`} of evil players side by side.`;
+			if (c.role === 'empath') return `On ${when} I got a ${v}: ${v === 0 ? 'both my neighbours are good' : v === 1 ? 'one of my neighbours is evil' : 'both my neighbours are evil'}.`;
+			if (c.role === 'oracle') return `${v === 0 ? 'None' : v} of the dead ${v === 1 ? 'is' : 'are'} evil, as of ${when}.`;
+			if (c.role === 'clockmaker') return `The Demon sits ${v} ${v === 1 ? 'step' : 'steps'} from a Minion.`;
+			return `My number on ${when} was ${v}.`;
+		}
+	}
+}
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Lines by what they do; `*` for anyone, the rest for one tongue. {w} a player, {c} a character, {x} a clue or reason. */
+type Lines = Partial<Record<Tongue | '*', string[]>>;
+const L: Record<string, Lines> = {
+	hail: { '*': ['A quiet word?', 'Have you a moment?'], grand: ['You may walk with me.'], sly: ['Come away from the others a little.'], blunt: ['You. Talk.'], homely: ['Sit down, sit down.'], dark: ['Closer. The walls listen.'] },
+	bye: { '*': ['We should not be seen talking too long.', 'Let us speak again later.', 'That is all I have for now.'], grand: ['You may go.'], sly: ['We never spoke, of course.'], blunt: ['Good. Done.'], homely: ['Well, I must get on.'], dark: ['Go. Trust no one.'] },
+	dodge: { '*': ['I would rather not say yet.', 'Not today. Ask me tomorrow.'], grand: ['That is not a question one puts to me.'], sly: ['Who I am? Useful. Leave it there.'], blunt: ['None of your business.'], homely: ['Oh, nobody much.'], dark: ['If I tell you, I may not see the morning.'] },
+	ask: { '*': ['Who are you?', 'What is your character?', 'Will you tell me who you are?'], grand: ['Declare yourself.'], sly: ['And who are you, if it is no trouble?'], blunt: ['What are you? Quickly.'], homely: ['And who might you be, then?'], dark: ['What did they make of you, in the dark?'] },
+	claim: { '*': ['I am the {c}.', 'You may as well know: I am the {c}.'], grand: ['Know that I am the {c}.'], sly: ['Between ourselves, I am the {c}.', 'I trust you, so: the {c}.'], blunt: ['{c}. That is me.'], homely: ['Me? I am only the {c}.'], dark: ['They made me the {c}.'] },
+	claimOpen: { '*': ['Everyone: I am the {c}.', 'I will say it openly. I am the {c}.'], grand: ['Let it be written: I am the {c}.'], sly: ['I had hoped to keep this quiet, but I am the {c}.'], blunt: ['I am the {c}. Deal with it.'], homely: ['I may as well say, I am the {c}.'], dark: ['Hear me. I am the {c}.'] },
+	changed: { '*': ['I was not straight with you before. I am really the {c}.', 'Forget what I said: I am the {c}.'], sly: ['A small correction. I am the {c}.'], blunt: ['I lied. I am the {c}.'] },
+	three: { '*': ['I am one of these: {x}.', 'Three for three? I am the {x}.'], sly: ['Shall we say one of {x}.'], blunt: ['One of {x}. Pick.'] },
+	clue: { '*': ['{x}', 'Here is what I learnt. {x}', 'Make of this what you will. {x}'], grand: ['Attend. {x}'], sly: ['You did not hear it from me. {x}'], blunt: ['{x} Fact.'], homely: ['Now then. {x}'], dark: ['It was shown to me. {x}'] },
+	nothing: { '*': ['I have learnt nothing yet.', 'I have nothing to show for it so far.'], homely: ['Not that it has told me anything.'] },
+	suspect: { '*': ['I do not trust {w}. {x}', 'My eye is on {w}. {x}', 'I would look at {w}. {x}'], grand: ['{w} displeases me. {x}'], sly: ['I hate to say it, but {w}. {x}', 'It pains me: {w}. {x}'], blunt: ['{w} is evil. {x}'], homely: ['There is something off about {w}. {x}'], dark: ['There is blood on {w}. {x}'] },
+	trust: { '*': ['I think {w} is good.', 'I would trust {w}.'], grand: ['{w} has my favour.'], sly: ['{w} is quite harmless, I am sure.'], blunt: ['{w} is fine.'], homely: ['{w} is a good soul.'], dark: ['{w} is clean. For now.'] },
+	rumour: { '*': ['Did you know {w} says they are the {c}?', 'I hear {w} is the {c}.'], sly: ['I should not repeat it, but {w} says they are the {c}.'], homely: ['A little bird says {w} is the {c}.'], blunt: ['{w} told me: the {c}.'] },
+	counter: { '*': ['That cannot be, {w}. I am the {c}.', '{w} says they are the {c}? I am the {c}.'], grand: ['There is one {c} here, {w}, and I am the one.'], sly: ['How odd, {w}. I am the {c} too. One of us must be mistaken.'], blunt: ['Liar, {w}. I am the {c}.'], dark: ['{w} wears my name. I am the {c}.'] },
+	plan: { '*': ['Will you vote with me against {w}?', 'I mean to see {w} go today.'], grand: ['{w} must fall today. I expect your hand.'], sly: ['If somebody were to nominate {w}, I would not object.'], blunt: ['{w} dies today. Vote.'], homely: ['I think we should put {w} up, don\u2019t you?'], dark: ['{w} should not see another night.'] },
+	agree: { '*': ['I thought the same of {w}.', '{w}, yes. I agree.'], sly: ['{w}. How well you read people.'], blunt: ['{w}. Agreed.'] },
+	doubt: { '*': ['{w}? I am not so sure.', 'I had {w} down as good.'], grand: ['You are wrong about {w}.'], blunt: ['Not {w}. Think again.'], sly: ['{w}? Now why would you say that, I wonder.'] },
+	mourn: { '*': ['{w} is dead. We should ask why it was them.', 'So they killed {w}. That tells us something.'], grand: ['{w} is lost to us. Someone will answer for it.'], sly: ['Poor {w}. Who gains by it?'], blunt: ['{w} is dead. Who did it?'], homely: ['Oh, not {w}. I liked {w}.'], dark: ['{w} is only the first.'] },
+	calm: { '*': ['Good morning, all. Who has something to tell us?', 'Nobody lost. Let us use the day.'], grand: ['The day is ours. Begin.'], blunt: ['Right. Who is lying?'], homely: ['Morning, everyone. Did we all sleep?'], dark: ['A quiet night. I do not like it.'] },
+	accuse: { '*': ['I put up {w}. {x}', 'I name {w}. {x}'], grand: ['Before you all I accuse {w}. {x}'], sly: ['I take no pleasure in it, but {w}. {x}'], blunt: ['{w}. Up. {x}'], homely: ['I am sorry, {w}, but there it is. {x}'], dark: ['It is {w}. {x}'] },
+	defend: { '*': ['You are making a mistake. I am the {c}.', 'I am the {c}. Kill me and you help them.'], grand: ['You would execute the {c}? Look to yourselves.'], sly: ['I am the {c}, and I ask only who wants me gone.'], blunt: ['I am the {c}, you fools.'], homely: ['But I am only the {c}! What have I done?'], dark: ['Kill the {c}, then, and see what tomorrow brings.'] },
+	back: { '*': ['I am for it.', 'I will vote for {w}.'], blunt: ['Good. Do it.'], grand: ['Let it be done.'] },
+	spare: { '*': ['I do not think it is {w}.', 'This feels wrong. Not {w}.'], blunt: ['No. Not {w}.'], sly: ['Are we quite sure about {w}?'] },
+	bluffs: { '*': ['We are together in this. Nobody is {x}: say one of those.', 'Safe to claim: {x}.'], dark: ['We serve the same dark. Not in play: {x}.'], blunt: ['Same side. Claim one of {x}.'] },
+	cover: { '*': ['I am telling them I am the {c}.', 'My story is the {c}. Keep off it.'], sly: ['Today I am the {c}. Do look convinced.'] },
+	frame: { '*': ['Let us put it on {w}.', 'We blame {w}. Agreed?'], dark: ['{w} will burn for us.'], sly: ['{w} would make such a good Demon, don\u2019t you think?'] }
+};
+const REASON: Record<Why, string[]> = {
+	clue: ['It fits what {b} learnt.', 'What {b} learnt points there.'],
+	double: ['{b} says they are the {c} too.', 'Two people say they are the {c}. One is lying.'],
+	changed: ['Their story has changed.', 'They told me one thing and then another.'],
+	quiet: ['They still will not say who they are.', 'Not a word about who they are.'],
+	voice: ['I did not like how they said it.', 'They sounded uneasy to me.'],
+	gut: ['I cannot say why.', 'Call it a feeling.', 'Somebody has to be.'],
+	votes: ['Look how they voted.'],
+	alive: ['They say they are the {c}, and the Demon leaves them alone. Why?']
+};
+
+/** The words for something said. `r` gives the choice of words. */
+export function words(s: Say, f: Folk, n: Names, r: () => number): string {
+	const one = (a: string[]) => a[Math.floor(r() * a.length)];
+	const who = (x: SeatId) => (x === n.to ? 'you' : x === n.me ? 'me' : n.seat(x));
+	const line = (key: string) => { const l = L[key], own = l[f.tongue]; return one(own && (r() < 0.6 || !l['*']) ? own : l['*'] ?? own!); };
+	const reason = (w: { why: Why; by?: SeatId; role?: CharacterId }) => one(REASON[w.why]).replace('{b}', w.by === undefined ? 'someone' : w.by === n.me ? 'I' : w.by === n.to ? 'you' : n.seat(w.by)).replace('{c}', w.role ? n.char(w.role) : '?').replace('I says they are the', 'I am the').replace(/^(I am the .*) too\.$/, '$1, so they cannot be.').replace('you says they are the', 'You are the').replace(/^(You are the .*) too\.$/, '$1, so what are they?');
+	const list = (a: CharacterId[], or = 'or') => { const x = a.map((c) => `the ${n.char(c)}`); return x.length > 1 ? `${x.slice(0, -1).join(', ')} ${or} ${x.at(-1)}` : x[0] ?? ''; };
+	const fill = (t: string, m: { w?: SeatId; c?: CharacterId; x?: string }) => {
+		const w = m.w === undefined ? '' : who(m.w), at = t.startsWith('{w}');
+		let out = t.replace(/\{w\} is\b/g, w === 'you' ? 'you are' : w === 'me' ? 'I am' : '{w} is').replace(/\{w\} has\b/g, w === 'you' ? 'you have' : '{w} has').replace(/\{w\}/g, w).replace(/\{c\}/g, m.c ? n.char(m.c) : '').replace(/\{x\}/g, m.x ?? '').trim();
+		if (at) out = cap(out);
+		return out;
+	};
+	let out: string;
+	switch (s.k) {
+		case 'hail': case 'bye': case 'dodge': case 'ask': case 'nothing': case 'calm': out = line(s.k); break;
+		case 'claim': out = fill(line(s.was ? 'changed' : n.to === null ? 'claimOpen' : 'claim'), { c: s.role }); break;
+		case 'three': out = fill(line('three'), { x: list(s.roles).replace(/^the /, '') }).replace('of these: ', 'of these: the ').replace('One of ', 'One of the ').replace('one of ', 'one of the ').replace('the these', 'these').replace('the the', 'the'); break;
+		case 'clue': out = fill(line('clue'), { x: clueText(s.clue, n) }); break;
+		case 'suspect': case 'accuse': out = fill(line(s.k), { w: s.who, x: reason(s) }); break;
+		case 'trust': case 'plan': case 'agree': case 'doubt': case 'mourn': case 'back': case 'spare': case 'frame': out = fill(line(s.k), { w: s.who }); break;
+		case 'rumour': out = fill(line('rumour'), { w: s.who, c: s.role }); break;
+		case 'counter': out = n.to === s.who ? `But I am the ${n.char(s.role)}.` : fill(line('counter'), { w: s.who, c: s.role }); break;
+		case 'defend': out = fill(line('defend'), { c: s.role }); break;
+		case 'bluffs': out = fill(line('bluffs'), { x: list(s.roles) }); break;
+		case 'cover': out = fill(line('cover'), { c: s.role }); break;
+		case 'use': return use(s, n);
+	}
+	// Now and then, something only they would say.
+	return !['ask', 'clue', 'use', 'hail'].includes(s.k) && f.own.length && r() < 0.09 ? `${out} ${one(f.own)}` : out;
+}
+
+/** An ability used aloud, said so that the Storyteller knows what to do. */
+function use(s: Extract<Say, { k: 'use' }>, n: Names): string {
+	const w = s.who === undefined ? '' : n.seat(s.who), c = s.character ? n.char(s.character) : '';
+	switch (s.role) {
+		case 'slayer': return `Storyteller, I am the Slayer, and I choose ${w}.`;
+		case 'klutz': return `I am the Klutz. I choose ${w}.`;
+		case 'moonchild': return `I am the Moonchild. I choose ${w}.`;
+		case 'juggler': return `I am the Juggler. ${(s.text ?? '').split(',').filter(Boolean).map((x) => { const [a, b] = x.split(':'); return `${n.seat(Number(a))} is the ${n.char(b)}`; }).join('; ')}.`;
+		case 'gossip': return w ? `My gossip for today: ${w} is evil.` : 'I have no gossip today.';
+		case 'savant': return 'Storyteller, may I have my two statements?';
+		case 'artist': return w ? `Storyteller, my one question: is ${w} the Demon?` : 'Storyteller, I will keep my question.';
+		case 'fisherman': return 'Storyteller, may I have my advice?';
+		default: return c ? `I choose ${w ? `${w}, and ` : ''}the ${c}.` : w ? `I choose ${w}.` : 'I choose no one.';
+	}
+}

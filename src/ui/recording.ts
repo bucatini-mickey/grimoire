@@ -20,6 +20,8 @@ export interface RecContext {
 	/** The game's event log, from which its outline is read. */
 	events(): G.GameEvent[];
 	room(): string | undefined;
+	/** A practice game: nothing of it is written down. */
+	idle?: () => boolean;
 }
 
 const KEY = { on: 'grimoire.record.on', group: 'grimoire.record.group', name: 'grimoire.record.name', active: 'grimoire.record.active' };
@@ -75,7 +77,7 @@ export function createRecording(ctx: RecContext) {
 	};
 
 	function ensure(): boolean {
-		if (!on) return false;
+		if (!on || ctx.idle?.()) return false;
 		if (recorder.active) return true;
 		if (early) return true;
 		const m = recorder.begin(info());
@@ -97,7 +99,7 @@ export function createRecording(ctx: RecContext) {
 	}
 
 	const api = {
-		get on() { return on; },
+		get on() { return on && !ctx.idle?.(); },
 		setOn(v: boolean) {
 			if (v === on) return;
 			if (!v) { recorder.add('sys', { ev: 'recording-off' }); void recorder.flush(); }
@@ -131,7 +133,7 @@ export function createRecording(ctx: RecContext) {
 		},
 		/** The game was saved: note what the Storyteller changed, a turn of the game, and keep the summary current. */
 		saved() {
-			if (!on || !recorder.active && !early) return;
+			if (!on || ctx.idle?.() || !recorder.active && !early) return;
 			const s = ctx.state();
 			for (const [k, v] of Object.entries(ctx.watched())) {
 				const now = JSON.stringify(v ?? null);

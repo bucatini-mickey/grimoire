@@ -1,0 +1,194 @@
+/**
+ * practice.ts - the practice table's pages: a place to learn to run the game with nobody else there.
+ *
+ *   setting   how many, how good, which script, round a table or in the village
+ *   talk      everything said, private words too, with the lies marked; what waits on the Storyteller; a word of advice
+ *   one of them   whom they trust and suspect, what they are up to, what they have been told and are telling
+ *
+ * The bots themselves are src/bots. These pages only read them: what the Storyteller sees here no player sees.
+ */
+import * as G from '../core/index.ts';
+import type { Command, GameState, SeatId } from '../core/index.ts';
+import { as, blank, btn, buttonBlock, buttonRows, endPanel, INNER, rubric } from './ascii.ts';
+import type { Row, Tone } from './ascii.ts';
+import { Table } from '../bots/table.ts';
+import { LEVELS } from '../bots/cast.ts';
+import type { Level } from '../bots/cast.ts';
+import type { Utter } from '../bots/mind.ts';
+import { clueText } from '../bots/talk.ts';
+
+export interface PracticeView {
+	/** Which of the log is shown: all of it, what everyone heard, private words, or lies alone. */
+	show: 'all' | 'open' | 'words' | 'lies';
+	/** One player's page. */
+	who: SeatId | null;
+	/** How many of the lines, the latest first. */
+	lines: number;
+	/** 0 paused, else how fast the table's time runs. */
+	speed: number;
+	/** The last thing said aloud for the Storyteller that has been dealt with. */
+	seen: number;
+	hints: boolean;
+}
+export const freshPractice = (): PracticeView => ({ show: 'all', who: null, lines: 30, speed: 1, seen: 0, hints: true });
+
+export interface Setting { count: number; level: Level; village: boolean; seed: number }
+export const freshSetting = (seed: number): Setting => ({ count: 8, level: 'regular', village: false, seed });
+
+export interface Ctx {
+	state: () => GameState;
+	table: () => Table | null;
+	view: PracticeView;
+	act: (c: Command) => boolean;
+	name: (s: SeatId) => string;
+	charName: (id: string) => string;
+	prose: (text: string, tone?: Tone) => Row[];
+	render: () => void;
+}
+
+const SPEEDS: [number, string][] = [[0, 'Pause'], [1, '1x'], [2, '2x'], [4, '4x'], [10, '10x']];
+
+/** How fast the table's time runs. */
+export function speedRow(c: Ctx): Row {
+	return buttonBlock(SPEEDS.map(([v, l]) => btn(l, () => { c.view.speed = v; c.render(); }, { style: c.view.speed === v ? 'on' : 'quiet' })));
+}
+
+/** What has been said aloud for the Storyteller to act on, not yet dealt with. */
+function waiting(c: Ctx): Utter[] {
+	const t = c.table();
+	return t ? t.save.log.filter((u) => u.n > c.view.seen && u.say.k === 'use' && (u.open || c.state().phase.kind === 'night')) : [];
+}
+export const waitingFor = (c: Ctx) => waiting(c).length > 0;
+export function forYou(c: Ctx): Row[] {
+	const rows: Row[] = [], s = c.state();
+	for (const u of waiting(c).slice(0, 3)) {
+		if (u.say.k !== 'use') continue;
+		const { role, who } = u.say, done = () => { c.view.seen = u.n; };
+		rows.push(...c.prose(`${c.name(u.by)}: ${u.text}`, 'gold'));
+		const go = (label: string, cmd: Command) => btn(label, () => { done(); c.act(cmd); c.render(); }, { style: 'primary' });
+		const b = role === 'slayer' && who !== undefined && s.phase.kind === 'day' && s.seats[u.by]?.alive ? [go('Take the shot', { type: 'slay', by: u.by, target: who })]
+			: role === 'klutz' && who !== undefined ? [go('So be it', { type: 'klutz', by: u.by, target: who })]
+			: role === 'moonchild' && who !== undefined ? [go('So be it', { type: 'moonchild', by: u.by, target: who })]
+			: role === 'gossip' && who !== undefined ? [go('It is true', { type: 'gossip', by: u.by, true: true }), btn('It is false', () => { done(); c.act({ type: 'gossip', by: u.by, true: false }); c.render(); })]
+			: [];
+		rows.push(...buttonRows([...b, btn('Seen', () => { done(); c.render(); }, { style: 'quiet' })]));
+	}
+	return rows.length ? [...rows, blank()] : rows;
+}
+
+/** How near the good players are to the Demon: a Storyteller's most useful number, and one they never have at a real table. */
+export function reckoning(c: Ctx): { right: number; of: number; evil: number } | null {
+	const t = c.table(), s = c.state();
+	if (!t || !s.seats.length || s.phase.kind === 'setup') return null;
+	const demons = s.seats.filter((x) => x.alive && x.character && G.charDef(G.getScript(s.scriptId), x.character).team === 'demon').map((x) => x.id);
+	let right = 0, of = 0, evil = 0;
+	for (const x of s.seats) {
+		const m = t.bySeat(x.id)?.mind;
+		if (!m || x.alignment !== 'good' || !m.living.length) continue;
+		of++;
+		const b = m.believe(), top = s.seats.filter((q) => q.id !== x.id && q.alive).sort((p, q) => b.demon[q.id] - b.demon[p.id])[0];
+		// (no better than a guess is not naming anybody)
+		if (!top || b.demon[top.id] < 1.4 / Math.max(3, m.living.length - 1)) continue;
+		if (demons.includes(top.id)) right++;
+		else if (top.alignment === 'evil') evil++;
+	}
+	return of ? { right, of, evil } : null;
+}
+
+/** A word of advice for what is happening now. */
+export function advice(c: Ctx): string[] {
+	const t = c.table(), s = c.state(), p = s.phase;
+	if (!t) return [];
+	const r = reckoning(c), out: string[] = [], alive = G.living(s).length;
+	if (p.kind === 'night') {
+		const step = G.nextStep(s);
+		if (p.n === 1 && !s.night?.done.length) out.push('The first night. The grimoire says who wakes next. Send each player their pages; they answer on their own.');
+		if (!step) out.push('Everyone has woken. End the night, and tell the town who died before anything else.');
+		else if (step.seat !== null && G.stepAction(step.kind) === 'tell') {
+			out.push(G.isDroisoned(s, step.seat)
+				? `${c.name(step.seat)} is drunk or poisoned, so you may tell them something false. The best false answer is one they have no reason to doubt.`
+				: `${c.name(step.seat)} is sober and healthy, so what you tell them must be true. Where there is a choice, pick the one that makes the better game.`);
+			if (r && p.n > 1) out.push(r.right / r.of > 0.5 ? 'The town is close to the Demon already: an answer that opens a new question keeps the game alive.' : r.right === 0 ? 'Nobody good is on the Demon yet: an answer that helps them would be kind.' : 'The game is well balanced: a plain answer will do.');
+		} else out.push('Choices at night are theirs. Send the page, and wait for the answer.');
+	} else if (p.kind === 'day') {
+		const d = s.day!, nom = d.nominations.at(-1);
+		if (d.executed !== null) out.push('One execution a day. End the day when they are ready.');
+		else if (d.stage === 'discussion') {
+			if (t.settled) out.push('The talk has died down. A good moment to open nominations.');
+			else out.push(p.n === 1 ? 'Let them talk. Read what they say under Talk; you need do nothing yet. Shorter days keep a game moving.' : `${t.talking ? `${t.talking} ${t.talking === 1 ? 'pair is' : 'pairs are'} whispering.` : 'They are gathering.'} Give them time to compare last night.`);
+		} else if (nom && nom.votes === null) out.push('Hear the accuser, then the accused, then count the hands from the player after the accused, all the way round.');
+		else out.push(t.settled ? (d.block !== null ? `Nobody else means to nominate. End the day, and ${c.name(d.block)} is executed.` : 'Nobody else means to nominate. End the day: nobody dies.') : `Each living player may nominate once, and be nominated once. ${G.votesNeeded(s)} hands are needed today.`);
+		if (alive <= 3) out.push('Three alive: this is the last day. If the Demon is not executed today, evil wins.');
+	} else if (p.kind === 'over') out.push('The game is over. Tell them the whole story: who was what, and what went on at night. It is the best part.');
+	if (r && p.kind !== 'over') out.push(`Of ${r.of} good players, ${r.right} would name the Demon if they had to, and ${r.evil} would name a Minion.`);
+	return out;
+}
+export const adviceRows = (c: Ctx): Row[] => (c.view.hints && c.table() ? [rubric('A word of advice'), ...advice(c).flatMap((l) => c.prose(l)), ...forYou(c), buttonBlock([btn('No more advice', () => { c.view.hints = false; c.render(); }, { style: 'quiet' })]), endPanel()] : forYou(c));
+
+const heard = (c: Ctx, u: Utter): string => (u.open ? 'to all' : u.to.length ? 'to ' + c.name(u.to[0]) + (u.to.length > 1 ? `, overheard by ${u.to.slice(1).map(c.name).join(', ')}` : '') : 'to you');
+function said(c: Ctx, list: Utter[]): Row {
+	const s = c.state();
+	return as({ k: 'said', lines: list.map((u) => ({ who: c.name(u.by), to: heard(c, u), text: u.text, open: u.open, lie: u.lie, evil: s.seats[u.by]?.alignment === 'evil', day: u.day, tap: () => { c.view.who = u.by; c.render(); } })) }, blank());
+}
+
+/** Everything said, the latest first. */
+export function talkPage(c: Ctx): Row[] {
+	const t = c.table(), v = c.view;
+	if (!t) return [];
+	if (v.who !== null && c.state().seats[v.who]) return mindPage(c, v.who);
+	const all = t.save.log.filter((u) => (v.show === 'all' ? true : v.show === 'open' ? u.open : v.show === 'words' ? !u.open : u.lie));
+	const shown = all.slice(-v.lines).reverse(), pick = (k: PracticeView['show'], l: string) => btn(l, () => { v.show = k; v.lines = 30; c.render(); }, { style: v.show === k ? 'on' : 'quiet' });
+	return [
+		rubric('Pace'), speedRow(c), endPanel(),
+		...forYou(c),
+		...(v.hints ? [] : [buttonBlock([btn('Give me advice again', () => { v.hints = true; c.render(); }, { style: 'quiet' })])]),
+		rubric('The table'), ...c.prose('Tap a name to see what they think.', 'dim'),
+		buttonBlock(c.state().order.map((id) => btn(c.name(id), () => { v.who = id; c.render(); }, { style: c.state().seats[id].alive ? undefined : 'quiet' }))), endPanel(),
+		rubric('What is said'),
+		buttonBlock([pick('all', 'All'), pick('open', 'Aloud'), pick('words', 'Private'), pick('lies', 'Lies')]),
+		...(shown.length ? [said(c, shown)] : c.prose(v.show === 'lies' ? 'No lies yet.' : 'Nobody has spoken yet. They talk by day.', 'dim')),
+		...(all.length > shown.length ? [buttonBlock([btn('Further back', () => { v.lines += 60; c.render(); }, { style: 'quiet' })])] : []),
+		endPanel()
+	];
+}
+
+/** One of them, from the inside. */
+export function mindPage(c: Ctx, id: SeatId): Row[] {
+	const t = c.table()!, m = t.bySeat(id)?.mind, s = c.state().seats[id], close = () => { c.view.who = null; c.render(); };
+	if (!m || !s.character) return [buttonBlock([btn('Back to the talk', close)])];
+	const n = { seat: c.name, char: (x: string) => c.charName(x).replace(/^the /i, ''), me: id, to: null };
+	const rows: Row[] = [buttonBlock([btn('Back to the talk', close)]), rubric(m.folk.name), ...c.prose(m.folk.who + '.', 'dim'),
+		...c.prose(`The ${c.charName(s.character)}${s.believes !== s.character ? `, and thinks they are the ${c.charName(s.believes)}` : ''}. ${s.alignment === 'evil' ? 'Evil' : 'Good'}${s.alive ? '' : ', and dead'}.`, s.alignment === 'evil' ? 'evil' : 'good'), endPanel(),
+		rubric('What they are up to'), ...m.plan(c.name, n.char).flatMap((l) => c.prose(l)), endPanel()];
+	const tiers = m.living.length ? m.tiers() : [];
+	rows.push(rubric(m.evil ? 'What they think the town thinks' : 'Whom they trust'));
+	if (!tiers.length) rows.push(...c.prose('Too early to say.', 'dim'));
+	else rows.push(as({ k: 'tiers', tiers: tiers.map((x, i) => ({ name: x.name, tone: x.name === 'Friends' ? 'evil' : (['good', 'good', 'gold', 'evil'] as Tone[])[['Trusts', 'Seems fair', 'Not sure', 'Suspects'].indexOf(x.name) >= 0 ? ['Trusts', 'Seems fair', 'Not sure', 'Suspects'].indexOf(x.name) : ['The town trusts', 'Nobody minds', 'In some doubt', 'Easy to blame'].indexOf(x.name)] ?? 'plain', names: x.seats.map((q) => ({ name: c.name(q), dead: !c.state().seats[q].alive, tap: () => { c.view.who = q; c.render(); } })), key: i })) }, blank()));
+	rows.push(endPanel());
+	const claims = [...m.claims()].filter(([q]) => q !== id);
+	rows.push(rubric('Who has told them what'), ...(claims.length ? claims.flatMap(([q, r]) => c.prose(`${c.name(q)}: the ${n.char(r)}.`)) : c.prose('Nobody has told them anything yet.', 'dim')), endPanel());
+	const mine = m.m.clues, made = m.m.fakes;
+	if (mine.length) rows.push(rubric('What they learnt'), ...mine.flatMap((q) => c.prose(clueText(q, n))), endPanel());
+	if (made.length) rows.push(rubric('Their made-up story'), ...made.flatMap((q) => c.prose(clueText(q, n), 'evil')), endPanel());
+	const lines = t.save.log.filter((u) => u.by === id || u.to.includes(id)).slice(-24).reverse();
+	if (lines.length) rows.push(rubric('Their words'), said(c, lines), endPanel());
+	return rows;
+}
+
+/** Setting the practice table. */
+export function settingPage(o: { set: Setting; script: string; scriptId: string; names: string[]; choose: (id: string) => void; other: () => void; prose: Ctx['prose']; render: () => void; start: () => void }): Row[] {
+	const { set, prose, render } = o, levels = Object.keys(LEVELS) as Level[];
+	const on = (yes: boolean) => ({ style: yes ? 'on' as const : 'quiet' as const });
+	const known = [['trouble-brewing', 'Trouble Brewing'], ['bad-moon-rising', 'Bad Moon Rising'], ['sects-and-violets', 'Sects & Violets']];
+	return [
+		...prose('Run a game by yourself. The players are made up: they whisper, bluff, vote and turn on one another, each in their own way. You are the Storyteller, as at any table.'),
+		rubric('How many'), as({ k: 'choose', items: [{ label: 'Players', value: String(set.count), step: (d) => { set.count = Math.max(5, Math.min(15, set.count + d)); render(); } }] }, blank()), endPanel(),
+		rubric('How good'), buttonBlock(levels.map((l) => btn(LEVELS[l].name, () => { set.level = l; render(); }, on(set.level === l)))), ...prose(LEVELS[set.level].about, 'dim'), endPanel(),
+		rubric('Where'), buttonBlock([btn('Round a table', () => { set.village = false; render(); }, on(!set.village)), btn('In the village', () => { set.village = true; render(); }, on(set.village))]),
+		...prose(set.village ? 'They walk the town and meet in corners. Stand near enough and you hear them.' : 'As in Party: you have the grimoire, they have their phones.', 'dim'), endPanel(),
+		rubric('The script'), buttonBlock([...known.map(([id, l]) => btn(l, () => o.choose(id), on(o.scriptId === id))), btn(known.some(([id]) => id === o.scriptId) ? 'Another script' : o.script, o.other, on(!known.some(([id]) => id === o.scriptId)))]),
+		...prose(o.scriptId === 'trouble-brewing' ? 'The one they play best, and the one to learn on.' : 'They play this one, but with less cunning than Trouble Brewing.', 'dim'), endPanel(),
+		rubric('Who comes'), ...prose(o.names.join(', ') + '.'), buttonBlock([btn('Other company', () => { set.seed = Math.floor(Math.random() * 1e6); render(); }, { style: 'quiet' })]), endPanel(),
+		buttonBlock([btn('Seat them', o.start, { style: 'primary', width: INNER })])
+	];
+}

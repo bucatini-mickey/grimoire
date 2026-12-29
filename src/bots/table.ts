@@ -1,0 +1,289 @@
+/**
+ * table.ts - the practice table: a room full of pretend phones.
+ *
+ * To the Storyteller's page this is a link like any other (net/link.ts HostLink): it sends each phone what a player
+ * may see, and the phones answer as a player's would. Nothing here knows more than a real table would, and nothing
+ * goes over a network. Behind each phone sits a mind (mind.ts).
+ *
+ * The table also gives them a place to talk. In Party the pairs simply lean together; in the Village (walk.ts) they
+ * must walk to one another, and whoever is near enough overhears. Everything said goes in the log, for the
+ * Storyteller to read: who said what to whom, and whether they knew it for a lie.
+ *
+ * Time is the table's own: `tick(ms)` moves it on, so that a game can be run at any pace, paused, or played through
+ * in a test in no time at all.
+ */
+import type { SeatId } from '../core/index.ts';
+import { rng } from '../core/index.ts';
+import type { HostMsg, PlayerMsg } from '../net/protocol.ts';
+import type { HostLink } from '../net/link.ts';
+import type { Wake } from '../net/views.ts';
+import type { Look } from '../town/avatar.ts';
+import { CAST, folkOf, WEAR } from './cast.ts';
+import type { Level } from './cast.ts';
+import { Mind, newMemory } from './mind.ts';
+import type { Memory, Say, Utter } from './mind.ts';
+import { words } from './talk.ts';
+import { Walkers } from './walk.ts';
+
+export interface Seat { client: string; mem: Memory }
+/** The whole table as it is put away with the saved game. */
+export interface TableSave { level: Level; seed: number; bots: Seat[]; log: Utter[]; n: number }
+
+/** Who comes to the table: a mixed company, never two of the same. */
+export function gather(count: number, level: Level, seed: number, folk?: string[]): TableSave {
+	const r = rng(seed), pool = CAST.map((c) => c.id).filter((id) => !folk?.includes(id)).sort(() => r() - 0.5);
+	const names = [...(folk ?? []), ...pool].slice(0, count);
+	return { level, seed, bots: names.map((id) => ({ client: `bot-${id}-${seed.toString(36)}`, mem: newMemory(id, level) })), log: [], n: 0 };
+}
+
+interface Sitter { client: string; peer: string; mind: Mind; wake: { w: Wake; send: string; at: number; step: 'read' | 'wait' } | null; handAt: number; hand: boolean; quietUntil: number }
+interface Pair { a: Sitter; b: Sitter; said: { by: SeatId; say: Say }[]; turn: Sitter; next: number; idle: number; met: boolean; since: number }
+
+const LOG_MAX = 1200;
+const PEER = 'practice-storyteller';
+
+export class Table {
+	readonly link: HostLink;
+	readonly save: TableSave;
+	readonly sitters: Sitter[];
+	private pairs: Pair[] = [];
+	private inbox: { to: string; msg: HostMsg }[] = [];
+	private r: () => number;
+	private now = 0;
+	private speakAt = 0;
+	private nomAt = 0;
+	private quiet = 0;
+	private nomAsked: { by: SeatId; at: number } | null = null;
+	private nomKey = '';
+	private script: { at: number; run: () => void }[] = [];
+	private stage: 'none' | 'talk' | 'nominate' = 'none';
+	private dayKey = '';
+	/** When the talk began today; nobody starts a new word once it has gone on long enough. */
+	private talkedFrom = 0;
+	private walkers: Walkers | null = null;
+	/** Something was said, or something else worth redrawing for. */
+	onChange: () => void = () => {};
+	/** How long the talking has gone on without a pause today (for the coaching). */
+	get talking() { return this.pairs.length; }
+
+	private emit: (peer: string, m: PlayerMsg) => void;
+
+	constructor(save: TableSave, emit: (peer: string, m: PlayerMsg) => void) {
+		this.save = save;
+		this.emit = emit;
+		this.r = rng((save.seed ^ (save.n * 7919 + save.log.length * 31 + 1)) >>> 0);
+		this.sitters = save.bots.map((b) => ({ client: b.client, peer: `p-${b.client}`, mind: new Mind(b.mem, this.r), wake: null, handAt: 0, hand: false, quietUntil: 0 }));
+		const peers = new Map(this.sitters.map((s) => [s.peer, { open: true }]));
+		this.link = {
+			room: 'PRACTICE', status: 'open', peers: peers as never,
+			// (no voice, no video: a peer that never calls anyone)
+			peer: { id: PEER, on() {}, off() {}, call() { return null; }, destroy() {} } as never,
+			send: (to, msg) => { if (!peers.has(to)) return false; this.inbox.push({ to, msg: structuredClone(msg) }); return true; },
+			retry() {}, close: () => { peers.clear(); this.inbox = []; }
+		};
+	}
+	/** Everyone says hello, as a phone does when it finds the room. */
+	arrive() { for (const s of this.sitters) this.emit(s.peer, { t: 'hello', clientId: s.client, name: folkOf(s.mind.m.folk)!.name }); }
+	/** The character this player last named to the Storyteller with a choice of theirs. */
+	spoken(seat: SeatId) { const u = this.save.log.filter((x) => x.by === seat && !x.open && x.say.k === 'use').at(-1); return u?.say.k === 'use' ? u.say.character ?? null : null; }
+	bySeat(seat: SeatId) { return this.sitters.find((s) => s.mind.me === seat); }
+	name(seat: SeatId) { return this.sitters[0]?.mind.view?.seats.find((x) => x.id === seat)?.name ?? this.sitters.find((s) => s.mind.me === seat)?.mind.folk.name ?? '?'; }
+	private char(id: string) { return this.sitters[0]?.mind.sheet.find((c) => c.id === id)?.name ?? id; }
+
+	// ---- saying things ---------------------------------------------------------------------------
+
+	private say(s: Sitter, x: { say: Say; lie: boolean }, to: Sitter | null, also: Sitter[] = []) {
+		const m = s.mind, u: Utter = {
+			n: ++this.save.n, day: m.view?.n ?? 0, by: m.me, to: to ? [to.mind.me, ...also.map((q) => q.mind.me)] : [], open: !to, say: x.say, lie: x.lie, tell: m.tell(x.lie),
+			text: words(x.say, m.folk, { seat: (q) => this.name(q), char: (c) => this.char(c), me: m.me, to: to?.mind.me ?? null }, this.r)
+		};
+		this.save.log.push(u);
+		if (this.save.log.length > LOG_MAX) this.save.log.splice(0, this.save.log.length - LOG_MAX);
+		for (const q of to ? [to, ...also] : this.sitters) if (q !== s) q.mind.hear(u);
+		this.walkers?.spoke(s.peer, this.now);
+		this.onChange();
+	}
+	/** Said to the Storyteller alone. */
+	private tellSt(s: Sitter, say: Say) {
+		const m = s.mind;
+		this.save.log.push({ n: ++this.save.n, day: m.view?.n ?? 0, by: m.me, to: [], open: false, say, lie: false, tell: 0, text: words(say, m.folk, { seat: (q) => this.name(q), char: (c) => this.char(c), me: m.me, to: null }, this.r) });
+		this.onChange();
+	}
+	/** The Storyteller speaks to a player (their words are not understood, only what they mark: see the page). */
+	private after(ms: number, run: () => void) { this.script.push({ at: this.now + ms, run }); }
+
+	// ---- the phones ---------------------------------------------------------------------------------
+
+	private receive(s: Sitter, msg: HostMsg) {
+		const m = s.mind;
+		switch (msg.t) {
+			case 'welcome': if (msg.you !== null) m.m.me = msg.you; break;
+			case 'script': m.sheet = msg.chars; break;
+			case 'card': m.card = msg.card && { id: msg.card.id, team: msg.card.team }; break;
+			case 'public': {
+				m.onView(msg.view);
+				if (s !== this.sitters[0]) break;
+				const v = msg.view, l = msg.clock?.label, stage = v.phase !== 'day' ? 'none' : l === 'day' ? 'talk' : 'nominate', key = `${v.phase}:${v.n}`;
+				if (key !== this.dayKey) { this.dayKey = key; this.breakUp(); if (v.phase === 'day') this.morning(); }
+				if (stage !== this.stage) { this.stage = stage; if (stage === 'nominate') { this.breakUp(); this.nomAt = this.now + 2500; this.quiet = this.now; } }
+				break;
+			}
+			case 'vote': {
+				const was = m.vote;
+				m.onVote(msg.vote);
+				const v = msg.vote;
+				if (v && (!was || was.nominee !== v.nominee)) { s.hand = false; s.handAt = this.now + 5000 + this.r() * 3500; if (s === this.sitters[0]) this.hearing(v.nominator, v.nominee); }
+				if (v?.voting && !was?.voting) s.handAt = Math.min(s.handAt, this.now + 100 + this.r() * 900);
+				if (!v && was && s === this.sitters[0]) { this.nomAt = this.now + 3500; this.quiet = this.now; this.nomAsked = null; }
+				break;
+			}
+			case 'wake':
+				if (s.wake && s.wake.send === (msg.send ?? '') && s.wake.w.id === msg.wake.id) break;
+				m.onWake(msg.wake);
+				s.wake = { w: msg.wake, send: msg.send ?? '', at: this.now + 900 + this.r() * 1300, step: 'read' };
+				break;
+			case 'sleep': s.wake = null; break;
+			case 'note':
+				if (/nominat|executed|Wait/.test(msg.text) && !/^Sent/.test(msg.text)) { if (this.nomAsked?.by === m.me) this.nomAsked = null; }
+				break;
+			case 'village':
+				(this.walkers ??= new Walkers(this.r, (p, up) => this.emit(p, { t: 'village', m: up }))).receive(s.peer, msg.m, this.now, (from) => { const f = this.sitters.find((q) => q.peer === from); return !!f && !this.busy(s) && !s.wake && m.grants(f.mind.me); });
+				if (msg.m.t === 'off') this.walkers = null;
+				if (msg.m.t === 'welcome') this.emit(s.peer, { t: 'village', m: { t: 'look', look: { figure: 0, face: 0, ...WEAR[m.m.folk] } as Look } });
+		}
+	}
+	private night() {
+		for (const s of this.sitters) {
+			const k = s.wake;
+			if (!k || this.now < k.at) continue;
+			const w = k.w;
+			if (k.step === 'wait') { this.emit(s.peer, { t: 'done', wakeId: w.id }); s.wake = null; continue; }
+			if (w.pick) {
+				const { picks, character } = s.mind.choose(w);
+				if (picks.length < w.pick.count || character) this.tellSt(s, { k: 'use', role: w.role, ...(picks.length ? { who: picks[0] } : {}), ...(character ? { character } : {}) });
+				s.wake = null;
+				if (picks.length === w.pick.count) this.emit(s.peer, { t: 'answer', wakeId: w.id, picks });
+				// (a Fortune Teller waits, their pages open, for the answer; the rest are finished)
+				if (!w.followUp && !s.wake) s.wake = { ...k, at: this.now + 700, step: 'wait' };
+			} else {
+				if (w.role && ['philosopher', 'courtier'].includes(w.role) && !w.info) { const { character } = s.mind.choose({ ...w, pick: { count: 0, prompt: '', allowed: [] } }); if (character) this.tellSt(s, { k: 'use', role: w.role, character }); }
+				s.wake = null;
+				this.emit(s.peer, { t: 'done', wakeId: w.id });
+			}
+		}
+	}
+
+	// ---- the day ----------------------------------------------------------------------------------------
+
+	private busy(s: Sitter) { return this.pairs.some((p) => p.a === s || p.b === s); }
+	private breakUp() { for (const p of this.pairs) this.walkers?.part(p.a.peer, p.b.peer); this.pairs = []; this.script = []; }
+	private pick<T>(a: T[]): T | undefined { return a[Math.floor(this.r() * a.length)]; }
+	private morning() {
+		this.talkedFrom = this.now;
+		this.speakAt = this.now + 9000;
+		const s = this.pick(this.sitters.filter((q) => q.mind.alive(q.mind.me) && q.mind.card));
+		if (s) this.after(1500, () => this.say(s, s.mind.morning(), null));
+	}
+	/** The talk has had its time: about four minutes with eight at the table, longer on the first day. */
+	private get talkedOut() { return this.now - this.talkedFrom > (90 + 17 * this.sitters.length + (this.dayKey === 'day:1' ? 40 : 0)) * 1000; }
+	private meet() {
+		if (this.talkedOut) return;
+		const free = this.sitters.filter((s) => !this.busy(s) && this.now >= s.quietUntil && s.mind.card).sort(() => this.r() - 0.5);
+		// (never the whole table at once: some stand about and listen)
+		for (const s of free) {
+			if (this.busy(s) || this.pairs.length >= Math.max(1, Math.floor(this.sitters.length / 2) - 1)) continue;
+			const other = s.mind.seek().map((x) => this.bySeat(x)).find((q) => q && q !== s && !this.busy(q));
+			s.quietUntil = this.now + 5000 + this.r() * 9000;
+			if (!other) continue;
+			if (this.walkers) {
+				// They ask; the walk begins when the other says yes (or do not, and that is that).
+				if (!other.mind.grants(s.mind.me) || !this.walkers.pair(s.peer, other.peer)) continue;
+			} else if (!other.mind.grants(s.mind.me)) continue;
+			this.pairs.push({ a: s, b: other, said: [], turn: s, next: this.now + 800, idle: 0, met: !this.walkers, since: this.now });
+			this.onChange();
+			return;
+		}
+	}
+	private talk() {
+		for (const p of [...this.pairs]) {
+			if (!p.met) {
+				p.met = this.walkers ? this.walkers.together(p.a.peer, p.b.peer) : true;
+				if (!p.met) { if (this.now - p.since > 45000) this.end(p); continue; }
+				p.next = this.now + 600;
+			}
+			if (this.now < p.next) continue;
+			const me = p.turn, you = me === p.a ? p.b : p.a, near = this.walkers?.hearers(me.peer).map((id) => this.sitters.find((q) => q.peer === id)!).filter((q) => q && q !== you && q !== me) ?? [];
+			const x = me.mind.converse({ with: you.mind.me, said: p.said, overheard: near.length > 0 });
+			p.turn = you;
+			if (x) { p.said.push({ by: me.mind.me, say: x.say }); this.say(me, x, you, near); p.idle = 0; p.next = this.now + 2200 + this.r() * 1600; }
+			else { p.idle++; p.next = this.now + 200; }
+			if (p.idle >= 2 || p.said.length >= 12) this.end(p);
+		}
+	}
+	private end(p: Pair) {
+		this.pairs = this.pairs.filter((q) => q !== p);
+		this.walkers?.part(p.a.peer, p.b.peer);
+		for (const s of [p.a, p.b]) s.quietUntil = this.now + 3000 + this.r() * 9000;
+		this.onChange();
+	}
+	/** One of them speaks to the whole table. */
+	private public() {
+		if (this.now < this.speakAt || (this.talkedOut && !this.pairs.length)) return;
+		const n = this.sitters.length;
+		this.speakAt = this.now + 3500 + this.r() * 60000 / Math.max(5, n);
+		for (const s of [...this.sitters].sort(() => this.r() - 0.5).slice(0, 4)) {
+			if (this.busy(s) && this.walkers) continue;
+			const x = s.mind.speakUp();
+			if (x) return this.say(s, x, null);
+		}
+	}
+	/** A nomination: the accuser speaks, the accused answers, and a few put in a word. */
+	private hearing(by: SeatId, who: SeatId) {
+		const a = this.bySeat(by), b = this.bySeat(who);
+		this.nomAsked = null;
+		if (a) this.after(500, () => this.say(a, a.mind.accuse(who), null));
+		if (b) this.after(2600, () => this.say(b, b.mind.defend(), null));
+		[...this.sitters].sort(() => this.r() - 0.5).slice(0, 3).forEach((s, i) => { if (s !== a && s !== b) this.after(4300 + i * 1200, () => { const x = s.mind.comment(who); if (x) this.say(s, x, null); }); });
+	}
+	private hands() {
+		for (const s of this.sitters) {
+			const v = s.mind.vote;
+			if (!v || !s.handAt || this.now < s.handAt) continue;
+			s.handAt = 0;
+			const up = s.mind.raise(v.nominee);
+			// (a Butler looks again: their master's hand may come later)
+			if (!up && s.mind.card?.id === 'butler' && v.at !== null) s.handAt = this.now + 700;
+			if (up !== s.hand) { s.hand = up; this.emit(s.peer, { t: 'hand', up }); }
+		}
+	}
+	private nominations() {
+		const v = this.sitters[0]?.mind;
+		if (this.nomAsked && this.now - this.nomAsked.at > 40000) this.nomAsked = null;
+		if (v?.vote || this.nomAsked || this.now < this.nomAt) return;
+		this.nomAt = this.now + 1800 + this.r() * 1500;
+		const wait = Math.min(1, (this.now - this.quiet) / 30000);
+		for (const s of [...this.sitters].sort(() => this.r() - 0.5)) {
+			const who = s.mind.nominate(wait);
+			if (who === null) continue;
+			s.mind.asked();
+			this.nomAsked = { by: s.mind.me, at: this.now };
+			this.emit(s.peer, { t: 'nominate', nominee: who });
+			return;
+		}
+	}
+	/** Everyone has said what they came to say: nobody is talking, nor about to. */
+	get settled(): boolean { return this.stage === 'talk' ? !this.pairs.length && this.talkedOut : this.stage === 'nominate' ? !this.nomAsked && !this.sitters[0].mind.vote && this.now - this.quiet > 32000 : false; }
+	/** A nomination the Storyteller turned down or let pass. */
+	refused() { this.nomAsked = null; }
+
+	tick(ms: number) {
+		this.now += ms;
+		// (what arrives is answered in the order it came, and what that brings is taken too)
+		for (let k = 0; this.inbox.length && k < 4000; k++) { const { to, msg } = this.inbox.shift()!; const s = this.sitters.find((q) => q.peer === to); if (s) this.receive(s, msg); }
+		for (const x of this.script.filter((q) => q.at <= this.now)) { this.script = this.script.filter((q) => q !== x); x.run(); }
+		this.night();
+		if (this.stage === 'talk') { this.meet(); this.talk(); this.public(); }
+		if (this.stage === 'nominate') { this.hands(); this.nominations(); }
+		this.walkers?.tick(this.now);
+	}
+}

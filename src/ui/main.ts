@@ -51,6 +51,10 @@ import { hostRoom, newRoomCode, trouble } from '../net/link.ts';
 import type { HostLink, LinkStatus } from '../net/link.ts';
 import type { Announcement, ClockView, HostMsg, PlayerMsg, VoteView } from '../net/protocol.ts';
 import { startPlayer } from './player.ts';
+import { Table, gather } from '../bots/table.ts';
+import type { TableSave } from '../bots/table.ts';
+import { folkOf } from '../bots/cast.ts';
+import * as P from './practice.ts';
 import { demoGame, isDemo } from './demo.ts';
 
 import { INKS, startVillage, villageForGame } from '../town/village.ts';
@@ -139,7 +143,7 @@ interface Saved {
 	flow: Flow;
 	settings: Settings;
 	/** Hosting players' phones: the room code and each phone's seat, kept so a reload re-opens the room. */
-	net?: { room: string; claims: Record<string, SeatId>; village?: boolean; lobby?: { client: string; name: string }[] };
+	net?: { room: string; claims: Record<string, SeatId>; village?: boolean; lobby?: { client: string; name: string }[]; /** The practice table: made-up players (src/bots), and no real room. */ practice?: TableSave };
 	/** What each player's phone has been shown at night (views.ts logEntry), by seat. */
 	log?: Record<number, V.LogEntry[]>;
 	/** What each seat was shown on this phone at night, page by page, to show again (net/history.ts). Storyteller-side only; never sent to a phone. */
@@ -202,7 +206,8 @@ const rec = createRecording({
 	watched: () => ({ settings: saved.settings, bluffNotes: saved.bluffNotes ?? null, flow: saved.flow }),
 	notebooks: () => saved.notebooks ?? null,
 	events: () => saved.events,
-	room: () => saved.net?.room
+	room: () => saved.net?.room,
+	idle: () => !!saved.net?.practice
 });
 void rec.start();
 // (what is waiting goes into storage when the page is put away)
@@ -211,7 +216,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) void 
 
 // ---- passing screen state ------------------------------------------------------
 
-type Tab = 'grimoire' | 'log' | 'ties' | 'settings' | 'options' | 'phones';
+type Tab = 'grimoire' | 'talk' | 'log' | 'ties' | 'settings' | 'options' | 'phones';
 /** In a village game the grimoire is a drawer over the town; these are its tabs. */
 type DrawerTab = Tab | 'actions';
 type DayMode = 'none' | 'nominate' | 'slay';
@@ -277,7 +282,7 @@ const ui = {
 	/** Where the codex is open: its index, a page of it, the characters of a script, or one character. */
 	codex: { page: 'index' as 'index' | 'how' | 'meet' | 'list' | 'char', script: 'trouble-brewing', char: '', team: 'townsfolk', query: '', view: 'names' as 'names' | 'portraits' },
 	/** Second taps that confirm ending a game (home: host anew, play in person, end it). */
-	confirm: '' as '' | 'host' | 'grimoire' | 'table' | 'end',
+	confirm: '' as '' | 'host' | 'grimoire' | 'table' | 'practice' | 'end',
 	showQr: false,
 	/** A wake sent to a player's phone and not yet finished: kept as sent, to send again if their phone drops. */
 	remote: null as null | SentPages,
@@ -303,6 +308,9 @@ const ui = {
 	mode: 'storyteller' as 'storyteller' | 'player' | 'village',
 	confirmNew: false,
 	seed: Date.now() % 100000,
+	/** The practice table being set, and how its pages stand once it is. */
+	setting: null as null | P.Setting,
+	practice: P.freshPractice(),
 	/** What the Storyteller has chosen to tell the woken player. */
 	draftInfo: null as Info | null,
 	/** The Storyteller insisted on telling a hale player a falsehood. */
@@ -422,7 +430,7 @@ function actAll(cmds: Command[]): boolean {
 		return false;
 	}
 	// A table set (however it was named): kept for next time.
-	for (const c of cmds) if (c.type === 'create' && !demoOnly) { keepTable(namesStore, c.names); ui.names = c.names.join('\n'); }
+	for (const c of cmds) if (c.type === 'create' && !demoOnly && !saved.net?.practice) { keepTable(namesStore, c.names); ui.names = c.names.join('\n'); }
 	saved.marks.push(saved.events.length);
 	saved.events.push(...r.events);
 	const before = state;
@@ -481,6 +489,8 @@ function undo() {
 }
 
 function newGame() {
+	// (a practice table is laid afresh, with new company)
+	if (saved.net?.practice) { endSaved(); return go('#practice'); }
 	rec.add('sys', { ev: 'new-game' });
 	void rec.close();
 	told.clear();
@@ -836,7 +846,7 @@ function header(): Row[] {
 		as({ k: 'list', text: phase, buttons: [...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), undoing] },
 			listRow(phase, 'rubric', [...(p.kind === 'setup' ? [] : [bluffButton(), showButton()]), undoing], COLS)),
 		tabStrip([
-			tab('grimoire', 'Grim'), tab('log', 'Log'), tab('ties', 'Ties'), tab('settings', link ? 'Settings*' : 'Settings', inSettings),
+			tab('grimoire', 'Grim'), ...(bots ? [tab('talk', 'Talk')] : []), tab('log', 'Log'), tab('ties', 'Ties'), tab('settings', link ? 'Settings*' : 'Settings', inSettings),
 			...(village ? [{ label: 'Town', on: false, act: () => village?.open() }] : [])
 		])
 	];
@@ -913,7 +923,7 @@ function gameSummary(): string {
 
 /** Throw away the saved game (and its room, unless a new room is about to take its phones). */
 function endSaved(keepLine = false) {
-	if (!keepLine) { link?.close(); link = null; }
+	if (!keepLine) { link?.close(); link = null; bots = null; }
 	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings) };
 	state = G.replay([]);
 	save();
@@ -1186,11 +1196,12 @@ function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 		};
 		// (the question "sure?" stays a button, in the colour of danger)
 		if (sure) rows.push(buttonBlock([btn('End the game going and start?', choose, { style: 'danger', width: INNER })]), ...prose('Your current game will end. Tap again.', 'dim'), blank());
-		else rows.push(...choiceRows(title, sub, choose, ['grimoire', 'table', 'host'].indexOf(key)), choiceGap());
+		else rows.push(...choiceRows(title, sub, choose, ['grimoire', 'table', 'host', 'practice'].indexOf(key)), choiceGap());
 	};
 	mode('grimoire', 'I. Grimoire', 'Round one table, all on this phone.', () => go('#grimoire'));
 	mode('table', 'II. Party', 'In person, with every player\u2019s phone linked.', hostTable);
 	mode('host', 'III. Village', 'Online: walk a little town and talk by voice.', hostNew);
+	mode('practice', 'IV. Practice', 'Learn to run it: a table of made-up players.', () => go('#practice'));
 	return rows;
 }
 
@@ -4179,7 +4190,7 @@ function joinLobby(client: string, raw: string) {
 	const mine = list.find((e) => e.client === client);
 	if (mine) { if (mine.name !== name) rec.add('lobby', { ev: 'rename', who: name, was: mine.name, device: client.slice(0, 8) });mine.name = name; }
 	else if (!list.some((e) => e.name.toLowerCase() === name.toLowerCase())) { list.push({ client, name }); rec.add('lobby', { ev: 'join', who: name, device: client.slice(0, 8), order: list.map((e) => e.name) }); }
-	keepName(namesStore, name);
+	if (!saved.net.practice) keepName(namesStore, name);
 	// The game is already set: the seat with their name, if it is free, is theirs.
 	if (state.seats.length && claims()[client] === undefined) {
 		const seat = state.order.find((id) => state.seats[id].name.toLowerCase() === name.toLowerCase());
@@ -4346,7 +4357,7 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			hold(step, msg.picks);
 			if (G.stepAction(step.kind) === 'choose') {
 				ui.remote = null;
-				if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...msg.picks]; return render(); }
+				if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...msg.picks]; ui.charPick = bots?.spoken(step.seat!) ?? ui.charPick; return render(); }
 				act({ type: 'choose', targets: [...msg.picks] });
 				return;
 			}
@@ -4443,6 +4454,7 @@ function startHosting(room = saved.net?.room ?? newRoomCode()) {
 	if (!saved.net || saved.net.room !== room) saved.net = { room, claims: saved.net?.claims ?? {}, village: saved.net?.village };
 	save();
 	link?.close();
+	if (saved.net.practice) return startPractice(saved.net.practice);
 	const me: HostLink = hostRoom(room, {
 		message: (peer, msg) => { if (me === link) fromPhone(peer, msg); },
 		joined: () => { if (me === link) render(); },
@@ -4470,6 +4482,84 @@ function startHosting(room = saved.net?.room ?? newRoomCode()) {
 	render();
 }
 
+// ---- the practice table ---------------------------------------------------------------------------
+
+/** The made-up players' phones, while a practice game is going (src/bots/table.ts). */
+let bots: Table | null = null;
+let practiceClock: ReturnType<typeof setInterval> | null = null;
+const practiceCtx = (): P.Ctx => ({ state: () => state, table: () => bots, view: ui.practice, act, name, charName, prose, render });
+
+/** Open the practice table in place of a room: the same messages, to phones that are not there. */
+function startPractice(kept: TableSave) {
+	phones.clear();
+	lastSent.clear();
+	const t: Table = new Table(kept, (peer, msg) => { if (t === bots) fromPhone(peer, msg); });
+	bots = t;
+	link = t.link;
+	linkStatus = 'open';
+	ui.practice.seen = Math.max(ui.practice.seen, kept.n);
+	let stale = 0, keptAt = 0, shownN = kept.n, advised = '', advisedAt = 0;
+	t.onChange = () => {
+		stale ||= Date.now();
+		// In the village: over the speaker's head, and read out when the town sits together.
+		for (const u of kept.log.filter((x) => x.n > shownN)) {
+			const s = t.bySeat(u.by);
+			if (!village || !s || state.phase.kind !== 'day') continue;
+			village.say(s.peer, u.text, 1800 + u.text.length * 55);
+			if (u.open && state.day?.stage === 'nominations') village.toast(`${name(u.by)}: ${u.text}`);
+			else if (u.say.k === 'use') village.toast(`${name(u.by)}: ${u.text}`);
+		}
+		shownN = kept.n;
+	};
+	t.arrive();
+	if (practiceClock) clearInterval(practiceClock);
+	let last = Date.now();
+	practiceClock = setInterval(() => {
+		if (bots !== t) return;
+		const now = Date.now(), dt = Math.min(500, now - last);
+		last = now;
+		// (in steps, so that at any pace they do what they would at the slowest)
+		for (let left = dt * ui.practice.speed, k = 0; k === 0 || left > 0; k++, left -= 200) t.tick(Math.max(0, Math.min(200, left)));
+		// The page that shows the talk is drawn again when there is more of it, and not under a finger.
+		const talking = ui.tab === 'talk' || ui.drawer === 'talk';
+		if (stale && now - stale > 700) { stale = 0; if (ui.page === 'app' && (talking || P.waitingFor(practiceCtx()))) render(); }
+		// The advice changes with the talk (it has died down, say): looked at now and then.
+		if (now - advisedAt > 1500 && ui.practice.hints && ui.page === 'app' && state.phase.kind === 'day' && !(villageGame() && !ui.drawer)) {
+			advisedAt = now;
+			const says = P.advice(practiceCtx()).join();
+			if (says !== advised) { advised = says; render(); }
+		}
+		if (now - keptAt > 5000 && state.seats.length) { keptAt = now; save(); }
+	}, 100);
+	if (saved.net?.village) villageOn();
+	render();
+}
+
+/** Seat the made-up players and go to the grimoire (or the village) to deal. */
+function seatPractice(set: P.Setting) {
+	const kept = gather(set.count, set.level, set.seed), scriptId = chosenId();
+	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: 'PRACTICE', claims: {}, village: set.village, lobby: kept.bots.map((b) => ({ client: b.client, name: folkOf(b.mem.folk)!.name })), practice: kept } };
+	state = G.replay([]);
+	if (!act({ type: 'create', names: lobby().map((e) => e.name), scriptId })) return;
+	lobby().forEach((e, i) => { saved.net!.claims[e.client] = state.order[i]; });
+	save();
+	waiting();
+	go(set.village ? '#host' : '#grimoire');
+}
+
+function practicePage(): Row[] {
+	const set = ui.setting!;
+	if (ui.customOpen) return customPage();
+	if (ui.scriptsOpen) { const close = () => { ui.scriptsOpen = false; render(); }; return scriptPage(close, 'Back to practice', ['Practice', close]); }
+	return [...pageHead('Practice'), ...messageRows(), ...P.settingPage({
+		set, prose, render, script: chosenScript()?.name ?? 'Your script', scriptId: ui.scriptId,
+		names: gather(set.count, set.level, set.seed).bots.map((b) => folkOf(b.mem.folk)!.name),
+		choose: (id) => { ui.scriptId = id; keepChoice(); render(); },
+		other: () => { ui.scriptsOpen = true; render(); },
+		start: () => { if (!chosenScript()) { ui.message = 'Choose a script with characters first.'; return render(); } seatPractice(set); }
+	})];
+}
+
 /** Mode 2 inside the game: each seated phone walks the village. */
 function villageOn() {
 	if (!link || !saved.net) return;
@@ -4479,6 +4569,7 @@ function villageOn() {
 	village = villageForGame({ peer: l.peer, send: (p, m) => sendTo(p, { t: 'village', m }), peers: () => [] }, () => openDrawer('actions'));
 	villageShown = false;
 	village.clock(villageClock);
+	if (bots) village.solo(() => openDrawer('talk'));
 	villageKey = '';
 	syncVillage();
 	render();
@@ -4551,6 +4642,7 @@ function stopHosting() {
 	village = null;
 	link?.close();
 	link = null;
+	bots = null;
 	phones.clear();
 	lastSent.clear();
 	linkStatus = 'closed';
@@ -4608,6 +4700,7 @@ function phonesScreen(): Row[] {
 // ---- assembling the screen ----------------------------------------------------------------------
 
 function screen(): Row[] {
+	if (ui.setting) return practicePage();
 	const telling = tellingStep();
 	if (telling) return tellPage(telling.kind, telling.to);
 	if (ui.bluffing) return bluffsPage();
@@ -4621,6 +4714,7 @@ function screen(): Row[] {
 	if (ask) return whichPage(ask);
 	if (ui.plan) return planPage();
 	if (ui.visit && visitors(state).some((x) => x.seat === ui.visit!.seat)) return visitPage();
+	if (saved.net?.practice && !state.seats.length) { ui.setting = P.freshSetting(Date.now() % 1e6); return practicePage(); }
 	if (saved.net?.village && state.phase.kind === 'setup') {
 		return state.seats.length ? draftScreen(['Lobby', () => { undo(); ui.message = ''; }]) : hostLobbyPage();
 	}
@@ -4628,6 +4722,7 @@ function screen(): Row[] {
 	// Setting the table is a run of pages of its own, without the grimoire's tabs.
 	if (p.kind === 'setup') return state.seats.length ? draftScreen(['The players', () => { ui.setup = 'players'; undo(); ui.message = ''; render(); }]) : namesScreen();
 	const rows = header();
+	if (ui.tab === 'talk') return [...rows, ...messageRows(), ...P.talkPage(practiceCtx())];
 	if (ui.tab === 'log') return [...rows, ...logScreen()];
 	if (ui.tab === 'ties') return [...rows, ...tiesScreen()];
 	if (ui.tab === 'settings') return [...rows, ...settingsScreen()];
@@ -4699,6 +4794,7 @@ function circleRows(): Row[] {
 function actionRows(): Row[] {
 	const rows: Row[] = [];
 	const p = state.phase;
+	if (bots) rows.push(...P.adviceRows(practiceCtx()));
 	if (p.kind === 'over') {
 		rows.push(rubric(p.winner === 'good' ? 'Good Prevails' : 'Evil Prevails'), ...prose(p.reason, 'gold'));
 		rows.push(...buttonRows([btn('Summary', () => { ui.summary = { kind: 'game', id: '' }; ui.summaryNote = ''; render(); }, { style: 'primary' }), btn('New game', newGame, { style: 'quiet' })]));
@@ -4733,12 +4829,13 @@ function drawerScreen(): Row[] {
 	const inSettings = tab === 'settings' || tab === 'options' || tab === 'phones';
 	const toTown = () => { ui.drawer = null; render(); };
 	const tools = [...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' })];
-	const tabs = DRAWER_TABS.map(([t, l]) => ({ label: l, on: t === 'settings' ? inSettings : ui.drawer === t, act: () => { ui.drawer = t; ui.confirmRestart = ''; render(); } }));
+	const tabs = DRAWER_TABS.filter(([t]) => t !== 'talk' || bots).map(([t, l]) => ({ label: l, on: t === 'settings' ? inSettings : ui.drawer === t, act: () => { ui.drawer = t; ui.confirmRestart = ''; render(); } }));
 	const rows: Row[] = [
 		as({ k: 'list', text: phase, buttons: tools }, listRow(phase, 'rubric', [...tools, btn('To town', toTown, { style: 'primary' })], COLS)),
 		// (a page of controls has the way to the town on its bar)
 		as({ k: 'tabs', tabs: [...tabs, { label: 'Town', on: false, act: toTown }] }, tabStrip(tabs))
 	];
+	if (tab === 'talk') return [...rows, ...messageRows(), ...P.talkPage(practiceCtx())];
 	if (tab === 'log') return [...rows, ...logScreen()];
 	if (tab === 'ties') return [...rows, ...tiesScreen()];
 	if (tab === 'settings') return [...rows, ...settingsScreen()];
@@ -4750,7 +4847,7 @@ function drawerScreen(): Row[] {
 	return [...rows, ...circleRows(), ...messageRows(), ...inspectRows()];
 }
 
-const DRAWER_TABS: [DrawerTab, string][] = [['actions', 'Acts'], ['grimoire', 'Grim'], ['log', 'Log'], ['ties', 'Ties'], ['settings', 'Settings']];
+const DRAWER_TABS: [DrawerTab, string][] = [['actions', 'Acts'], ['grimoire', 'Grim'], ['talk', 'Talk'], ['log', 'Log'], ['ties', 'Ties'], ['settings', 'Settings']];
 
 /** Pull the drawer out on a page (from the village's bar: "Grimoire"). */
 function openDrawer(t: DrawerTab = 'actions') {
@@ -5002,6 +5099,9 @@ if (shared) {
 	render();
 	if (saved.net) startHosting(saved.net.room);
 	forwardOldRoom();
+} else if (location.hash === '#practice') {
+	ui.setting = P.freshSetting(Date.now() % 1e6);
+	render();
 } else {
 	ui.page = 'home';
 	if (location.hash) setAddress(location.pathname + location.search);
@@ -5029,4 +5129,4 @@ for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if 
 requestAnimationFrame(() => loaded());
 
 // For trying things from the browser's console: __grim.act({ type: 'create', names: [...] }), __grim.hostTable().
-(globalThis as {__grim?: unknown }).__grim = { act, actAll, hostTable, ringBell, callBack, bellOff, gamePoster, nightPoster, nightOf, rec, refreshRecords, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };
+(globalThis as {__grim?: unknown }).__grim = { practice: ui.practice, act, actAll, hostTable, ringBell, callBack, bellOff, gamePoster, nightPoster, nightOf, rec, refreshRecords, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };

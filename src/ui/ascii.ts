@@ -89,6 +89,10 @@ export type Plain =
 	| { k: 'book'; lines: string[] }
 	/** What has happened lately, small, the newest last. */
 	| { k: 'past'; lines: string[] }
+	/** What is said at the practice table (practice.ts): each line its speaker, who heard it, the words, and whether it is a lie. */
+	| { k: 'said'; lines: { who: string; to: string; text: string; open: boolean; lie: boolean; evil: boolean; day: number; tap: () => void }[] }
+	/** Players ranked, from trusted to suspected. */
+	| { k: 'tiers'; tiers: { name: string; tone: Tone; names: { name: string; dead: boolean; tap: () => void }[]; key: number }[] }
 	/** A way into a part of the book: a painted initial, its name, a line on what it holds. */
 	| { k: 'door'; label: string; sub: string; act: () => void; colour: 'red' | 'blue'; style?: Button['style'] }
 	/** A room's code, large enough to be read across a table. */

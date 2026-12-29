@@ -484,6 +484,20 @@ export function paintFolk(folks: Walker[], marks: Marker[], /** A square of grou
 }
 
 /** The name of a thing in the town, on a small slip over it: (x, y) is the middle of its square, in the canvas's pixels. */
+/** What somebody within hearing is saying, on a slip of paper over their head. */
+export function paintSaid(g: CanvasRenderingContext2D, text: string, x: number, y: number, s: number, k: number, fade: number) {
+	const u = Math.max(1, Math.round(k)), fs = 14 * k, lines: string[] = [];
+	g.save(); g.globalAlpha = Math.max(0, Math.min(1, fade));
+	g.font = `500 ${fs}px "Grimoire Sans",Recursive,system-ui,sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle';
+	for (const w of text.split(' ')) { const at = lines.length - 1, more = at >= 0 ? `${lines[at]} ${w}` : w; if (at >= 0 && g.measureText(more).width <= 210 * k) lines[at] = more; else lines.push(w); }
+	const lh = fs * 1.25, w = Math.max(...lines.map((l) => g.measureText(l).width)) + 18 * u, h = lines.length * lh + 11 * u;
+	const x0 = Math.max(4 * u, Math.min(g.canvas.width - w - 4 * u, x - w / 2)), y0 = Math.max(4 * u, y - s * 1.75 - h);
+	plate(g, x0, y0, w, h, '#ece5d4', 2 * u);
+	g.fillStyle = '#ece5d4'; g.fillRect(Math.round(x - 3 * u), Math.round(y0 + h), 6 * u, 3 * u);
+	g.fillStyle = '#241c17'; lines.forEach((l, i) => g.fillText(l, x0 + 9 * u, y0 + 5 * u + lh * (i + 0.5)));
+	g.restore();
+}
+
 export function paintSign(g: CanvasRenderingContext2D, text: string, x: number, y: number, s: number, k: number) {
 	const u = Math.max(1, Math.round(k)), fs = 14 * k;
 	g.font = `700 ${fs}px "Grimoire Sans",Recursive,system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
