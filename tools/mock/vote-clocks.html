@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vote clock options</title>
+<meta name="claude:search" content="Six animated designs for a clock that counts a vote round a circle of eight seats: five made of ASCII letters, from plain to richly detailed, and one drawn gothic dial. Switch between a dark village and a parchment page, or pause.">
+<style>
+:root{--bg:#101213;--ink:#f3ead6;--dim:#a3957c;--tile:#241a14;--edge:#4a3a2c;--gold:#e8be60;--red:#a8392c}
+body.paper{--bg:#ece0c2;--ink:#241c17;--dim:#6d5b42;--tile:#b9a47a;--edge:#8f7a52;--gold:#b07d1e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Georgia,serif;transition:background .3s}
+header{padding:20px 20px 8px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;max-width:1240px;margin:auto}
+h1{font-size:28px;margin:0;flex:1 1 260px;font-weight:600}
+.bar{display:flex;gap:8px;flex-wrap:wrap}
+button{font:600 15px system-ui,sans-serif;min-height:44px;padding:0 14px;border:2px solid var(--edge);background:none;color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#1b1512}button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:8px 16px;max-width:1240px;margin:auto;padding:0 8px 40px}
+section{display:flex;flex-direction:column;align-items:center;padding:16px 0}
+h2{font-size:20px;margin:0 0 2px;font-weight:600}p{margin:0 0 6px;color:var(--dim);font-size:15px;text-align:center;max-width:330px;min-height:2.8em}
+canvas{display:block;width:340px;height:380px}
+</style></head><body>
+<header><h1>Vote clock options</h1><div class="bar"><button id="v" aria-pressed="true">Village</button><button id="b" aria-pressed="false">Book page</button><button id="s" aria-pressed="false">Pause</button></div></header>
+<main></main>
+<script>
+const T=2*Math.PI,N=8,W=340,H=380,CX=170,CY=190,R=106,K=Math.min(3,Math.max(2,devicePixelRatio||1));
+const NAMES=['Coraline','Hanshiro','Urbain','Popelka','Laura','Aguirre','Kenichi','Circe'],VOTES=[1,1,0,1,1,0,1,1],HUE=['#d08a3a','#c9b27a','#c2503f','#5d8f4a','#8d5fb0','#4f86bd','#4a9a7c','#b8567f'];
+const MONO='ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace',NUM=['I','II','III','IV','V','VI','VII','VIII'];
+const ang=i=>(i+.5)*T/N, mod=x=>((x%T)+T)%T;
+let paper=false;
+const pal=()=>paper?{face:'#f4ead0',line:'#8a6a2c',dim:'#c9b487',mid:'#a98f58',hot:'#a86f10',red:'#a8392c',ink:'#241c17'}:{face:'#17120d',line:'#c4964a',dim:'#4b3a20',mid:'#7d6031',hot:'#f3cf7a',red:'#ec6a53',ink:'#f3ead6'};
+// ---- letters on a grid: each square is given the letter whose shape is nearest to what is drawn there
+const SW=6,SH=10;
+function glyphs(set){return [...set].map(ch=>{const c=document.createElement('canvas');c.width=SW*4;c.height=SH*4;const g=c.getContext('2d',{willReadFrequently:true});g.font='600 '+SH*4*.98+'px '+MONO;g.textAlign='center';g.textBaseline='middle';g.fillText(ch,SW*2,SH*2+1);const d=g.getImageData(0,0,SW*4,SH*4).data,m=new Float32Array(SW*SH);
+ for(let y=0;y<SH*4;y++)for(let x=0;x<SW*4;x++)m[(y>>2)*SW+(x>>2)]+=d[(y*SW*4+x)*4+3]/255/16;return{ch,m}})}
+const LINES=glyphs("|/\\-_'.,"),HAND=glyphs(":+*#");
+class Grid{
+ constructor(cw,ch){this.cw=cw;this.ch=ch;this.c=Math.ceil(2*R/cw)|1;this.r=Math.ceil(2*R/ch)|1;this.pad=document.createElement('canvas');this.pad.width=this.c*SW;this.pad.height=this.r*SH;this.q=this.pad.getContext('2d',{willReadFrequently:true})}
+ at(x,y){return[(x-(this.c-1)/2)*this.cw,(y-(this.r-1)/2)*this.ch]}
+ polar(x,y){const[a,b]=this.at(x,y);return[Math.hypot(a,b),mod(Math.atan2(a,-b))]}
+ shape(paint,set=LINES,min=2.4){const q=this.q;q.setTransform(1,0,0,1,0,0);q.clearRect(0,0,this.pad.width,this.pad.height);q.setTransform(SW/this.cw,0,0,SH/this.ch,this.pad.width/2,this.pad.height/2);q.strokeStyle=q.fillStyle='#000';q.lineCap='butt';paint(q);
+  const d=q.getImageData(0,0,this.pad.width,this.pad.height).data,out=[],v=new Float32Array(SW*SH);
+  for(let y=0;y<this.r;y++)for(let x=0;x<this.c;x++){let s=0;for(let j=0;j<SH;j++)for(let i=0;i<SW;i++){const p=d[((y*SH+j)*this.pad.width+x*SW+i)*4+3]/255;v[j*SW+i]=p;s+=p}if(s<min)continue;let b=null,bd=1e9;if(set===HAND){const k=s/(SW*SH);out.push([x,y,k>.62?'#':k>.36?'*':k>.2?'+':':']);continue}for(const g of set){let e=0;for(let i=0;i<v.length;i++){const z=v[i]-g.m[i];e+=z*z}if(e<bd){bd=e;b=g.ch}}out.push([x,y,b])}
+  return out}
+ hand(paint){const at=this.shape(paint,HAND,5);return at}
+ blank(){return Array.from({length:this.c*this.r},()=>null)}
+ put(f,cells,ink){for(const[x,y,ch]of cells)f[y*this.c+x]=[ch,typeof ink==='function'?ink(x,y):ink]}
+ word(f,s,r,a,ink){const x=Math.round((r*Math.sin(a))/this.cw+(this.c-1)/2-(s.length-1)/2),y=Math.round((-r*Math.cos(a))/this.ch+(this.r-1)/2);[...s].forEach((ch,i)=>{if(x+i>=0&&x+i<this.c&&y>=0&&y<this.r)f[y*this.c+x+i]=[ch,ink]})}
+ draw(g,f){g.font='600 '+this.ch*.98+'px '+MONO;g.textAlign='center';g.textBaseline='middle';let last='';for(let i=0;i<f.length;i++){const c=f[i];if(!c||c[0]===' ')continue;if(c[1]!==last)g.fillStyle=last=c[1];const[x,y]=this.at(i%this.c,i/this.c|0);g.fillText(c[0],x,y)}}
+}
+const circ=(q,r,w)=>{q.lineWidth=w;q.beginPath();q.arc(0,0,r,0,T);q.stroke()};
+const ray=(q,a,r0,r1,w)=>{q.lineWidth=w;q.beginPath();q.moveTo(r0*Math.sin(a),-r0*Math.cos(a));q.lineTo(r1*Math.sin(a),-r1*Math.cos(a));q.stroke()};
+const spear=(q,a,L,w,head)=>{ray(q,a,0,L-head+2,w);q.save();q.rotate(a);q.beginPath();q.moveTo(0,-L);q.lineTo(head*.42,-L+head);q.lineTo(-head*.42,-L+head);q.fill();q.restore()};
+const mix=(a,b,t)=>{t=Math.max(0,Math.min(1,t));const h=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)),x=h(a),y=h(b);return'#'+x.map((v,i)=>Math.round(v+(y[i]-v)*t).toString(16).padStart(2,'0')).join('')};
+const seatOf=a=>Math.floor(mod(a)/(T/N));
+const memo=new WeakMap(),once=(g,k,make)=>{let m=memo.get(g);if(!m)memo.set(g,m={});return m[k]??=make()};
+/** s: a the hand, taken[i] true/false/undefined, since[i] seconds since taken, n votes, at */
+const seatInk=(s,i,P)=>s.at===i?P.red:s.taken[i]?P.hot:P.mid;
+const big=new Grid(7.2,12.4),mid=new Grid(6.4,11),fine=new Grid(5,8.6),fine2=new Grid(5,8.6);
+const VERSIONS=[
+['A1  Plain','Dots, a mark for each seat, a hand. Nothing else.',(g,s,P)=>{const G=big,f=G.blank();
+ for(let i=0;i<64;i++)G.word(f,'.',R-7,i*T/64,P.mid);
+ G.put(f,G.hand(q=>spear(q,s.a,R-22,4.4,20)),P.red);
+ for(let i=0;i<N;i++)G.word(f,s.taken[i]?'#':s.taken[i]===false?'-':'o',R-7,ang(i),seatInk(s,i,P));
+ G.word(f,'['+s.n+']',0,0,P.ink);G.draw(g,f)}],
+['A2  Round table','The village table made truly round. Boards brighten where the hand has been.',(g,s,P)=>{const G=mid,f=G.blank();
+ for(let y=0;y<G.r;y++)for(let x=0;x<G.c;x++){const[r,a]=G.polar(x,y);if(r>R-22)continue;const board=y%3===1&&(x*7+y*13)%11<8;if(board)f[y*G.c+x]=['-',swept(a,s)?P.mid:P.dim]}
+ G.put(f,once(G,'rim',()=>G.shape(q=>{circ(q,R-5,2.6);circ(q,R-20,1.8)})),P.line);
+ G.put(f,G.hand(q=>spear(q,s.a,R-26,5,24)),P.red);
+ for(let i=0;i<N;i++)G.word(f,s.taken[i]?'<#>':s.taken[i]===false?'< >':'<.>',R-12.5,ang(i),seatInk(s,i,P));
+ G.word(f,'( '+s.n+' )',0,0,P.ink);G.draw(g,f)}],
+['A3  Numerals','A clock proper: a numeral for each seat, minute marks, two rings.',(g,s,P)=>{const G=mid,f=G.blank();
+ G.put(f,once(G,'rings',()=>G.shape(q=>{circ(q,R-4,2.4);circ(q,R-34,1.6)})),P.line);
+ G.put(f,once(G,'ticks',()=>{const o=[];for(let i=0;i<40;i++){const a=i*T/40+T/N/2,x=Math.round((R-44)*Math.sin(a)/G.cw+(G.c-1)/2),y=Math.round(-(R-44)*Math.cos(a)/G.ch+(G.r-1)/2);o.push([x,y,i%5?'.':'+'])}return o}),(x,y)=>{const[,a]=G.polar(x,y);return swept(a,s)?P.line:P.dim});
+ G.put(f,G.hand(q=>{spear(q,s.a,R-46,5,22);ray(q,s.a+Math.PI,0,24,3.6)}),P.red);
+ for(let i=0;i<N;i++)G.word(f,s.taken[i]===false?'-'.repeat(NUM[i].length):NUM[i],R-19,ang(i),seatInk(s,i,P));
+ G.word(f,'[ '+s.n+' ]',0,0,P.ink);G.draw(g,f)}],
+['A4  Stained glass','A rose window in letters. Each hand up lights that player\u2019s pane in their colour.',(g,s,P)=>{const G=fine,f=G.blank(),tex=':+*#*+';
+ for(let y=0;y<G.r;y++)for(let x=0;x<G.c;x++){const[r,a]=G.polar(x,y);if(r>R-9||r<24)continue;const i=seatOf(a),up=s.taken[i],t=s.since[i];
+  if(up){const lit=Math.min(1,Math.max(0,(t*170-(r-24))/40));const ch=tex[(x*3+y*5)%6],shim=.78+.22*Math.sin(s.t*2.2+x*.7+y*1.1);f[y*G.c+x]=[ch,mix(P.dim,paper?mix(HUE[i],'#241c17',.18):mix(HUE[i],'#fff0c0',t<.7?.6*(1-t/.7):0),lit*shim)]}
+  else if((x+y*2)%4===0)f[y*G.c+x]=['.',P.dim]}
+ G.put(f,once(G,'lead',()=>G.shape(q=>{circ(q,R-3,2.6);circ(q,24,1.8);for(let i=0;i<N;i++){ray(q,i*T/N,24,R-3,1.8);q.save();q.rotate(ang(i));q.lineWidth=1.8;q.beginPath();q.arc(0,-(R*.70),R*.235,Math.PI*.94,Math.PI*2.06);q.stroke();q.restore()}})),P.line);
+ G.put(f,G.hand(q=>spear(q,s.a,R-10,4.4,24)),P.red);
+ for(let y=0;y<G.r;y++)for(let x=0;x<G.c;x++)if(G.polar(x,y)[0]<21)f[y*G.c+x]=null;
+ G.draw(g,f);g.font='700 25px '+MONO;g.fillStyle=P.ink;g.fillText(s.n,0,1)}],
+['A5  Engraved, candlelit','Every square inked. The hand carries a light round the face.',(g,s,P)=>{const G=fine2,f=G.blank(),ramp=' .,:;=+*#%';
+ for(let y=0;y<G.r;y++)for(let x=0;x<G.c;x++){const[r,a]=G.polar(x,y);if(r>R-1)continue;let d=mod(a-s.a);if(d>Math.PI)d=T-d;
+  const glow=Math.exp(-d*d/.32)*(1-Math.abs(r/R-.6)*.7)*(.9+.1*Math.sin(s.t*9)+.06*Math.sin(s.t*23));
+  const rays=.5+.5*Math.cos(a*24+Math.sin(r*.09)*1.4),band=r>R-26&&r<R-7;let v=band?.12:.16+.26*rays*(r/R);if(r>R-7||(r>R-30&&r<=R-26))v=.72;
+  const i=seatOf(a),off=Math.abs(mod(a)-ang(i))*r;let ink=null;if(band&&off<9&&Math.abs(r-(R-16.5))<8-off*.75){v=s.taken[i]?1:s.at===i?.9:.42;ink=seatInk(s,i,P)}
+  v=Math.min(1,v+glow*.5);const ch=ramp[Math.min(9,Math.floor(v*9.99))];f[y*G.c+x]=[ch,ink??mix(mix(P.dim,P.line,v*.9),P.hot,glow*.9)]}
+ G.put(f,G.hand(q=>{spear(q,s.a,R-30,4.6,24);ray(q,s.a+Math.PI,0,28,4.6)}),P.red);
+ for(let y=0;y<G.r;y++)for(let x=0;x<G.c;x++){const r=G.polar(x,y)[0];if(r<19)f[y*G.c+x]=null;}
+ G.draw(g,f);g.font='700 25px '+MONO;g.fillStyle=P.ink;g.fillText(s.n,0,1)}],
+['B  Gothic','Drawn, not lettered: gilt rim, tracery, a niche for each seat.',gothic]];
+function swept(a,s){return s.a0<=mod(a)&&mod(a)<=s.reach}
+function gothic(g,s,P){const C=paper?{gold:'#9a6f24',deep:'#6b4b1c',face:'#efe3c4',field:'#e4d4ac'}:{gold:'#d9a94a',deep:'#7a5722',face:'#1d1712',field:'#2a2018'},red=paper?'#a8392c':'#c2412f',disc=(r,c)=>{g.beginPath();g.arc(0,0,r,0,T);g.fillStyle=c;g.fill()};
+ disc(R-1,C.deep);disc(R-3,C.gold);disc(R-7,C.face);const r0=R*.72,r1=R-9;disc(r0,C.field);
+ for(let i=0;i<N;i++){g.save();g.rotate(ang(i));const b=-(r0+2),h=-(r1-1),x=8.5,m=b-(r1-r0)*.4;g.beginPath();g.moveTo(-x,b);g.lineTo(-x,m);g.bezierCurveTo(-x,m-6,-3,h+4,0,h);g.bezierCurveTo(3,h+4,x,m-6,x,m);g.lineTo(x,b);g.closePath();g.fillStyle=s.at===i?red:s.taken[i]?C.gold:C.field;g.fill();g.lineWidth=1.2;g.strokeStyle=s.at===i?red:C.gold;g.stroke();g.rotate(T/N/2);g.translate(0,-(r0+r1)/2);g.beginPath();g.moveTo(0,-4);g.lineTo(2.6,0);g.lineTo(0,4);g.lineTo(-2.6,0);g.fillStyle=C.gold;g.fill();g.restore()}
+ g.strokeStyle=C.gold;circ(g,r0,1.5);g.lineWidth=1.1;g.globalAlpha=.75;const rr=r0-4,sn=Math.sin(T/24);for(let i=0;i<12;i++){g.save();g.rotate(i*T/12);g.beginPath();g.moveTo(-rr*.42*sn,-rr*.42);g.lineTo(-rr*.78*sn,-rr*.78);g.arc(0,-rr*.8,rr*.8*sn,Math.PI,0);g.lineTo(rr*.42*sn,-rr*.42);g.stroke();g.beginPath();g.arc(0,-rr*.8,rr*.085,0,T);g.stroke();g.restore()}g.globalAlpha=1;
+ const L=r0-2;g.save();g.rotate(s.a);g.fillStyle=red;g.fillRect(-1.6,-L*.6,3.2,L*.6);const q=3.4,y=-L*.53;g.beginPath();for(const[u,v]of[[0,-1],[1,0],[0,1],[-1,0]]){g.moveTo(u*q+q,y+v*q);g.arc(u*q,y+v*q,q,0,T)}g.fill();g.beginPath();g.moveTo(0,-L);g.bezierCurveTo(1.4,-L*.9,4.6,-L*.83,4.6,-L*.77);g.quadraticCurveTo(3,-L*.7,0,-L*.64);g.quadraticCurveTo(-3,-L*.7,-4.6,-L*.77);g.bezierCurveTo(-4.6,-L*.83,-1.4,-L*.9,0,-L);g.fill();g.restore();
+ disc(R*.23,C.gold);disc(R*.23-2.5,C.face);g.font='700 30px "UnifrakturMaguntia",Georgia,serif';g.textAlign='center';g.textBaseline='middle';g.fillStyle=P.ink;g.fillText(s.n,0,2)}
+// ---- one vote, over and over
+const LEAD=2.2,LEG=1.8,REST=2.6,LOOP=LEAD+LEG*(N-1)+REST;let time=0,last=0,run=!matchMedia('(prefers-reduced-motion: reduce)').matches,firstStill=run?0:9.9;
+function state(t){t%=LOOP;const taken=[],since=[];let n=0,at=null,a;const start=ang(0)-T/N;
+ if(t<LEAD)a=start+(t/LEAD)*T/N;else a=ang(0)+Math.min(N-1,(t-LEAD)/LEG)*T/N;
+ for(let i=0;i<N;i++){const d=t-(LEAD+LEG*i);if(d>=0){taken[i]=!!VOTES[i];since[i]=d;n+=VOTES[i]}else if(at===null)at=i}
+ return{a,a0:0,reach:t<LEAD?Math.max(0,a):Math.min(T,a),taken,since,n,at,t}}
+const main=document.querySelector('main'),views=VERSIONS.map(([name,about,draw])=>{const e=document.createElement('section'),h=document.createElement('h2'),p=document.createElement('p'),c=document.createElement('canvas');h.textContent=name;p.textContent=about;c.width=W*K;c.height=H*K;c.setAttribute('role','img');c.setAttribute('aria-label',name+': '+about);e.append(h,p,c);main.append(e);return{c,g:c.getContext('2d'),draw}});
+function seats(g,s,P){for(let i=0;i<N;i++){const a=ang(i),x=CX+Math.sign(Math.sin(a))*(Math.abs(Math.sin(a))>.6?140:56),y=CY+(Math.abs(Math.sin(a))>.6?-Math.cos(a)*138-8:-Math.sign(Math.cos(a))*145-8),now=s.at===i,z=now?20:17;
+ g.fillStyle=now||s.taken[i]?(paper?'#b07d1e':'#e8be60'):(paper?'#8f7a52':'#3a2c20');g.fillRect(x-z-2,y-z-2,2*z+4,2*z+4);g.fillStyle=paper?'#c4b084':'#241a14';g.fillRect(x-z,y-z,2*z,2*z);
+ g.fillStyle=paper?'#241c17':HUE[i];g.font='700 18px Georgia,serif';g.textAlign='center';g.textBaseline='middle';g.fillText(NAMES[i][0],x,y+1);
+ g.font='600 12px system-ui,sans-serif';if(now){const w=g.measureText(NAMES[i]).width+10;g.fillStyle='#a8392c';g.fillRect(x-w/2,y+z+5,w,17);g.fillStyle='#fff7e4'}else g.fillStyle=P.ink;g.fillText(NAMES[i],x,y+z+14);
+ if(s.taken[i]){g.fillStyle='#e8be60';g.fillRect(x+z-8,y-z-6,14,14);g.fillStyle='#1b1512';g.font='700 12px system-ui';g.fillText('\u2191',x+z-1,y-z+1)}}}
+function draw(){const s=state(time),P=pal();for(const v of views){const g=v.g;g.setTransform(K,0,0,K,0,0);g.clearRect(0,0,W,H);seats(g,s,P);g.translate(CX,CY);g.save();if(v.draw!==gothic){g.beginPath();g.arc(0,0,R,0,T);g.fillStyle=P.face;g.fill()}v.draw(g,s,P);g.restore()}}
+let was=0;function loop(now){const dt=Math.min(.1,(now-last)/1000);last=now;if(run)time+=dt;if(run&&now-was>45){was=now;draw()}requestAnimationFrame(loop)}
+const $=id=>document.getElementById(id),face=p=>{paper=p;document.body.classList.toggle('paper',p);$('v').setAttribute('aria-pressed',!p);$('b').setAttribute('aria-pressed',p);draw()};
+$('v').onclick=()=>face(false);$('b').onclick=()=>face(true);$('s').onclick=()=>{run=!run;$('s').textContent=run?'Pause':'Play';$('s').setAttribute('aria-pressed',!run)};
+if(!run){time=firstStill;$('s').textContent='Play';$('s').setAttribute('aria-pressed',true)}globalThis.seek=t=>{run=false;time=t;draw()};draw();requestAnimationFrame(loop);
+</script></body></html>
