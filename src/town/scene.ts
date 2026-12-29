@@ -6,11 +6,12 @@
  */
 import type { Announcement } from '../net/protocol.ts';
 import { texturaPixels } from '../ui/ascii.ts';
+import { LIVE, WAYS } from './deaths.ts';
 
 export type Moment = 'dusk' | 'night' | 'dawn' | 'nominated' | 'count' | 'death' | 'good' | 'evil';
 export interface Scene { kind: Moment; words: string; /** A line under them, small. */ line?: string; colour?: string; /** Where it is stamped, and how wide it may be, in pixels: the council's table. */ at?: { x: number; y: number; w: number } }
 
-const LONG: Record<Moment, number> = { dusk: 1500, night: 1500, dawn: 1500, nominated: 1500, count: 1400, death: 2300, good: 2800, evil: 2800 };
+const LONG: Record<Moment, number> = { dusk: 1500, night: 1500, dawn: 1500, nominated: 1500, count: 1400, death: WAYS[LIVE].long, good: 2800, evil: 2800 };
 /** Those that take the whole screen, and the tap that puts them away; the others lie over a town still in use. */
 const WHOLE: Moment[] = ['dusk', 'night', 'dawn', 'death', 'good', 'evil'];
 /** The skies a day can end or begin with, each from its height down to the horizon: they come round in turn. */
@@ -170,16 +171,7 @@ function draw(g: CanvasRenderingContext2D, s: Scene, t: number, W: number, H: nu
 	}
 	g.globalAlpha = show;
 	if (s.kind === 'death') {
-		const names = s.words.split('\n').slice(0, 4), gap = most * 12 + 34;
-		names.forEach((n, i) => {
-			const y = cy + (i - (names.length - 1) / 2) * gap, cut = ease((t - 0.3 - i * 0.05) / 0.16), ash = clamp((t - 0.5) / 0.5);
-			g.globalAlpha = show * (1 - 0.55 * ash);
-			const b = great(g, n, cx, y, wide, s.colour ?? '#f3e8d0', '#fff7e5', most);
-			// Struck through, as in a ledger; what is struck comes away as dust.
-			g.globalAlpha = show;
-			if (cut > 0) { const u = b.u, x0 = b.x - 4 * u, long = b.w + 8 * u; for (let k = 0; k < long * cut; k += u) { g.fillStyle = '#c8402f'; g.fillRect(x0 + k, Math.round(b.y + b.h * 0.56 + (speck(k, i) > 0.7 ? u * 0.6 : 0)), Math.ceil(u), Math.ceil(u * (1.2 + speck(k, 9) * 0.8))); } }
-			if (ash > 0) for (let k = 0; k < 44; k++) { const a = clamp(ash * 1.3 - speck(k, 3) * 0.4); g.globalAlpha = show * (1 - a) * (a > 0 ? 0.8 : 0); g.fillStyle = s.colour ?? '#d3c5ab'; g.fillRect(b.x + speck(k, 1) * b.w + a * 30 * (speck(k, 5) - 0.3), b.y + speck(k, 2) * b.h + a * a * 110, b.u, b.u); }
-		});
+		WAYS[LIVE].draw(g, { names: s.words.split('\n').slice(0, 4), t, show, W, H, wide, most, colour: s.colour });
 		return;
 	}
 	if (s.kind === 'nominated' || s.kind === 'count') {
