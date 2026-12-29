@@ -1,10 +1,10 @@
 /**
- * cast.ts - who sits at the practice table: people of history, legend, old books and films, each with a character of their
+ * cast.ts - who sits at the practice table: people of history, legend, books, films and games, each with a character of their
  * own. What they are like decides how they play whatever they are dealt: how well and how gladly they lie, whether they
  * keep faith, how soon they speak up, whom they believe, what they do with a grudge.
  *
  * All but one of them are long dead or made up; the one who is not, Herzog, is here with affection. The portraits are broad
- * and playful, not history; what they say is mostly written for this table, and none of it by the film people or by Herzog.
+ * and playful, not history; what they say is mostly written for this table, and none of it by those who made them or by Herzog.
  */
 export type Tongue = 'plain' | 'grand' | 'sly' | 'blunt' | 'homely' | 'dark' | 'gentle' | 'curious';
 
@@ -94,7 +94,19 @@ const ALL: Folk[] = [
 	f('duke', 'Raoul Duke', 'Raoul Duke, not well', 'curious', [0.6, 0.55, 0.8, 0.95, 0.05, 0.4, 0.45], 'Did anyone else see the bats?', 'Act normal. They can smell it.'),
 	f('antonius', 'Antonius', 'Antonius Block, the knight playing Death at chess', 'grand', [0.2, 0.9, 0.6, 0.5, 0.45, 0.1, 0.85], 'I want knowledge, not faith.', 'I have a game to finish first.'),
 	f('onibaba', 'Onibaba', 'Onibaba, who sells the armour of lost samurai', 'homely', [0.8, 0.2, 0.75, 0.5, 0.1, 0.9, 0.7], 'Mind the hole in the grass.', 'That is a good helmet you have.'),
-	f('marketa', 'Markéta', 'Markéta Lazarová, promised to a convent, carried off by a clan', 'gentle', [0.1, 0.85, 0.3, 0.2, 0.65, 0.35, 0.6], 'I was promised elsewhere.', 'There were wolves the whole way here.')
+	f('marketa', 'Markéta', 'Markéta Lazarová, promised to a convent, carried off by a clan', 'gentle', [0.1, 0.85, 0.3, 0.2, 0.65, 0.35, 0.6], 'I was promised elsewhere.', 'There were wolves the whole way here.'),
+	f('leto', 'Leto', 'Duke Leto Atreides of Dune, who knows it is a trap and goes anyway', 'grand', [0.25, 0.95, 0.7, 0.5, 0.6, 0.3, 0.8], 'I know it is a trap. That is the first step.', 'Look after the people. The rest can be replaced.', 'Somebody here has already sold me. I would like to know who.'),
+	f('faust', 'Faust', 'Doctor Faust, who read everything and then signed something', 'curious', [0.6, 0.3, 0.75, 0.75, 0.4, 0.3, 0.85], 'I have studied all of it, and I am no wiser.', 'I read the small print. Afterwards.', 'One perfect moment, and you may have my vote.'),
+	f('alia', 'Alia', 'Alia of Dune, born knowing everything her ancestors knew', 'dark', [0.75, 0.5, 0.95, 0.55, 0.15, 0.8, 0.95], 'I was old before I was born.', 'My grandmothers do not like you. All of them.', 'Do not talk to me as if I were a child.'),
+	f('almalexia', 'Almalexia', 'Almalexia of Morrowind, living goddess, merciful until she is not', 'grand', [0.9, 0.15, 0.7, 0.6, 0.15, 0.9, 0.75], 'I am a mother to all of you. Remember that when I am cross.', 'I forgive you. This once.', 'The others were gods as well. I had to be firm.'),
+	f('vivec', 'Vivec', 'Vivec of Morrowind, poet, god and possibly a murderer, who wrote it all down', 'sly', [0.85, 0.4, 0.75, 0.95, 0.35, 0.2, 0.95], 'It is all in my books, if you read them the wrong way.', 'I did it, and I did not, and both are true.', 'I am holding up a very large rock. Please be quick.'),
+	f('dagoth', 'Dagoth', 'Dagoth Ur of Morrowind, asleep under a volcano and still very polite', 'grand', [0.65, 0.3, 0.9, 0.85, 0.4, 0.95, 0.75], 'Welcome, old friend. I have waited a long time for this vote.', 'Come as you are. Bring a weapon, if it helps.', 'You were my friend once. I remember, even if you do not.'),
+	f('indoril', 'Indoril', 'Indoril Nerevar of Morrowind, betrayed by friends and born again to ask about it', 'plain', [0.15, 0.95, 0.85, 0.4, 0.75, 0.45, 0.7], 'I trusted my friends the last time. I died of it.', 'I have been here before, in another life.', 'An oath is an oath, even when I am dead.'),
+	f('gandalf', 'Gandalf', 'Gandalf of The Lord of the Rings, who knows more than he is telling you', 'grand', [0.45, 0.95, 0.75, 0.7, 0.55, 0.1, 0.95], 'I am not late. You are early.', 'I could tell you, but you would not enjoy it.', 'Never overlook the smallest one at the table.'),
+	f('galadriel', 'Galadriel', 'Galadriel of The Lord of the Rings, who has already seen how this might end', 'gentle', [0.3, 0.9, 0.5, 0.3, 0.4, 0.15, 1], 'I have looked. I will not say what I saw.', 'I was offered power once. I was very tempted.', 'You have been thinking about it all day. I heard.'),
+	f('jessica', 'Jessica', 'Lady Jessica of Dune, trained to hear a lie in one breath', 'sly', [0.7, 0.85, 0.65, 0.4, 0.2, 0.3, 0.95], 'Say that again, and listen to your own voice.', 'Be afraid, then let it go past you.', 'I was given orders. I had a son instead.'),
+	f('irulan', 'Irulan', 'Princess Irulan of Dune, who writes the history of whatever just happened', 'plain', [0.55, 0.5, 0.25, 0.65, 0.4, 0.45, 0.8], 'I shall put that in the book.', 'It was a marriage on paper. So is most of history.', 'A beginning is the time to write things down.'),
+	f('edric', 'Edric', 'Edric of Dune Messiah, a Guild steersman who plots from inside a tank', 'curious', [0.8, 0.2, 0.3, 0.7, 0.2, 0.3, 0.75], 'Nobody can foresee me, or anyone I stand beside.', 'Speak up, I am in a tank.', 'I see a safe path. It does not go near you.')
 ];
 /** Those who no longer come to the table. They are kept for games put away with them still in a chair, and to be asked back. */
 const AWAY = ['iago', 'cassandra', 'quixote', 'sancho', 'cleopatra', 'hypatia', 'falstaff', 'reynard', 'livia', 'candide', 'talleyrand', 'greta'];
@@ -112,7 +124,8 @@ export const WEAR: Record<string, { form: string; hat?: string; dye?: string }> 
 	janos: { form: 'cloak', hat: 'acorn' }, alice: { form: 'tunic', hat: 'flowers', dye: 'blue' }, mima: { form: 'robe', hat: 'flowers', dye: 'red' }, kenichi: { form: 'cloak' }, grace: { form: 'robe', hat: 'veil', dye: 'blue' },
 	horatio: { form: 'halved', hat: 'bycocket', dye: 'blue' }, peter: { form: 'surcoat', hat: 'crown', dye: 'green' }, ruminawi: { form: 'plates', hat: 'feather', dye: 'red' },
 	ripley: { form: 'studded' }, jeanne: { form: 'habit', hat: 'veil', dye: 'bone' }, marianne: { form: 'robe', dye: 'red' }, elisabet: { form: 'robe', hat: 'coif', dye: 'bone' }, sookhee: { form: 'tunic', dye: 'blue' }, clarice: { form: 'cloak', dye: 'green' }, laura: { form: 'robe', hat: 'crown', dye: 'violet' }, valerie: { form: 'robe', hat: 'flowers', dye: 'bone' }, viktorie: { form: 'robe', hat: 'feather', dye: 'violet' }, popelka: { form: 'tunic', hat: 'bycocket', dye: 'green' }, coraline: { form: 'hood', dye: 'gold' }, circe: { form: 'robe', hat: 'pointed', dye: 'violet' }, elizabeth: { form: 'robe', hat: 'crown', dye: 'red' }, samwise: { form: 'cloak', hat: 'acorn', dye: 'green' }, bateman: { form: 'halved', dye: 'bone' }, angel: { form: 'studded', hat: 'helmet', dye: 'blue' }, hanshiro: { form: 'robe' }, death: { form: 'hood' }, herzog: { form: 'cloak', hat: 'brim' },
-	vlad: { form: 'cloak', hat: 'feather', dye: 'red' }, orlok: { form: 'cloak', hat: 'ears' }, mephisto: { form: 'cloak', hat: 'horns', dye: 'red' }, duke: { form: 'tunic', hat: 'brim', dye: 'gold' }, antonius: { form: 'surcoat', hat: 'coif', dye: 'bone' }, onibaba: { form: 'robe', hat: 'horns', dye: 'bone' }, marketa: { form: 'cloak', hat: 'veil', dye: 'bone' }
+	vlad: { form: 'cloak', hat: 'feather', dye: 'red' }, orlok: { form: 'cloak', hat: 'ears' }, mephisto: { form: 'cloak', hat: 'horns', dye: 'red' }, duke: { form: 'tunic', hat: 'brim', dye: 'gold' }, antonius: { form: 'surcoat', hat: 'coif', dye: 'bone' }, onibaba: { form: 'robe', hat: 'horns', dye: 'bone' }, marketa: { form: 'cloak', hat: 'veil', dye: 'bone' },
+	leto: { form: 'surcoat', hat: 'bycocket', dye: 'green' }, faust: { form: 'habit', hat: 'acorn' }, alia: { form: 'hood', dye: 'blue' }, almalexia: { form: 'plates', hat: 'crown', dye: 'gold' }, vivec: { form: 'halved', hat: 'halo', dye: 'gold' }, dagoth: { form: 'robe', hat: 'horns', dye: 'gold' }, indoril: { form: 'plates', hat: 'helmet', dye: 'gold' }, gandalf: { form: 'cloak', hat: 'pointed', dye: 'bone' }, galadriel: { form: 'robe', hat: 'flowers', dye: 'bone' }, jessica: { form: 'habit', hat: 'veil', dye: 'violet' }, irulan: { form: 'robe', hat: 'hennin', dye: 'gold' }, edric: { form: 'cloak', hat: 'mushroom', dye: 'violet' }
 };
 export const folkOf = (id: string) => ALL.find((x) => x.id === id);
 
