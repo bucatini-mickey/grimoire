@@ -1,11 +1,12 @@
 /**
- * cast.ts - who sits at the practice table: people of history, legend and old books, each with a character of their
+ * cast.ts - who sits at the practice table: people of history, legend, old books and films, each with a character of their
  * own. What they are like decides how they play whatever they are dealt: how well and how gladly they lie, whether they
  * keep faith, how soon they speak up, whom they believe, what they do with a grudge.
  *
- * Everyone here is long dead or out of an old book. The portraits are broad and playful, not history.
+ * Everyone here is long dead or made up. The portraits are broad and playful, not history; what the film people say is
+ * written for this table, not taken from the films.
  */
-export type Tongue = 'plain' | 'grand' | 'sly' | 'blunt' | 'homely' | 'dark';
+export type Tongue = 'plain' | 'grand' | 'sly' | 'blunt' | 'homely' | 'dark' | 'gentle' | 'curious';
 
 export interface Folk {
 	id: string;
@@ -30,7 +31,7 @@ const f = (id: string, name: string, who: string, tongue: Tongue, [guile, loyal,
 
 export const CAST: Folk[] = [
 	//                                                                          guile loyal bold chatty trust grudge wits
-	f('aguirre', 'Aguirre', 'Lope de Aguirre, conquistador, traitor to everyone', 'dark', [1, 0, 0.95, 0.8, 0.05, 1, 0.75], 'I am the wrath of God.', 'I have rebelled before. I may again.', 'Every crown is on the wrong head.'),
+	f('aguirre', 'Aguirre', 'Lope de Aguirre, conquistador, traitor to everyone', 'dark', [1, 0, 0.95, 0.8, 0.05, 1, 0.75], 'I am the wrath of God.', 'I have rebelled before. I may again.', 'Every crown is on the wrong head.', 'Cross me and there is no river long enough.'),
 	f('joan', 'Joan of Arc', 'Joan of Arc, who heard voices and told the truth', 'plain', [0.1, 1, 0.95, 0.7, 0.7, 0.3, 0.6], 'I am not afraid. I was born to do this.', 'My voices are quite clear on this.'),
 	f('iago', 'Iago', 'Iago, the honest friend of Othello', 'sly', [1, 0.15, 0.5, 0.9, 0.1, 0.8, 0.9], 'I am not what I am.', 'I say this only as your friend.'),
 	f('cassandra', 'Cassandra', 'Cassandra of Troy, always right, never believed', 'dark', [0.1, 0.8, 0.7, 0.9, 0.3, 0.4, 0.95], 'You will not believe me. Nobody does.', 'I told you this would happen.'),
@@ -53,7 +54,17 @@ export const CAST: Folk[] = [
 	f('holmes', 'Holmes', 'Sherlock Holmes of Baker Street', 'plain', [0.35, 0.8, 0.6, 0.6, 0.3, 0.1, 1], 'You see, but you do not observe.', 'The dog did nothing in the night.'),
 	f('candide', 'Candide', 'Candide, sure it is all for the best', 'homely', [0, 0.9, 0.4, 0.7, 1, 0, 0.15], 'It is all for the best, I am sure.', 'We must tend our garden.'),
 	f('talleyrand', 'Talleyrand', 'Talleyrand, who served every government in turn', 'grand', [0.9, 0.1, 0.25, 0.5, 0.3, 0.1, 0.95], 'Treason is a matter of dates.', 'Above all, no zeal.'),
-	f('greta', 'Mad Greta', 'Dull Gret, who marched on Hell with a frying pan', 'blunt', [0.15, 0.7, 1, 0.8, 0.4, 0.9, 0.3], 'I have been to Hell. The pans are better here.', 'Out of my way.')
+	f('greta', 'Mad Greta', 'Dull Gret, who marched on Hell with a frying pan', 'blunt', [0.15, 0.7, 1, 0.8, 0.4, 0.9, 0.3], 'I have been to Hell. The pans are better here.', 'Out of my way.'),
+	f('urbain', 'Urbain', 'Urbain Grandier, priest of Loudun: a sinner, never a liar', 'grand', [0.15, 0.8, 0.85, 0.8, 0.5, 0.3, 0.7], 'I have sinned, but not in this.', 'Ask me anything. You may not like the answer.'),
+	f('sanjuro', 'Sanj\u016br\u014d', 'Sanj\u016br\u014d, the ronin who is better than his manners', 'blunt', [0.6, 0.9, 0.8, 0.3, 0.35, 0.2, 0.9], 'You are all making this harder than it is.', 'Wake me when you have decided.'),
+	f('andrei', 'Andrei', 'Andrei Rublev, painter of icons, who took a vow of silence', 'gentle', [0.05, 0.85, 0.15, 0.1, 0.6, 0.05, 0.65], 'I am no judge of anyone.', 'I would rather be painting.'),
+	f('plainview', 'Plainview', 'Daniel Plainview, oil man, with no wish to share', 'dark', [0.85, 0.1, 0.95, 0.6, 0.05, 0.9, 0.8], 'I did not come here to come second.', 'I built this with my own hands. What have you built?'),
+	f('armin', 'Armin', 'Armin, knight of the Order, who will not see a vow broken', 'grand', [0.1, 1, 0.75, 0.4, 0.4, 0.6, 0.5], 'A vow is a vow.', 'I will ride any distance to bring a brother back.'),
+	f('janos', 'J\u00e1nos', 'J\u00e1nos Valuska, who can show you an eclipse with three drunkards', 'curious', [0.05, 0.9, 0.35, 0.7, 0.95, 0, 0.4], 'Have you ever seen the sun go out? It comes back.', 'You be the Earth, and I will be the Moon.'),
+	f('alice', 'Alice', 'Alice, who went down the hole to see', 'curious', [0.1, 0.7, 0.65, 0.85, 0.8, 0.15, 0.55], 'I only wanted to see where it went.', 'That is not a proper answer at all.'),
+	f('mima', 'Mima', 'Mima Kirigoe, singer turned actress, not always sure which', 'gentle', [0.35, 0.8, 0.6, 0.6, 0.75, 0.1, 0.55], 'I will do my very best!', 'Was that really me who said that?'),
+	f('kenichi', 'Kenichi', 'Kenichi Takabe, detective, with the case getting under his skin', 'plain', [0.3, 0.75, 0.75, 0.45, 0.25, 0.5, 0.95], 'Tell me again, from the beginning.', 'I am quite calm.'),
+	f('grace', 'Grace', 'Nikki Grace, actress, lost somewhere inside the film', 'gentle', [0.15, 0.75, 0.25, 0.4, 0.8, 0.05, 0.35], 'Is it still today?', 'I think I have been in this room before.')
 ];
 /** What each of them wears in the village (town/forms.ts). */
 export const WEAR: Record<string, { form: string; hat?: string; dye?: string }> = {
@@ -62,7 +73,9 @@ export const WEAR: Record<string, { form: string; hat?: string; dye?: string }> 
 	rasputin: { form: 'habit' }, hypatia: { form: 'robe', hat: 'flowers', dye: 'green' }, falstaff: { form: 'tunic', hat: 'chaperon', dye: 'red' }, ladymacbeth: { form: 'robe', hat: 'escoffion', dye: 'red' },
 	odysseus: { form: 'cloak', hat: 'pilgrim' }, robespierre: { form: 'halved', hat: 'sugarloaf', dye: 'blue' }, socrates: { form: 'robe' }, boudica: { form: 'surcoat', hat: 'horns', dye: 'gold' },
 	brutus: { form: 'studded', hat: 'flowers', dye: 'gold' }, babayaga: { form: 'hood', hat: 'mushroom', dye: 'red' }, reynard: { form: 'tunic', hat: 'ears', dye: 'red' }, livia: { form: 'robe', hat: 'hennin', dye: 'violet' },
-	holmes: { form: 'cloak', hat: 'bycocket' }, candide: { form: 'tunic', hat: 'pointed', dye: 'green' }, talleyrand: { form: 'halved', hat: 'mitre', dye: 'violet' }, greta: { form: 'studded', hat: 'kettle' }
+	holmes: { form: 'cloak', hat: 'bycocket' }, candide: { form: 'tunic', hat: 'pointed', dye: 'green' }, talleyrand: { form: 'halved', hat: 'mitre', dye: 'violet' }, greta: { form: 'studded', hat: 'kettle' },
+	urbain: { form: 'habit', hat: 'brim' }, sanjuro: { form: 'robe', dye: 'blue' }, andrei: { form: 'habit', hat: 'coif' }, plainview: { form: 'cloak', hat: 'brim' }, armin: { form: 'surcoat', hat: 'sallet' },
+	janos: { form: 'cloak', hat: 'acorn' }, alice: { form: 'tunic', hat: 'flowers', dye: 'blue' }, mima: { form: 'robe', hat: 'flowers', dye: 'red' }, kenichi: { form: 'cloak' }, grace: { form: 'robe', hat: 'veil', dye: 'blue' }
 };
 export const folkOf = (id: string) => CAST.find((x) => x.id === id);
 
