@@ -2795,8 +2795,9 @@ function tellRows(kind: string, to: SeatId): Row[] {
 		if (plan) return [...rows, ...mustTell(kind, to), ...planRows(kind, to), pairBlock([
 			btn('Tell them as planned', () => { ui.draftInfo = plan; ui.draftOverride = false; render(); }, { style: 'primary' }), btn('Something else', open(false))])];
 		return [...rows, ...mustTell(kind, to), ...planRows(kind, to), pairBlock([
-			...(any ? [btn('Hint', open(false), { style: 'quiet' })] : []),
-			btn('Choose what they learn', open(true), { style: 'primary' })])];
+			// (two equal ways to go on: neither is the red one unless it is the only one)
+			...(any ? [btn('Suggest something', open(false))] : []),
+			btn('I\u2019ll decide', open(true), { style: any ? undefined : 'primary' })])];
 	}
 	const p = planFor(kind, to);
 	if (p && (p.note || p.info)) rows.push(...planRows(kind, to, info));
@@ -2912,7 +2913,7 @@ function planPage(): Row[] {
 	if (!playerPicks(kind, now, seat)) {
 		rows.push(rubric('What to say'));
 		if (p?.info) rows.push(...prose(`${infoText(p.info, kind)} (${G.judgeInfo(now, seat, kind, p.info).truthful ? 'true as things stand' : 'FALSE as things stand'})`, 'gold'));
-		rows.push(...buttonRows([btn('Hint', open(false), { style: 'quiet' }), btn(p?.info ? 'Choose another' : 'Choose what they learn', open(true)), ...(p?.info ? [btn('Forget it', () => put({ info: undefined }), { style: 'quiet' })] : [])]));
+		rows.push(...buttonRows([btn(p?.info ? 'Suggest another' : 'Suggest something', open(false)), btn('I\u2019ll decide', open(true)), ...(p?.info ? [btn('Forget it', () => put({ info: undefined }), { style: 'quiet' })] : [])]));
 	} else rows.push(...prose('They choose before they learn, so the answer itself waits until then.', 'dim'));
 	rows.push(rubric('A note to yourself'), field('plan-note', 'Shown when they wake', p?.note ?? '', (x) => put({ note: x.trim() || undefined }), 160, 'anything to remember'));
 	rows.push(footButtons(backWay(back)));
@@ -2961,7 +2962,7 @@ function tellPage(kind: string, to: SeatId): Row[] {
 	const own = () => { ui.compose = true; if (!playerPicks(kind, state, to)) ui.picks = []; ui.own = emptyOwn(); render(); };
 	rows.push(blank(), ...buttonRows([
 		...(by[lean].length > shown.length ? [btn('More like these', () => { ui.allOfThem = true; render(); }, { style: 'quiet' })] : []),
-		btn('Choose it myself', own, { style: 'quiet' })]));
+		btn('I\u2019ll decide', own)]));
 	rows.push(footButtons(backWay(close)));
 	return rows;
 }
@@ -3002,7 +3003,7 @@ function ownRows(kind: string, to: SeatId): Row[] {
 	}
 	if (!form.players) rows.push(...answer);
 	const back = () => { ui.compose = false; if (!playerPicks(kind, state, to)) ui.picks = []; render(); };
-	rows.push(blank(), ...buttonRows([btn('Hint', back, { style: 'quiet' })]));
+	rows.push(blank(), ...buttonRows([btn('Suggest something', back)]));
 	rows.push(footButtons(backWay(doneTelling)));
 	return rows;
 }
@@ -4146,8 +4147,8 @@ function nextActions(): StActions | null {
 			const any = G.LEANS.some((l) => adviceFor(step.kind, seat).by[l].length), plan = plannedNow(step.kind, seat);
 			return { text: `${role}${chose}. ${droisoned ? `${sickOf(afterPicks(step.kind, seat, info), seat)}: tell them anything.` : 'What do they learn?'}`, buttons: [
 				...(plan ? [{ label: `As planned: ${infoText(plan, step.kind)}`, primary: true, act: () => { ui.draftInfo = plan; ui.draftOverride = false; render(); } }] : []),
-				{ label: 'Choose what they learn', primary: !plan, act: () => openTelling(step.kind, seat, true, true) },
-				...(any ? [{ label: 'Hint', act: () => openTelling(step.kind, seat, false, true) }] : []),
+				...(any ? [{ label: 'Suggest something', act: () => openTelling(step.kind, seat, false, true) }] : []),
+				{ label: 'I\u2019ll decide', primary: !plan && !any, act: () => openTelling(step.kind, seat, true, true) },
 				...(need ? [{ label: 'Change who', act: () => { ui.picks = []; ui.draftInfo = null; render(); } }] : []),
 				grim] };
 		}
