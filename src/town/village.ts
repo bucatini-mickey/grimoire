@@ -22,6 +22,7 @@
  * is talking privately and which doors are locked; each phone moves its own
  * walker and asks the host for the rest.
  */
+import { handKey } from '../ui/votehand.ts';
 import { taken, viewH, viewW } from '../ui/view.ts';
 import { deskbound, showKeys } from '../ui/keys.ts';
 import { tell } from '../ui/tell.ts';
@@ -32,7 +33,8 @@ import { seatAngle } from '../ui/pov.ts';
 import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
 import { dressFor, figureRows } from '../ui/figure.ts';
-import { hideHud, hudShown, paintFaces, paintFolk, paintSaid, paintSign, showHud, table } from './hud.ts';
+import { ChatBox, cleanLine, maySay, Pace, reads, type Reach } from './chat.ts';
+import { hideHud, hudIcon, hudShown, paintFaces, paintFolk, paintSaid, paintSign, showHud, table } from './hud.ts';
 import { drawFace, MANNER, drawPerson, mix as mixInk } from './letterface.ts';
 import { stage, staging } from './scene.ts';
 import { idleWords, signOf } from './signs.ts';
@@ -162,7 +164,7 @@ export interface ClockSource {
 /** The Storyteller's next steps in the game, as a bar in the village. */
 export interface StActions { text: string; buttons: Extra[]; }
 /** A vote in the circle, by seat number round the circle: who is up, where the count is, whose hands are up. */
-export interface VoteDraw { nominee: number; at: number | null; raised: number[]; counted: number[]; }
+export interface VoteDraw { nominee: number; at: number | null; raised: number[]; counted: number[]; /** The clock's hand is on its way to `at`, and takes this long (null: it stands). */ legMs?: number | null; }
 
 /**
  * How a player is seen while their camera is on: a face drawn from their numbers, their letters picture, or
@@ -217,6 +219,8 @@ type Down =
 	/** Someone asks you for a private word. */
 	| { t: 'asked'; from: string }
 	| { t: 'notice'; text: string }
+	/** Something somebody typed, to everyone or to those near them (chat.ts). */
+	| { t: 'said'; from: string; name: string; text: string; to: Reach }
 	/** The faces this phone may see now (faces.ts): those in earshot, or everyone in the circle. */
 	| { t: 'faces'; faces: [string, string, FaceAt | null][] }
 	/** Avatars this phone may draw (rig.ts): [who, nine hex digits, detail]; detail 0 drops them. */
@@ -227,6 +231,8 @@ type Up =
 	/** The figure I have made. */
 	| { t: 'look'; look: Look }
 	| { t: 'voice'; on: boolean }
+	/** Something I typed. */
+	| { t: 'say'; text: string; to: Reach }
 	| { t: 'ask'; to: string }
 	| { t: 'reply'; to: string; yes: boolean }
 	| { t: 'end' }
@@ -293,7 +299,7 @@ const S = {
 	cell: 20,
 	dirty: true,
 	stOpen: false,
-	sheet: null as null | 'people' | 'menu' | 'faces' | 'cams' | 'figure' | 'leave' | 'signs',
+	sheet: null as null | 'people' | 'menu' | 'faces' | 'cams' | 'figure' | 'leave' | 'signs' | 'goto',
 	/** The sheet open was reached through the menu: closing it goes back there. */
 	nested: false,
 	/**
@@ -440,6 +446,7 @@ function onUp(from: string, msg: Up) {
 		void t;
 	} else if (msg.t === 'look') { p.look = cleanLook(msg.look); S.dirty = true; }
 	else if (msg.t === 'voice') p.voice = msg.on;
+	else if (msg.t === 'say') typed(p, msg.text, msg.to === 'all' ? 'all' : 'near');
 	else if (msg.t === 'ask') {
 		const q = S.people.get(msg.to);
 		if (!q || q.id === from) return;
@@ -492,6 +499,19 @@ function onUp(from: string, msg: Up) {
 		}
 	}
 	S.dirty = true;
+}
+
+const typing = new Pace();
+/** A typed line, sent on to those it is for and to nobody else. */
+function typed(p: Person, words: unknown, to: Reach) {
+	const text = cleanLine(words);
+	if (!text) return;
+	if (!maySay(p, S.phase, to)) return sendTo(p.id, { t: 'notice', text: 'The town is asleep.' });
+	if (!typing.ok(p.id, performance.now())) return sendTo(p.id, { t: 'notice', text: 'A moment: too many at once.' });
+	refreshVisit();
+	const line: Down = { t: 'said', from: p.id, name: p.st ? 'Storyteller' : p.name, text, to }, readers = [...S.people.values()].filter((q) => reads(lvl(q), q, p, S.phase, to));
+	for (const q of readers) sendTo(q.id, line);
+	if (readers.length === 1) sendTo(p.id, { t: 'notice', text: 'Nobody is near enough to read that.' });
 }
 
 /** Whether these two may be paired: never over a word with the Storyteller; two players only if neither is meeting someone; the Storyteller over a meeting. */
@@ -874,6 +894,13 @@ function onDown(msg: Down) {
 		drawChrome();
 	} else if (msg.t === 'go') walkTo({ x: msg.x, y: msg.y });
 	else if (msg.t === 'notice') toast(msg.text);
+	else if (msg.t === 'said') {
+		const p = me(), q = S.people.get(msg.from), text = cleanLine(msg.text), all = msg.to === 'all';
+		if (!text) return;
+		const over = !!p && !!q && S.phase !== 'circle' && (p.z ?? 0) === (q.z ?? 0) && Math.abs(p.x - q.x) < 8 && Math.abs(p.y - q.y) < 6;
+		chat.add({ from: msg.from, name: msg.name, text, to: msg.to, mine: msg.from === S.me, colour: q ? whoOf(q).colour : '#e8be60' }, over);
+		if (q) saying.set(q.id, { text: text.length > 90 ? text.slice(0, 88).trimEnd() + '\u2026' : text, until: performance.now() + 2600 + Math.min(90, text.length) * 60, all });
+	}
 	S.dirty = true;
 }
 
@@ -926,7 +953,7 @@ function onPlayerDown(msg: Down) {
 	} else if (msg.t === 'phase') {
 		S.phase = msg.phase;
 		announcePhase();
-	} else if (msg.t === 'off') hideVillage();
+	} else if (msg.t === 'off') { chat.clear(); hideVillage(); }
 	else if (msg.t === 'faces') {
 		S.faces = new Map(msg.faces.map(([id, fr]) => [id, fr]));
 		S.faceAt = new Map(msg.faces.map(([id, , at]) => [id, at]));
@@ -1099,7 +1126,9 @@ let animating = false;
 /** Someone is walking, or has yet to turn round: draw them again. */
 let striding = false;
 /** What people at the practice table are saying, for as long as it takes to read. */
-const saying = new Map<string, { text: string; until: number }>();
+const saying = new Map<string, { text: string; until: number; /** Said to everyone: walls do not keep it in. */ all?: boolean }>();
+/** What is typed, and the box to type it in. */
+const chat = new ChatBox((text, to) => up({ t: 'say', text, to }) || (toast('Reconnecting to the Storyteller\u2026 try again in a moment.'), false), () => hudIcon('talk'));
 const CALM = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 /** Move everyone on to where they are drawn now. True while anybody is between two squares. */
 function slide(now: number): boolean {
@@ -1588,7 +1617,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	camOverlay.show([]);
 	const stbar = S.host ? S.stActions : null, named = v ? ring.find((r) => r.seat === v.nominee) : null, counting = v && v.at !== null ? ring.find((r) => r.seat === v.at) : null;
 	const off = showHud({
-		menuOn: S.sheet === 'menu' || S.stOpen || S.nested, camOn: S.sheet === 'cams', cameras: CAMS, key: tools.key, menu: () => act('menu'), camera: () => act('cams'),
+		menuOn: S.sheet === 'menu' || S.stOpen || S.nested, camOn: S.sheet === 'cams', cameras: CAMS, key: tools.key, go: p.st && S.host && !circle ? { on: S.sheet === 'goto', act: () => act('goto') } : null, menu: () => act('menu'), camera: () => act('cams'),
 		voice: tools.voice, actions: tools.context, notice,
 		when: PHASE_NAME[S.phase] + (time && !circle ? ' ' + time : ''),
 		words: [p.st && S.phase === 'dusk' && t.council ? seatedNow(t) : hearing(t, p), near ? 'near: ' + near : S.voice || S.solo ? '' : 'voice off'].filter(Boolean),
@@ -1597,8 +1626,9 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		hint: hintNow(p, now), candle: S.phase === 'night' && !p.st ? { left: 1 - Math.min(1, (now - nightAt) / CANDLE_MS), touch: () => toast(now - nightAt > CANDLE_MS * 0.8 ? 'It is burning low.' : idleWords('Candle')!) } : null,
 		// (at a small screen's council the seats have the room: your own face is not kept beside them)
 		faces: CAMS && S.cams.open && !(circle && viewH() < 640) ? { place, folded: S.cams.folded, tiles, fold: () => { S.cams.folded = !S.cams.folded; S.dirty = true; redraw(); }, tap: (id) => { if (id === S.me) { S.sheet = 'cams'; S.stOpen = false; drawChrome(); return; } S.named = { id, until: performance.now() + 2500 }; setTimeout(redraw, 2550); S.dirty = true; } } : null,
-		council: circle ? { seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: counting?.name ?? named?.name ?? '', clock: counting ? '' : time, lines: counting ? [v!.raised.includes(counting.seat) ? 'Hand up' : 'Hand down', `for ${named?.name ?? ''}`] : named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3) } : null
+		council: circle ? { hand: v && v.at !== null && counting ? { to: ring.indexOf(counting), key: handKey(v), ms: v.legMs ?? null } : null, seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: counting?.name ?? named?.name ?? '', clock: counting ? '' : time, lines: counting ? [v!.raised.includes(counting.seat) ? 'Hand up' : 'Hand down', `for ${named?.name ?? ''}`] : named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3) } : null
 	});
+	chat.place(document.getElementById('town-ui')!, off.bottom, off.right, S.phase === 'night' && !p.st);
 	// Where the town's squares are on the screen.
 	const box = theTerm()!.pre.getBoundingClientRect(), b = { left: box.left - slid.x, top: box.top - slid.y }, cw = box.width / g.cols, lh = box.height / g.rows;
 	if (circle) {
@@ -1641,7 +1671,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 					if (said.until < at) { saying.delete(id); continue; }
 					const q = people.find((o) => o.id === id), d = q && (shownAt.get(id) ?? q);
 					// (only what you are near enough to hear)
-					if (q && d && loudness(lvl(p), p, q, S.phase) > 0.05) paintSaid(c, said.text, (X(d.x) + dx) * k, (Y(d.y) + dy) * k, lh * k, k, (said.until - at) / 400);
+					if (q && d && (said.all || loudness(lvl(p), p, q, S.phase) > 0.05)) paintSaid(c, said.text, (X(d.x) + dx) * k, (Y(d.y) + dy) * k, lh * k, k, (said.until - at) / 400);
 				}
 			} : undefined,
 			// What stands in the row before them hides their feet.
@@ -2858,6 +2888,12 @@ function sheetRows(): Row[] {
 		]));
 		return framed('sheet-close', rows);
 	}
+	if (S.sheet === 'goto') {
+		// One tap and you are beside them; whoever has asked for a word comes first.
+		const all = [...S.people.values()].filter((q) => !q.st).sort((a, b) => Number(S.asks.includes(b.id)) - Number(S.asks.includes(a.id)) || a.seat - b.seat);
+		return framed('sheet-close', [rubric('Go to'), ...(all.length ? [as({ k: 'pictures', items: all.map((q) => ({ w: 96, h: 96, scale: 2 / 3, label: q.name, cap: q.name + (S.asks.includes(q.id) ? ' (asks for you)' : q.dead ? ' (dead)' : ''), act: () => act('visit', q.id), draw: (g: CanvasRenderingContext2D) => drawPerson(g, 96, whoOf(q), tokenOf(q)) })) },
+			buttonBlock(all.map((q) => btn(q.name, () => act('visit', q.id)))))] : prose('Nobody is here yet.', 'dim'))]);
+	}
 	if (S.sheet === 'people') {
 		const others = (p ? seen(p) : []).filter((q) => q.id !== S.me).sort((a, b) => Number(!!b.st) - Number(!!a.st) || a.name.localeCompare(b.name));
 		const allowed = p && privateAllowed(p);
@@ -3157,7 +3193,8 @@ function act(a: string, id = '') {
 			if (q) { walkTo({ x: q.x, y: q.y, z: q.z } as P); toast('On the way to ' + q.name + '.'); }
 			break;
 		}
-		case 'visit': visit(id); break;
+		case 'visit': S.nested = false; visit(id); break;
+		case 'goto': S.sheet = S.sheet === 'goto' ? null : 'goto'; S.stOpen = false; S.nested = false; drawChrome(); break;
 		case 'accept':
 		case 'decline': {
 			const from = S.asks.shift();
@@ -3303,6 +3340,7 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 	S.game = true;
 	S.host = true;
 	S.onBack = onBack;
+	chat.clear();
 	S.hostWire = { ...wire, peers: () => [...S.welcomed] };
 	S.status = 'open';
 	if (!S.town) {

@@ -6,6 +6,7 @@
  *
  * It lies over the painted page, which goes on being drawn beneath it.
  */
+import { HAND_STYLES, layHand } from './votehand.ts';
 import { sign, signOf } from './marks.ts';
 import { lowHeight, sideWidth, take } from './view.ts';
 import { deskbound, showKeys } from './keys.ts';
@@ -53,6 +54,8 @@ const STYLES = `
 #clean .top{flex:none;display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:4px solid var(--rule)}
 #clean .top .title{flex:1;font-size:32px;overflow-wrap:normal}
 #clean .top button{padding:0 11px 4px;font-size:15px;min-height:48px}
+#clean .btns.both:has(>.go):has(>.quiet){display:flex;flex-wrap:nowrap}#clean .btns.both:has(>.go)>.quiet{flex:none}#clean .btns.both>.go:not(:only-child){flex:1 1 0}
+@media (max-width:479px){#clean .top:has(button:nth-of-type(4)) .title{font-size:25px;white-space:nowrap}#clean .top:has(button:nth-of-type(4)){gap:5px}#clean .top:has(button:nth-of-type(4)) button{padding:0 8px 4px;font-size:14px}}
 #clean .dock:not(.next) .btns.both{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #clean.leaf{--vine:24px}
 #clean.leaf .body{padding-left:calc(16px + var(--vine));padding-right:calc(16px + var(--vine))}
@@ -456,7 +459,7 @@ function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number)
 	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : pageW() >= 900 && !many ? Math.min(room, Math.max(480, n * 72)) : flat() ? Math.max(room, n * 30) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
 	ring.style.height = H + 'px';
 	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
-	const { at } = seatPlaces(n, W, H, many, p.me ?? -1, big);
+	const { at, cy } = seatPlaces(n, W, H, many, p.me ?? -1, big);
 	const [first, ...rest] = p.middle.filter(Boolean);
 	const mid = el('div', 'middle', el('b', '', first), ...rest.map((l) => el('span', 'small', l, el('br'))));
 	if (p.timer) { const c = el('b', '', opts.clock(p.timer) ?? ''); c.dataset.timer = p.timer; mid.append(c); }
@@ -468,6 +471,8 @@ function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number)
 		e.style.left = x + 'px'; e.style.top = y + 'px';
 		ring.append(e);
 	});
+	const h = p.hand, spots = p.seats.map((_, i) => at(i));
+	layHand('page', ring, W / 2, cy, spots, [Math.max((first ?? '').length * 11, ...rest.map((l) => l.length * 6.6)) / 2, 40], h ? { to: p.seats.findIndex((s) => s.id === h.at), key: h.key, ms: h.ms } : null);
 	return ring;
 }
 
@@ -664,7 +669,7 @@ export function hidePage(owner: 'book' | 'village' = 'book') {
 function ensure(): HTMLElement {
 	if (host) return host;
 	const style = document.createElement('style');
-	style.textContent = controlFaces() + controlStyles('#clean') + wideOnly(STYLES) + inkStyles('#clean', '#clean:not(.sheet)');
+	style.textContent = controlFaces() + controlStyles('#clean') + wideOnly(STYLES) + HAND_STYLES + inkStyles('#clean', '#clean:not(.sheet)');
 	document.head.append(style);
 	host = el('div', 'gc');
 	host.id = 'clean';

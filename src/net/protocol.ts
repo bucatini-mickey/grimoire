@@ -41,6 +41,8 @@ export interface VoteView {
 	counted: SeatId[];
 	/** Hands raised on phones. */
 	raised: SeatId[];
+	/** The clock's hand is on its way to `at`, and takes this long about it (null: it stands, and the Storyteller counts). */
+	legMs?: number | null;
 }
 
 export type HostMsg =

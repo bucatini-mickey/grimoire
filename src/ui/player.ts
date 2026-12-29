@@ -8,6 +8,7 @@
  * Storyteller. Nothing is decided here, and nothing secret arrives here
  * except what views.ts says is yours.
  */
+import { handKey } from './votehand.ts';
 import { clockRow, navRow, portraitOf } from './ascii.ts';
 import { CLOCK_PLACES } from './clock.ts';
 import { reload } from './loading.ts';
@@ -181,14 +182,7 @@ function villageButtons(): Extra[] {
 	const mine = v.seats.find((s) => s.id === me);
 	const vote = P.vote;
 	if (vote?.voting) {
-		const canVote = !!mine && (mine.alive || mine.ghostVote || !!v.freeDeadVotes);
-		const passed = vote.at === null || vote.order.indexOf(me) < vote.order.indexOf(vote.at);
-		if (canVote && !passed) {
-			out.unshift({
-				label: P.handUp ? 'Lower hand' : 'Raise hand', primary: !P.handUp,
-				act: () => { P.handUp = !P.handUp; P.link?.send({ t: 'hand', up: P.handUp }); village?.refresh(); }
-			});
-		}
+		if (ballot() === 'open') out.unshift({ label: P.handUp ? 'Lower hand' : 'Raise hand', primary: !P.handUp, act: turnHand });
 	} else if (!vote && mine?.alive && v.executed === null && !v.nominations.some((n) => n.nominator === me)) {
 		out.unshift({
 			label: 'Nominate', primary: true,
@@ -199,6 +193,14 @@ function villageButtons(): Extra[] {
 	}
 	return out;
 }
+
+/** My vote on the nomination being counted: still mine to change, taken as the hand went by, or none to give. */
+function ballot(): 'open' | 'taken' | 'none' {
+	const v = P.view, vote = P.vote, mine = v?.seats.find((s) => s.id === P.seat);
+	if (!v || !vote?.voting || !mine || !(mine.alive || mine.ghostVote || v.freeDeadVotes)) return 'none';
+	return vote.at === null || vote.order.indexOf(mine.id) < vote.order.indexOf(vote.at) ? 'taken' : 'open';
+}
+const turnHand = () => { P.handUp = !P.handUp; P.link?.send({ t: 'hand', up: P.handUp }); if (village) village.refresh(); else render(); };
 
 /** Mode 2: the village, once the Storyteller turns it on. */
 let village: ReturnType<typeof villageOnPhone> | null = null;
@@ -326,6 +328,10 @@ function receive(msg: HostMsg) {
 			if (!msg.vote || !msg.vote.voting || msg.vote.nominee !== P.vote?.nominee) P.handUp = false;
 			// The Storyteller's phone lost my hand (it reloaded): raise it again.
 			else if (P.handUp && P.seat !== null && !msg.vote.raised.includes(P.seat)) P.link?.send({ t: 'hand', up: true });
+			// The count begins: with no village it is on the table's own page, whatever was open over it.
+			if (msg.vote?.voting && !P.vote?.voting && !village) { P.menu = null; P.direct = false; P.cardOpen = false; P.bell = null; P.announce = null; }
+			// (the hand is coming to you next)
+			if (msg.vote?.voting && msg.vote.at === P.seat && P.vote?.at !== P.seat && ballot() !== 'none') buzz([80]);
 			P.vote = msg.vote;
 			village?.refresh();
 			break;
@@ -474,17 +480,20 @@ function ring(noting = false): Row[] {
 		if (P.clock) caption.push('@clock');
 	} else if (v.phase === 'over') caption.push(v.winner === 'good' ? 'Good wins' : 'Evil wins');
 	else caption.push('Waiting', 'for the Storyteller');
+	// While a vote is counted the middle is the count's.
+	const vote = !noting && P.vote?.voting ? P.vote : null;
+	if (vote) caption.splice(0, caption.length, vote.at === null ? 'Counted' : vote.at === P.seat ? 'You' : nameOf(vote.at), vote.counted.length + ' for ' + nameOf(vote.nominee), Math.ceil(alive / 2) + ' needed');
 	const rx = 16, ry = Math.max(6, Math.min(10, 3 + n / 2));
 	const h = Math.ceil(2 * ry) + 4;
 	const tw = Math.max(5, Math.min(9, Math.floor(2 * rx * Math.sin(Math.PI / Math.max(n, 2)) - 0.5)));
 	const circle: Row['plain'] = {
-		k: 'circle', me: P.seat === null ? -1 : v.order.indexOf(P.seat), middle: caption.filter((l) => l && l !== '@clock'), timer: caption.includes('@clock') ? 'clock' : undefined,
+		k: 'circle', hand: vote && vote.at !== null ? { at: vote.at, key: handKey(vote), ms: vote.legMs ?? null } : null, me: P.seat === null ? -1 : v.order.indexOf(P.seat), middle: caption.filter((l) => l && l !== '@clock'), timer: caption.includes('@clock') ? 'clock' : undefined,
 		seats: v.order.map((id) => {
 			const s = v.seats.find((x) => x.id === id), m = mine0[id];
 			return {
 				id, name: id === P.seat ? 'You' : nameOf(id), role: m?.guess ?? '', says: m?.claim, tone: 'dim' as const,
 				notes: [...(s && !s.alive && !s.ghostVote ? ['no vote'] : []), ...(m?.marks ?? []).map((k) => MARK_LABEL[k].toLowerCase())],
-				dead: !(s?.alive ?? true), look: id === P.seat ? 'now' as const : m?.marks?.includes('suspect') ? 'on' as const : undefined
+				dead: !(s?.alive ?? true), ...(vote?.counted.includes(id) || (vote && vote.at !== null && vote.raised.includes(id) && vote.order.indexOf(id) >= vote.order.indexOf(vote.at)) ? { mark: '\u2191' } : {}), look: vote ? (id === vote.at ? 'now' as const : vote.counted.includes(id) ? 'on' as const : undefined) : id === P.seat ? 'now' as const : m?.marks?.includes('suspect') ? 'on' as const : undefined
 			};
 		}),
 		tap: (id) => { if (id !== P.seat) openNote(id, 'circle'); }
@@ -536,6 +545,12 @@ const clockText = () => {
 
 /** What is always in reach on the player's page: the notebook, and all the rest. */
 const mainDock = (): Row => as({ k: 'buttons', both: true, buttons: [btn('My notes', openNotebook, { style: 'primary' }), btn('Menu', openMenu)] }, buttonBlock([btn('My notes', openNotebook, { style: 'primary' }), btn('Menu', openMenu)]));
+/** During a count: my hand, held where a thumb is, until the clock has gone by. */
+function handDock(): Row[] {
+	const how = ballot(), vote = P.vote!;
+	const said_ = how === 'none' ? 'You have no vote to give.' : how === 'taken' ? `Your vote is in: hand ${P.seat !== null && vote.counted.includes(P.seat) ? 'up' : 'down'}.` : P.handUp ? 'Your hand is up.' : 'Your hand is down.';
+	return [...said(said_, how === 'open' ? 'gold' : 'dim'), ...(how === 'open' ? [buttonBlock([btn(P.handUp ? 'Lower my hand' : 'Raise my hand', turnHand, { style: P.handUp ? undefined : 'primary', width: INNER })])] : [mainDock()])];
+}
 const openMenu = () => { P.direct = false; P.menu = 'home'; render(); };
 
 function mainScreen(): Row[] {
@@ -803,8 +818,9 @@ function cleanCards(): boolean {
 		const seated = P.seat !== null && P.status !== 'closed', rows = screen().filter((r) => r.plain?.k !== 'book');
 		const foot = seated && !beside();
 		// (a seat wrongly taken is put right last of all)
-		if (seated && !foot) rows.splice(-1, 0, mainDock());
-		showPage(rows, { place: seated ? 'table' : 'seat', day: P.view.phase !== 'night', team: () => undefined, clock: () => clockText(), shut: () => {}, leaf: seated ? undefined : { theme: themeOf(P.view.script), seed: 'seat' } }, foot ? [mainDock()] : []);
+		const dock = seated && P.vote?.voting ? handDock() : [mainDock()];
+		if (seated && !foot) { if (P.vote?.voting) rows.unshift(...dock, endPanel()); else rows.splice(-1, 0, ...dock); }
+		showPage(rows, { place: seated ? 'table' : 'seat', day: P.view.phase !== 'night', team: () => undefined, clock: () => clockText(), shut: () => {}, leaf: seated ? undefined : { theme: themeOf(P.view.script), seed: 'seat' } }, foot ? dock : []);
 		return false;
 	}
 	if (!P.view || P.view.phase === 'setup' || (!told && !menu)) { hidePage(); return false; }

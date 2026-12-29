@@ -4,6 +4,8 @@
  * the council's seats. The town itself goes on being drawn in letters beneath (village.ts); this knows
  * nothing of the game and is told everything it shows, so what is hidden from a phone is never here either.
  */
+import { CHAT_STYLES } from './chat.ts';
+import { HAND_STYLES, layHand, type VoteHand } from '../ui/votehand.ts';
 import { sign as drawSign, signOf as markOf } from '../ui/marks.ts';
 import { taken, viewH, viewW } from '../ui/view.ts';
 import type { Rig } from '../avatar/rig.ts';
@@ -32,7 +34,7 @@ export interface Tile {
 }
 export interface Seat { id: string; seat: number; name: string; dead: boolean; nominee: boolean; up: boolean; counted: boolean; at: boolean; tile: Tile }
 export interface HudState {
-	menuOn: boolean; /** What this person goes to most (their notes, the grimoire), on the bar itself. */ key: Button | null; camOn: boolean; cameras: boolean; menu: () => void; camera: () => void;
+	menuOn: boolean; /** What this person goes to most (their notes, the grimoire), on the bar itself. */ key: Button | null; /** The Storyteller's way to anybody's side at once. */ go: { on: boolean; act: () => void } | null; camOn: boolean; cameras: boolean; menu: () => void; camera: () => void;
 	voice: Button;
 	/** The hour and who hears you; or, in gold, a notice that takes their place. */
 	when: string; words: string[]; notice: string;
@@ -44,7 +46,7 @@ export interface HudState {
 	hint?: { text: string; shut: () => void } | null;
 	/** By night at home: how much of the candle is left, 1 to 0, and what a touch does. */
 	candle?: { left: number; touch: () => void } | null;
-	council: { seats: Seat[]; me: number; name: string; clock: string; lines: string[] } | null;
+	council: { hand: VoteHand | null; seats: Seat[]; me: number; name: string; clock: string; lines: string[] } | null;
 }
 /** Pixels of the screen the controls take from each side. */
 export interface Insets { top: number; bottom: number; right: number }
@@ -60,6 +62,7 @@ const STYLES = `
 #town-ui .key.ready{box-shadow:inset 0 0 0 3px var(--gold)}
 #town-ui .four .key{width:64px}#town-ui .four{gap:6px}
 @media (max-width:379px){#town-ui .four{flex-wrap:wrap}#town-ui .four .key{flex:1}#town-ui .four .words{order:-1;flex-basis:100%}}
+@media (max-width:479px){#town-ui .five{flex-wrap:wrap}#town-ui .five .key{flex:1;width:auto}#town-ui .five .words{order:-1;flex:1 0 100%;flex-direction:row;justify-content:flex-start;align-items:baseline;gap:10px}#town-ui .five .words span{flex:0 1 auto;min-width:0}}
 #town-ui .words{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;font-size:14px;line-height:1.3;color:var(--dim)}
 #town-ui .words b{font:700 20px/1.1 var(--title);color:var(--bright)}
 #town-ui .words b.alert{font:700 15px/1.25 var(--sans);color:var(--gold);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
@@ -133,8 +136,11 @@ const VILLAGE_ICONS: Record<string, string> = {
 	camera: '<path d="M3 7h12v11H3zM15 11l6-3v9l-6-3"/>',
 	mic: '<path d="M9 3h6v10H9zM5 11v5h14v-5M12 16v5"/>',
 	mute: '<path d="M9 3h6v10H9zM5 11v5h14v-5M12 16v5M3 3l18 18"/>',
+	talk: '<path d="M3 4h18v12h-9l-5 4v-4H3zM7 8h10M7 12h6"/>',
+	go: '<path d="M12 21l-6-8V5h12v8zM10 8h4v3h-4z"/>',
 	ear: '<path d="M4 9v6h4l5 4V5L8 9zM17 9v6"/>'
 };
+export const hudIcon = (n: string) => icon(n);
 const icon = (n: string) => { const t = document.createElement('template'); t.innerHTML = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${VILLAGE_ICONS[n] ?? ICONS[n as IconName]}</svg>`; return t.content.firstChild!; };
 const el = (tag: string, cls = '', ...kids: (Node | string | null | undefined | false)[]) => { const e = document.createElement(tag); if (cls) e.className = cls; for (const k of kids) if (k) e.append(k); return e; };
 
@@ -147,7 +153,7 @@ let insets: Insets = { top: 0, bottom: 0, right: 0 }, moved = true;
 function ensure(): HTMLElement {
 	if (host) return host;
 	const style = document.createElement('style');
-	style.textContent = (document.getElementById('clean') ? '' : controlFaces()) + controlStyles('#town-ui') + STYLES;
+	style.textContent = (document.getElementById('clean') ? '' : controlFaces()) + controlStyles('#town-ui') + STYLES + CHAT_STYLES + HAND_STYLES;
 	document.head.append(style);
 	host = el('div', 'gc'); host.id = 'town-ui';
 	folk = document.createElement('canvas'); folk.id = 'town-folk'; folk.setAttribute('aria-hidden', 'true');
@@ -245,11 +251,12 @@ export function showHud(s: HudState): Insets {
 	// The voice is never red (that is for the thing to do now): gold while you are heard, a gold edge while it waits for you.
 	const vb: Button = { ...v, style: live ? 'on' : v.label === 'Unmute' ? undefined : undefined };
 	const inline = wide && s.actions.length > 0;
-	part('foot', JSON.stringify([s.key?.label, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
+	part('foot', JSON.stringify([s.key?.label, s.go?.on, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
 		const keys = el('div', 'keys');
 		keys.append(button('menu', { label: 'Menu', act: s.menu, style: s.menuOn ? 'on' : undefined }, { cls: 'key', icon: 'menu' }));
 		if (s.cameras) keys.append(button('camera', { label: 'Face', act: s.camera, style: s.camOn ? 'on' : undefined }, { cls: 'key', icon: 'camera' }));
 		if (s.key) { keys.append(button('key', s.key, { cls: 'key', icon: s.key.label === 'Notes' ? 'notes' : 'table' })); keys.classList.add('four'); }
+		if (s.go) { keys.append(button('go', { label: 'Go to', act: s.go.act, style: s.go.on ? 'on' : undefined }, { cls: 'key', icon: 'go' })); keys.classList.add('five'); }
 		const words = el('div', 'words', el('b', s.notice ? 'alert' : '', s.notice || s.when), ...(s.notice ? [] : s.words).map((w) => el('span', '', w)));
 		words.setAttribute('role', 'status');
 		keys.append(words);
@@ -262,7 +269,7 @@ export function showHud(s: HudState): Insets {
 		if (wide) { if (story) words.prepend(story); if (storyActs) words.after(storyActs); return el('div', 'foot', keys); }
 		return el('div', 'foot', story, storyActs, row, keys);
 	});
-	acts.set('menu', s.menu); if (s.key) acts.set('key', s.key.act); acts.set('camera', s.camera); acts.set('voice', v.act);
+	acts.set('menu', s.menu); if (s.key) acts.set('key', s.key.act); acts.set('camera', s.camera); if (s.go) acts.set('go', s.go.act); acts.set('voice', v.act);
 	refresh('act', s.actions); refresh('st', s.story?.buttons ?? []);
 
 	part('hint', s.hint?.text ?? '', () => {
@@ -354,7 +361,7 @@ function council(h: HTMLElement, s: HudState) {
 	}
 	const e = parts.get('council')!.e!;
 	c.seats.forEach((q, i) => {
-		const d = e.children[i] as HTMLElement;
+		const d = e.querySelectorAll<HTMLElement>(':scope>.seat')[i];
 		const cls = ['seat', q.dead ? 'gone' : '', q.nominee ? 'nominee' : '', q.counted ? 'counted' : '', q.at ? 'at' : ''].filter(Boolean).join(' ') + (d.classList.contains('talking') ? ' talking' : '');
 		if (d.className !== cls) d.className = cls;
 		const mark = q.up ? '\u2191' : q.nominee ? '!' : q.dead ? '\u2020' : '', pic = markOf(mark);
@@ -367,6 +374,7 @@ function council(h: HTMLElement, s: HudState) {
 		m.dataset.says = says;
 		m.replaceChildren(...(c.name ? [el('b', '', c.name)] : []), ...(c.clock ? [el('strong', '', c.clock)] : []), ...lines.map((l) => el('span', 'small', l, el('br'))));
 	}
+	layHand('council', e, viewW() / 2, parseFloat(e.querySelector<HTMLElement>('.middle')!.style.top), c.seats.map((_, i) => { const d = (e.querySelectorAll<HTMLElement>(':scope>.seat')[i]).style; return [parseFloat(d.left), parseFloat(d.top)]; }), [Math.max(c.name.length * 13, ...c.lines.map((l) => l.length * 7)) / 2, 42], c.hand);
 }
 
 /** Paint every live face, in the frames near you and round the council. */

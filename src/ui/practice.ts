@@ -28,9 +28,10 @@ export interface PracticeView {
 	speed: number;
 	/** The last thing said aloud for the Storyteller that has been dealt with. */
 	seen: number;
-	hints: boolean;
+	/** Whether the hint is open: only while asked for. */
+	hint: boolean;
 }
-export const freshPractice = (): PracticeView => ({ show: 'all', who: null, lines: 30, speed: 1, seen: 0, hints: true });
+export const freshPractice = (): PracticeView => ({ show: 'all', who: null, lines: 30, speed: 1, seen: 0, hint: false });
 
 export interface Setting { count: number; level: Level; village: boolean; seed: number }
 export const freshSetting = (seed: number): Setting => ({ count: 8, level: 'regular', village: false, seed });
@@ -123,7 +124,15 @@ export function advice(c: Ctx): string[] {
 	if (r && p.kind !== 'over') out.push(`Of ${r.of} good players, ${r.right} would name the Demon if they had to, and ${r.evil} would name a Minion.`);
 	return out;
 }
-export const adviceRows = (c: Ctx): Row[] => (c.view.hints && c.table() ? [rubric('A word of advice'), ...advice(c).flatMap((l) => c.prose(l)), ...forYou(c), buttonBlock([btn('No more advice', () => { c.view.hints = false; c.render(); }, { style: 'quiet' })]), endPanel()] : forYou(c));
+/** The button that asks for it, at the head of the page. */
+export const hintButton = (c: Ctx) => btn('Hint', () => { c.view.hint = !c.view.hint; c.render(); }, { style: c.view.hint ? 'on' : 'quiet' });
+/** The hint itself, over the page while it is asked for. */
+export function hintRows(c: Ctx): Row[] {
+	if (!c.view.hint || !c.table()) return [];
+	const rows = [rubric('Hint'), ...advice(c).flatMap((l) => c.prose(l))];
+	for (const r of rows) r.over = true;
+	return rows;
+}
 
 const heard = (c: Ctx, u: Utter): string => (u.open ? 'to all' : u.to.length ? 'to ' + c.name(u.to[0]) + (u.to.length > 1 ? `, overheard by ${u.to.slice(1).map(c.name).join(', ')}` : '') : 'to you');
 function said(c: Ctx, list: Utter[]): Row {
@@ -141,7 +150,6 @@ export function talkPage(c: Ctx): Row[] {
 	return [
 		rubric('Pace'), speedRow(c), endPanel(),
 		...forYou(c),
-		...(v.hints ? [] : [buttonBlock([btn('Give me advice again', () => { v.hints = true; c.render(); }, { style: 'quiet' })])]),
 		rubric('The table'), ...c.prose('Tap a name to see what they think.', 'dim'),
 		buttonBlock(c.state().order.map((id) => btn(c.name(id), () => { v.who = id; c.render(); }, { style: c.state().seats[id].alive ? undefined : 'quiet' }))), endPanel(),
 		rubric('What is said'),

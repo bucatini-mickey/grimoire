@@ -16,6 +16,7 @@
  * setup draft (conveniences). Everything else here is passing screen state.
  */
 import * as G from '../core/index.ts';
+import { handKey } from './votehand.ts';
 import { FAVOURITES } from '../core/scripts/favourites.ts';
 import { room } from './view.ts';
 import { groundOf } from './backdrop.ts';
@@ -94,6 +95,8 @@ interface Settings {
 	buzz?: boolean;
 	/** Shorten the discussion and nominations as players die (timer.ts forTheLiving); off unless asked for. */
 	autoClock?: boolean;
+	/** The Storyteller counts each hand themselves; else the clock's hand goes round and takes the votes from the phones. */
+	countByHand?: boolean;
 	/** Keep, for each player, what they are shown at night, for them to read back on their phone. */
 	infoLog?: boolean;
 }
@@ -845,6 +848,8 @@ function openNomination() {
 
 // ---- header and tabs --------------------------------------------------------------
 
+/** In a practice game, the button for a hint at the head of every page. */
+const hintButtons = () => (bots && state.phase.kind !== 'setup' ? [P.hintButton(practiceCtx())] : []);
 function header(): Row[] {
 	const p = state.phase;
 	const phase =
@@ -855,12 +860,13 @@ function header(): Row[] {
 	const tab = (t: Tab, label: string, on = ui.tab === t): TabSpec => ({ label, on, act: () => { ui.tab = t; ui.reading = false; ui.showing = null; ui.bluffing = null; ui.telling = false; ui.visit = null; ui.which = ''; ui.plan = null; ui.planning = null; ui.sharing = false; ui.records = false; ui.summary = null; ui.clocks = false; ui.lookAt = ''; ui.confirmRestart = ''; render(); } });
 	const undoing = btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' });
 	return [
-		as({ k: 'list', text: phase, buttons: [...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), undoing] },
-			listRow(phase, 'rubric', [...(p.kind === 'setup' ? [] : [bluffButton(), showButton()]), undoing], COLS)),
+		as({ k: 'list', text: phase, buttons: [...hintButtons(), ...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), undoing] },
+			listRow(phase, 'rubric', [...hintButtons(), ...(p.kind === 'setup' ? [] : [bluffButton(), showButton()]), undoing], COLS)),
 		tabStrip([
 			tab('grimoire', 'Grim'), ...(bots ? [tab('talk', 'Talk')] : []), tab('log', 'Log'), tab('ties', 'Ties'), tab('settings', link ? 'Settings*' : 'Settings', inSettings),
 			...(village ? [{ label: 'Town', on: false, act: () => village?.open() }] : [])
-		])
+		]),
+		...P.hintRows(practiceCtx())
 	];
 }
 
@@ -2341,6 +2347,9 @@ function clockRows(): Row[] {
 		const at = [Math.ceil((seats * 2) / 3), 3].map((alive) => `${T.clock(T.forTheLiving(st.dayMs, alive, seats))} with ${alive} alive`);
 		rows.push(...prose(`With ${seats} players, the discussion is ${T.clock(st.dayMs)} at the start, ${at.join(', ')}. Nominations shorten the same way.`, 'dim'));
 	} else rows.push(...prose('Every day has the lengths above. Turned on, the discussion and nominations get shorter as players die.', 'dim'));
+	const hand = !!st.countByHand;
+	rows.push(blank(), buttonBlock([btn(hand ? 'Votes: I count the hands' : 'Votes: the clock goes round', () => { st.countByHand = !hand; save(); render(); }, { style: hand ? undefined : 'on', width: INNER })]),
+		...prose(hand ? 'You answer for each voter as you come to them.' : 'Where players have phones, a hand goes round the circle and takes each vote as it reaches them. You can stop it at any time.', 'dim'));
 	rows.push(blank(), ...soundSwitches());
 	rows.push(blank(), ...prose('New lengths apply from the next day (or the next speech). A running clock can always be paused, restarted or given more time.', 'dim'));
 	return rows;
@@ -2786,8 +2795,8 @@ function tellRows(kind: string, to: SeatId): Row[] {
 		if (plan) return [...rows, ...mustTell(kind, to), ...planRows(kind, to), pairBlock([
 			btn('Tell them as planned', () => { ui.draftInfo = plan; ui.draftOverride = false; render(); }, { style: 'primary' }), btn('Something else', open(false))])];
 		return [...rows, ...mustTell(kind, to), ...planRows(kind, to), pairBlock([
-			...(any ? [btn('Suggest something', open(false), { style: 'primary' })] : []),
-			btn('I\u2019ll decide', open(true), { style: any ? undefined : 'primary' })])];
+			...(any ? [btn('Hint', open(false), { style: 'quiet' })] : []),
+			btn('Choose what they learn', open(true), { style: 'primary' })])];
 	}
 	const p = planFor(kind, to);
 	if (p && (p.note || p.info)) rows.push(...planRows(kind, to, info));
@@ -2903,7 +2912,7 @@ function planPage(): Row[] {
 	if (!playerPicks(kind, now, seat)) {
 		rows.push(rubric('What to say'));
 		if (p?.info) rows.push(...prose(`${infoText(p.info, kind)} (${G.judgeInfo(now, seat, kind, p.info).truthful ? 'true as things stand' : 'FALSE as things stand'})`, 'gold'));
-		rows.push(...buttonRows([btn(p?.info ? 'Suggest another' : 'Suggest something', open(false)), btn('I\u2019ll decide', open(true)), ...(p?.info ? [btn('Forget it', () => put({ info: undefined }), { style: 'quiet' })] : [])]));
+		rows.push(...buttonRows([btn('Hint', open(false), { style: 'quiet' }), btn(p?.info ? 'Choose another' : 'Choose what they learn', open(true)), ...(p?.info ? [btn('Forget it', () => put({ info: undefined }), { style: 'quiet' })] : [])]));
 	} else rows.push(...prose('They choose before they learn, so the answer itself waits until then.', 'dim'));
 	rows.push(rubric('A note to yourself'), field('plan-note', 'Shown when they wake', p?.note ?? '', (x) => put({ note: x.trim() || undefined }), 160, 'anything to remember'));
 	rows.push(footButtons(backWay(back)));
@@ -2952,7 +2961,7 @@ function tellPage(kind: string, to: SeatId): Row[] {
 	const own = () => { ui.compose = true; if (!playerPicks(kind, state, to)) ui.picks = []; ui.own = emptyOwn(); render(); };
 	rows.push(blank(), ...buttonRows([
 		...(by[lean].length > shown.length ? [btn('More like these', () => { ui.allOfThem = true; render(); }, { style: 'quiet' })] : []),
-		btn('I\u2019ll decide', own, { style: 'quiet' })]));
+		btn('Choose it myself', own, { style: 'quiet' })]));
 	rows.push(footButtons(backWay(close)));
 	return rows;
 }
@@ -2993,7 +3002,7 @@ function ownRows(kind: string, to: SeatId): Row[] {
 	}
 	if (!form.players) rows.push(...answer);
 	const back = () => { ui.compose = false; if (!playerPicks(kind, state, to)) ui.picks = []; render(); };
-	rows.push(blank(), ...buttonRows([btn('See suggestions', back, { style: 'quiet' })]));
+	rows.push(blank(), ...buttonRows([btn('Hint', back, { style: 'quiet' })]));
 	rows.push(footButtons(backWay(doneTelling)));
 	return rows;
 }
@@ -3568,6 +3577,8 @@ function startVote() {
 	f.vote = { order, index: 0, hands: [] };
 	ui.voteSmall = !!village && document.body.classList.contains('village-map');
 	skipVoteless();
+	// (the clock goes round by itself where there are phones to vote with)
+	if (!saved.settings.countByHand && f.vote.order.some((id) => phoneHand(id) !== null)) startSweep(LEAD_MS);
 	save();
 	render();
 }
@@ -3587,6 +3598,7 @@ const handOf = (id: SeatId, n: number): 'none' | 'up' | 'now' | 'down' | 'later'
 /** One step back in the count, past anyone who cannot vote. */
 function backVote() {
 	const v = flow().vote!;
+	stopSweep();
 	v.index = Math.max(0, v.index - 1);
 	while (v.index > 0 && !G.canVote(state, v.order[v.index])) v.index--;
 	save();
@@ -3608,12 +3620,13 @@ function votePage(): { rows: Row[]; dock: Row[] } {
 	}, [v.index < v.order.length ? name(v.order[v.index]) : 'Counted', `${n} up`, `${needed} needed`, highest ? `${highest + 1} to pass the block` : ''], (id) => {
 		const at = v.order.indexOf(id);
 		if (at < 0 || !G.canVote(state, id)) return;
-		v.index = at; save(); render();
+		stopSweep(); v.index = at; save(); render();
 	});
+	if (seats?.k === 'circle') seats.hand = handAt();
 	const rows: Row[] = [as({ k: 'nav', label: 'Small view', act: small }, row('')), rubric(`Vote on ${name(nom.nominee)}`), as(seats!, row(''))];
 	const left = v.order.slice(v.index).filter((id) => G.canVote(state, id)).length;
 	const back = btn('Back one', backVote, { style: 'quiet', disabled: v.index === 0 });
-	const phones = link && v.index < v.order.length ? [btn(autoCount ? 'Stop counting' : 'Count by phones', countByPhones, { style: autoCount ? 'danger' : 'quiet' })] : [];
+	const phones = link && v.index < v.order.length ? [btn(sweep ? 'Stop the clock' : 'Start the clock', toggleSweep, { style: 'quiet' })] : [];
 	if (v.index >= v.order.length) {
 		return { rows, dock: [...prose(n >= to ? `${name(nom.nominee)} goes on the block.` : n === highest && n >= needed ? 'A tie: nobody is on the block.' : 'Not enough votes.'), ...buttonRows([btn(`Record ${n} vote${n === 1 ? '' : 's'}`, recordVote, { style: 'primary' })]), ...buttonRows([back])] };
 	}
@@ -3623,6 +3636,7 @@ function votePage(): { rows: Row[]; dock: Row[] } {
 		!s.alive && !G.voudonVoting(state) ? 'Spends their last vote.' : '',
 		G.hasWorkingAbility(state, id, 'butler') && master !== null ? `Butler: only if ${name(master)} votes.` : ''
 	].filter(Boolean).join(' ');
+	if (sweeping()) return { rows, dock: [as({ k: 'counting', name: s.name, sub: `The hand is coming round. ${left} still to count.` }, row('')), ...(notes ? prose(notes, 'dim') : []), ...buttonRows([back, ...phones])] };
 	return { rows, dock: [as({ k: 'counting', name: s.name, sub: `Is their hand up? ${left} still to count.` }, row('')), ...(notes ? prose(notes, 'dim') : []),
 		as({ k: 'buttons', buttons: [btn('\u2191 Hand up', () => answerVote(true), { style: 'on' }), btn('\u2193 No hand', () => answerVote(false))], answers: true }, row('')), ...buttonRows([back, ...phones])] };
 }
@@ -3649,15 +3663,7 @@ function voteRows(nominee: SeatId, needed: number): Row[] {
 		const butler = G.hasWorkingAbility(state, id, 'butler') && master !== null
 			? ` Butler: only if ${name(master)} votes.` : '';
 		rows.push(...prose(`${s.name}?${note}${butler}`, 'gold'));
-		const answer = (up: boolean) => {
-			v.hands = v.hands.filter((h) => h !== id);
-			if (up) v.hands.push(id);
-			v.index++;
-			skipVoteless();
-			save();
-			render();
-		};
-		rows.push(...buttonRows([btn('Hand up', () => answer(true), { style: 'primary' }), btn('No', () => answer(false))]));
+		rows.push(...buttonRows([...(sweeping() ? [] : [btn('Hand up', () => answerVote(true), { style: 'primary' }), btn('No', () => answerVote(false))]), ...(link ? [btn(sweep ? 'Stop the clock' : 'Start the clock', toggleSweep, { style: 'quiet' })] : [])]));
 	} else {
 		rows.push(...buttonRows([btn(`Record ${v.hands.length} vote${v.hands.length === 1 ? '' : 's'}`, () => {
 			if (act({ type: 'vote', voters: [...v.hands] })) {
@@ -3669,7 +3675,7 @@ function voteRows(nominee: SeatId, needed: number): Row[] {
 	}
 	rows.push(...buttonRows([
 		btn('Back', backVote, { style: 'quiet', disabled: v.index === 0 }),
-		btn('Big view', () => { ui.voteSmall = false; render(); }, { style: 'primary' })
+		btn('Big view', () => { ui.voteSmall = false; render(); }, { style: sweeping() ? 'quiet' : 'primary' })
 	]));
 	return rows;
 }
@@ -3682,6 +3688,7 @@ function answerVote(up: boolean) {
 	if (up) v.hands.push(id);
 	v.index++;
 	skipVoteless();
+	if (sweep) sweep = v.index < v.order.length ? { n: v.index, left: LEG_MS, ms: LEG_MS, waits: false } : null;
 	save();
 	render();
 }
@@ -3741,7 +3748,7 @@ function voteStage(): Row[] {
 		btn('Back', backVote, { style: 'quiet', disabled: v.index === 0 }),
 		btn('Small view', () => { ui.voteSmall = true; ui.voteBig = false; render(); }, { style: 'quiet' })
 	]));
-	if (link && v.index < v.order.length) rows.push(...cardButtons([btn(autoCount ? 'Stop counting' : 'Count by phones', countByPhones, { style: autoCount ? 'danger' : 'primary' })]));
+	if (link && v.index < v.order.length) rows.push(...cardButtons([btn(sweep ? 'Stop the clock' : 'Start the clock', toggleSweep, { style: sweep ? 'quiet' : 'primary' })]));
 	return rows;
 }
 
@@ -3939,8 +3946,13 @@ let chatAsks: { by: SeatId; about: SeatId | null }[] = [];
 /** Hands raised on phones for the nomination under way (cleared for each new one). */
 const phoneHands = new Set<SeatId>();
 let handsFor = '';
-/** Counting by phones: the clock moves itself while each voter has a phone. */
-let autoCount: ReturnType<typeof setInterval> | null = null;
+/**
+ * The vote's clock: its hand goes round the circle, and takes each vote from the voter's phone as it comes to them.
+ * `left`: what is left of this leg; `waits`: it stands at somebody with no phone until the Storyteller answers for them.
+ */
+const LEAD_MS = 5000, LEG_MS = 2000;
+let sweep: { n: number; left: number; ms: number; waits: boolean } | null = null, sweepTimer: ReturnType<typeof setInterval> | null = null;
+const sweeping = () => !!sweep && !sweep.waits;
 
 const seatOfPeer = (peer: string): SeatId | null => { const c = phones.get(peer); return c ? seatOfClient(c) : null; };
 
@@ -3986,7 +3998,8 @@ function voteView(): VoteView | null {
 		order: v?.order ?? G.voteOrder(state, nom.nominee),
 		at: v && v.index < v.order.length ? v.order[v.index] : null,
 		counted: v?.hands ?? [],
-		raised: [...phoneHands]
+		raised: [...phoneHands],
+		legMs: v && sweep && !sweep.waits && sweep.n === v.index ? Math.round(sweep.ms / sweepRate()) : null
 	};
 }
 
@@ -4005,17 +4018,33 @@ function openNominations() {
 /** The hand on this voter's phone, if they have one linked: true up, false down, null no phone. */
 const phoneHand = (id: SeatId): boolean | null => (peerOfSeat(id) ? phoneHands.has(id) : null);
 
-/** Let the count run round by itself while each voter has a phone; it stops at anyone without one. */
-function countByPhones() {
-	if (autoCount) { clearInterval(autoCount); autoCount = null; render(); return; }
-	autoCount = setInterval(() => {
-		const v = flow().vote;
-		const id = v && v.index < v.order.length ? v.order[v.index] : null;
-		const hand = id === null ? null : phoneHand(id);
-		if (hand === null) { clearInterval(autoCount!); autoCount = null; render(); return; }
-		answerVote(hand);
-	}, 1200);
-	render();
+/** (at the practice table the clock keeps the table's own time) */
+const sweepRate = () => (bots ? Math.max(0.25, ui.practice.speed) : 1);
+function stopSweep() {
+	if (sweepTimer) clearInterval(sweepTimer);
+	sweepTimer = null; sweep = null;
+}
+/** Set the hand going, `lead` before it comes to the first of them. */
+function startSweep(lead: number) {
+	const v = flow().vote;
+	stopSweep();
+	if (!v || v.index >= v.order.length) return;
+	sweep = { n: v.index, left: lead, ms: lead, waits: false };
+	let last = Date.now();
+	sweepTimer = setInterval(() => {
+		const now = Date.now(), dt = Math.min(1000, now - last) * (bots && !ui.practice.speed ? 0 : sweepRate()), vote = flow().vote;
+		last = now;
+		if (!sweep || !vote || !openNomination() || vote.index >= vote.order.length) { stopSweep(); render(); return; }
+		if (sweep.waits || (sweep.left -= dt) > 0) return;
+		const hand = phoneHand(vote.order[vote.index]);
+		if (hand === null) { sweep.waits = true; render(); } else answerVote(hand);
+	}, 100);
+}
+const toggleSweep = () => { if (sweep) stopSweep(); else startSweep(LEG_MS); render(); };
+/** Where the hand is, for a circle that shows it. */
+function handAt(): { at: SeatId; key: string; ms: number | null } | null {
+	const v = voteView();
+	return v?.voting && v.at !== null ? { at: v.at, key: handKey(v), ms: v.legMs ?? null } : null;
 }
 
 /** At the practice table, not to wait for a made-up player to go through their pages. */
@@ -4115,8 +4144,8 @@ function nextActions(): StActions | null {
 			const any = G.LEANS.some((l) => adviceFor(step.kind, seat).by[l].length), plan = plannedNow(step.kind, seat);
 			return { text: `${role}${chose}. ${droisoned ? `${sickOf(afterPicks(step.kind, seat, info), seat)}: tell them anything.` : 'What do they learn?'}`, buttons: [
 				...(plan ? [{ label: `As planned: ${infoText(plan, step.kind)}`, primary: true, act: () => { ui.draftInfo = plan; ui.draftOverride = false; render(); } }] : []),
-				...(any ? [{ label: 'Suggest something', primary: !plan, act: () => openTelling(step.kind, seat, false, true) }] : []),
-				{ label: 'I\u2019ll decide', act: () => openTelling(step.kind, seat, true, true) },
+				{ label: 'Choose what they learn', primary: !plan, act: () => openTelling(step.kind, seat, true, true) },
+				...(any ? [{ label: 'Hint', act: () => openTelling(step.kind, seat, false, true) }] : []),
 				...(need ? [{ label: 'Change who', act: () => { ui.picks = []; ui.draftInfo = null; render(); } }] : []),
 				grim] };
 		}
@@ -4164,9 +4193,8 @@ function nextActions(): StActions | null {
 		const hand = phoneHand(id);
 		const now = hand === null ? '' : hand ? ' (hand UP on their phone)' : ' (hand down on their phone)';
 		return { text: `Counting ${name(id)}${now}${state.seats[id].alive || G.voudonVoting(state) ? '' : ', a ghost vote'}. ${tally}`, buttons: [
-			{ label: 'Hand up', primary: hand === true, act: () => answerVote(true) },
-			{ label: 'No hand', primary: hand === false, act: () => answerVote(false) },
-			...(link ? [{ label: autoCount ? 'Stop counting' : 'Count by phones', act: countByPhones }] : []),
+			...(sweeping() ? [] : [{ label: 'Hand up', primary: hand === true, act: () => answerVote(true) }, { label: 'No hand', primary: hand === false, act: () => answerVote(false) }]),
+			...(link ? [{ label: sweep ? 'Stop the clock' : 'Start the clock', act: toggleSweep }] : []),
 			{ label: 'Full count', act: () => { ui.voteSmall = false; ui.voteBig = true; render(); } }] };
 	}
 	// The bell calls the town to the round table in the great hall; nominations open once they are seated.
@@ -4568,7 +4596,7 @@ function startPractice(kept: TableSave) {
 		const talking = ui.tab === 'talk' || ui.drawer === 'talk';
 		if (stale && now - stale > 700) { stale = 0; if (ui.page === 'app' && (talking || P.waitingFor(practiceCtx()))) render(); }
 		// The advice changes with the talk (it has died down, say): looked at now and then.
-		if (now - advisedAt > 1500 && ui.practice.hints && ui.page === 'app' && state.phase.kind === 'day' && !(villageGame() && !ui.drawer)) {
+		if (now - advisedAt > 1500 && ui.practice.hint && ui.page === 'app' && state.phase.kind === 'day' && !(villageGame() && !ui.drawer)) {
 			advisedAt = now;
 			const says = P.advice(practiceCtx()).join();
 			if (says !== advised) { advised = says; render(); }
@@ -4665,7 +4693,7 @@ function syncVillage() {
 	village.caption(circleCaption(view));
 	const vv = voteView();
 	const at = (id: SeatId) => state.order.indexOf(id);
-	village.vote(vv && { nominee: at(vv.nominee), at: vv.voting && vv.at !== null ? at(vv.at) : null, raised: vv.raised.map(at), counted: vv.counted.map(at) });
+	village.vote(vv && { nominee: at(vv.nominee), at: vv.voting && vv.at !== null ? at(vv.at) : null, raised: vv.raised.map(at), counted: vv.counted.map(at), legMs: vv.voting ? vv.legMs : null });
 	village.actions(villageActions());
 }
 
@@ -4838,7 +4866,7 @@ function circleRows(): Row[] {
 function actionRows(): Row[] {
 	const rows: Row[] = [];
 	const p = state.phase;
-	if (bots) rows.push(...P.adviceRows(practiceCtx()));
+	if (bots) rows.push(...P.forYou(practiceCtx()));
 	if (p.kind === 'over') {
 		rows.push(rubric(p.winner === 'good' ? 'Good Prevails' : 'Evil Prevails'), ...prose(p.reason, 'gold'));
 		rows.push(...buttonRows([btn('Summary', () => { ui.summary = { kind: 'game', id: '' }; ui.summaryNote = ''; render(); }, { style: 'primary' }), btn('New game', newGame, { style: 'quiet' })]));
@@ -4872,12 +4900,13 @@ function drawerScreen(): Row[] {
 	const tab = ui.drawer ?? 'actions';
 	const inSettings = tab === 'settings' || tab === 'options' || tab === 'phones';
 	const toTown = () => { ui.drawer = null; render(); };
-	const tools = [...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' })];
+	const tools = [...hintButtons(), ...(p.kind === 'setup' ? [] : [bluffButton(), showButton('Show')]), btn('Undo', undo, { disabled: !saved.marks.length, style: 'quiet' })];
 	const tabs = DRAWER_TABS.filter(([t]) => t !== 'talk' || bots).map(([t, l]) => ({ label: l, on: t === 'settings' ? inSettings : ui.drawer === t, act: () => { ui.drawer = t; ui.confirmRestart = ''; render(); } }));
 	const rows: Row[] = [
 		as({ k: 'list', text: phase, buttons: tools }, listRow(phase, 'rubric', [...tools, btn('To town', toTown, { style: 'primary' })], COLS)),
 		// (a page of controls has the way to the town on its bar)
-		as({ k: 'tabs', tabs: [...tabs, { label: 'Town', on: false, act: toTown }] }, tabStrip(tabs))
+		as({ k: 'tabs', tabs: [...tabs, { label: 'Town', on: false, act: toTown }] }, tabStrip(tabs)),
+		...P.hintRows(practiceCtx())
 	];
 	if (tab === 'talk') return [...rows, ...messageRows(), ...P.talkPage(practiceCtx())];
 	if (tab === 'log') return [...rows, ...logScreen()];
@@ -5053,7 +5082,7 @@ function drawControls(under: Row[], pages: Row[], voting: boolean, stand: 'side'
 		day: state.phase.kind !== 'night',
 		team: (id) => G.CATALOG.find((c) => c.id === id)?.team,
 		clock: (timer) => dynamicText({ timer }),
-		shut: () => { ui.inspect = null; ui.retoken = null; render(); },
+		shut: () => { ui.inspect = null; ui.retoken = null; ui.practice.hint = false; render(); },
 		dock: page ? undefined : stand ?? undefined, size: page ? undefined : size
 	}, page?.dock);
 }
