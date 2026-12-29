@@ -25,7 +25,12 @@ export interface Look {
 	hat?: Hat;
 	/** Its colour; none is a lighter shade of their own. */
 	dye?: Dye;
+	/** What they wear on their head on camera, and its colour; none is the same as on the map. */
+	camHat?: Hat;
+	camDye?: Dye;
 }
+/** What they wear on camera. */
+export const onCamera = (l?: Look): { hat: Hat; dye: Dye } => ({ hat: l?.camHat ?? l?.hat ?? HATS[0], dye: l?.camDye ?? l?.dye ?? DYES[0] });
 
 /** What a phone that cannot draw someone's figure or face draws instead. */
 export const PLAIN_FIGURE = 'o\u0307', PLAIN_FACE = '\u00F6';
@@ -45,6 +50,8 @@ export const cleanLook = (raw: unknown): Look => {
 	if (form !== FORMS[0] && FORMS.includes(form as Form)) out.form = form;
 	if (r.hat !== HATS[0] && HATS.includes(r.hat as Hat)) out.hat = r.hat;
 	if (r.dye !== DYES[0] && DYES.includes(r.dye as Dye)) out.dye = r.dye;
+	if (HATS.includes(r.camHat as Hat)) out.camHat = r.camHat;
+	if (DYES.includes(r.camDye as Dye)) out.camDye = r.camDye;
 	return out;
 };
 

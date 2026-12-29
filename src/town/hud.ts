@@ -27,7 +27,7 @@ export interface Tile {
 	rig?: Rig | null;
 	/** An outline (silhouette.ts), and where the drawn face goes in it. */
 	frame?: string; at?: FaceAt;
-	video?: HTMLVideoElement; mirror?: boolean;
+	video?: HTMLVideoElement | HTMLCanvasElement; mirror?: boolean;
 	note?: string;
 }
 export interface Seat { id: string; seat: number; name: string; dead: boolean; nominee: boolean; up: boolean; counted: boolean; at: boolean; tile: Tile }
@@ -386,8 +386,9 @@ export function paintFaces(tiles: Tile[]) {
 		c.style.opacity = String(t.kind === 'blank' && !close ? 0.5 : 0.45 + 0.55 * Math.min(1, t.near * 1.5));
 		const S = 216, g = c.getContext('2d')!, v = t.video;
 		if (c.width !== S) { c.width = S; c.height = S; }
-		if (t.kind === 'video' && v?.videoWidth) {
-			const r = crop(v.videoWidth, v.videoHeight, 1);
+		const vw = v ? ('videoWidth' in v ? v.videoWidth : v.width) : 0, vh = v ? ('videoHeight' in v ? v.videoHeight : v.height) : 0;
+		if (t.kind === 'video' && v && vw) {
+			const r = crop(vw, vh, 1);
 			g.save();
 			if (t.mirror) { g.translate(S, 0); g.scale(-1, 1); }
 			g.drawImage(v, r.sx, r.sy, r.sw, r.sh, 0, 0, S, S);

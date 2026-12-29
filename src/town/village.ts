@@ -26,16 +26,17 @@ import { taken, viewH, viewW } from '../ui/view.ts';
 import { deskbound, showKeys } from '../ui/keys.ts';
 import { tell } from '../ui/tell.ts';
 import { setAddress } from '../ui/back.ts';
-import { PLAIN_FIGURE, defaultLook, cleanLook, filling, loadLook } from './avatar.ts';
+import { PLAIN_FIGURE, defaultLook, cleanLook, filling, loadLook, onCamera } from './avatar.ts';
+import { HatCam, hatOn } from './hatcam.ts';
 import { seatAngle } from '../ui/pov.ts';
 import { canDraw } from '../ui/glyphs.ts';
 import type { Look } from './avatar.ts';
-import { figureRows } from '../ui/figure.ts';
+import { dressFor, figureRows } from '../ui/figure.ts';
 import { hideHud, hudShown, paintFaces, paintFolk, paintSaid, paintSign, showHud, table } from './hud.ts';
-import { drawFace, MANNER, drawPerson } from './letterface.ts';
+import { drawFace, MANNER, drawPerson, mix as mixInk } from './letterface.ts';
 import { stage, staging } from './scene.ts';
 import { idleWords, signOf } from './signs.ts';
-import { paceFor, slideOf, WALK } from './forms.ts';
+import { DYE, paceFor, slideOf, WALK } from './forms.ts';
 import type { Slide } from './forms.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
 import { hidePage, paragraph, showPage } from '../ui/page.ts';
@@ -180,11 +181,17 @@ function drawLook(g: CanvasRenderingContext2D, l: CamLook, p: Person) {
 		g.fillStyle = '#3c4a63'; g.beginPath(); g.ellipse(S / 2, S * 1.02, S * 0.36, S * 0.34, 0, 0, 7); g.fill();
 		g.fillStyle = '#c99773'; g.fillRect(S * 0.43, S * 0.54, S * 0.14, S * 0.2); g.beginPath(); g.ellipse(S / 2, S * 0.42, S * 0.16, S * 0.21, 0, 0, 7); g.fill();
 		g.fillStyle = '#4a2f22'; g.beginPath(); g.ellipse(S / 2, S * 0.3, S * 0.175, S * 0.13, 0, Math.PI, 0); g.fill();
+		if (hatWanted()) { const w = wornBy(p); hatOn(g, { x: S / 2, y: S * 0.44, w: S * 0.31, lean: 0 }, w.hat, w.ink); }
 		g.fillStyle = '#c8402c'; g.beginPath(); g.arc(S * 0.88, S * 0.12, S * 0.045, 0, 7); g.fill();
 	} else { const t = l === 'letters' ? testShape(3, 0) : null; drawFace(g, S, { who, rig, frame: t?.f, at: t?.at }); }
 	g.fillStyle = '#1b1512'; g.fillRect(0, S, S, 40);
 	g.fillStyle = '#fff7e5'; g.font = '700 28px "Grimoire Sans",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(CAM_NAME[l], S / 2, S + 17);
 }
+/** What someone wears on camera, and its colour. */
+const wornBy = (p?: Person) => { const w = onCamera(p?.look); return { hat: w.hat, ink: DYE[w.dye].ink ?? mixInk(p ? whoOf(p).colour : '#c8a040', '#fff7e5', 0.5) }; };
+const hatWanted = () => S.cams.hatted;
+/** Whether my own picture is to have my hat on it now. */
+const hatting = () => myCam.on && S.cams.look === 'video' && S.cams.hatted && wornBy(me()).hat !== 'none';
 const isCamLook = (c: unknown): c is CamLook => CAM_LOOKS.includes(c as CamLook);
 
 /** Every seat in the game, for the circle (some may have no phone). */
@@ -295,6 +302,8 @@ const S = {
 	 */
 	cams: {
 		open: true, folded: false, place: 'auto' as Place, look: 'letters' as CamLook,
+		/** Whether my hat is put on my own picture, when I am seen as video. */
+		hatted: false,
 		/** Where avatars show (the Storyteller's choice, as their phone passes rigs on): rig.ts AvatarPlaces. */
 		places: 'talk' as AvatarPlaces,
 		/** Which face tracker reads this phone's camera. */
@@ -334,6 +343,7 @@ S.showFaces = store.get('grimoire.faces') !== 'off';
 S.cams.open = store.get('grimoire.cams') !== 'off';
 S.cams.place = PLACES.find((c) => c === store.get('grimoire.camsPlace')) ?? 'auto';
 S.cams.look = CAM_LOOKS.find((l) => l === store.get('grimoire.camsLook')) ?? 'letters';
+S.cams.hatted = store.get('grimoire.camsHat') === 'on';
 S.cams.places = store.get('grimoire.avatarPlaces') === 'earshot' ? 'earshot' : 'talk';
 // Always the built-in one: the test page compares trackers, the village does not.
 S.cams.tracker = 'builtin';
@@ -1517,7 +1527,7 @@ function faceTiles(p: Person): Tile[] {
 		const voiced = (r: ReturnType<typeof decodeRig>) => r && withVoice(r, talking(q));
 		if (self) {
 			if (!myCam.on) return { ...base, name: 'You (off)', kind: 'blank', rig: NEUTRAL };
-			if (S.cams.look === 'video') return myCam.picture ? { ...base, kind: 'video', video: myCam.picture, mirror: true } : { ...base, kind: 'blank', note: 'starting' };
+			if (S.cams.look === 'video') return myCam.picture ? { ...base, kind: 'video', video: hatCam.media ? hatCam.canvas : myCam.picture, mirror: true } : { ...base, kind: 'blank', note: 'starting' };
 			const rig = decodeRig(avatar.rig);
 			if (S.cams.look === 'letters') {
 				// (just what the others are sent: you see yourself as they do)
@@ -2227,7 +2237,13 @@ async function faceCamToggle() {
 // ---- the camera window (camwin.ts, an experiment) -------------------------------------------------
 
 /** This phone's camera for the window: off until the player turns it on; its picture never leaves the phone. */
-const myCam = new FaceCam();
+const myCam = new FaceCam(), hatCam = new HatCam();
+/** Put my hat on my picture, or take it off, as things are now. */
+function fitHat() {
+	if (!hatting()) { if (hatCam.on) { hatCam.stop(); if (S.cams.look === 'video') avatarOff(); } return; }
+	hatCam.start(() => myCam.picture, () => wornBy(me()));
+	if (!avatar.timer) void avatarOn();
+}
 /** Whether the camera window is on the finer grid over the town (a phone held upright), not the main one. */
 let camOnOverlay = false;
 const camOverlay = new CamOverlay(() => (camOnOverlay ? theOverlay() : theTerm()));
@@ -2320,8 +2336,8 @@ function resyncFace() {
  * CDN); if it cannot load, the pixel tracker, which needs nothing. Fifteen times a second; the rig goes
  * to the host when it changes, at most fifteen times a second.
  */
-/** Whether the look in use needs my face tracked: Faces, and Letters (my face goes over the picture). */
-const tracked = () => S.cams.look === 'avatar' || S.cams.look === 'letters';
+/** Whether the look in use needs my face tracked: Faces, Letters (my face goes over the picture), and Video with a hat on. */
+const tracked = () => S.cams.look === 'avatar' || S.cams.look === 'letters' || hatting();
 async function avatarOn() {
 	if (S.cams.look === 'letters') findPeople();
 	if (avatar.timer) return;
@@ -2470,6 +2486,14 @@ function tracked1(t: Tracker, v: HTMLVideoElement | HTMLCanvasElement, tr: Track
 		avatar.shapeAt = t0;
 		avatar.shape = myShape(v, box, t0);
 		if (t0 - avatar.faceSentAt >= 300) { avatar.faceSentAt = t0; avatar.faceSent = true; up({ t: 'face', f: packShape(avatar.shape.f), at: avatar.shape.at }); }
+	}
+	// Video: only where my head is, for my hat, and it stays on this phone.
+	if (S.cams.look === 'video') {
+		const w = v instanceof HTMLVideoElement ? v.videoWidth : v.width, h = v instanceof HTMLVideoElement ? v.videoHeight : v.height;
+		// (from the outer corner of one eye to that of the other)
+		const a = tr.points[0], b = tr.points[3];
+		hatCam.found({ x: (box.x + box.w / 2) * w, y: (box.y + box.h / 2) * h, w: box.w * w, lean: a && b ? Math.atan2((b.y - a.y) * h, (b.x - a.x) * w) : 0 });
+		return;
 	}
 	const rest = avatar.resync?.push(raw, t0);
 	if (rest) {
@@ -2813,14 +2837,15 @@ function sheetRows(): Row[] {
 		const b = (label: string, a: string, on = false) => btn(label, () => act(a), { style: on ? 'on' : undefined });
 		const look = S.cams.look, said = { avatar: 'A drawn face fills your square and moves with yours. Only numbers about your face are sent.',
 			letters: 'Your own outline in letters, wearing a drawn face and your hat. Your real face is never sent, and your room is cut away.',
-			video: 'Your camera as it is: your real picture goes straight to those who can hear you, and no one else.' }[look];
+			video: 'Your camera as it is: your real picture goes straight to those who can hear you, and no one else.' + (S.cams.hatted ? ' Your hat is put on before it goes.' : ' You can wear a hat on it.') }[look];
 		const rows: Row[] = [rubric('My camera')];
 		rows.push(buttonBlock([btn(myCam.on ? 'Turn the camera off' : 'Turn the camera on', () => act('cams-cam'), { style: myCam.on ? 'on' : 'primary', width: INNER })]));
 		if (p) rows.push(...prose('How others see you:'), as({ k: 'pictures', items: CAM_LOOKS.map((l) => ({ w: 216, h: 246, scale: 0.42, label: CAM_NAME[l], on: l === look, act: () => act('cams-as', l), draw: (g: CanvasRenderingContext2D) => drawLook(g, l, p) })) },
 			buttonBlock(CAM_LOOKS.map((l) => btn(CAM_NAME[l], () => act('cams-as', l), { style: l === look ? 'on' : undefined })))));
 		rows.push(...prose(said + (avatar.note ? ' (' + avatar.note + ')' : ''), 'dim'));
 		rows.push(buttonBlock([
-			...(look !== 'video' ? [btn('Change my face', () => { S.sheet = 'figure'; S.nested = false; drawChrome(); })] : []),
+			...(look === 'video' ? [b(S.cams.hatted ? 'Hat: on' : 'Hat: off', 'cams-hat', S.cams.hatted)] : []),
+			...(look !== 'video' || S.cams.hatted ? [btn(look === 'video' ? 'Choose a hat' : 'Change my face', () => { dressFor(look === 'avatar' ? 'map' : 'camera'); S.sheet = 'figure'; S.nested = false; drawChrome(); })] : []),
 			...(myCam.on && look !== 'video' ? [b('Reset to my resting face', 'cams-resync')] : [])
 		]));
 		rows.push(endPanel(), rubric('Everyone\u2019s faces'));
@@ -2987,13 +3012,14 @@ function voiceOff() {
 
 /** My camera as video, to those in earshot (while I am seen as video), and whose video I am taking; a few times a second. */
 function tellVideo() {
+	fitHat();
 	const links = videoLinksFor(), p = me();
 	if (!links || !p) return;
 	const near = [...S.people.values()].filter((q) => q.id !== S.me && !q.hum).map((q) => {
 		const loud = loudness(lvl(p), p, q, S.phase);
 		return { id: q.id, loud, cut: S.phase === 'night' && loud <= 0 };
 	});
-	links.update(myCam.on && S.cams.look === 'video' ? myCam.media : null, near);
+	links.update(myCam.on && S.cams.look === 'video' ? hatCam.media ?? myCam.media : null, near);
 	// A picture that has just arrived (or gone) changes the window.
 	S.dirty = true;
 }
@@ -3104,6 +3130,7 @@ function act(a: string, id = '') {
 		case 'cams-show': { const open = S.cams.open && !S.cams.folded; S.cams.open = true; S.cams.folded = open; store.set('grimoire.cams', 'on'); S.dirty = true; drawChrome(); break; }
 		case 'cams-fold': S.cams.folded = !S.cams.folded; drawChrome(); break;
 		case 'cams-cam': void myCamToggle(); break;
+		case 'cams-hat': S.cams.hatted = !S.cams.hatted; store.set('grimoire.camsHat', S.cams.hatted ? 'on' : 'off'); fitHat(); S.dirty = true; drawChrome(); break;
 		case 'cams-resync': resyncFace(); S.sheet = null; drawChrome(); break;
 		case 'cams-as':
 			if (!CAM_LOOKS.includes(id as CamLook)) break;
@@ -3112,6 +3139,7 @@ function act(a: string, id = '') {
 			// (video needs no face read, and sends no numbers nor letters)
 			if (S.cams.look === 'video') avatarOff();
 			else if (S.cams.look === 'avatar') stopLetters();
+			fitHat();
 			if (myCam.on && tracked()) void avatarOn();
 			tellCam();
 			S.dirty = true; drawChrome(); break;

@@ -10,7 +10,7 @@ import { decodeStyle, NEUTRAL } from '../avatar/rig.ts';
 import type { Rig } from '../avatar/rig.ts';
 import { blockFace } from './blockface.ts';
 import type { Block } from './blockface.ts';
-import type { Look } from './avatar.ts';
+import { onCamera, type Look } from './avatar.ts';
 import { SIL } from './silhouette.ts';
 import type { FaceAt } from './silhouette.ts';
 
@@ -65,7 +65,7 @@ export const OVAL = [3.5, 2, 1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0.5, 1, 1.5, 2.5, 4];
 
 /** Letters mode: the outline of whoever is at the camera, cut from the dark and filled with letters, a face of their colour where theirs was. */
 function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: string, [fx, fy, fw]: FaceAt) {
-	const hat = d.who.look?.hat, size = maskFor(fw);
+	const { hat, dye } = onCamera(d.who.look), size = maskFor(fw);
 	if (hat && hat !== 'none') {
 		// (what they wear needs room over the head: they sit that much lower in the picture)
 		const down = Math.max(0, Math.min(5, Math.ceil((TALL_HATS.has(hat) ? 1.45 : 0.95) * size - (fy - size * 0.2))));
@@ -106,7 +106,7 @@ function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: strin
 	const face = () => lay(g, blockFace(rig, decodeStyle(d.who.look?.style), 12), k, { ink: INK, white: LIGHT, nose: shade, tongue: TONGUE, glint: mix(hue, LIGHT, 0.4) });
 	face();
 	g.restore();
-	if (hat && hat !== 'none') wear(g, S, u, x0 + 6 * k, y0 + 7.4 * k, 7 * k, hat, d.who.dead ? mix(hue, LIGHT, 0.25) : DYE[d.who.look!.dye ?? DYES[0]].ink ?? mix(hue, LIGHT, 0.5));
+	if (hat && hat !== 'none') wear(g, S, u, x0 + 6 * k, y0 + 7.4 * k, 7 * k, hat, d.who.dead ? mix(hue, LIGHT, 0.25) : DYE[dye].ink ?? mix(hue, LIGHT, 0.5));
 	// (what covers the face is worn open: the eyes and the mouth are how the others read them)
 	if (hat === 'coif' || hat === 'sallet' || hat === 'bascinet') { g.save(); g.translate(x0, y0); g.beginPath(); OVAL.forEach((cut, y) => { if (y > 3) g.rect(...row(y, cut + 1, 10 - 2 * cut)); }); g.fillStyle = plain; g.fill(); g.clip(); face(); g.restore(); }
 }

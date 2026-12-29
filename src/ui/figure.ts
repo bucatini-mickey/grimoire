@@ -5,7 +5,7 @@
  * mouth, each one of four, shown live as the others will see it, their letter as its nose and their name
  * under it. For the letters camera they choose hair and a shirt (src/town/wear.ts). (The faces once picked for the voting table are gone, 16 Nov: the avatar is the face now.)
  */
-import { FIGURES, defaultLook, filling, loadLook, saveLook } from '../town/avatar.ts';
+import { FIGURES, defaultLook, filling, loadLook, onCamera, saveLook } from '../town/avatar.ts';
 import { decodeStyle, drawRig, encodeStyle, NEUTRAL, PLAIN_STYLE, SHOWN_PARTS, STYLE_NAMES } from '../avatar/rig.ts';
 import { PART_LABEL } from '../avatar/rigface.ts';
 import type { FaceStyle } from '../avatar/rig.ts';
@@ -14,7 +14,7 @@ import { canDraw } from './glyphs.ts';
 import { letterFigure } from '../town/faces.ts';
 import { BLOCK_NAMES } from '../town/blockface.ts';
 import { DYE, DYES, FANCY, FORMS, FORM_NAME, HATS, HAT_NAME, WALK, WORN } from '../town/forms.ts';
-import type { Form, Hat, Way } from '../town/forms.ts';
+import type { Dye, Form, Hat, Way } from '../town/forms.ts';
 import { testShape } from '../town/silhouette.ts';
 import { HAIR, SHIRTS } from '../town/wear.ts';
 import { drawFace, drawPerson, drawWalker } from '../town/letterface.ts';
@@ -91,6 +91,10 @@ export function youPictures(name: string, k: number | null): Plain {
 	] };
 }
 
+/** Which hat is being chosen: the one worn on the map, or the one worn on camera. */
+let dressing: 'map' | 'camera' = 'map';
+export function dressFor(d: typeof dressing) { dressing = d; }
+
 /** `k`: their colour's number (a seat), or null if they have no seat yet. `changed` hears each new look. */
 export function figureRows(name: string, k: number | null, changed: (l: Look) => void): Row[] {
 	const n = k ?? 0;
@@ -128,17 +132,22 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	const anyHat = (): Hat => HATS[Math.floor(Math.random() * HATS.length)];
 	const any = (n: number) => Math.floor(Math.random() * n);
 	rows.push(buttonBlock([
-		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), form: anyForm(), hat: anyHat(), dye: DYES[any(DYES.length)] })),
+		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), form: anyForm(), hat: anyHat(), dye: DYES[any(DYES.length)], camHat: anyHat(), camDye: DYES[any(DYES.length)] })),
 		btn('Plain face', () => setStyle({ ...PLAIN_STYLE }), { style: 'quiet' })
 	]));
 	// The figure on the map: a picture of each; the glyphs, only once Glyph is the one picked.
 	const mine = look.form ?? FORMS[0];
 	rows.push(endPanel(), rubric('Figure'), as({ k: 'pictures', items: FORMS.map((form) => ({ w: 96, h: 96, scale: 2 / 3, label: FORM_NAME[form], cap: FORM_NAME[form], on: form === mine, act: () => set({ ...look, form }), draw: token({ ...look, form }) })) }, blockRow(1, () => {})));
-	const worn = look.hat ?? HATS[0];
-	const hats = (list: readonly Hat[]) => as({ k: 'pictures', items: list.map((hat) => ({ w: 96, h: 96, scale: 2 / 3, label: HAT_NAME[hat], cap: HAT_NAME[hat], on: hat === worn, act: () => set({ ...look, hat }), draw: token({ ...look, hat }) })) }, blockRow(1, () => {}));
-	rows.push(endPanel(), rubric('Hat'));
-	const dye = DYES.indexOf(look.dye ?? DYES[0]);
-	if (worn !== 'none') rows.push(as({ k: 'choose', items: [{ label: 'Hat colour', value: DYE[DYES[dye]].name, step: (d) => set({ ...look, dye: DYES[(dye + d + DYES.length) % DYES.length] }) }] }, blockRow(1, () => {})));
+	// The hat: one for the map and one for the camera, as what suits a small figure may not suit a face. The camera's follows the map's until it is changed.
+	const onCam = dressing === 'camera', now = onCam ? onCamera(look) : { hat: look.hat ?? HATS[0], dye: look.dye ?? DYES[0] };
+	const wear = (hat: Hat, dye: Dye): Look => (onCam ? { ...look, camHat: hat, camDye: dye } : { ...look, hat, dye });
+	const swap = (d: typeof dressing) => () => { dressing = d; changed(look); };
+	const faced = (l: Look) => (g: CanvasRenderingContext2D) => { const t = testShape(3, 0); drawFace(g, 216, { who: who(l), rig: { ...NEUTRAL, smile: 12 }, frame: t.f, at: t.at }); };
+	const hats = (list: readonly Hat[]) => as({ k: 'pictures', items: list.map((hat) => ({ ...(onCam ? { w: 216, h: 216, scale: 0.36, draw: faced(wear(hat, now.dye)) } : { w: 96, h: 96, scale: 2 / 3, draw: token(wear(hat, now.dye)) }), label: HAT_NAME[hat], cap: HAT_NAME[hat], on: hat === now.hat, act: () => set(wear(hat, now.dye)) })) }, blockRow(1, () => {}));
+	const dye = DYES.indexOf(now.dye), apart = look.camHat !== undefined || look.camDye !== undefined;
+	rows.push(endPanel(), rubric('Hat'), buttonBlock([btn('In the village', swap('map'), { style: onCam ? undefined : 'on' }), btn('On camera', swap('camera'), { style: onCam ? 'on' : undefined })]));
+	if (now.hat !== 'none') rows.push(as({ k: 'choose', items: [{ label: 'Hat colour', value: DYE[DYES[dye]].name, step: (d) => set(wear(now.hat, DYES[(dye + d + DYES.length) % DYES.length])) }] }, blockRow(1, () => {})));
+	if (onCam && apart) rows.push(buttonBlock([btn('Same as in the village', () => { const { camHat: _h, camDye: _d, ...l } = look; set(l); }, { style: 'quiet' })]));
 	rows.push(hats(WORN), endPanel(), rubric('Fancy dress'), hats(FANCY));
 	if (mine !== 'glyph') { rows.push(endPanel()); return rows; }
 	rows.push(endPanel(), rubric('Glyph'), as({ k: 'pictures', items: FIGURES.map((glyph, figure) => ({ glyph, figure })).filter((t) => canDraw(t.glyph)).map(({ figure }) => ({ w: 96, h: 96, scale: 0.5, label: `Figure ${figure + 1}`, on: figure === look.figure, act: () => set({ ...look, figure }), draw: token({ ...look, figure }) })) }, tiles(FIGURES, look.figure, ink, (figure) => set({ ...look, figure }))), endPanel());
