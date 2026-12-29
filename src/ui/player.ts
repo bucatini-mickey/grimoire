@@ -487,7 +487,7 @@ function ring(noting = false): Row[] {
 	const h = Math.ceil(2 * ry) + 4;
 	const tw = Math.max(5, Math.min(9, Math.floor(2 * rx * Math.sin(Math.PI / Math.max(n, 2)) - 0.5)));
 	const circle: Row['plain'] = {
-		k: 'circle', hand: vote && vote.at !== null ? { at: vote.at, key: handKey(vote), ms: vote.legMs ?? null } : null, me: P.seat === null ? -1 : v.order.indexOf(P.seat), middle: caption.filter((l) => l && l !== '@clock'), timer: caption.includes('@clock') ? 'clock' : undefined,
+		k: 'circle', hand: vote ? { at: vote.at, key: handKey(vote), ms: vote.legMs ?? null, up: vote.counted, need: Math.ceil(alive / 2) } : null, me: P.seat === null ? -1 : v.order.indexOf(P.seat), middle: caption.filter((l) => l && l !== '@clock'), timer: caption.includes('@clock') ? 'clock' : undefined,
 		seats: v.order.map((id) => {
 			const s = v.seats.find((x) => x.id === id), m = mine0[id];
 			return {

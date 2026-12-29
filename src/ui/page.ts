@@ -11,7 +11,7 @@ import { sign, signOf } from './marks.ts';
 import { lowHeight, sideWidth, take } from './view.ts';
 import { deskbound, showKeys } from './keys.ts';
 import { pageTurned } from './onetap.ts';
-import { as, beasts, isButton, portraitOf } from './ascii.ts';
+import { as, beasts, isButton, portraitOf, seatInk, theTerm } from './ascii.ts';
 import type { Button, CircleSeat, Plain, Row, Text, Tone } from './ascii.ts';
 import { groundOf } from './backdrop.ts';
 import type { Ground } from './backdrop.ts';
@@ -454,9 +454,9 @@ const flat = () => !byTown() && innerWidth >= 640 && innerWidth < 1100 && innerH
 /** The circle: each player where they sit, evenly spaced round an oval a little square at its shoulders. */
 function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number): HTMLElement {
 	// (a computer has the room for faces and names half as large again)
-	const n = p.seats.length, big = pageW() >= 900 && width >= 600 && 1.8 * (Math.min(width - 120, 880) + Math.min(room, 960) - 154) >= n * 150, many = !big && (flat() || n > 11 || (n > 9 && width < 370));
+	const n = p.seats.length, big = pageW() >= 900 && width >= 600 && 1.8 * (Math.min(width - 120, 880) + Math.min(room, 960) - 154) >= n * 150, tight = !!p.hand && !big && room < n * 54, many = !big && (flat() || tight || n > 11 || (n > 9 && width < 370));
 	const ring = el('div', 'ring' + (big ? ' big' : many ? ' many' : ''));
-	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : pageW() >= 900 && !many ? Math.min(room, Math.max(480, n * 72)) : flat() ? Math.max(room, n * 30) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
+	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : pageW() >= 900 && !many ? Math.min(room, Math.max(480, n * 72)) : flat() ? Math.max(room, n * 30) : tight ? Math.max(300, n * 35, room) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
 	ring.style.height = H + 'px';
 	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
 	const { at, cy } = seatPlaces(n, W, H, many, p.me ?? -1, big);
@@ -472,7 +472,8 @@ function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number)
 		ring.append(e);
 	});
 	const h = p.hand, spots = p.seats.map((_, i) => at(i));
-	layHand('page', ring, W / 2, cy, spots, [Math.max((first ?? '').length * 11, ...rest.map((l) => l.length * 6.6)) / 2, 40], h ? { to: p.seats.findIndex((s) => s.id === h.at), key: h.key, ms: h.ms } : null);
+	const palette = theTerm()?.palette;
+	layHand('page', ring, W / 2, cy, spots, h ? { to: h.at === null ? -1 : p.seats.findIndex((s) => s.id === h.at), key: h.key, ms: h.ms, up: h.up.map((id) => p.seats.findIndex((s) => s.id === id)), need: h.need, dyes: p.seats.map((_, i) => palette?.[seatInk(i)] ?? '#c4964a') } : null);
 	return ring;
 }
 

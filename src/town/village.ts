@@ -22,7 +22,7 @@
  * is talking privately and which doors are locked; each phone moves its own
  * walker and asks the host for the rest.
  */
-import { handKey } from '../ui/votehand.ts';
+import { glazed, handKey } from '../ui/votehand.ts';
 import { taken, viewH, viewW } from '../ui/view.ts';
 import { deskbound, showKeys } from '../ui/keys.ts';
 import { tell } from '../ui/tell.ts';
@@ -164,7 +164,7 @@ export interface ClockSource {
 /** The Storyteller's next steps in the game, as a bar in the village. */
 export interface StActions { text: string; buttons: Extra[]; }
 /** A vote in the circle, by seat number round the circle: who is up, where the count is, whose hands are up. */
-export interface VoteDraw { nominee: number; at: number | null; raised: number[]; counted: number[]; /** The clock's hand is on its way to `at`, and takes this long (null: it stands). */ legMs?: number | null; }
+export interface VoteDraw { nominee: number; at: number | null; /** The count has begun (or is done, when `at` is null). */ voting?: boolean; raised: number[]; counted: number[]; /** The clock's hand is on its way to `at`, and takes this long (null: it stands). */ legMs?: number | null; }
 
 /**
  * How a player is seen while their camera is on: a face drawn from their numbers, their letters picture, or
@@ -1626,7 +1626,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		hint: hintNow(p, now), candle: S.phase === 'night' && !p.st ? { left: 1 - Math.min(1, (now - nightAt) / CANDLE_MS), touch: () => toast(now - nightAt > CANDLE_MS * 0.8 ? 'It is burning low.' : idleWords('Candle')!) } : null,
 		// (at a small screen's council the seats have the room: your own face is not kept beside them)
 		faces: CAMS && S.cams.open && !(circle && viewH() < 640) ? { place, folded: S.cams.folded, tiles, fold: () => { S.cams.folded = !S.cams.folded; S.dirty = true; redraw(); }, tap: (id) => { if (id === S.me) { S.sheet = 'cams'; S.stOpen = false; drawChrome(); return; } S.named = { id, until: performance.now() + 2500 }; setTimeout(redraw, 2550); S.dirty = true; } } : null,
-		council: circle ? { hand: v && v.at !== null && counting ? { to: ring.indexOf(counting), key: handKey(v), ms: v.legMs ?? null } : null, seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: counting?.name ?? named?.name ?? '', clock: counting ? '' : time, lines: counting ? [v!.raised.includes(counting.seat) ? 'Hand up' : 'Hand down', `for ${named?.name ?? ''}`] : named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3) } : null
+		council: circle ? { hand: v && (v.voting || v.at !== null) ? { to: counting ? ring.indexOf(counting) : -1, key: handKey(v), ms: v.legMs ?? null, up: v.counted.map((s) => ring.findIndex((r) => r.seat === s)), need: Math.ceil(ring.filter((r) => !r.dead).length / 2), dyes: seats.map((q) => q.tile.who?.colour ?? '#c4964a') } : null, seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: counting?.name ?? named?.name ?? '', clock: counting ? '' : time, lines: counting ? [v!.raised.includes(counting.seat) ? 'Hand up' : 'Hand down', `for ${named?.name ?? ''}`] : named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3) } : null
 	});
 	chat.place(document.getElementById('town-ui')!, off.bottom, off.right, S.phase === 'night' && !p.st);
 	// Where the town's squares are on the screen.
@@ -1635,7 +1635,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		grounded();
 		g.fill({ x: 0, y: 0, w: g.cols, h: g.rows }, ' ', 3, 0);
 		stageNominee(named?.name, v?.nominee ?? -1);
-		if (table) councilTable(g, (table.x - b.left) / cw, (table.y - b.top) / lh, table.rx / cw, table.ry / lh, c && c.total > 0 ? 1 - c.left / c.total : 0);
+		if (table && !glazed('council')) councilTable(g, (table.x - b.left) / cw, (table.y - b.top) / lh, table.rx / cw, table.ry / lh, c && c.total > 0 ? 1 - c.left / c.total : 0);
 		paintFolk([], [], { w: lh, d: lh });
 		return true;
 	}

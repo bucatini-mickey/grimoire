@@ -123,6 +123,7 @@ const STYLES = `
 #town-ui .council .seat .name{color:var(--bright);font-weight:700;font-size:15px;line-height:1.2;text-shadow:0 0 4px #000}
 #town-ui .council.many .seat .name{font-size:13px}
 #town-ui .council .seat.at .name{text-shadow:none}
+#town-ui .council.many .seat.at .name,#town-ui .council.tiny .seat.at .name{font-size:13px;padding:1px 4px}
 #town-ui .council .middle{width:auto;max-width:52%}
 #town-ui .council .middle b{font:700 30px/1.05 var(--title);color:var(--bright)}
 #town-ui .council .middle b::first-letter{color:#ef8a76}
@@ -374,7 +375,7 @@ function council(h: HTMLElement, s: HudState) {
 		m.dataset.says = says;
 		m.replaceChildren(...(c.name ? [el('b', '', c.name)] : []), ...(c.clock ? [el('strong', '', c.clock)] : []), ...lines.map((l) => el('span', 'small', l, el('br'))));
 	}
-	layHand('council', e, viewW() / 2, parseFloat(e.querySelector<HTMLElement>('.middle')!.style.top), c.seats.map((_, i) => { const d = (e.querySelectorAll<HTMLElement>(':scope>.seat')[i]).style; return [parseFloat(d.left), parseFloat(d.top)]; }), [Math.max(c.name.length * 13, ...c.lines.map((l) => l.length * 7)) / 2, 42], c.hand);
+	layHand('council', e, viewW() / 2, parseFloat(e.querySelector<HTMLElement>('.middle')!.style.top), c.seats.map((_, i) => { const d = (e.querySelectorAll<HTMLElement>(':scope>.seat')[i]).style; return [parseFloat(d.left), parseFloat(d.top)]; }), c.hand);
 }
 
 /** Paint every live face, in the frames near you and round the council. */

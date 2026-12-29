@@ -133,7 +133,7 @@ export type Plain =
 	| { k: 'pictures'; items: { w: number; h: number; scale: number; draw: (g: CanvasRenderingContext2D) => void; label: string; /** Words under it. */ cap?: string; on?: boolean; act?: () => void }[] }
 	/** Things chosen by stepping back and forth through a list. */
 	| { k: 'choose'; items: { label: string; value: string; step: (d: number) => void }[] }
-	| { k: 'circle'; seats: CircleSeat[]; middle: string[]; timer?: string; tap: (id: number) => void; /** The vote's clock: whose seat its hand is at or on its way to. */ hand?: { at: number; key: string; ms: number | null } | null; /** The seat of the one looking: at the foot of the circle, as they sit at the table. */ me?: number };
+	| { k: 'circle'; seats: CircleSeat[]; middle: string[]; timer?: string; tap: (id: number) => void; /** The vote's clock: whose seat its hand is at or on its way to. */ hand?: { at: number | null; key: string; ms: number | null; /** The hands taken, and how many it needs. */ up: number[]; need: number } | null; /** The seat of the one looking: at the foot of the circle, as they sit at the table. */ me?: number };
 
 /** One player on a circle of real controls. */
 export interface CircleSeat {

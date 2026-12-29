@@ -3613,16 +3613,18 @@ function votePage(): { rows: Row[]; dock: Row[] } {
 	const v = flow().vote!, nom = openNomination()!, needed = G.votesNeeded(state), highest = state.day!.highest;
 	const to = highest ? Math.max(needed, highest + 1) : needed, n = v.hands.length;
 	const small = () => { ui.voteSmall = true; ui.voteBig = false; render(); };
+	// (round a crowded table there is no room to say what the raised hand on a face says already)
+	const crowd = state.order.length > 9;
 	const seats = circlePlain(state.order, (id) => {
 		const at = v.order.indexOf(id), hand = handOf(id, at), s = state.seats[id];
-		return { flags: [], pic: undefined, role: hand === 'up' ? 'Hand up' : hand === 'down' ? 'No' : hand === 'none' ? 'No vote' : s.alive ? '' : 'Last vote', roleTone: hand === 'up' ? 'gold' : 'dim',
+		return { flags: [], pic: undefined, role: hand === 'up' ? (crowd ? '' : 'Hand up') : hand === 'down' ? (crowd ? '' : 'No') : hand === 'none' ? 'No vote' : s.alive ? '' : 'Last vote', roleTone: hand === 'up' ? 'gold' : 'dim',
 			style: at === v.index ? 'primary' : hand === 'up' ? 'on' : undefined, off: hand === 'none', mark: hand === 'up' ? '\u2191' : undefined };
 	}, [v.index < v.order.length ? name(v.order[v.index]) : 'Counted', `${n} up`, `${needed} needed`, highest ? `${highest + 1} to pass the block` : ''], (id) => {
 		const at = v.order.indexOf(id);
 		if (at < 0 || !G.canVote(state, id)) return;
 		stopSweep(); v.index = at; save(); render();
 	});
-	if (seats?.k === 'circle') seats.hand = handAt();
+	if (seats?.k === 'circle') seats.hand = handAt(to);
 	const rows: Row[] = [as({ k: 'nav', label: 'Small view', act: small }, row('')), rubric(`Vote on ${name(nom.nominee)}`), as(seats!, row(''))];
 	const left = v.order.slice(v.index).filter((id) => G.canVote(state, id)).length;
 	const back = btn('Back one', backVote, { style: 'quiet', disabled: v.index === 0 });
@@ -4042,9 +4044,9 @@ function startSweep(lead: number) {
 }
 const toggleSweep = () => { if (sweep) stopSweep(); else startSweep(LEG_MS); render(); };
 /** Where the hand is, for a circle that shows it. */
-function handAt(): { at: SeatId; key: string; ms: number | null } | null {
+function handAt(need: number): { at: SeatId | null; key: string; ms: number | null; up: SeatId[]; need: number } | null {
 	const v = voteView();
-	return v?.voting && v.at !== null ? { at: v.at, key: handKey(v), ms: v.legMs ?? null } : null;
+	return v?.voting ? { at: v.at, key: handKey(v), ms: v.legMs ?? null, up: v.counted, need } : null;
 }
 
 /** At the practice table, not to wait for a made-up player to go through their pages. */
@@ -4693,7 +4695,7 @@ function syncVillage() {
 	village.caption(circleCaption(view));
 	const vv = voteView();
 	const at = (id: SeatId) => state.order.indexOf(id);
-	village.vote(vv && { nominee: at(vv.nominee), at: vv.voting && vv.at !== null ? at(vv.at) : null, raised: vv.raised.map(at), counted: vv.counted.map(at), legMs: vv.voting ? vv.legMs : null });
+	village.vote(vv && { nominee: at(vv.nominee), at: vv.voting && vv.at !== null ? at(vv.at) : null, voting: vv.voting, raised: vv.raised.map(at), counted: vv.counted.map(at), legMs: vv.voting ? vv.legMs : null });
 	village.actions(villageActions());
 }
 
