@@ -29,7 +29,8 @@ export interface Folk {
 const f = (id: string, name: string, who: string, tongue: Tongue, [guile, loyal, bold, chatty, trusting, grudge, wits]: number[], ...own: string[]): Folk =>
 	({ id, name, who, tongue, guile, loyal, bold, chatty, trusting, grudge, wits, own });
 
-export const CAST: Folk[] = [
+/** Everyone there has ever been a character written for. */
+const ALL: Folk[] = [
 	//                                                                          guile loyal bold chatty trust grudge wits
 	f('aguirre', 'Aguirre', 'Lope de Aguirre, conquistador, traitor to everyone', 'dark', [1, 0, 0.95, 0.8, 0.05, 1, 0.75], 'I am the wrath of God.', 'I have rebelled before. I may again.', 'Every crown is on the wrong head.', 'Cross me and there is no river long enough.'),
 	f('joan', 'Joan of Arc', 'Joan of Arc, who heard voices and told the truth', 'plain', [0.1, 1, 0.95, 0.7, 0.7, 0.3, 0.6], 'I am not afraid. I was born to do this.', 'My voices are quite clear on this.'),
@@ -64,8 +65,15 @@ export const CAST: Folk[] = [
 	f('alice', 'Alice', 'Alice, who went down the hole to see', 'curious', [0.1, 0.7, 0.65, 0.85, 0.8, 0.15, 0.55], 'I only wanted to see where it went.', 'That is not a proper answer at all.'),
 	f('mima', 'Mima', 'Mima Kirigoe, singer turned actress, not always sure which', 'gentle', [0.35, 0.8, 0.6, 0.6, 0.75, 0.1, 0.55], 'I will do my very best!', 'Was that really me who said that?'),
 	f('kenichi', 'Kenichi', 'Kenichi Takabe, detective, with the case getting under his skin', 'plain', [0.3, 0.75, 0.75, 0.45, 0.25, 0.5, 0.95], 'Tell me again, from the beginning.', 'I am quite calm.'),
-	f('grace', 'Grace', 'Nikki Grace, actress, lost somewhere inside the film', 'gentle', [0.15, 0.75, 0.25, 0.4, 0.8, 0.05, 0.35], 'Is it still today?', 'I think I have been in this room before.')
+	f('grace', 'Grace', 'Nikki Grace, actress, lost somewhere inside the film', 'gentle', [0.15, 0.75, 0.25, 0.4, 0.8, 0.05, 0.35], 'Is it still today?', 'I think I have been in this room before.'),
+	f('horatio', 'Horatio', 'Horatio Nelson, admiral, who put the telescope to the blind eye', 'grand', [0.4, 0.85, 1, 0.6, 0.6, 0.3, 0.8], 'I see no signal.', 'Orders are a kind of advice.', 'Straight at them. It has worked so far.'),
+	f('peter', 'Peter', 'Peter the Great, tsar, whose drinking club had its own mock pope', 'blunt', [0.5, 0.45, 0.95, 0.95, 0.5, 0.7, 0.7], 'Nobody leaves until the cup is empty.', 'That beard will have to go.', 'I built a city on a swamp. Sit down.'),
+	f('ruminawi', 'Rumi\u00f1awi', 'Rumi\u00f1awi, Inca general, said to have made a drum of a former friend', 'dark', [0.7, 0.6, 0.95, 0.35, 0.1, 1, 0.7], 'Friendship means little in times of war.', 'I had a friend like you. I still have the drum.', 'I will burn it before I hand it over.')
 ];
+/** Those who no longer come to the table. They are kept for games put away with them still in a chair, and to be asked back. */
+const AWAY = ['iago', 'cassandra', 'quixote', 'sancho', 'cleopatra', 'hypatia', 'falstaff', 'reynard', 'livia', 'candide', 'talleyrand', 'greta'];
+/** Who may be dealt a chair. */
+export const CAST: Folk[] = ALL.filter((x) => !AWAY.includes(x.id));
 /** What each of them wears in the village (town/forms.ts). */
 export const WEAR: Record<string, { form: string; hat?: string; dye?: string }> = {
 	aguirre: { form: 'plates', hat: 'kettle', dye: 'gold' }, joan: { form: 'plates', hat: 'sallet', dye: 'bone' }, iago: { form: 'halved', hat: 'feather', dye: 'red' }, cassandra: { form: 'robe', hat: 'veil', dye: 'violet' },
@@ -75,9 +83,10 @@ export const WEAR: Record<string, { form: string; hat?: string; dye?: string }> 
 	brutus: { form: 'studded', hat: 'flowers', dye: 'gold' }, babayaga: { form: 'hood', hat: 'mushroom', dye: 'red' }, reynard: { form: 'tunic', hat: 'ears', dye: 'red' }, livia: { form: 'robe', hat: 'hennin', dye: 'violet' },
 	holmes: { form: 'cloak', hat: 'bycocket' }, candide: { form: 'tunic', hat: 'pointed', dye: 'green' }, talleyrand: { form: 'halved', hat: 'mitre', dye: 'violet' }, greta: { form: 'studded', hat: 'kettle' },
 	urbain: { form: 'habit', hat: 'brim' }, sanjuro: { form: 'robe', dye: 'blue' }, andrei: { form: 'habit', hat: 'coif' }, plainview: { form: 'cloak', hat: 'brim' }, armin: { form: 'surcoat', hat: 'sallet' },
-	janos: { form: 'cloak', hat: 'acorn' }, alice: { form: 'tunic', hat: 'flowers', dye: 'blue' }, mima: { form: 'robe', hat: 'flowers', dye: 'red' }, kenichi: { form: 'cloak' }, grace: { form: 'robe', hat: 'veil', dye: 'blue' }
+	janos: { form: 'cloak', hat: 'acorn' }, alice: { form: 'tunic', hat: 'flowers', dye: 'blue' }, mima: { form: 'robe', hat: 'flowers', dye: 'red' }, kenichi: { form: 'cloak' }, grace: { form: 'robe', hat: 'veil', dye: 'blue' },
+	horatio: { form: 'halved', hat: 'bycocket', dye: 'blue' }, peter: { form: 'surcoat', hat: 'crown', dye: 'green' }, ruminawi: { form: 'plates', hat: 'feather', dye: 'red' }
 };
-export const folkOf = (id: string) => CAST.find((x) => x.id === id);
+export const folkOf = (id: string) => ALL.find((x) => x.id === id);
 
 export type Level = 'novice' | 'regular' | 'veteran';
 export const LEVELS: Record<Level, { name: string; about: string; logic: number; noise: number; recall: number; craft: number }> = {
