@@ -100,8 +100,22 @@ export function castVoices(folk: { id: string; tongue: Tongue }[], voices: Devic
 }
 
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
-/** For the ear: figures in words, and no marks a voice might read out. */
-export const spoken = (text: string) => text.replace(/\d+/g, (d) => (d === '0' ? 'zero' : NUMBERS[Number(d)] ?? d)).replace(/[\u2018\u2019]/g, '\'').replace(/["\u201c\u201d]/g, '').replace(/\u2026/g, ', ').replace(/\s*;\s*/g, ', ');
+/**
+ * Names a reader of English gets wrong, spelled so that they come out right (tests/speech.test.ts has the sounds).
+ * For the ear only: never shown. By the plain letters of the name.
+ */
+export const RESPELT: Record<string, string> = {
+	jeanne: 'Zhann', janos: 'Yahnosh', sanjuro: 'Sanjooroh', urbain: 'Oorban', popelka: 'Poppelka', herzog: 'Hairtsog', faust: 'Fowst', alia: 'Ahlia', leto: 'Laytoe', raoul: 'Rahool',
+	irulan: 'Irroolan', vivec: 'Vivveck', almalexia: 'Alma-lexia', katia: 'Kahtya', takeshi: 'Takkeshi', ryuichi: 'Ryuichee', ida: 'Eeda', viago: 'Veeahgo', nadja: 'Nadya', malenkov: 'Mallenkoff',
+	zhukov: 'Zhoo-koff', leland: 'Leeland', malinche: 'Mahlinchay', clarice: 'Clareese', ruminawi: 'Rumin-yahwee', dod: 'Durd', sgt: 'Sergeant', dr: 'Doctor',
+	cacklejack: 'Cackle-jack', ojo: 'Oho', shugenja: 'Shoo-ghenja', alsaahir: 'Al-saheer', voudon: 'Voodon', vigormortis: 'Viggermortis', dashii: 'Dashee', lleech: 'Leech', xaan: 'Zahn'
+};
+const bare = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** For the ear: figures in words, names as they are said, nothing shouted letter by letter, and no marks a voice might read out. */
+export const spoken = (text: string) => text.normalize('NFC').replace(/\d+/g, (d) => (d === '0' ? 'zero' : NUMBERS[Number(d)] ?? d)).replace(/[\u2018\u2019]/g, '\'').replace(/["\u201c\u201d]/g, '').replace(/\u2026/g, ', ').replace(/\s*;\s*/g, ', ')
+	.replace(/[\p{Extended_Pictographic}\ufe0f\u200d]+/gu, '').replace(/\bWile E\b\.?/g, (m) => (m.endsWith('.') ? 'Wily.' : 'Wily'))
+	.replace(/\p{L}+/gu, (w) => { const k = bare(w); return Object.hasOwn(RESPELT, k) && w[0] !== w[0].toLowerCase() ? RESPELT[k] : w; })
+	.replace(/\b[A-Z][A-Z]+\b/g, (w) => w.toLowerCase());
 
 /**
  * A hint of where somebody is from, in an English voice: a few common words as they would say them, spelled so that
@@ -122,9 +136,6 @@ export function accented(text: string, from?: string): string {
 	const says = from ? SAYS[from] ?? SAYS[from.split('-')[0]] : undefined;
 	return says ? text.replace(/[A-Za-z]+(?:'[a-z]+)?/g, (w) => (Object.hasOwn(says, w.toLowerCase()) ? says[w.toLowerCase()] : w)) : text;
 }
-
-/** For a natural voice: its stops kept, and nothing shouted letter by letter. */
-export const sayable = (text: string) => spoken(text).replace(/\b[A-Z][A-Z]+\b/g, (w) => w.toLowerCase());
 
 export type Hear = 'none' | 'aloud' | 'all';
 /** `loud`: how loud they are to whoever listens, asked again when their turn comes and while they speak. */
@@ -162,7 +173,7 @@ export class Speaker {
 	/** A browser speaks only once it has been touched: called under a finger, with nothing to say. */
 	prime() { this.natural.prime(); const s = this.synth; if (s && !this.now) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u); } }
 	/** Begun in a natural voice, if there is one to be had: it is ready by the time its turn comes. */
-	private voiced(l: Line) { const v = this.own.get(l.who); if (this.natural.state === 'ready' && v && l.made === undefined) l.made = this.natural.make(sayable(l.text), v); }
+	private voiced(l: Line) { const v = this.own.get(l.who); if (this.natural.state === 'ready' && v && l.made === undefined) l.made = this.natural.make(spoken(l.text), v); }
 	say(l: Line) { this.voiced(l); this.queue.push(l); this.next(); }
 	hush() { for (const l of this.queue) this.forget(l); this.queue = []; this.now = null; const cut = this.cut; this.cut = null; cut?.(); if (this.watch) clearTimeout(this.watch); this.synth?.cancel(); }
 	/** Whoever is speaking has been left behind: they are heard no more, and the next is. */

@@ -84,7 +84,7 @@ const ALL: Folk[] = [
 	f('popelka', 'Popelka', 'Popelka, a Cinderella who outrides the prince', 'curious', [0.5, 0.85, 0.7, 0.5, 0.65, 0.1, 0.8]),
 	f('coraline', 'Coraline', 'Coraline, who has met the other mother', 'curious', [0.2, 0.8, 0.8, 0.75, 0.25, 0.2, 0.85]),
 	f('circe', 'Circe', 'Circe, the witch who turned the crew of Odysseus into pigs', 'sly', [0.85, 0.3, 0.55, 0.6, 0.2, 0.6, 0.85]),
-	f('elizabeth', 'Elizabeth I', 'Elizabeth I of England, who kept every suitor waiting', 'grand', [0.75, 0.75, 0.7, 0.6, 0.15, 0.6, 0.95]),
+	f('elizabeth', 'Elizabeth', 'Elizabeth I of England, who kept every suitor waiting', 'grand', [0.75, 0.75, 0.7, 0.6, 0.15, 0.6, 0.95]),
 	f('samwise', 'Samwise', 'Samwise, who will carry you if it comes to it', 'homely', [0.1, 1, 0.6, 0.6, 0.65, 0.4, 0.5]),
 	f('bateman', 'Bateman', 'Patrick Bateman, very proud of a business card', 'grand', [0.9, 0.05, 0.6, 0.7, 0.1, 0.8, 0.75]),
 	f('angel', 'Sgt Angel', 'Nicholas Angel, who does not believe in accidents', 'plain', [0.05, 0.95, 0.9, 0.65, 0.25, 0.25, 0.95]),

@@ -45,7 +45,7 @@ export const MANNER: Record<string, Partial<Record<Kind, string>>> = {
 	popelka: { claim: 'You did not look closely, did you? I am the {c}.', dodge: 'Guess. You get three.', back: 'Good. I will not be told to sit still.' },
 	coraline: { ask: 'Who are you really?', suspect: '{w} is being much too nice to me. {x}', calm: 'Nobody died. That is suspicious.' },
 	circe: { hail: 'Sit. You look as if you need somebody to tell.', trust: '{w} is harmless. I could keep {w} as a pet.', accuse: 'I gave {w} every chance to be charming. {x}' },
-	elizabeth: { dodge: 'I have heard your question. You may leave it with me.', trust: 'I am content with {w}, for the present.', back: 'I shall not stand in the way of it.' },
+	elizabeth: { dodge: 'I have heard your question. You may leave it with me.', trust: 'I have no quarrel with {w}, for the present.', back: 'I shall not stand in the way of it.' },
 	samwise: { suspect: 'I never did trust {w}, and I will say so. {x}', trust: '{w} would not let us down.', mourn: 'Not {w}. That is not right, that.' },
 	bateman: { ask: 'And you are? I should know this.', suspect: 'Everything about {w} is slightly wrong. {x}', dodge: 'I would have to check.' },
 	angel: { ask: 'State your character, please.', clue: 'For the record. {x}', accuse: 'I have a list of concerns, and {w} is every one of them. {x}' },

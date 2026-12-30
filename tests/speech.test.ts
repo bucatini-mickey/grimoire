@@ -49,3 +49,19 @@ test('an accent is a hint: a few words said another way, and the rest left alone
 	// Everyone from elsewhere has one.
 	for (const c of CAST) { const from = whose(c.id)[1]; if (!from.startsWith('en')) assert.notEqual(accented('Is this the one?', from), 'Is this the one?', from); }
 });
+test('names are said as their owners would say them', async () => {
+	const { phonemize } = await import('phonemizer'), sound = async (s: string) => (await phonemize(spoken(s), 'gmw/en')).join(' ').replace(/[\u02c8\u02cc]/g, '');
+	const right: Record<string, RegExp> = {
+		'Sister Jeanne': /ʒan$/, 'J\u00e1nos': /^jɑːnɒʃ/, 'Sgt Angel': /^sɑːdʒənt eɪndʒəl$/, 'Dr Evil': /^dɒktə/, 'Wile E': /^waɪli$/, 'La Malinche': /mɑːlɪntʃeɪ$/, Ida: /^iːdə$/, Leland: /^liːlənd$/, Faust: /^faʊst$/, Leto: /^leɪtəʊ$/,
+		Viago: /^viːɑːɡəʊ$/, Takeshi: /^takɛʃi$/, Ryuichi: /ɪtʃiː$/, Vivec: /^vɪvɛk$/, Clarice: /iːs$/, 'Raoul Duke': /^ɹahuːl/, 'Rumi\u00f1awi': /njɑːwiː$/, 'Sanj\u016br\u014d': /dʒɔːɹəʊ$/, Zhukov: /^ʒuːkɒf$/, Alia: /^ɑːliə$/,
+		Cacklejack: /dʒak$/, Ojo: /^əʊhəʊ$/, Shugenja: /ɡɛnjə$/, 'No Dashii': /daʃiː$/, Elizabeth: /^ɪlɪzəbəθ$/
+	};
+	for (const [n, r] of Object.entries(right)) assert.match(await sound(n), r, `${n}: ${spoken(n)}`);
+	// Nobody is read out letter by letter, nor by number.
+	for (const c of CAST) { assert.doesNotMatch(c.name, / [IVX]+$/, c.name); assert.doesNotMatch(await sound(c.name), /ɛs ?dʒiː|dʌbəljuː/, c.name); }
+});
+test('for the ear: no shouting, no pictures, and other words left as they are', () => {
+	assert.equal(spoken('WHO ARE YOU? I AM THE Ravenkeeper.'), 'who are you? I am the Ravenkeeper.');
+	assert.equal(spoken('I trust Wile E. Not Ash.'), 'I trust Wily. Not Ash.');
+	assert.equal(spoken('Ida\u2019s story has changed \ud83d\ude00'), 'Eeda\'s story has changed ');
+});
