@@ -5,15 +5,15 @@
  * nothing of the game and is told everything it shows, so what is hidden from a phone is never here either.
  */
 import { CHAT_STYLES } from './chat.ts';
-import { HAND_STYLES, layHand, type VoteHand } from '../ui/votehand.ts';
+import { HAND_STYLES, idleHand, layHand, roomFor, type Box, type VoteHand } from '../ui/votehand.ts';
 import { sign as drawSign, signOf as markOf } from '../ui/marks.ts';
 import { taken, viewH, viewW } from '../ui/view.ts';
 import type { Rig } from '../avatar/rig.ts';
 import { ICONS, answer, controlFaces, controlStyles } from '../ui/controls.ts';
 import type { IconName } from '../ui/controls.ts';
-import type { Button } from '../ui/ascii.ts';
-import { seatPlaces } from '../ui/page.ts';
-import { drawFace, drawToken, drawWalker, MANNER, mix, plate } from './letterface.ts';
+import type { Button, Worn } from '../ui/ascii.ts';
+import { notesOver, seatPlaces } from '../ui/page.ts';
+import { drawFace, drawToken, drawWalker, MANNER, mix, plate, trimOf } from './letterface.ts';
 import type { Who } from './letterface.ts';
 import { gaitOf } from './forms.ts';
 import type { Gait } from './forms.ts';
@@ -32,7 +32,7 @@ export interface Tile {
 	video?: HTMLVideoElement | HTMLCanvasElement; mirror?: boolean;
 	note?: string;
 }
-export interface Seat { id: string; seat: number; name: string; dead: boolean; nominee: boolean; up: boolean; counted: boolean; at: boolean; tile: Tile }
+export interface Seat { id: string; seat: number; name: string; dead: boolean; nominee: boolean; up: boolean; counted: boolean; at: boolean; tile: Tile; /** What this player's own notes say of them. */ worn: Worn | null }
 export interface HudState {
 	menuOn: boolean; /** What this person goes to most (their notes, the grimoire), on the bar itself. */ key: Button | null; /** The Storyteller's way to anybody's side at once. */ go: { on: boolean; act: () => void } | null; camOn: boolean; cameras: boolean; menu: () => void; camera: () => void;
 	voice: Button;
@@ -100,13 +100,31 @@ const STYLES = `
 #town-ui .side .tile{width:124px;font-size:14px}
 #town-ui .tile canvas{display:block;width:100%;aspect-ratio:1;clip-path:var(--notch2)}
 #town-ui .tile span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 3px 0;border-bottom:3px solid var(--hue)}
-#town-ui .tile.second span{border-bottom:3px dashed var(--hue)}
+#town-ui .tile.second span{border-bottom:3px solid var(--trim)}
 #town-ui .tile.talking{--line:#e8be60;color:#1b1512}
 #town-ui .tile.asking{--line:#a8392c}
 #town-ui .fold{flex:none;align-self:flex-start;min-height:44px;font-size:14px;padding:0 10px 4px;display:flex;align-items:center;gap:6px}
 #town-ui .council{position:absolute;left:0;right:0}
 #town-ui .council .seat{pointer-events:none}
 #town-ui .council .seat canvas{display:block;width:60px;height:60px;clip-path:var(--notch2)}
+#town-ui .council.roomy .seat{transform:translate(-50%,calc(var(--cam) / -2 - 4px))}
+#town-ui .council.roomy .seat canvas{width:var(--cam);height:var(--cam)}#town-ui .council.roomy .seat .badge{left:calc(50% + var(--cam) / 2 - 18px)}#town-ui .council.roomy .seat.gone .badge{left:auto;right:calc(50% + var(--cam) / 2 - 18px)}
+#town-ui .council.roomy .seat .name{font-size:17px}#town-ui .council.roomy .seat.at .frame{transform:scale(1.1)}#town-ui .council.roomy .also .pic{width:40px;height:40px}#town-ui .council.roomy .marks i{min-width:22px;height:22px;font-size:15px}
+#town-ui .council .also .pic{width:26px;height:26px}#town-ui .council .also.think{right:auto;left:-9px;opacity:.85}#town-ui .council .also.claim{background:#d8c79c}
+#town-ui .council.many .also .pic,#town-ui .council.tiny .also .pic{width:20px;height:20px}
+#town-ui .council .says{font-size:12.5px;line-height:1.1;color:var(--gold);text-shadow:0 0 4px #000;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#town-ui .council.roomy .says{font-size:14px;max-width:none}
+#town-ui .council .tray{display:flex;align-items:center;justify-content:center;gap:4px}
+#town-ui .council.n-below .tray{height:26px;margin-top:1px}#town-ui .council.n-below .says{max-width:52px}#town-ui .council.n-below:not(.roomy) .tray:has(.think) .says{display:none}#town-ui .council.roomy.n-below .tray{height:32px}#town-ui .council.roomy.n-below .says{max-width:104px}
+#town-ui .council .tray .also,#town-ui .council .tray .also.think{position:static;flex:none;opacity:1}#town-ui .council .tray .also .pic{width:22px;height:22px}#town-ui .council.roomy .tray .also .pic{width:28px;height:28px}
+#town-ui .council.n-over .also{right:-5px}#town-ui .council.n-over .also.think{right:auto;left:-5px}#town-ui .council.n-over:not(.roomy) .also .pic{width:22px;height:22px}
+#town-ui .council.n-beside .also,#town-ui .council.n-beside .also.think{left:calc(100% + 3px);right:auto;bottom:0;opacity:1}#town-ui .council.n-beside .seat.west .also{left:auto;right:calc(100% + 3px)}#town-ui .council.n-beside .also.think{bottom:36px}#town-ui .council.n-beside .also .pic{width:28px;height:28px}
+#town-ui .council.n-tap .tray{display:none}#town-ui .council.n-tap .seat.noted{pointer-events:auto;cursor:pointer}
+#town-ui .council.n-tap .seat.noted .dressed::after{content:'';position:absolute;right:-3px;bottom:-3px;width:11px;height:11px;background:#e8be60;box-shadow:0 0 0 2px #15100d}
+#town-ui .council.n-tap .marks{display:none}
+#town-ui .council.n-tap .seat.peek{z-index:6}#town-ui .council.n-tap .seat.peek .tray{display:flex;position:absolute;top:calc(100% + 3px);left:50%;transform:translateX(-50%);padding:5px 9px;background:#241c17;box-shadow:0 0 0 2px #e8be60;height:auto}
+#town-ui .council.n-tap .seat.peek.l .tray{left:0;transform:none}#town-ui .council.n-tap .seat.peek.r .tray{left:auto;right:0;transform:none}
+#town-ui .council.n-tap .seat.peek .marks{display:flex}#town-ui .council.n-tap .seat.peek .says{max-width:none;font-size:14px}#town-ui .council.n-tap .tray .also .pic{width:34px;height:34px}
+#town-ui .council .seat.suspect .frame{--line:#c8402f}#town-ui .council .seat.trust .frame{--line:#4a80ba}#town-ui .council .seat.evilknown .frame{--line:#8d1524;box-shadow:0 0 0 3px #8d1524}
 #town-ui .council.many .seat canvas{width:48px;height:48px}
 #town-ui .council.tiny .seat canvas{width:34px;height:34px}
 #town-ui .council.tiny .seat .frame{padding:3px;margin-bottom:1px}
@@ -120,6 +138,7 @@ const STYLES = `
 #town-ui .council .seat.at .name{background:#a8392c;color:#fff7e4;padding:1px 7px;margin-top:8px;font-size:17px}
 #town-ui .council .seat.at{z-index:2}#town-ui .council .seat.at .frame{--line:#e8be60;box-shadow:0 0 0 5px #a8392c;transform:scale(1.22)}
 #town-ui .council:has(.seat.at) .seat:not(.at):not(.counted):not(.nominee) .frame{opacity:.75}
+#town-ui .council .seat.evilknown .name{margin-top:5px}
 #town-ui .council .seat .name{color:var(--bright);font-weight:700;font-size:15px;line-height:1.2;text-shadow:0 0 4px #000}
 #town-ui .council.many .seat .name{font-size:13px}
 #town-ui .council .seat.at .name{text-shadow:none}
@@ -226,7 +245,7 @@ export function showHud(s: HudState): Insets {
 		const e = el('div', 'faces ' + f.place);
 		if (!f.folded) for (const t of f.tiles) {
 			const b = document.createElement('button');
-			b.type = 'button'; b.className = 'tile' + (t.who.plated ? ' second' : ''); b.dataset.id = t.id; b.style.setProperty('--hue', t.who.colour);
+			b.type = 'button'; b.className = 'tile' + (t.who.plated ? ' second' : ''); b.dataset.id = t.id; b.style.setProperty('--hue', t.who.colour); b.style.setProperty('--trim', trimOf(t.who.colour));
 			b.append(document.createElement('canvas'), el('span', '', t.name));
 			b.onclick = () => f.tap(t.id);
 			e.append(b);
@@ -264,7 +283,7 @@ export function showHud(s: HudState): Insets {
 		const go = s.actions.filter((b) => b.style === 'primary').length === 1 && !s.story?.buttons.some((b) => b.style === 'primary');
 		const row = s.actions.length ? el('div', inline ? 'acts' : 'acts over', ...s.actions.map((b, i) => button('act' + i, b, { go }))) : null;
 		if (inline && row) keys.append(row);
-		keys.append(button('voice', vb, { cls: 'key' + (v.style === 'primary' ? ' ready' : ''), icon: v.label === 'Unmute' ? 'mute' : live ? 'mic' : v.label.startsWith('Talk') ? 'mic' : 'ear' }));
+		keys.append(button('voice', vb, { cls: 'key' + (v.style === 'primary' ? ' ready' : ''), icon: v.icon === 'talk' ? 'talk' : v.label === 'Unmute' ? 'mute' : live ? 'mic' : v.label.startsWith('Talk') ? 'mic' : 'ear' }));
 		const story = s.story && el('p', 'story', s.story.text), storyActs = s.story?.buttons.length ? el('div', 'acts', ...s.story.buttons.map((b, i) => button('st' + i, b, { go: s.story!.buttons.filter((x) => x.style === 'primary').length === 1 }))) : null;
 		// With room for it, everything stands on one line and the town keeps the height.
 		if (wide) { if (story) words.prepend(story); if (storyActs) words.after(storyActs); return el('div', 'foot', keys); }
@@ -327,6 +346,34 @@ export function showHud(s: HudState): Insets {
 
 /** Where the council's table is, in pixels: the town's letters draw it there. */
 export let table: { x: number; y: number; rx: number; ry: number } | null = null;
+/** On a laptop there is room to see one another: the faces as large as they will go round the table without touching. */
+export function bigCouncil(n: number, W: number, H: number, me: number) {
+	for (let cam = 150; ; cam -= 6) {
+		const more = cam - 66, p = seatPlaces(n, W - more, H - more, false, me, true), at = (i: number): [number, number] => { const [x, y] = p.at(i); return [x + more / 2, y + more / 2]; };
+		// (a face in its frame, and under it a name and what they claim)
+		const w = cam + 26, h = cam + 68, spots = Array.from({ length: n }, (_, i) => at(i));
+		// (and the table keeps its room: the vote's window stands on it)
+		const boxes = spots.map(([x, y]): Box => [x - cam / 2 - 8, y - cam / 2 - 8, x + cam / 2 + 8, y + cam / 2 + 58]);
+		if (cam <= 60 || roomFor(boxes, W / 2, p.cy + more / 2, 230).r >= Math.min(190, H * 0.21) && !spots.some((a, i) => spots.some((b, j) => j > i && Math.abs(a[0] - b[0]) < w && Math.abs(a[1] - b[1]) < h))) return { cam, at, rx: p.rx, ry: p.ry, cy: p.cy + more / 2 };
+	}
+}
+/**
+ * Where the notes on a seat go: under its name, or beside it, clear of the face, wherever the whole table has the room; else over the
+ * edge of the picture; and at a table so full that even that would cover a neighbour, behind a mark that opens on a tap.
+ */
+function notesWay(e: HTMLElement, foot: number, me: number): 'n-below' | 'n-beside' | 'n-over' | 'n-tap' {
+	const seats = [...e.querySelectorAll<HTMLElement>(':scope>.seat')].map((d) => ({ f: d.querySelector('.frame')!.getBoundingClientRect(), n: d.querySelector('.name')!.getBoundingClientRect() }));
+	const meet = (b: Box[]) => b.some((p, i) => b.some((q, j) => j > i && p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3]));
+	const mid = parseFloat(e.querySelector<HTMLElement>('.middle')!.style.top) + e.getBoundingClientRect().top;
+	const boxes = (side: number, more: number): Box[] => seats.map(({ f, n }, i) => (i === me ? [f.left - 2, f.top - 3, f.right + 2, n.bottom] : [Math.min(f.left - 2, n.left, (f.left + f.right) / 2 - side), f.top - 3, Math.max(f.right + 2, n.right, (f.left + f.right) / 2 + side), n.bottom + more]));
+	const below = boxes(36, e.classList.contains('roomy') ? 34 : 27);
+	if (!meet(below) && below.every((b) => b[3] <= foot) && roomFor(below, viewW() / 2, mid, 230).r >= 62) return 'n-below';
+	// (on the side away from the table)
+	const beside = seats.map(({ f, n }, i): Box => { const left = (f.left + f.right) / 2 < viewW() / 2; return [Math.min(n.left, f.left - (i !== me && left ? 38 : 3)), f.top - 3, Math.max(n.right, f.right + (i !== me && !left ? 38 : 3)), n.bottom + (i === me ? 0 : 15)]; });
+	if (!meet(beside) && beside.every((b) => b[0] >= 0 && b[2] <= viewW() && b[3] <= foot + 4)) return 'n-beside';
+	const over = boxes(seats[0].f.width / 2 + 6, 14);
+	return seats[0].f.width >= 50 && !meet(over) && over.every((b) => b[3] <= foot + 4) ? 'n-over' : 'n-tap';
+}
 let ringAt = '';
 /** The room kept at the foot while the council sits, for the most it has had to hold: its seats stay put as buttons come and go. */
 let kept = { at: '', foot: 0 };
@@ -337,21 +384,24 @@ function council(h: HTMLElement, s: HudState) {
 	kept = { at, foot: Math.max(kept.at === at ? kept.foot : viewH() < 640 ? 0 : dock + 74, insets.bottom) };
 	const low = kept.foot;
 	const tiny = viewH() - insets.top - low < 440, top = insets.top + 6, H = viewH() - insets.top - low - 12, n = c.seats.length, many = n > 11 || (n > 9 && viewW() < 370);
-	const W = Math.min(viewW() - 2 * insets.right, 860);
+	const roomy = viewW() >= 900 && H >= 480, W = Math.min(viewW() - 2 * insets.right, roomy ? 1180 : 860);
 	const sign = JSON.stringify([top, H, W, c.me, c.seats.map((q) => [q.id, q.name, q.dead])]);
 	if (sign !== ringAt) {
 		ringAt = sign;
-		const high = Math.min(H, Math.max(420, n * 62, Math.min(560, W * 0.62))), y0 = top + (H - high) * (viewW() < 900 ? 0.2 : 0.4);
-		const { at, rx, ry, cy } = seatPlaces(n, W, high, many, c.me);
-		table = { x: viewW() / 2, y: y0 + cy, rx: Math.max(50, rx - (tiny ? 34 : many ? 46 : 58)), ry: Math.max(tiny ? 34 : 50, ry - (tiny ? 44 : many ? 58 : 74)) };
+		const high = roomy ? Math.min(H, 900) : Math.min(H, Math.max(420, n * 62, Math.min(560, W * 0.62))), y0 = top + (H - high) * (viewW() < 900 ? 0.2 : 0.4);
+		const { cam, at, rx, ry, cy } = roomy ? bigCouncil(n, W, high, c.me) : { cam: 0, ...seatPlaces(n, W, high, many, c.me) };
+		table = { x: viewW() / 2, y: y0 + cy, rx: Math.max(50, rx - (cam ? cam / 2 + 26 : tiny ? 34 : many ? 46 : 58)), ry: Math.max(tiny ? 34 : 50, ry - (cam ? cam / 2 + 46 : tiny ? 44 : many ? 58 : 74)) };
 		part('council', sign, () => {
-			const e = el('div', 'council' + (many ? ' many' : '') + (tiny ? ' tiny' : '') + (tiny && H < 300 ? ' flat' : ''));
+			const e = el('div', 'council' + (cam ? ' roomy' : many ? ' many' : '') + (tiny ? ' tiny' : '') + (tiny && H < 300 ? ' flat' : ''));
 			e.style.top = y0 + 'px'; e.style.height = high + 'px';
+			if (cam) e.style.setProperty('--cam', cam + 'px');
 			c.seats.forEach((q, i) => {
 				const [x, y] = at(i), d = el('div', 'seat');
 				d.dataset.id = q.tile.id;
 				d.style.left = viewW() / 2 - W / 2 + x + 'px'; d.style.top = y + 'px';
-				d.append(el('span', 'frame', document.createElement('canvas')), el('span', 'name', q.name));
+				d.append(el('span', 'dressed', el('span', 'frame', document.createElement('canvas'))), el('span', 'name', q.name), el('span', 'tray'));
+				d.onclick = () => { if (!e.classList.contains('n-tap')) return; for (const o of e.querySelectorAll('.seat.peek')) if (o !== d) o.classList.remove('peek'); d.classList.toggle('peek'); };
+				if (x < W / 2) d.classList.add('west'); if (x < 110) d.classList.add('l'); else if (x > W - 110) d.classList.add('r');
 				e.append(d);
 			});
 			const m = el('div', 'middle'); m.style.top = cy + 'px';
@@ -360,11 +410,24 @@ function council(h: HTMLElement, s: HudState) {
 			return e;
 		});
 	}
-	const e = parts.get('council')!.e!;
+	const e = parts.get('council')!.e!, noted = c.seats.some((q) => q.worn);
+	if (e.dataset.way !== String(noted)) { e.dataset.way = String(noted); e.classList.remove('n-below', 'n-beside', 'n-over', 'n-tap'); if (noted) e.classList.add(notesWay(e, viewH() - low, c.me)); }
+	const way = /n-(over|beside)/.test(e.className) ? 'over' : 'under';
 	c.seats.forEach((q, i) => {
 		const d = e.querySelectorAll<HTMLElement>(':scope>.seat')[i];
-		const cls = ['seat', q.dead ? 'gone' : '', q.nominee ? 'nominee' : '', q.counted ? 'counted' : '', q.at ? 'at' : ''].filter(Boolean).join(' ') + (d.classList.contains('talking') ? ' talking' : '');
+		const cls = ['seat', q.dead ? 'gone' : '', q.worn?.trust ?? '', q.worn?.known ? 'evilknown' : '', q.nominee ? 'nominee' : '', q.counted ? 'counted' : '', q.at ? 'at' : ''].filter(Boolean).join(' ') + ['talking', 'noted', 'west', 'l', 'r', 'peek'].filter((k) => d.classList.contains(k)).map((k) => ' ' + k).join('');
 		if (d.className !== cls) d.className = cls;
+		const notes = way + JSON.stringify(q.worn ?? {});
+		if (d.dataset.notes !== notes) {
+			d.dataset.notes = notes;
+			const on = d.querySelector<HTMLElement>('.dressed')!;
+			for (const x of [...on.children].slice(1)) x.remove();
+			const tray = d.querySelector<HTMLElement>('.tray')!, w = q.worn, all = w ? notesOver(w) : [], pics = all.filter((x) => x.classList.contains('also'));
+			on.append(...all.filter((x) => way === 'over' || !pics.includes(x)));
+			// (what they claim, and who you think they are, beside their name)
+			tray.replaceChildren(...(way === 'over' ? [] : pics.filter((x) => x.classList.contains('claim'))), ...(w?.says ? [el('span', 'says', w.says)] : []), ...(way === 'over' ? [] : pics.filter((x) => x.classList.contains('think'))));
+			d.classList.toggle('noted', !!tray.childElementCount);
+		}
 		const mark = q.up ? '\u2191' : q.nominee ? '!' : q.dead ? '\u2020' : '', pic = markOf(mark);
 		let b = d.querySelector<HTMLElement>('.badge');
 		if (!mark) b?.remove();
@@ -375,7 +438,7 @@ function council(h: HTMLElement, s: HudState) {
 		m.dataset.says = says;
 		m.replaceChildren(...(c.name ? [el('b', '', c.name)] : []), ...(c.clock ? [el('strong', '', c.clock)] : []), ...lines.map((l) => el('span', 'small', l, el('br'))));
 	}
-	layHand('council', e, viewW() / 2, parseFloat(e.querySelector<HTMLElement>('.middle')!.style.top), c.seats.map((_, i) => { const d = (e.querySelectorAll<HTMLElement>(':scope>.seat')[i]).style; return [parseFloat(d.left), parseFloat(d.top)]; }), c.hand);
+	layHand('council', e, viewW() / 2, parseFloat(e.querySelector<HTMLElement>('.middle')!.style.top), c.seats.map((_, i) => { const d = (e.querySelectorAll<HTMLElement>(':scope>.seat')[i]).style; return [parseFloat(d.left), parseFloat(d.top)]; }), c.hand ?? idleHand(c.seats.length));
 }
 
 /** Paint every live face, in the frames near you and round the council. */
@@ -449,9 +512,9 @@ export function paintFolk(folks: Walker[], marks: Marker[], /** A square of grou
 		const { gait, stride, swing, busy } = gaitOf(gaits.get(q.id), q.cx, q.cy, q.sx, q.sy, now);
 		gaits.set(q.id, gait);
 		if (busy) walking = true;
-		// Their shadow; a colour's second wearer stands on a patch of it.
+		// Their shadow; a colour's second wearer stands on a patch of their second colour.
 		const twin = q.who.plated && !q.who.st && !q.who.dead, rx = s * 0.33, dot = Math.max(1, Math.round(tall / 24));
-		for (const [ink, more] of twin ? [[q.who.colour, dot * 1.5], ['rgba(10,8,6,.55)', 0]] as const : [['rgba(10,8,6,.5)', 0]] as const) { g.fillStyle = ink; g.beginPath(); g.ellipse(x, feet - dot, rx + more, rx * 0.4 + more, 0, 0, 2 * Math.PI); g.fill(); }
+		for (const [ink, more] of twin ? [[trimOf(q.who.colour), dot * 1.5], ['rgba(10,8,6,.55)', 0]] as const : [['rgba(10,8,6,.5)', 0]] as const) { g.fillStyle = ink; g.beginPath(); g.ellipse(x, feet - dot, rx + more, rx * 0.4 + more, 0, 0, 2 * Math.PI); g.fill(); }
 		g.globalAlpha = q.who.dead ? 0.85 : 1;
 		drawWalker(g, x, feet, tall, q.who, q.glyph, { stride, swing, talking: q.talking, way: gait.way, tall: true }, STANDING);
 		g.globalAlpha = 1;
@@ -479,8 +542,8 @@ export function paintFolk(folks: Walker[], marks: Marker[], /** A square of grou
 		g.globalAlpha = full;
 		// (a quiet name is in their colour, with no rule under it)
 		if (!quiet) R(at[0] + 2 * u, at[1] + h - 2 * u, w - 4 * u, 2 * u, q.who.colour);
-		// (a colour's second wearer has a broken rule, as under their picture)
-		if (q.who.plated && !q.who.st) for (let i = 4; i < w / u - 6; i += 6) R(at[0] + i * u, at[1] + h - 2 * u, 3 * u, 2 * u, q.who.colour);
+		// (a colour's second wearer has a rule of their second colour, as under their picture)
+		if (q.who.plated && !q.who.st) R(at[0] + 2 * u, at[1] + h - 2 * u, w - 4 * u, 2 * u, trimOf(q.who.colour));
 		g.fillStyle = q.named ? '#241c17' : q.who.dead ? '#b9b2a4' : quiet ? mix(q.who.colour, '#fff7e5', 0.55) : '#fff7e5';
 		g.fillText(text, at[0] + w / 2, at[1] + h / 2);
 		g.globalAlpha = 1;

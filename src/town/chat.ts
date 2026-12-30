@@ -39,6 +39,8 @@ export const CHAT_STYLES = `
 #town-ui .chat .peek{display:flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:min(22rem,100%)}
 #town-ui .chat p{margin:0;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
 #town-ui .chat .peek p{padding:5px 10px 7px;background:rgba(20,14,10,.88);color:var(--bright);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+/* (on a phone, while the council sits, its seats have the room: the last words only, beside the button) */
+@media (max-width:699px){#town-ui:has(.council) .chat .peek{position:absolute;right:98px;bottom:0;width:calc(100vw - 118px)}#town-ui:has(.council) .chat .peek p:not(:last-child){display:none}#town-ui:has(.council) .chat .peek p{font-size:13.5px;line-height:1.25;-webkit-line-clamp:2;padding:3px 8px 0;border-bottom:5px solid rgba(20,14,10,.88);background-clip:padding-box}}
 #town-ui .chat p b{color:var(--hue)}#town-ui .chat p small{font-size:13px;color:var(--dim)}
 #town-ui .chat .box{pointer-events:auto;width:min(26rem,100%);box-sizing:border-box;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--dock) var(--paper);background-size:192px;box-shadow:inset 0 0 0 3px var(--gold)}
 #town-ui .chat .lines{display:flex;flex-direction:column;gap:5px;max-height:min(30vh,13rem);overflow-y:auto;color:var(--bright)}

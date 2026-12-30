@@ -4,16 +4,20 @@
  * It never breaks a rule. What it does with the room the rules leave (which true thing to say, what to tell the drunk
  * and the poisoned, who bounces the Mayor's death, whose Townsfolk the Drunk believes they are) is its scheming, and
  * how much of that there is, is chosen. It asks the same adviser the Storyteller's own page does (core/advise.ts).
+ *
+ * Whoever it is, it wants one thing: a last day with three alive that either side might win. So it helps whichever is
+ * behind. How devious it is says how it goes about that: a gentle one tells people plainly what it can, a devious one
+ * has them doubt everything they were told, and each other.
  */
 import * as G from '../core/index.ts';
 import type { Candidate, CharacterId, Command, GameState, Info, Lean, Script, SeatId } from '../core/index.ts';
 
 export type Scheme = 'gentle' | 'fair' | 'sly' | 'devious';
 export const SCHEMES: Record<Scheme, { name: string; about: string }> = {
-	gentle: { name: 'Gentle', about: 'Tells the plainest truth it can and helps the good players along. When it has to mislead, it does so softly. Best for new players.' },
-	fair: { name: 'Fair', about: 'Keeps it close: it helps whichever side is behind, as a good Storyteller would.' },
-	sly: { name: 'Sly', about: 'Leans towards evil while good can bear it. Its lies are made to be believed.' },
-	devious: { name: 'Devious', about: 'Every ruling it is free to make goes against good. If you are drunk or poisoned, you will hear exactly the wrong thing.' }
+	gentle: { name: 'Gentle', about: 'Aims for a close finish, and is plain about it: true wherever it can be, and it misleads softly. Best for new players.' },
+	fair: { name: 'Fair', about: 'Aims for a close finish: it helps whichever side is behind, and lies only as far as that needs.' },
+	sly: { name: 'Sly', about: 'Aims for a close finish by way of doubt: what the drunk and the poisoned hear is made to be believed.' },
+	devious: { name: 'Devious', about: 'Aims for a close finish with everybody confused: every trick the rules allow, and if you are drunk or poisoned you will hear exactly the wrong thing. It eases off only if good is nearly beaten.' }
 };
 export const SCHEME_KEYS = Object.keys(SCHEMES) as Scheme[];
 
@@ -33,11 +37,17 @@ export const limits = (sc: Script): string => [leftOut(sc).length ? `It never de
 /** What it tells the Drunk they are, the more it schemes the sooner: those who learn things, so that what they learn is wrong. */
 const TELLING = ['empath', 'undertaker', 'investigator', 'washerwoman', 'oracle', 'chef', 'clockmaker', 'flowergirl', 'librarian'];
 
+/** Those who make what others hear doubtful, or pass for what they are not. */
+const MUDDLES = new Set(['drunk', 'recluse', 'spy', 'poisoner', 'scarlet-woman', 'baron', 'sweetheart', 'philosopher', 'no-dashii', 'vortox', 'widow', 'puzzlemaster', 'marionette', 'lunatic', 'pukka', 'godfather', 'evil-twin', 'witch']);
+/** How many deals it looks at, to take the most muddled of them. */
+const LOOKS: Record<Scheme, number> = { gentle: 1, fair: 1, sly: 2, devious: 3 };
+
 /** A deal it can run (null: this script has too few characters for so many without the ones it cannot). */
 export function dealFor(sc: Script, players: number, scheme: Scheme, seed: number): Extract<Command, { type: 'assign' }> | null {
 	const from = dealable(sc), r = G.rng(seed ^ 0x5eed);
 	const fits = (d: Extract<Command, { type: 'assign' }>) => d.characters.length === players && d.characters.every(Boolean);
-	for (let k = 0; k < 60; k++) {
+	let best: { d: Extract<Command, { type: 'assign' }>; worth: number } | null = null, seen = 0;
+	for (let k = 0; k < 60 && seen < LOOKS[scheme]; k++) {
 		let d: Extract<Command, { type: 'assign' }>;
 		try { d = G.randomDeal(from, players, seed + k * 101); } catch { continue; }
 		if (!fits(d)) continue;
@@ -50,9 +60,12 @@ export function dealFor(sc: Script, players: number, scheme: Scheme, seed: numbe
 			if (spare.length) d = { ...d, drunkBelieves: spare[Math.floor(r() * Math.min(spare.length, scheme === 'devious' ? 3 : 6))] };
 		}
 		const made = G.performAll(G.emptyState(), [{ type: 'create', names: Array.from({ length: players }, (_, i) => 'P' + i), scriptId: sc.id }, d, { type: 'begin' }]);
-		if (made.ok) return d;
+		if (!made.ok) continue;
+		seen++;
+		const worth = d.characters.filter((c) => MUDDLES.has(c)).length;
+		if (!best || worth > best.worth) best = { d, worth };
 	}
-	return null;
+	return best?.d ?? null;
 }
 
 /** How comfortable good is: the wrong executions it can still afford, less what evil has left. Below nothing, evil is ahead. */
@@ -62,13 +75,14 @@ export function comfort(s: GameState): number {
 	return (live.length - 3) / 2 - evil * 0.85 + 0.15 * s.seats.filter((x) => !x.alive && x.alignment === 'evil').length;
 }
 
-/** Whom it would help just now. */
-export function leaning(s: GameState, scheme: Scheme, r: () => number): Lean {
-	const c = comfort(s);
-	if (scheme === 'gentle') return c < 0.8 || r() < 0.5 ? 'good' : 'neutral';
-	if (scheme === 'fair') return c > 1.1 ? 'evil' : c < 0.1 ? 'good' : 'neutral';
-	if (scheme === 'sly') return c < -1.2 ? 'neutral' : r() < 0.75 ? 'evil' : 'neutral';
-	return 'evil';
+/**
+ * Whom it would help just now: whoever is behind. Below the first mark good is; above the second, evil. (Found by
+ * playing many games of each: good, who are many and talk, start ahead, and evil needs the more help of the two.)
+ */
+const MARKS: Record<Scheme, [number, number]> = { gentle: [-0.7, 0.1], fair: [-0.8, -0.2], sly: [-1, -0.4], devious: [-1.1, -0.6] };
+export function leaning(s: GameState, scheme: Scheme): Lean {
+	const c = comfort(s), [low, high] = MARKS[scheme];
+	return c < low ? 'good' : c > high ? 'evil' : 'neutral';
 }
 
 const ORDER: Record<Lean, Lean[]> = { good: ['good', 'neutral', 'evil'], neutral: ['neutral', 'good', 'evil'], evil: ['evil', 'neutral', 'good'] };
@@ -77,7 +91,7 @@ const ORDER: Record<Lean, Lean[]> = { good: ['good', 'neutral', 'evil'], neutral
 export function answer(s: GameState, role: string, to: SeatId, chosen: SeatId[], before: Info[], scheme: Scheme, r: () => number): Info | null {
 	const a = G.advise(s, role, to, chosen, { before });
 	if (a.only) return a.only.info;
-	const lean = leaning(s, scheme, r), all = ORDER[lean].flatMap((l) => a.by[l]);
+	const lean = leaning(s, scheme), all = ORDER[lean].flatMap((l) => a.by[l]);
 	if (!all.length) return null;
 	let from: Candidate[] = all;
 	// Free to say anything (they are drunk or poisoned): a kind one often says what is true all the same; the others seldom.
@@ -118,7 +132,7 @@ export function rule(s: GameState, cmd: Command, scheme: Scheme, r: () => number
 	}
 	if (!ways.length) return null;
 	ways.sort((a, b) => a.worth - b.worth);
-	const lean = leaning(s, scheme, r);
+	const lean = leaning(s, scheme);
 	return ways[lean === 'evil' ? 0 : lean === 'good' ? ways.length - 1 : Math.floor(r() * ways.length)].cmd;
 }
 

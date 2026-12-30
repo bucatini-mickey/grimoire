@@ -227,6 +227,14 @@ export function logEntry(wake: Wake, night: number): LogEntry | null {
 	return { id: wake.id, title: `Night ${night}${role ? ' · ' + role : ''}`, lines };
 }
 
+/** Someone a player has been told is evil: their Demon, or a Minion. By name, as their own pages gave it. */
+export interface Known { name: string; as: 'Demon' | 'Minion' }
+/** Whom this wake tells its player is on the evil team with them: only from the pages they were shown, true or not. */
+export function toldEvil(wake: Wake): Known[] {
+	const AS: Record<string, Known['as']> = { 'Your Demon': 'Demon', 'Fellow Minions': 'Minion', 'Your Minions': 'Minion' };
+	return wake.sections.flatMap((s) => (AS[s.title] ? s.lines.map((l) => ({ name: l.replace(/ \(the Marionette\)$/, ''), as: AS[s.title] })) : []));
+}
+
 // ---- one player's own character -------------------------------------------------------------
 
 export function cardFor(state: GameState, seat: SeatId): CharacterCard | null {

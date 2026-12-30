@@ -15,7 +15,10 @@ export interface VoteHand {
 	/** How long it takes to get there; null while it stands still. */ ms: number | null;
 	/** The places whose hands were up as it passed, and how many it takes. */ up: number[]; need: number;
 	/** Each seat's own colour. */ dyes: string[];
+	/** No count yet: the same window stands open in the middle, for the words of the moment. */ idle?: boolean;
 }
+/** The window before a count: every pane dark, no hand. */
+export const idleHand = (n: number): VoteHand => ({ to: -1, key: 'idle', ms: null, up: [], need: 0, dyes: Array.from({ length: n }, () => '#c4964a'), idle: true });
 
 /** One name for each movement of the hand, the same on every screen. */
 export const handKey = (v: { nominee: number; at: number | null; legMs?: number | null }) => [v.nominee, v.at, v.legMs ?? 'still'].join(':');
@@ -23,6 +26,12 @@ export const handKey = (v: { nominee: number; at: number | null; legMs?: number 
 export const HAND_STYLES = `${COUNT ? `@font-face{font-family:"Grimoire Count";src:url("data:font/woff2;base64,${COUNT}") format("woff2")}` : ''}
 .voteglass{position:absolute;pointer-events:none;z-index:0}
 .glazed>.middle{opacity:0}
+.glazed.idle>.middle{opacity:1;z-index:1;top:var(--hy)!important;width:calc(var(--hub)*1.72)!important;max-width:none!important}
+.glazed.idle>.middle,.glazed.idle>.middle *{color:#f3ead6!important}
+.glazed.idle>.middle b{font-size:clamp(14px,calc(var(--hub)*.34),34px)!important;line-height:1.05}
+.glazed.idle>.middle strong,.glazed.idle>.middle b[data-timer]{display:block;font-size:clamp(13px,calc(var(--hub)*.27),26px)!important;color:#e8be60!important}
+.glazed.idle>.middle .small{font-size:clamp(11.5px,calc(var(--hub)*.15),16px)!important;line-height:1.2}
+.glazed.idle.tight>.middle .small{display:none}
 .glazed>.seat{z-index:1}
 `;
 
@@ -81,8 +90,8 @@ class Pane {
 	/** Each square inside: where it is, how far out, whose pane. */
 	glass: { x: number; y: number; out: number; of: number }[] = [];
 	private pad = document.createElement('canvas'); private q: CanvasRenderingContext2D;
-	constructor(r: number, n: number, first: number) {
-		this.r = r; this.n = n; this.first = first; this.hub = Math.max(17, Math.min(44, r * 0.27));
+	constructor(r: number, n: number, first: number, open = false) {
+		this.r = r; this.n = n; this.first = first; this.hub = open ? r * 0.64 : Math.max(17, Math.min(44, r * 0.27));
 		this.cw = Math.max(4.5, Math.min(7.4, r * 0.048)); this.ch = this.cw * 1.72;
 		this.cols = Math.ceil(2 * r / this.cw) | 1; this.rows = Math.ceil(2 * r / this.ch) | 1;
 		this.pad.width = this.cols * SW; this.pad.height = this.rows * SH; this.q = this.pad.getContext('2d', { willReadFrequently: true })!;
@@ -90,7 +99,7 @@ class Pane {
 			const [a, b] = this.at(x, y), out = Math.hypot(a, b);
 			if (out < r - this.cw * 1.6 && out > this.hub) this.glass.push({ x, y, out, of: Math.floor(turned(Math.atan2(a, -b) - first + TURN / n / 2) / (TURN / n)) % n });
 		}
-		const w = this.cw * 0.36, half = TURN / n / 2, foot = r * 0.66, wide = foot * Math.sin(half);
+		const w = this.cw * 0.36, half = TURN / n / 2, foot = r * (open ? 0.74 : 0.66), wide = foot * Math.sin(half);
 		this.lead = this.cover((q) => {
 			const ring = (rr: number, thick: number) => { q.lineWidth = thick; q.beginPath(); q.arc(0, 0, rr, 0, TURN); q.stroke(); };
 			ring(r - this.cw * 0.6, w * 1.4); ring(this.hub, w);
@@ -165,6 +174,7 @@ function draw(w: Glass, now: number) {
 	g.font = `700 ${p.ch * 0.98}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
 	let ink = '';
 	for (const [i, [ch, c]] of field) { const [x, y] = p.at(i % p.cols, Math.floor(i / p.cols)); if (Math.hypot(x, y) < p.hub - 1) continue; if (c !== ink) g.fillStyle = ink = c; g.fillText(ch, x, y); }
+	if (w.hand.idle) return;
 	const both = p.hub >= 19, black = `"Grimoire Count",${FONT}`;
 	/** Lettered `size` high and no wider than it may be, its middle at y. */
 	const say = (text: string, size: number, wide: number, y: number) => {
@@ -189,9 +199,9 @@ function turn(w: Glass) {
 /** Everything standing round the circle, as it lies: each face, and the name under it with a line to spare. */
 function standing(ring: HTMLElement): Box[] {
 	return [...ring.querySelectorAll<HTMLElement>(':scope>.seat')].flatMap((s) => {
-		const m = new DOMMatrix(getComputedStyle(s).transform), f = s.querySelector<HTMLElement>('.frame')!, n = s.querySelector<HTMLElement>('.name')!;
+		const m = new DOMMatrix(getComputedStyle(s).transform), f = s.querySelector<HTMLElement>('.dressed') ?? s.querySelector<HTMLElement>('.frame')!, claim = ring.classList.contains('n-tap') ? null : s.querySelector<HTMLElement>(':scope>.tray') ?? s.querySelector<HTMLElement>('.says'), n = s.querySelector<HTMLElement>('.name')!;
 		const x = s.offsetLeft + m.e, y = s.offsetTop + m.f, wide = n.offsetWidth / 2 + 5, mid = x + n.offsetLeft + n.offsetWidth / 2;
-		return [[x + f.offsetLeft - 7, y + f.offsetTop - 7, x + f.offsetLeft + f.offsetWidth + 7, y + f.offsetTop + f.offsetHeight + 5], [mid - wide, y + n.offsetTop, mid + wide, y + n.offsetTop + n.offsetHeight + 8]] as Box[];
+		return [[x + f.offsetLeft - 7, y + f.offsetTop - 7, x + f.offsetLeft + f.offsetWidth + 7, y + f.offsetTop + f.offsetHeight + 5], [mid - wide, y + n.offsetTop, mid + wide, y + (claim?.offsetHeight ? claim.offsetTop + claim.offsetHeight + 3 : n.offsetTop + n.offsetHeight + 8)]] as Box[];
 	});
 }
 
@@ -201,7 +211,7 @@ function standing(ring: HTMLElement): Box[] {
  */
 export function layHand(where: string, ring: HTMLElement, cx: number, cy: number, seats: [number, number][], hand: VoteHand | null) {
 	let w = glasses.get(where);
-	if (!hand || !seats.length) { if (w) { w.canvas.remove(); cancelAnimationFrame(w.raf); glasses.delete(where); } ring.classList.remove('glazed'); return; }
+	if (!hand || !seats.length) { if (w) { w.canvas.remove(); cancelAnimationFrame(w.raf); glasses.delete(where); } ring.classList.remove('glazed', 'idle', 'tight'); return; }
 	const now = performance.now(), first = firstPane(seats, cx, cy), half = TURN / seats.length / 2, way = (i: number) => first + i * 2 * half;
 	if (!w) {
 		// (a canvas does not wait for its lettering: it is drawn again once that is ready)
@@ -218,16 +228,17 @@ export function layHand(where: string, ring: HTMLElement, cx: number, cy: number
 	for (const i of [...w.lit.keys()]) if (!hand.up.includes(i)) w.lit.delete(i);
 	for (const i of hand.up) if (!w.lit.has(i)) w.lit.set(i, now);
 	w.hand = hand;
-	const glass = w, fit = JSON.stringify([cx, cy, seats.map((q) => q.map(Math.round))]);
+	const glass = w, fit = JSON.stringify([!!hand.idle, ring.className.match(/n-\w+/)?.[0], cx, cy, seats.map((q) => q.map(Math.round))]);
 	const set = () => {
 		if (glasses.get(where) !== glass || !ring.isConnected) return;
 		if (glass.fit !== fit) {
-			const { y, r } = roomFor(standing(ring), cx, cy, 170), R = Math.floor(r) - 2, k = Math.min(3, Math.max(1, devicePixelRatio || 1));
-			glass.fit = fit; glass.pane = R >= 46 ? new Pane(R, seats.length, first) : null;
+			const { y, r } = roomFor(standing(ring), cx, cy, ring.classList.contains('roomy') ? 230 : 170), R = Math.floor(r) - 2, k = Math.min(3, Math.max(1, devicePixelRatio || 1));
+			glass.fit = fit; glass.pane = R >= 46 ? new Pane(R, seats.length, first, hand.idle) : null;
+			ring.style.setProperty('--hy', y + 'px'); ring.style.setProperty('--hub', R * 0.64 + 'px'); ring.classList.toggle('tight', R < 92);
 			glass.canvas.width = glass.canvas.height = Math.round(2 * R * k);
 			Object.assign(glass.canvas.style, { width: 2 * R + 'px', height: 2 * R + 'px', left: cx - R + 'px', top: y - R + 'px' });
 		}
-		ring.classList.toggle('glazed', !!glass.pane);
+		ring.classList.toggle('glazed', !!glass.pane); ring.classList.toggle('idle', !!glass.pane && !!hand.idle);
 		if (!glass.pane) { glass.canvas.remove(); return; }
 		if (glass.canvas.parentNode !== ring) ring.prepend(glass.canvas);
 		turn(glass);

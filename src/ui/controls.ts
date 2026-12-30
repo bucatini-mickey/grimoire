@@ -104,6 +104,13 @@ ${root}[data-day]{color-scheme:light;${DAY};--paper:${vellum()};--ruled:${ruled(
 .gc .pic{display:block;flex:none;image-rendering:pixelated;clip-path:var(--notch2)}
 .gc .letter{display:grid;place-items:center;flex:none;font-weight:800;clip-path:var(--notch2)}
 ${(Object.keys(GROUNDS) as Ground[]).map((g) => { const [a, b, c] = GROUNDS[g].map((t) => `rgb(${t.join(',')})`); return `.gc .pic[data-g="${g}"]{background:radial-gradient(circle at 50% 45%,${a} 0 36%,${b} 36% 62%,${c} 62%)}`; }).join('\n')}
+.gc .dressed{position:relative;display:block;flex:none}
+.gc .also{position:absolute;right:-9px;bottom:-2px;padding:2px;background:#e8be60;clip-path:var(--notch2)}
+.gc .marks{position:absolute;left:-8px;top:-5px;display:flex;flex-direction:column;gap:2px}
+.gc .marks i{min-width:17px;height:17px;display:grid;place-items:center;font:800 12px/1 var(--sans);background:#e8dcc0;color:#1b1512;clip-path:var(--notch2)}
+.gc .marks i.bad{background:#a8392c;color:#fff7e4}.gc .marks i.good{background:#2f5f93;color:#fff}
+.gc .known{position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);padding:1px 6px 2px;background:#8d1524;color:#fff1dc;font:800 11.5px/1.2 var(--sans);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;clip-path:var(--notch2)}
+.gc .dressed:has(.known) .also{bottom:14px}
 .gc .ring{position:relative}
 .gc .seat{position:absolute;transform:translate(-50%,-30px);display:flex;flex-direction:column;align-items:center;justify-content:flex-start}
 .gc button.seat,.gc button.seat[aria-pressed]{background:none;color:var(--ink);box-shadow:none;clip-path:none;padding:0;width:84px;min-height:84px;font-weight:700;font-size:15px;line-height:1.2}

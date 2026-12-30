@@ -120,7 +120,10 @@ export function accented(text: string, from?: string): string {
 }
 
 export type Hear = 'none' | 'aloud' | 'all';
-interface Line { who: string; text: string; tell: number; loud: number }
+/** `loud`: how loud they are to whoever listens, asked again when their turn comes and while they speak. */
+interface Line { who: string; text: string; tell: number; loud: () => number }
+/** Fainter than this is out of earshot. */
+const FAINT = 0.05;
 
 /** Reads lines out one after another. */
 export class Speaker {
@@ -147,14 +150,18 @@ export class Speaker {
 	prime() { const s = this.synth; if (s && !this.now) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u); } }
 	say(l: Line) { this.queue.push(l); this.next(); }
 	hush() { this.queue = []; this.now = null; if (this.watch) clearTimeout(this.watch); this.synth?.cancel(); }
+	/** Whoever is speaking has been left behind: they are heard no more, and the next is. */
+	heed() { const l = this.now; if (!l || l.loud() > FAINT) return; if (this.watch) clearTimeout(this.watch); this.now = null; this.synth?.cancel(); this.next(); }
 	private next() {
 		const s = this.synth;
 		if (!s) { this.queue = []; return; }
+		// (they may have walked off, or I have, before their turn came)
+		if (!this.now) while (this.queue.length && this.queue[0].loud() <= FAINT) this.queue.shift();
 		if (this.now || !this.queue.length) return;
 		const l = this.now = this.queue.shift()!, p: Part = this.parts.get(l.who) ?? { voice: null, pitch: 1, rate: 1 }, u = new SpeechSynthesisUtterance(accented(spoken(l.text), p.accent));
 		if (p.voice) { u.voice = p.voice as SpeechSynthesisVoice; u.lang = p.voice.lang; } else u.lang = 'en-GB';
 		// (an uneasy speaker goes a little high and quick: it is what the others hear too)
-		u.pitch = Math.min(2, p.pitch * (1 + 0.1 * l.tell)); u.rate = Math.min(2, p.rate * (1 + 0.1 * l.tell) * (this.pace > 1 ? 1.3 : 1)); u.volume = Math.max(0.15, Math.min(1, l.loud));
+		u.pitch = Math.min(2, p.pitch * (1 + 0.1 * l.tell)); u.rate = Math.min(2, p.rate * (1 + 0.1 * l.tell) * (this.pace > 1 ? 1.3 : 1)); u.volume = Math.max(0.15, Math.min(1, l.loud()));
 		const over = () => { if (this.now !== l) return; if (this.watch) clearTimeout(this.watch); this.now = null; this.next(); };
 		u.onend = over; u.onerror = over;
 		// (some never say that they have finished)

@@ -29,16 +29,19 @@ const hueOf = (w: Who) => (w.dead ? '#8b8f94' : w.colour);
 export function drawFace(g: CanvasRenderingContext2D, S: number, d: FaceDraw) {
 	g.textAlign = 'center'; g.textBaseline = 'middle';
 	if (d.frame && d.at) drawShape(g, S, d, d.frame, d.at); else drawWhole(g, S, d);
-	if (d.who.plated && !d.who.st) chequer(g, S, hueOf(d.who));
+	if (d.who.plated && !d.who.st) band(g, S, d.who);
 }
 
-/** The mark of a colour's second wearer (there are eight colours, and fifteen seats): a chequered band at the head and the foot of their picture, so that no two are alike even to those who see colours alike. */
-function chequer(g: CanvasRenderingContext2D, S: number, hue: string) {
-	const c = S / 16;
-	for (const [y, rows] of [[0, 1], [14, 2]]) for (let j = 0; j < rows; j++) for (let i = 0; i < 16; i += 2) {
-		g.fillStyle = (i / 2 + j + y) % 2 ? LIGHT : mix(hue, DARK, 0.75);
-		g.fillRect(Math.round(i * c), Math.round((y + j) * c), Math.ceil(2 * c), Math.ceil(c));
-	}
+/** The second colour of a colour's second wearer (there are eight colours, and fifteen seats): gold, or blue for those already golden or pale. */
+export function trimOf(colour: string): string {
+	const [r, g, b] = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));
+	return r > 150 && g > 120 && g > b * 0.9 ? '#3f7fe0' : '#f2c14a';
+}
+/** It is worn as a plain band across the foot of their picture. */
+function band(g: CanvasRenderingContext2D, S: number, who: Who) {
+	const c = S / 16, high = Math.max(3, Math.round(1.7 * c)), line = Math.max(1, Math.round(c * 0.4));
+	g.fillStyle = DARK; g.fillRect(0, S - high - line, S, line);
+	g.fillStyle = trimOf(who.colour); g.fillRect(0, S - high, S, high);
 }
 /** Paint blocks of the grid `c` pixels a square, from (0, 0). */
 function lay(g: CanvasRenderingContext2D, blocks: Block[], c: number, ink: Record<Block['of'], string>) {

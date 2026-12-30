@@ -84,8 +84,10 @@ export type Plain =
 	| { k: 'list'; text: string; tone?: Tone; buttons: Button[]; /** A picture before it, drawn 96 pixels square. */ draw?: (g: CanvasRenderingContext2D) => void }
 	| { k: 'tabs'; tabs: Tab[] }
 	| { k: 'nav'; label: string; act: () => void; right?: Button }
-	| { k: 'entry'; label: string; sub: string; act: () => void; style?: Button['style']; /** A switch, and which way it stands: no page behind it. */ on?: boolean; /** Its badge, a letter to a tone of the stone (emblem.ts). */ art?: string[] }
-	| { k: 'ticks'; items: { label: string; on: boolean; tone?: Tone; /** Whose portrait goes with it. */ pic?: string; act: () => void }[] }
+	| { k: 'entry'; label: string; sub: string; act: () => void; style?: Button['style']; /** A switch, and which way it stands: no page behind it. */ on?: boolean; /** Its badge, a letter to a tone of the stone (emblem.ts). */ art?: string[]; /** A player written on: whose portrait they wear, and what is marked against them. */ of?: Worn }
+	/** Characters set down for a player, each with its portrait, or a gap to be filled. */
+	| { k: 'slots'; items: { label: string; name: string; pic?: string; act: () => void }[] }
+	| { k: 'ticks'; items: { label: string; on: boolean; tone?: Tone; /** Whose portrait goes with it. */ pic?: string; /** Small words under it. */ sub?: string; act: () => void }[] }
 	/** The book's own name at the head of a leaf, and the words under it. */
 	| { k: 'book'; lines: string[] }
 	/** What has happened lately, small, the newest last. */
@@ -133,17 +135,17 @@ export type Plain =
 	| { k: 'pictures'; items: { w: number; h: number; scale: number; draw: (g: CanvasRenderingContext2D) => void; label: string; /** Words under it. */ cap?: string; on?: boolean; act?: () => void }[] }
 	/** Things chosen by stepping back and forth through a list. */
 	| { k: 'choose'; items: { label: string; value: string; step: (d: number) => void }[] }
-	| { k: 'circle'; seats: CircleSeat[]; middle: string[]; timer?: string; tap: (id: number) => void; /** The vote's clock: whose seat its hand is at or on its way to. */ hand?: { at: number | null; key: string; ms: number | null; /** The hands taken, and how many it needs. */ up: number[]; need: number } | null; /** The seat of the one looking: at the foot of the circle, as they sit at the table. */ me?: number };
+	| { k: 'circle'; seats: CircleSeat[]; middle: string[]; timer?: string; tap: (id: number) => void; /** The vote's clock: whose seat its hand is at or on its way to. */ hand?: { /** Nominations are open, and none is being counted. */ idle?: boolean; at: number | null; key: string; ms: number | null; /** The hands taken, and how many it needs. */ up: number[]; need: number } | null; /** The seat of the one looking: at the foot of the circle, as they sit at the table. */ me?: number };
 
+/** What a player's notes make another wear: the character they claim (or are thought to be), who they are thought to be besides, how they are trusted, and small marks. */
+export interface Worn { /** Not a guess but what the game has told them: their own side, or who is evil with them. */ known?: string; /** What they claim, in words. */ says?: string; pic?: string; also?: string; trust?: 'suspect' | 'trust'; marks?: string[] }
 /** One player on a circle of real controls. */
-export interface CircleSeat {
+export interface CircleSeat extends Worn {
 	id: number;
 	name: string;
-	pic?: string;
 	role: string;
 	tone: Tone;
 	notes: string[];
-	says?: string;
 	dead: boolean;
 	mark?: string;
 	look?: 'on' | 'now' | 'off' | 'target';
@@ -1955,7 +1957,7 @@ function drawSpread(g: Grid, key: unknown, L: Layer, rows: Row[], pages: { from:
  * A list to tick, set close: a line an item, in columns, a mark before each (■ on, ○ off), the
  * whole line tapped to tick it. For long lists of choices where a button each would take pages.
  */
-export function tickGrid(items: { label: string; on: boolean; tone?: Tone; pic?: string; act: () => void }[], cols = 0, width = COLS): Row[] {
+export function tickGrid(items: { label: string; on: boolean; tone?: Tone; pic?: string; sub?: string; act: () => void }[], cols = 0, width = COLS): Row[] {
 	// (three columns on a desktop, two on a phone)
 	cols ||= wideScreen() ? 3 : 2;
 	const rows: Row[] = [];

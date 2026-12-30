@@ -70,9 +70,13 @@ export interface Voices { able: boolean; hear: Hear; accents: boolean; set: (v: 
 export function voiceRows(v: Voices, village: boolean, prose: Ctx['prose'], real = false): Row[] {
 	if (!v.able) return [rubric('Their voices'), ...prose('This browser has no voices to lend them.', 'dim'), endPanel()];
 	const pick = (hear: Hear, l: string) => btn(l, () => v.set({ hear }), { style: v.hear === hear ? 'on' : 'quiet' });
-	return [rubric('Their voices'), buttonBlock([pick('none', 'Silent'), pick('aloud', 'Said to all'), ...(real ? [] : [pick('all', village ? 'And near you' : 'And private')])]),
-		...prose(v.hear === 'none' ? (real ? 'What they say to all is on every phone, to read.' : 'You read what they say.') : real ? 'What they say to all is read out by this phone, for the whole table to hear.' : v.hear === 'aloud' ? 'What is said to the whole table is read out, each in a voice of their own.' : village ? 'Private words too, if you stand near enough. Time waits for whoever is speaking.' : 'Every private word too. Time waits for whoever is speaking, so the days are longer.', 'dim'),
-		...(v.hear === 'none' ? [] : [buttonBlock([btn('With accents', () => v.set({ accents: true }), { style: v.accents ? 'on' : 'quiet' }), btn('Plain English', () => v.set({ accents: false }), { style: v.accents ? 'quiet' : 'on' })])]), endPanel()];
+	const accents = v.hear === 'none' ? [] : [buttonBlock([btn('With accents', () => v.set({ accents: true }), { style: v.accents ? 'on' : 'quiet' }), btn('Plain English', () => v.set({ accents: false }), { style: v.accents ? 'quiet' : 'on' })])];
+	// (in the village there is one way of hearing: whoever is near)
+	if (village) return [rubric('Their voices'), buttonBlock([pick('none', 'Silent'), btn('Those near you', () => v.set({ hear: 'all' }), { style: v.hear === 'none' ? 'quiet' : 'on' })]),
+		...prose(v.hear === 'none' ? 'You read what they say.' : 'You hear whoever is near, fainter with every step, and nobody beyond. Walk away and they fade out. At the nominations you hear everyone. Time waits for whoever you are listening to.', 'dim'), ...accents, endPanel()];
+	return [rubric('Their voices'), buttonBlock([pick('none', 'Silent'), pick('aloud', 'Said to all'), ...(real ? [] : [pick('all', 'And private')])]),
+		...prose(v.hear === 'none' ? (real ? 'What they say to all is on every phone, to read.' : 'You read what they say.') : real ? 'What they say to all is read out by this phone, for the whole table to hear.' : v.hear === 'aloud' ? 'What is said to the whole table is read out, each in a voice of their own.' : 'Every private word too. Time waits for whoever is speaking, so the days are longer.', 'dim'),
+		...accents, endPanel()];
 }
 
 const SPEEDS: [number, string][] = [[0, 'Pause'], [1, '1x'], [2, '2x'], [4, '4x'], [10, '10x']];
@@ -269,7 +273,7 @@ export function settingPage(o: { set: Setting; script: string; scriptId: string;
 		...prose(set.village ? (set.play ? 'You walk the town with them. They come up to you for a word, and you hear those you stand near.' : 'They walk the town and meet in corners. Stand near enough and you hear them.') : set.play ? 'As in Party: your own pages, and a list of what is said.' : 'As in Party: you have the grimoire, they have their phones.', 'dim'), endPanel(),
 		rubric('How many'), as({ k: 'choose', items: [{ label: set.play ? 'Players, with you' : 'Players', value: String(set.count), step: (d) => { set.count = Math.max(5, Math.min(15, set.count + d)); set.asked = set.asked.slice(0, set.count - (set.play ? 1 : 0)); render(); } }] }, blank()), endPanel(),
 		rubric('Who comes'), ...mixRows(set.mix, (m) => { set.mix = m; render(); }, prose), ...prose(who.map(pips).join(', ') + '.'), ...prose(`On the whole: ${hard.toFixed(1)} out of 10.`, 'dim'),
-		buttonBlock([btn('Choose them by name', o.cast), btn(set.asked.length ? 'Others to fill it' : 'Other company', () => { set.seed = Math.floor(Math.random() * 1e6); render(); }, { style: 'quiet' }), ...(set.asked.length ? [btn('Forget my choices', () => { set.asked = []; render(); }, { style: 'quiet' })] : [])]), endPanel(),
+		buttonBlock([btn('Choose them by name', o.cast), btn(set.asked.length ? 'Randomise the rest' : 'Randomise', () => { set.seed = Math.floor(Math.random() * 1e6); render(); }, { style: 'quiet' }), ...(set.asked.length ? [btn('Forget my choices', () => { set.asked = []; render(); }, { style: 'quiet' })] : [])]), endPanel(),
 		rubric('The script'), buttonBlock([...known.map(([id, l]) => btn(l, () => o.choose(id), on(o.scriptId === id))), btn(known.some(([id]) => id === o.scriptId) ? 'Another script' : o.script, o.other, on(!known.some(([id]) => id === o.scriptId)))]),
 		...prose(o.scriptId === 'trouble-brewing' ? 'The one they play best, and the one to learn on.' : 'They play this one, but with less cunning than Trouble Brewing.', 'dim'), endPanel(),
 		...voiceRows(o.voices, set.village, prose, set.play && !set.village),

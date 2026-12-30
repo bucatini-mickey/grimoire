@@ -436,7 +436,7 @@ export function perceives(t: Town, viewer: Walker, other: Walker, phase: Phase):
  * hears and is heard by everyone; a private word is the Storyteller and one
  * player, nobody else.
  */
-export function loudness(t: Town, a: Walker, b: Walker, phase: Phase): number {
+export function loudness(t: Town, a: Walker, b: Walker, phase: Phase, cross = 1): number {
 	// A private word with the Storyteller: the two hear each other wherever they are, and nobody else hears them.
 	if (a.secret || b.secret) return a.with === b.id && b.with === a.id ? 1 : 0;
 	if (phase === 'circle') return 1;
@@ -445,10 +445,11 @@ export function loudness(t: Town, a: Walker, b: Walker, phase: Phase): number {
 	if ((a.st && a.ears) || (b.st && b.ears)) return 1;
 	// Floors and ceilings stop voices: only those on the same level hear each other.
 	if ((a.z ?? 0) !== (b.z ?? 0)) return 0;
-	if (atSpeakingPlace(t, b)) return 1;
+	const called = atSpeakingPlace(t, b) ? cross : 0;
+	if (called === 1) return 1;
 	if (inMeeting(t, a, phase) && inMeeting(t, b, phase)) return 1;
 	const d = soundSteps(t, a)[b.x + b.y * t.w];
-	if (d < 0) return 0;
+	if (d < 0) return called;
 	if (d <= 2) return 1;
-	return Math.max(0, 1 - (d - 2) / (HEARING - 2));
+	return Math.max(called, 1 - (d - 2) / (HEARING - 2));
 }

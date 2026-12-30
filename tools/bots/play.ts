@@ -114,7 +114,8 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			const a = take(null, 'nominate');
 			if (!a || a.m.t !== 'nominate') break;
 			const by = seatOf(a.peer), nominee = a.m.nominee;
-			if (!act({ type: 'nominate', nominator: by, nominee }).ok) { table.refused(); continue; }
+			const named: Command = { type: 'nominate', nominator: by, nominee };
+			if (!act((scheme && rule(st, named, scheme, r)) || named).ok) { table.refused(); continue; }
 			if (st.phase.kind !== 'day' || st.day!.executed !== null) break;
 			const order = G.voteOrder(st, nominee);
 			vote = { nominator: by, nominee, voting: false, order, at: null, counted: [], raised: [] };

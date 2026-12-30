@@ -170,7 +170,7 @@ interface Saved {
 	flow: Flow;
 	settings: Settings;
 	/** Hosting players' phones: the room code and each phone's seat, kept so a reload re-opens the room. */
-	net?: { room: string; claims: Record<string, SeatId>; village?: boolean; lobby?: { client: string; name: string }[]; /** The practice table: made-up players (src/bots), and no real room. */ practice?: TableSave; /** Made-up players among real ones, in Party. */ company?: TableSave; /** A bot tells the story, and whoever holds this phone plays under this name (null: they only look after it). */ teller?: Telling; /** Nobody else is to come: no room is opened. */ solo?: boolean };
+	net?: { /** This game's own mark, for the players' notebooks. */ game?: string; room: string; claims: Record<string, SeatId>; village?: boolean; lobby?: { client: string; name: string }[]; /** The practice table: made-up players (src/bots), and no real room. */ practice?: TableSave; /** Made-up players among real ones, in Party. */ company?: TableSave; /** A bot tells the story, and whoever holds this phone plays under this name (null: they only look after it). */ teller?: Telling; /** Nobody else is to come: no room is opened. */ solo?: boolean };
 	/** What each player's phone has been shown at night (views.ts logEntry), by seat. */
 	log?: Record<number, V.LogEntry[]>;
 	/** What each seat was shown on this phone at night, page by page, to show again (net/history.ts). Storyteller-side only; never sent to a phone. */
@@ -214,6 +214,8 @@ let demoOnly = false;
 
 function save() {
 	if (demoOnly) return;
+	// (a room sees many games: each has a mark of its own, from the seating to the end)
+	if (saved.net) { if (!saved.events.length) delete saved.net.game; else saved.net.game ??= Math.random().toString(36).slice(2, 10); }
 	try {
 		localStorage.setItem(KEY, JSON.stringify(saved));
 	} catch {
@@ -692,7 +694,9 @@ function circlePlain(order: SeatId[], look: (id: SeatId) => SeatLook, centre: st
 			look: l.off ? 'off' : l.style === 'primary' ? 'now' : l.style === 'target' || l.style === 'split' ? 'target' : l.style === 'on' ? 'on' : undefined
 		};
 	});
-	return { k: 'circle', seats, middle: centre.filter((l) => !l.startsWith('@timer:')), timer, tap };
+	return { k: 'circle', seats, middle: centre.filter((l) => !l.startsWith('@timer:')), timer, tap,
+		// (the vote's window stands on the table as soon as nominations are open)
+		...(state.phase.kind === 'day' && state.day?.stage === 'nominations' && ui.page !== 'home' ? { hand: { idle: true, at: null, key: 'idle', ms: null, up: [], need: 0 } } : {}) };
 }
 
 function table(look: (id: SeatId) => SeatLook, centre: string[] = [], title = ''): Row[] {
@@ -4480,7 +4484,7 @@ function welcome(peer: string) {
 	} else sendTo(peer, { t: 'lobby', names: order, you: mine === -1 ? null : mine, peers: hallPeers() });
 	if (isReal(peer)) sendTo(peer, { t: 'words', words: inHall(peer) ? hall.words : [] });
 	const taken = new Set(Object.entries(claims()).filter(([c]) => c !== client).map(([, seat]) => seat));
-	sendTo(peer, { t: 'welcome', room: link!.room, seats: state.order.map((id) => ({ id, name: state.seats[id].name, taken: taken.has(id) })), you: seatOfClient(client) });
+	sendTo(peer, { t: 'welcome', room: link!.room, seats: state.order.map((id) => ({ id, name: state.seats[id].name, taken: taken.has(id) })), you: seatOfClient(client), ...(saved.net?.game ? { game: saved.net.game } : {}) });
 	// Everyone is told, once, that the game is being written down.
 	if (rec.on && !saved.net?.solo && !told.has(client)) { told.add(client); sendTo(peer, { t: 'note', text: RECORDING_NOTICE }); }
 	lastSent.delete(peer);
@@ -4785,7 +4789,7 @@ function voices(): P.Voices {
 			try { localStorage.setItem(HEAR_KEY, JSON.stringify({ hear: v.hear, accents: v.accents })); } catch { /* private mode */ }
 			s.hush(); s.prime(); seatVoices(); render();
 		},
-		sample: (seat) => { const f = bots?.bySeat(seat)?.mind.folk; if (f) { s.hush(); s.say({ who: f.id, text: f.own[0] ?? 'Good evening.', tell: 0, loud: 1 }); } }
+		sample: (seat) => { const f = bots?.bySeat(seat)?.mind.folk; if (f) { s.hush(); s.say({ who: f.id, text: f.own[0] ?? 'Good evening.', tell: 0, loud: () => 1 }); } }
 	};
 }
 // (a game taken up again has not been touched yet, and a browser says nothing until it is)
@@ -4817,9 +4821,11 @@ function runBots(kept: TableSave) {
 		const solo = !!saved.net?.solo && villageGame();
 		for (const u of kept.log.filter((x) => x.n > shownN)) {
 			const s = t.bySeat(u.by), v = ui.practice;
-			if (s && v.speed && v.speed <= 2 && (v.hear === 'all' || (v.hear === 'aloud' && (u.open || !u.to.length))) && (!real || u.open || solo)) {
-				const loud = u.open || !u.to.length || !village ? 1 : village.near(s.peer, own ? OWN_PEER : undefined);
-				if (loud > 0.05) theSpeaker().say({ who: s.mind.m.folk, text: u.text, tell: real ? 0 : u.tell, loud });
+			if (s && v.speed && v.speed <= 2 && (village ? v.hear !== 'none' : v.hear === 'all' || (v.hear === 'aloud' && (u.open || !u.to.length))) && (!real || u.open || solo)) {
+				// In the village a voice carries only as far as anyone's would, whatever is said; sitting together for the
+				// nominations, and at a word with the Storyteller, all of it is heard.
+				const all = !village || (u.open ? state.day?.stage === 'nominations' : !u.to.length), loud = () => (all || !village ? 1 : village.near(s.peer, own ? OWN_PEER : undefined));
+				if (loud() > 0.05) theSpeaker().say({ who: s.mind.m.folk, text: u.text, tell: real ? 0 : u.tell, loud });
 			}
 			if (village && real && state.phase.kind === 'day' && (u.open || u.to.length)) { const from = s?.peer ?? peerOfSeat(u.by); if (from) village.speak(from, u.text, u.open ? 'all' : 'near'); }
 			if (!village || !s || own || state.phase.kind !== 'day') continue;
@@ -4838,7 +4844,7 @@ function runBots(kept: TableSave) {
 		if (bots !== t) return;
 		const now = Date.now(), pace = ui.practice.speed, waits = !!speaker?.busy && pace > 0 && pace <= 2 && state.phase.kind === 'day' && !flow().vote, dt = waits ? 0 : Math.min(500, now - last);
 		last = now;
-		if (speaker) { speaker.pace = pace; if (speaker.busy && (!pace || pace > 2)) speaker.hush(); }
+		if (speaker) { speaker.pace = pace; if (speaker.busy && (!pace || pace > 2)) speaker.hush(); else speaker.heed(); }
 		// (in steps, so that at any pace they do what they would at the slowest)
 		for (let left = dt * ui.practice.speed, k = 0; k === 0 || left > 0; k++, left -= 200) t.tick(Math.max(0, Math.min(200, left)));
 		// The page that shows the talk is drawn again when there is more of it, and not under a finger.

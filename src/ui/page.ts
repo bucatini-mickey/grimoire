@@ -6,13 +6,13 @@
  *
  * It lies over the painted page, which goes on being drawn beneath it.
  */
-import { HAND_STYLES, layHand } from './votehand.ts';
+import { HAND_STYLES, idleHand, layHand } from './votehand.ts';
 import { sign, signOf } from './marks.ts';
 import { lowHeight, sideWidth, take } from './view.ts';
 import { deskbound, showKeys } from './keys.ts';
 import { pageTurned } from './onetap.ts';
 import { as, beasts, isButton, portraitOf, seatInk, theTerm } from './ascii.ts';
-import type { Button, CircleSeat, Plain, Row, Text, Tone } from './ascii.ts';
+import type { Button, CircleSeat, Worn, Plain, Row, Text, Tone } from './ascii.ts';
 import { groundOf } from './backdrop.ts';
 import type { Ground } from './backdrop.ts';
 import { ICONS, answer, controlFaces, controlStyles, inkStyles } from './controls.ts';
@@ -169,14 +169,33 @@ const STYLES = `
 #clean .dock .btns>button.answerhand{flex:1 1 40%;min-height:76px;font-size:21px}
 #clean .panel{max-width:40rem}
 #clean .panel section,#clean .dock section{border:0;padding:0}
-#clean .told{flex:1;justify-content:center;text-align:center;align-items:center;gap:14px}
-#clean .in:has(.told){min-height:100%}
-#clean .told h2{font-size:40px}
+#clean .in:has(.told){min-height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center}
+/* what is told to everyone: a plaque with a ribbon across it, hung over the whole book */
+#clean section.told{position:relative;flex:none;box-sizing:border-box;width:min(100%,38rem);margin:26px auto;padding:0 28px 34px;border:0;text-align:center;align-items:center;gap:14px;background:linear-gradient(var(--plaque),var(--plaque)) padding-box;box-shadow:0 0 0 3px #6d4a1f,0 0 0 7px #c4964a,0 0 0 10px #6d4a1f,0 14px 26px 6px rgba(0,0,0,.35);--plaque:#241c15}
+#clean[data-day] section.told{--plaque:#f8efd8}
+#clean section.told::before{content:'';position:absolute;inset:-17px;pointer-events:none;background:linear-gradient(#c4964a,#c4964a) 0 0/20px 20px,linear-gradient(#c4964a,#c4964a) 100% 0/20px 20px,linear-gradient(#c4964a,#c4964a) 0 100%/20px 20px,linear-gradient(#c4964a,#c4964a) 100% 100%/20px 20px,linear-gradient(#6d4a1f,#6d4a1f) 6px 6px/8px 8px;background-repeat:no-repeat}
+#clean section.told::after{content:'';position:absolute;inset:9px;border:2px solid #c4964a;opacity:.55;pointer-events:none}
+#clean .told h2{position:relative;z-index:1;box-sizing:border-box;width:calc(100% + 84px);max-width:calc(100vw - 20px);margin:-16px -42px 6px;padding:13px 34px 15px;font-size:40px;line-height:1.05;color:#fff1dc!important;-webkit-text-fill-color:#fff1dc;background:#a8392c!important;background-clip:border-box!important;clip-path:polygon(0 0,100% 0,calc(100% - 18px) 50%,100% 100%,0 100%,18px 50%)}
+#clean .told h2:not(:first-child){margin-top:14px}
+#clean .told h2,#clean .told h2 *,#clean .told h2::first-letter{color:#ffe08a!important;-webkit-text-fill-color:#ffe08a}
+@media (max-width:640px){#clean section.told{width:calc(100% - 24px);padding:0 18px 26px}#clean .told h2{width:calc(100% + 56px);margin-left:-28px;margin-right:-28px;font-size:32px}}
 #clean .told .huge{font-size:34px;line-height:1.15;font-weight:800;color:var(--bright)}
 #clean .told p{font-size:19px}
 #clean .panel>button.x{position:absolute;right:12px;top:10px}
 #clean .panel h2{padding-right:60px;min-height:44px;font-size:34px}
 #clean .seat .under.gold{color:var(--gold)}
+#clean .seat.evilknown .name{margin-top:5px}
+#clean .seat.evilknown .frame,#clean .worn.evilknown .frame{--line:#8d1524;box-shadow:0 0 0 3px #8d1524}
+#clean .also .pic,#clean .big .seat .also .pic,#clean .many .seat .also .pic{width:22px;height:22px}#clean .also .letter{width:22px;height:22px;font-size:14px}
+#clean .seat.suspect .frame,#clean .worn.suspect .frame{--line:#c8402f}#clean .seat.trust .frame,#clean .worn.trust .frame{--line:#4a80ba}
+#clean .worn .frame{--line:var(--rule);display:block;padding:3px;background:var(--line);clip-path:var(--notch)}
+#clean .worn .pic,#clean .worn .frame .letter{width:44px;height:44px;font-size:22px;display:grid;place-items:center}
+#clean .worn .dressed{flex:none!important}#clean .worn .dressed span{flex:none}#clean .worn .also .pic{width:22px;height:22px}
+#clean .slots{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#clean button.slot{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 6px 14px;text-align:center;min-width:0}
+#clean button.slot small{display:block;font-weight:400;font-size:14px;margin-bottom:2px}
+#clean button.slot .pic,#clean button.slot .letter{width:72px;height:72px;font-size:34px;display:grid;place-items:center;clip-path:var(--notch2)}
+#clean button.tick small{display:block;font-weight:400;font-size:12.5px;line-height:1.2}
 #clean .seat.now .frame{--line:#e8be60;box-shadow:0 0 0 5px #a8392c;transform:scale(1.18)}
 #clean .seat.now .name{background:#a8392c;color:#fff7e4;padding:1px 7px;margin-top:8px}
 #clean .seat.off{opacity:.45}
@@ -294,7 +313,6 @@ const STYLES = `
 /* the circle on one page, what is to be done on the other */
 #clean:not(.sheet) .in.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:104px;max-width:none}
 #clean:not(.sheet) .in.two .rest{max-width:38rem;width:100%}
-#clean:not(.sheet) .told{width:calc(50% - 52px);margin-left:auto}
 #clean:not(.sheet) .dock{padding-left:calc(50% + 52px);padding-right:40px}
 #clean:not(.sheet) .panel{position:absolute;top:8vh;left:calc(50% + 40px);right:40px;max-width:none}
 #clean:not(.sheet) .scrim{position:absolute}
@@ -473,21 +491,30 @@ function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number)
 	});
 	const h = p.hand, spots = p.seats.map((_, i) => at(i));
 	const palette = theTerm()?.palette;
-	layHand('page', ring, W / 2, cy, spots, h ? { to: h.at === null ? -1 : p.seats.findIndex((s) => s.id === h.at), key: h.key, ms: h.ms, up: h.up.map((id) => p.seats.findIndex((s) => s.id === id)), need: h.need, dyes: p.seats.map((_, i) => palette?.[seatInk(i)] ?? '#c4964a') } : null);
+	layHand('page', ring, W / 2, cy, spots, h?.idle ? idleHand(n) : h ? { to: h.at === null ? -1 : p.seats.findIndex((s) => s.id === h.at), key: h.key, ms: h.ms, up: h.up.map((id) => p.seats.findIndex((s) => s.id === id)), need: h.need, dyes: p.seats.map((_, i) => palette?.[seatInk(i)] ?? '#c4964a') } : null);
 	return ring;
 }
 
+const teamGround = (id: string | undefined) => groundOf(id ? opts?.team(id) : undefined);
+/** The same marks for a seat that shows a live face (hud.ts): the portraits small beside it. */
+export const notesOver = (w: Worn): HTMLElement[] => [w.pic ? el('span', 'also claim', face(w.pic, w.says ?? '?', 'other')) : null, w.also ? el('span', 'also think', face(w.also, '?', 'other')) : null, ...extras({ ...w, also: undefined })].filter((x): x is HTMLElement => !!x);
+/** A player as the notes dress them: the claimed character's portrait, a small one for who they are thought to be, and the marks. */
+function worn(w: Worn, name: string): HTMLElement {
+	return el('span', 'frame' + (w.also ? ' two' : ''), face(w.pic, name, w.pic ? teamGround(w.pic) : undefined));
+}
+const extras = (w: Worn) => [w.also ? el('span', 'also', face(w.also, '?', teamGround(w.also))) : null, w.marks?.length ? el('span', 'marks', ...w.marks.map((m) => el('i', m === '+' ? 'good' : m === '?' ? 'bad' : '', m))) : null, w.known ? el('span', 'known', w.known) : null];
 function seat(s: CircleSeat): HTMLButtonElement {
 	const e = document.createElement('button');
 	e.type = 'button';
-	e.className = ['seat', s.dead ? 'gone' : '', s.look === 'target' ? 'suspect' : s.look ?? ''].filter(Boolean).join(' ');
+	e.className = ['seat', s.dead ? 'gone' : '', s.look === 'target' ? 'suspect' : s.look ?? '', s.trust ?? '', s.known ? 'evilknown' : ''].filter(Boolean).join(' ');
 	const tone = s.tone === 'evil' ? ' evil' : s.tone === 'dim' ? ' dim' : '';
 	const under = [el('span', 'under' + tone, breakable(s.role)), s.says ? el('span', 'under gold', '\u201c' + breakable(s.says) + '\u201d') : null, s.notes.length ? el('span', 'under dim', s.notes.join(', ')) : null];
-	e.append(el('span', 'frame', face(s.pic, s.name, groundOf(s.pic ? opts.team(s.pic) : undefined))));
+	const frame = worn(s, s.name), more = extras(s).filter((x): x is HTMLElement => !!x);
+	e.append(more.length ? el('span', 'dressed', frame, ...more) : frame);
 	const mark = signOf(s.mark ?? (s.dead ? '\u2020' : undefined));
 	if (s.mark || mark) e.append(el('span', 'badge' + (mark ? ' ' + mark : s.look === 'target' || s.look === 'now' ? ' red' : ''), mark ? sign(mark) : s.mark!));
 	e.append(el('span', 'name', s.name), ...under.filter((x): x is HTMLElement => !!x));
-	e.setAttribute('aria-label', [s.name, s.role, s.dead ? 'dead' : '', s.says ? 'claims ' + s.says : '', ...s.notes].filter(Boolean).join(', '));
+	e.setAttribute('aria-label', [s.name, s.known ? 'known: ' + s.known : '', s.role, s.dead ? 'dead' : '', s.says ? 'claims ' + s.says : '', ...s.notes].filter(Boolean).join(', '));
 	if (s.look === 'on' || s.look === 'target') e.setAttribute('aria-pressed', 'true');
 	return e;
 }
@@ -564,17 +591,23 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'hands': return circled ? null : el('div', 'hands', ...p.hands.map((h) => el('span', h.mark, h.mark === 'up' && sign('hand', 14), h.name)));
 		case 'ticks': return el('div', 'btns', ...p.items.map((t) => {
 			const b = make({ label: '', act: t.act, style: t.on ? 'on' : undefined }, { cls: 'tick' });
-			b.append(t.pic && portraitOf(t.pic) ? face(t.pic, t.label, groundOf(opts.team(t.pic))) : el('i'), el('span', '', t.label));
+			b.append(t.pic && portraitOf(t.pic) ? face(t.pic, t.label, groundOf(opts.team(t.pic))) : el('i'), el('span', '', t.label, t.sub ? el('small', '', t.sub) : null));
 			b.setAttribute('aria-pressed', String(t.on));
 			return b;
 		}));
 		case 'entry': {
 			const b = make({ label: '', act: p.act, style: p.style }, { cls: 'entry' });
 			if (p.art) b.append(stone(p.art));
+			if (p.of) { b.classList.add('worn'); if (p.of.trust) b.classList.add(p.of.trust); if (p.of.known) b.classList.add('evilknown'); b.append(el('span', 'dressed', worn(p.of, p.label), ...extras(p.of))); }
 			b.append(el('span', '', p.label, p.sub ? el('small', '', p.sub) : null), p.on === undefined ? icon('next') : el('i', 'switch'));
 			if (p.on !== undefined) { b.removeAttribute('aria-pressed'); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(p.on)); }
 			return b;
 		}
+		case 'slots': return el('div', 'slots', ...p.items.map((t) => {
+			const b = make({ label: '', act: t.act, aria: `${t.label}: ${t.name}` }, { cls: 'slot' });
+			b.append(t.pic ? face(t.pic, t.name, teamGround(t.pic)) : el('span', 'letter', '?'), el('span', '', el('small', '', t.label), t.name));
+			return b;
+		}));
 		case 'answer': {
 			const b = make({ label: '', act: p.act, style: p.on ? 'on' : undefined }, { cls: 'answer' });
 			if (p.tag !== '') b.append(el('small', 'tag t-' + p.tone, p.tag ?? (p.truthful ? 'TRUE' : 'FALSE')));
@@ -765,9 +798,11 @@ function sheet(h: HTMLElement, rows: Row[], title: string, at: number, sign: str
 	panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', title);
 	lay(panel, left, false);
 	panel.prepend(head);
+	const round = rows.find((r) => r.plain?.k === 'circle')?.plain as Extract<Plain, { k: 'circle' }> | undefined;
 	const on = rows.find((r) => r.foot)?.foot?.on;
 	if (on) panel.append(make(on));
 	h.append(scrim, panel);
+	if (round) { const pad = getComputedStyle(panel), w = panel.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight); (panel.querySelector('section:has(.seg)') ?? panel.querySelector('.seg') ?? head).after(circle(round, w, 440)); }
 	panel.scrollTop = sign === shown ? at : 0;
 	if (shown !== sign) pageTurned();
 	shown = sign;
@@ -910,7 +945,9 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 		panel.scrollTop = overAt;
 	}
 	// (a circle over both pages lies on a sheet of its own: no fold runs through its middle)
-	h.classList.toggle('open', !!ring && !inner.classList.contains('two'));
+	// (nor through what is told to everyone: a plaque hung across the opening)
+	const plaque = !!inner.querySelector('.told');
+	h.classList.toggle('open', plaque || !!ring && !inner.classList.contains('two')); h.classList.toggle('hung', plaque);
 	h.append(el('i', 'fold'), el('i', 'ribbon'));
 	scribe(inner);
 	// (a page with words enough runs over both sides of the opening)

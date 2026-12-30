@@ -22,6 +22,7 @@
  * is talking privately and which doors are locked; each phone moves its own
  * walker and asks the host for the rest.
  */
+import type { Worn } from '../ui/ascii.ts';
 import { glazed, handKey } from '../ui/votehand.ts';
 import { taken, viewH, viewW } from '../ui/view.ts';
 import { deskbound, showKeys } from '../ui/keys.ts';
@@ -298,6 +299,10 @@ const S = {
 	solo: null as null | (() => void),
 	/** A player among made-up ones: words are tapped, so that is what stands where the microphone would. */
 	words: null as null | (() => Extra | null),
+	/** Somebody was tapped: true if that opened a talk with them (the made-up players). */
+	greet: null as null | ((place: number) => boolean),
+	/** What a seat at the council wears of this player's own notes (player.ts), by its place. */
+	worn: null as null | ((place: number) => Worn | null),
 	cell: 20,
 	dirty: true,
 	stOpen: false,
@@ -1319,7 +1324,7 @@ function tickMap(): boolean {
 function voiceButton(): Button {
 	if (S.solo) return btn('Heard', S.solo, { style: 'primary' });
 	const words = S.words?.();
-	if (words) return btn(words.label, words.act, { style: 'primary' });
+	if (words) return btn(words.label, words.act, { style: 'primary', icon: 'talk' });
 	const v = S.voice;
 	if (v) return v.mode === 'listen' ? btn('Talk', () => act('voice-talk'), { style: 'primary' })
 		: btn(v.muted ? 'Unmute' : 'Mute', () => act('mute'), { style: v.muted ? 'on' : 'primary' });
@@ -1613,7 +1618,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	const all = CAMS ? faceTiles(p) : [], ring = circle ? ringNow() : [], v = S.vote;
 	const seats: Seat[] = ring.map((r) => {
 		const q = [...S.people.values()].find((x) => !x.st && x.seat === r.seat), tile = all.find((x) => x.id === q?.id) ?? restTile(r);
-		return { id: tile.id, seat: r.seat, name: r.name, dead: r.dead, nominee: v?.nominee === r.seat, up: !!v?.raised.includes(r.seat), counted: !!v?.counted.includes(r.seat), at: v?.at === r.seat, tile };
+		return { id: tile.id, seat: r.seat, name: r.name, dead: r.dead, nominee: v?.nominee === r.seat, up: !!v?.raised.includes(r.seat), counted: !!v?.counted.includes(r.seat), at: v?.at === r.seat, tile, worn: S.worn?.(r.seat) ?? null };
 	});
 	// You first, then the one who asks, then the nearest: at the council only those with no seat at the table.
 	const rank = (x: Tile) => (x.id === S.me ? 9 : x.asking ? 8 : Math.round(x.near * 4));
@@ -1636,7 +1641,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		faces: CAMS && S.cams.open && !(circle && viewH() < 640) ? { place, folded: S.cams.folded, tiles, fold: () => { S.cams.folded = !S.cams.folded; S.dirty = true; redraw(); }, tap: (id) => { if (id === S.me) { S.sheet = 'cams'; S.stOpen = false; drawChrome(); return; } S.named = { id, until: performance.now() + 2500 }; setTimeout(redraw, 2550); S.dirty = true; } } : null,
 		council: circle ? { hand: v && (v.voting || v.at !== null) ? { to: counting ? ring.indexOf(counting) : -1, key: handKey(v), ms: v.legMs ?? null, up: v.counted.map((s) => ring.findIndex((r) => r.seat === s)), need: Math.ceil(ring.filter((r) => !r.dead).length / 2), dyes: seats.map((q) => q.tile.who?.colour ?? '#c4964a') } : null, seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: counting?.name ?? named?.name ?? '', clock: counting ? '' : time, lines: counting ? [v!.raised.includes(counting.seat) ? 'Hand up' : 'Hand down', `for ${named?.name ?? ''}`] : named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3) } : null
 	});
-	chat.place(document.getElementById('town-ui')!, off.bottom, off.right, S.phase === 'night' && !p.st);
+	chat.place(document.getElementById('town-ui')!, off.bottom + (document.querySelector<HTMLElement>('#town-ui .hint')?.offsetHeight ?? -10) + 10, off.right, S.phase === 'night' && !p.st);
 	// Where the town's squares are on the screen.
 	const box = theTerm()!.pre.getBoundingClientRect(), b = { left: box.left - slid.x, top: box.top - slid.y }, cw = box.width / g.cols, lh = box.height / g.rows;
 	if (circle) {
@@ -1943,7 +1948,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 		const cell = { x: x0 + Math.floor(sx / CW), y: y0 + (sy - mapY) };
 		// Tapping someone shows their whole name over them, in their colour.
 		const who = personAtScreen(sx, sy);
-		if (who && who.id !== S.me) { S.named = { id: who.id, until: performance.now() + 2500 }; setTimeout(redraw, 2550); S.dirty = true; return; }
+		if (who && who.id !== S.me) { S.named = { id: who.id, until: performance.now() + 2500 }; setTimeout(redraw, 2550); S.dirty = true; if (!who.st) S.greet?.(who.seat); return; }
 		// Tapping the stair you stand on takes it.
 		if (cell.x === p.x && cell.y === p.y && stairGoes(at(t, p.x, p.y))) { stairFrom.delete(p.id); climb(p); sendPos(p); S.dirty = true; return; }
 		const i = cell.x + cell.y * t.w;
@@ -2964,6 +2969,7 @@ let nightAt = 0;
 const HINTS: Record<string, string> = {
 	walk: 'Tap anywhere in the town to walk there.',
 	voice: 'Voices carry a few steps and no further. Walk off, or go indoors, to talk unheard.',
+	bots: 'To talk with someone, tap them, or tap Talk below. They come to you.',
 	word: 'For a private word with someone, tap People in the Menu, then Ask.'
 };
 let hinting: { key: string; at: number } | null = null, hintedAt = -5000, walked = false, met = 0;
@@ -2973,10 +2979,10 @@ function hintNow(p: Person, now: number): { text: string; shut: () => void } | n
 	if (S.route.length) walked = true;
 	if (hinting && (now - hinting.at > 14000 || hinting.key === 'walk' && walked || S.phase !== 'day')) done();
 	if (hinting) return { text: HINTS[hinting.key], shut: done };
-	if (hinted.size >= 3 || p.st || S.phase !== 'day' || banner && banner.until > now || S.asks.length || S.status !== 'open' || now - hintedAt < 9000) return null;
+	if (hinted.size >= 4 || p.st || S.phase !== 'day' || banner && banner.until > now || S.asks.length || S.status !== 'open' || now - hintedAt < 9000) return null;
 	const close = [...S.people.values()].filter((q) => q !== p && (q.z ?? 0) === (p.z ?? 0)).some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 4);
 	if (!close) met = 0; else met ||= now;
-	const key = !hinted.has('walk') && !walked ? 'walk' : !hinted.has('voice') && met && now - met > 1500 ? 'voice' : hinted.has('voice') && !hinted.has('word') && met && now - met > 6000 ? 'word' : null;
+	const key = !hinted.has('walk') && !walked ? 'walk' : S.words?.() && !hinted.has('bots') ? 'bots' : !hinted.has('voice') && met && now - met > 1500 ? 'voice' : hinted.has('voice') && !hinted.has('word') && met && now - met > 6000 ? 'word' : null;
 	if (!key) return null;
 	hinting = { key, at: now };
 	return { text: HINTS[key], shut: done };
@@ -3394,7 +3400,7 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 		clock: (src) => { S.clock = src; },
 		toast,
 		solo: (open) => { S.solo = open; drawChrome(); },
-		near: (peer, by) => { const p = by ? S.people.get(by) : me(), q = S.people.get(peer); return p && q ? loudness(lvl(p), p, q, S.phase) : 0; },
+		near: (peer, by) => { const p = by ? S.people.get(by) : me(), q = S.people.get(peer); return p && q ? loudness(lvl(p), p, q, S.phase, by ? 0.25 : 1) : 0; },
 		say: (peer, text, ms) => {
 			// (an answer takes the place of what it answers)
 			const p = S.people.get(peer);
@@ -3499,14 +3505,16 @@ export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: (
 		toast,
 		talkOn: (k: { mode: VoiceMode; muted: boolean }) => void voiceFrom(k), hush: voiceAway,
 		words: (f: () => Extra | null) => { S.words = f; },
+		greet: (f: (place: number) => boolean) => { S.greet = f; },
+		worn: (f: (place: number) => Worn | null) => { S.worn = f; },
 		/** The voice, for a page laid over the village: can the Storyteller be spoken to? */
 		voice: () => cardVoice(),
 		/** Those in the town, by their place round the circle, the nearest to me first. */
-		nearest: (): number[] => { const p = me(); return p ? [...S.people.values()].filter((q) => q.id !== S.me && !q.st).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)).map((q) => q.seat) : []; },
+		nearest: (within = Infinity): number[] => { const p = me(); return p ? [...S.people.values()].filter((q) => q.id !== S.me && !q.st && Math.hypot(q.x - p.x, q.y - p.y) <= within && (within === Infinity || (q.z ?? 0) === (p.z ?? 0))).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)).map((q) => q.seat) : []; },
 		/** Ask the player to pick from a list. */
 		choose: (title: string, options: { id: string; label: string }[], pick: (id: string) => void) => { S.choice = { title, options, pick }; S.sheet = null; drawChrome(); }
 	};
 }
 
 // For trying things from the browser's console (dev mode): __village.act('bot'), __village.act('phase-circle').
-(globalThis as { __village?: unknown }).__village = { act, S, MANNER, Brush };
+(globalThis as { __village?: unknown }).__village = { act, walkTo, S, MANNER, Brush };
