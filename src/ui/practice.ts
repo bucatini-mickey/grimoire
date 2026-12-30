@@ -15,6 +15,7 @@ import { Table } from '../bots/table.ts';
 import { LEVELS } from '../bots/cast.ts';
 import type { Level } from '../bots/cast.ts';
 import type { Utter } from '../bots/mind.ts';
+import type { Hear } from '../bots/speech.ts';
 import { clueText } from '../bots/talk.ts';
 
 export interface PracticeView {
@@ -30,8 +31,11 @@ export interface PracticeView {
 	seen: number;
 	/** Whether the hint is open: only while asked for. */
 	hint: boolean;
+	/** What is read out: nothing, what is said to all, or private words too; and whether with accents. */
+	hear: Hear;
+	accents: boolean;
 }
-export const freshPractice = (): PracticeView => ({ show: 'all', who: null, lines: 30, speed: 1, seen: 0, hint: false });
+export const freshPractice = (): PracticeView => ({ show: 'all', who: null, lines: 30, speed: 1, seen: 0, hint: false, hear: 'none', accents: true });
 
 export interface Setting { count: number; level: Level; village: boolean; seed: number }
 export const freshSetting = (seed: number): Setting => ({ count: 8, level: 'regular', village: false, seed });
@@ -45,6 +49,20 @@ export interface Ctx {
 	charName: (id: string) => string;
 	prose: (text: string, tone?: Tone) => Row[];
 	render: () => void;
+	voices: Voices;
+	village?: boolean;
+}
+
+/** The voices of the table (src/bots/speech.ts), as the pages see them. */
+export interface Voices { able: boolean; hear: Hear; accents: boolean; set: (v: { hear?: Hear; accents?: boolean }) => void; /** One of them says something. */ sample?: (s: SeatId) => void }
+
+/** Whether they are heard, and how. */
+export function voiceRows(v: Voices, village: boolean, prose: Ctx['prose']): Row[] {
+	if (!v.able) return [rubric('Their voices'), ...prose('This browser has no voices to lend them.', 'dim'), endPanel()];
+	const pick = (hear: Hear, l: string) => btn(l, () => v.set({ hear }), { style: v.hear === hear ? 'on' : 'quiet' });
+	return [rubric('Their voices'), buttonBlock([pick('none', 'Silent'), pick('aloud', 'Said to all'), pick('all', village ? 'And near you' : 'And private')]),
+		...prose(v.hear === 'none' ? 'You read what they say.' : v.hear === 'aloud' ? 'What is said to the whole table is read out, each in a voice of their own.' : village ? 'Private words too, if you stand near enough. Time waits for whoever is speaking.' : 'Every private word too. Time waits for whoever is speaking, so the days are longer.', 'dim'),
+		...(v.hear === 'none' ? [] : [buttonBlock([btn('With accents', () => v.set({ accents: true }), { style: v.accents ? 'on' : 'quiet' }), btn('Plain English', () => v.set({ accents: false }), { style: v.accents ? 'quiet' : 'on' })])]), endPanel()];
 }
 
 const SPEEDS: [number, string][] = [[0, 'Pause'], [1, '1x'], [2, '2x'], [4, '4x'], [10, '10x']];
@@ -148,7 +166,8 @@ export function talkPage(c: Ctx): Row[] {
 	const all = t.save.log.filter((u) => (v.show === 'all' ? true : v.show === 'open' ? u.open : v.show === 'words' ? !u.open : u.lie));
 	const shown = all.slice(-v.lines).reverse(), pick = (k: PracticeView['show'], l: string) => btn(l, () => { v.show = k; v.lines = 30; c.render(); }, { style: v.show === k ? 'on' : 'quiet' });
 	return [
-		rubric('Pace'), speedRow(c), endPanel(),
+		rubric('Pace'), speedRow(c), ...(c.voices.able && c.voices.hear !== 'none' && c.view.speed > 2 ? c.prose('Too fast to be read aloud.', 'dim') : []),
+		...(c.voices.able && c.voices.hear !== 'none' ? [buttonBlock([btn('Silence them', () => c.voices.set({ hear: 'none' }), { style: 'quiet' })])] : []), endPanel(),
 		...forYou(c),
 		rubric('The table'), ...c.prose('Tap a name to see what they think.', 'dim'),
 		buttonBlock(c.state().order.map((id) => btn(c.name(id), () => { v.who = id; c.render(); }, { style: c.state().seats[id].alive ? undefined : 'quiet' }))), endPanel(),
@@ -156,7 +175,7 @@ export function talkPage(c: Ctx): Row[] {
 		buttonBlock([pick('all', 'All'), pick('open', 'Aloud'), pick('words', 'Private'), pick('lies', 'Lies')]),
 		...(shown.length ? [said(c, shown)] : c.prose(v.show === 'lies' ? 'No lies yet.' : 'Nobody has spoken yet. They talk by day.', 'dim')),
 		...(all.length > shown.length ? [buttonBlock([btn('Further back', () => { v.lines += 60; c.render(); }, { style: 'quiet' })])] : []),
-		endPanel()
+		endPanel(), ...voiceRows(c.voices, !!c.village, c.prose)
 	];
 }
 
@@ -165,7 +184,7 @@ export function mindPage(c: Ctx, id: SeatId): Row[] {
 	const t = c.table()!, m = t.bySeat(id)?.mind, s = c.state().seats[id], close = () => { c.view.who = null; c.render(); };
 	if (!m || !s.character) return [buttonBlock([btn('Back to the talk', close)])];
 	const n = { seat: c.name, char: (x: string) => c.charName(x).replace(/^the /i, ''), me: id, to: null };
-	const rows: Row[] = [buttonBlock([btn('Back to the talk', close)]), rubric(m.folk.name), ...c.prose(m.folk.who + '.', 'dim'),
+	const rows: Row[] = [buttonBlock([btn('Back to the talk', close)]), rubric(m.folk.name), ...c.prose(m.folk.who + '.', 'dim'), ...(c.voices.able && c.voices.sample ? [buttonBlock([btn('Hear them', () => c.voices.sample!(id), { style: 'quiet' })])] : []),
 		...c.prose(`The ${c.charName(s.character)}${s.believes !== s.character ? `, and thinks they are the ${c.charName(s.believes)}` : ''}. ${s.alignment === 'evil' ? 'Evil' : 'Good'}${s.alive ? '' : ', and dead'}.`, s.alignment === 'evil' ? 'evil' : 'good'), endPanel(),
 		rubric('What they are up to'), ...m.plan(c.name, n.char).flatMap((l) => c.prose(l)), endPanel()];
 	const tiers = m.living.length ? m.tiers() : [];
@@ -184,7 +203,7 @@ export function mindPage(c: Ctx, id: SeatId): Row[] {
 }
 
 /** Setting the practice table. */
-export function settingPage(o: { set: Setting; script: string; scriptId: string; names: string[]; choose: (id: string) => void; other: () => void; prose: Ctx['prose']; render: () => void; start: () => void }): Row[] {
+export function settingPage(o: { set: Setting; script: string; scriptId: string; names: string[]; choose: (id: string) => void; other: () => void; prose: Ctx['prose']; render: () => void; start: () => void; voices: Voices }): Row[] {
 	const { set, prose, render } = o, levels = Object.keys(LEVELS) as Level[];
 	const on = (yes: boolean) => ({ style: yes ? 'on' as const : 'quiet' as const });
 	const known = [['trouble-brewing', 'Trouble Brewing'], ['bad-moon-rising', 'Bad Moon Rising'], ['sects-and-violets', 'Sects & Violets']];
@@ -196,6 +215,7 @@ export function settingPage(o: { set: Setting; script: string; scriptId: string;
 		...prose(set.village ? 'They walk the town and meet in corners. Stand near enough and you hear them.' : 'As in Party: you have the grimoire, they have their phones.', 'dim'), endPanel(),
 		rubric('The script'), buttonBlock([...known.map(([id, l]) => btn(l, () => o.choose(id), on(o.scriptId === id))), btn(known.some(([id]) => id === o.scriptId) ? 'Another script' : o.script, o.other, on(!known.some(([id]) => id === o.scriptId)))]),
 		...prose(o.scriptId === 'trouble-brewing' ? 'The one they play best, and the one to learn on.' : 'They play this one, but with less cunning than Trouble Brewing.', 'dim'), endPanel(),
+		...voiceRows(o.voices, set.village, prose),
 		rubric('Who comes'), ...prose(o.names.join(', ') + '.'), buttonBlock([btn('Other company', () => { set.seed = Math.floor(Math.random() * 1e6); render(); }, { style: 'quiet' })]), endPanel(),
 		buttonBlock([btn('Seat them', o.start, { style: 'primary', width: INNER })])
 	];

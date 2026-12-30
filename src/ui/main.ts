@@ -56,6 +56,8 @@ import { startPlayer } from './player.ts';
 import { Table, gather } from '../bots/table.ts';
 import type { TableSave } from '../bots/table.ts';
 import { folkOf } from '../bots/cast.ts';
+import { Speaker } from '../bots/speech.ts';
+import type { Hear } from '../bots/speech.ts';
 import * as P from './practice.ts';
 import { demoGame, isDemo } from './demo.ts';
 
@@ -943,7 +945,7 @@ function gameSummary(): string {
 
 /** Throw away the saved game (and its room, unless a new room is about to take its phones). */
 function endSaved(keepLine = false) {
-	if (!keepLine) { link?.close(); link = null; bots = null; }
+	if (!keepLine) { link?.close(); link = null; bots = null; speaker?.hush(); }
 	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings) };
 	state = G.replay([]);
 	save();
@@ -4596,7 +4598,32 @@ function startHosting(room = saved.net?.room ?? newRoomCode()) {
 /** The made-up players' phones, while a practice game is going (src/bots/table.ts). */
 let bots: Table | null = null;
 let practiceClock: ReturnType<typeof setInterval> | null = null;
-const practiceCtx = (): P.Ctx => ({ state: () => state, table: () => bots, view: ui.practice, act, name, charName, prose, render });
+const practiceCtx = (): P.Ctx => ({ state: () => state, table: () => bots, view: ui.practice, act, name, charName, prose, render, voices: voices(), village: villageGame() });
+
+/** Their voices, made when first wanted; what is read out is kept for the next table. */
+let speaker: Speaker | null = null;
+const HEAR_KEY = 'grimoire.voices';
+try {
+	const v = JSON.parse(localStorage.getItem(HEAR_KEY) ?? 'null');
+	if (v && ['none', 'aloud', 'all'].includes(v.hear)) { ui.practice.hear = v.hear as Hear; ui.practice.accents = v.accents !== false; }
+} catch { /* nothing kept */ }
+const theSpeaker = () => (speaker ??= new Speaker());
+const seatVoices = () => { if (bots) theSpeaker().company(bots.sitters.map((s) => s.mind.folk), ui.practice.accents); };
+function voices(): P.Voices {
+	const v = ui.practice, s = theSpeaker();
+	return {
+		able: s.able, hear: v.hear, accents: v.accents,
+		set: (o) => {
+			Object.assign(v, o);
+			try { localStorage.setItem(HEAR_KEY, JSON.stringify({ hear: v.hear, accents: v.accents })); } catch { /* private mode */ }
+			s.hush(); s.prime(); seatVoices(); render();
+		},
+		sample: (seat) => { const f = bots?.bySeat(seat)?.mind.folk; if (f) { s.hush(); s.say({ who: f.id, text: f.own[0] ?? 'Good evening.', tell: 0, loud: 1 }); } }
+	};
+}
+// (a game taken up again has not been touched yet, and a browser says nothing until it is)
+addEventListener('pointerdown', () => { if (bots && ui.practice.hear !== 'none') theSpeaker().prime(); }, { once: true });
+addEventListener('pagehide', () => speaker?.hush());
 
 /** Open the practice table in place of a room: the same messages, to phones that are not there. */
 function startPractice(kept: TableSave) {
@@ -4612,7 +4639,11 @@ function startPractice(kept: TableSave) {
 		stale ||= Date.now();
 		// In the village: over the speaker's head, and read out when the town sits together.
 		for (const u of kept.log.filter((x) => x.n > shownN)) {
-			const s = t.bySeat(u.by);
+			const s = t.bySeat(u.by), v = ui.practice;
+			if (s && v.speed && v.speed <= 2 && (v.hear === 'all' || (v.hear === 'aloud' && (u.open || !u.to.length)))) {
+				const loud = u.open || !u.to.length || !village ? 1 : village.near(s.peer);
+				if (loud > 0.05) theSpeaker().say({ who: s.mind.m.folk, text: u.text, tell: u.tell, loud });
+			}
 			if (!village || !s || state.phase.kind !== 'day') continue;
 			village.say(s.peer, u.text, 1800 + u.text.length * 55);
 			if (u.open && state.day?.stage === 'nominations') village.toast(`${name(u.by)}: ${u.text}`);
@@ -4620,13 +4651,15 @@ function startPractice(kept: TableSave) {
 		}
 		shownN = kept.n;
 	};
+	seatVoices();
 	t.arrive();
 	if (practiceClock) clearInterval(practiceClock);
 	let last = Date.now();
 	practiceClock = setInterval(() => {
 		if (bots !== t) return;
-		const now = Date.now(), dt = Math.min(500, now - last);
+		const now = Date.now(), pace = ui.practice.speed, waits = !!speaker?.busy && pace > 0 && pace <= 2 && state.phase.kind === 'day' && !flow().vote, dt = waits ? 0 : Math.min(500, now - last);
 		last = now;
+		if (speaker) { speaker.pace = pace; if (speaker.busy && (!pace || pace > 2)) speaker.hush(); }
 		// (in steps, so that at any pace they do what they would at the slowest)
 		for (let left = dt * ui.practice.speed, k = 0; k === 0 || left > 0; k++, left -= 200) t.tick(Math.max(0, Math.min(200, left)));
 		// The page that shows the talk is drawn again when there is more of it, and not under a finger.
@@ -4665,7 +4698,8 @@ function practicePage(): Row[] {
 		names: gather(set.count, set.level, set.seed).bots.map((b) => folkOf(b.mem.folk)!.name),
 		choose: (id) => { ui.scriptId = id; keepChoice(); render(); },
 		other: () => { ui.scriptsOpen = true; render(); },
-		start: () => { if (!chosenScript()) { ui.message = 'Choose a script with characters first.'; return render(); } seatPractice(set); }
+		start: () => { if (!chosenScript()) { ui.message = 'Choose a script with characters first.'; return render(); } if (ui.practice.hear !== 'none') theSpeaker().prime(); seatPractice(set); },
+		voices: voices()
 	})];
 }
 
@@ -4751,7 +4785,7 @@ function stopHosting() {
 	village = null;
 	link?.close();
 	link = null;
-	bots = null;
+	bots = null; speaker?.hush();
 	phones.clear();
 	lastSent.clear();
 	linkStatus = 'closed';

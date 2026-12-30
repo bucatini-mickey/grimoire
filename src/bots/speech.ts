@@ -1,0 +1,134 @@
+/**
+ * speech.ts - the practice table read aloud, in the voices the device already has.
+ *
+ * Who somebody is gives a man's or a woman's voice and an accent; how they talk (their Tongue: the sheet's Voice) gives
+ * its pitch and pace; and where two at one table must share a device's voice, or one much like it, they are set apart
+ * in pitch. A device says neither which of its voices are men's nor how good they are, so the names it gives are read.
+ */
+import type { Tongue } from './cast.ts';
+
+type Sex = 'm' | 'f';
+/** Voice and accent. Accents are languages: a German voice reading English has a German accent. */
+const WHOSE: Record<string, [Sex, string]> = {};
+const set = (sex: Sex, accent: string, ids: string) => { for (const id of ids.split(' ')) WHOSE[id] = [sex, accent]; };
+set('m', 'en-GB', 'falstaff holmes horatio samwise angel gandalf leto dagoth');
+set('m', 'en-US', 'plainview bateman duke');
+set('m', 'en-IE', 'vivec'); set('m', 'en-AU', 'indoril'); set('m', 'en-ZA', 'edric');
+set('m', 'es', 'aguirre quixote sancho'); set('m', 'es-MX', 'ruminawi');
+set('m', 'it', 'iago machiavelli brutus'); set('m', 'el', 'odysseus socrates');
+set('m', 'fr', 'robespierre reynard candide talleyrand urbain'); set('m', 'ru', 'rasputin andrei peter');
+set('m', 'de', 'armin herzog mephisto faust'); set('m', 'sv', 'death antonius'); set('m', 'hu', 'janos'); set('m', 'ro', 'vlad orlok');
+set('m', 'ja', 'sanjuro kenichi hanshiro');
+set('f', 'en-GB', 'boudica alice elizabeth galadriel jessica'); set('f', 'en-scotland', 'ladymacbeth');
+set('f', 'en-US', 'grace ripley clarice laura coraline'); set('f', 'en-IE', 'almalexia'); set('f', 'en-ZA', 'alia'); set('f', 'en-AU', 'irulan');
+set('f', 'fr', 'joan jeanne marianne'); set('f', 'el', 'cassandra cleopatra hypatia circe'); set('f', 'it', 'livia'); set('f', 'ru', 'babayaga');
+set('f', 'nl', 'greta'); set('f', 'ja', 'mima onibaba'); set('f', 'ko', 'sookhee'); set('f', 'sv', 'elisabet'); set('f', 'cs', 'valerie viktorie popelka marketa');
+export const whose = (id: string): [Sex, string] => WHOSE[id] ?? ['m', 'en-GB'];
+
+/** Where the device has nobody from there: the nearest to it. */
+const NEAR: Record<string, string[]> = { ro: ['it'], cs: ['sk', 'pl'], hu: ['cs'], nl: ['de'], sv: ['nb', 'no', 'da', 'de'], 'es-MX': ['es-US', 'es-419', 'es'], es: ['es-ES', 'es-US'], el: ['it'], 'en-scotland': ['en-GB'], 'en-IE': ['en-GB'], 'en-ZA': ['en-AU', 'en-GB'] };
+/** Pitch and pace. */
+const MANNER: Record<Tongue, [number, number]> = {
+	plain: [1, 1], grand: [0.93, 0.9], sly: [1.04, 0.95], blunt: [0.95, 1.1], homely: [1.06, 1], dark: [0.84, 0.86], gentle: [1.08, 0.88], curious: [1.13, 1.08]
+};
+
+// The names makers give their voices, by who they sound like.
+const words = (s: string) => new Set(s.split(' '));
+const MEN = words('male man alex daniel oliver arthur gordon aaron fred tom evan nathan rishi reed eddy rocko grandpa jamie lee malcolm david mark george james richard ravi sean guy ryan thomas william connor davis tony jason eric roger steffan christopher brian andrew conrad killian stefan markus yannick viktor martin nicolas henri paul claude jacques luca cosimo diego giuseppe jorge juan pablo raul alvaro yuri pavel dmitry otoya hattori ichiro keita minsu injoon nikos stefanos nestoras oskar bengt mattias xander frank maarten jakub antonin szabolcs tamas andrei emil krzysztof adam marek filip jon finn magnus jeppe prabhat luke mitchell duncan');
+const WOMEN = words('female woman samantha karen moira tessa fiona kate serena martha catherine nicky victoria allison ava susan zoe joelle noelle veena isha sandy shelley flo grandma matilda stephanie zira hazel linda heera aria jenny sonia libby maisie natasha emily michelle ana emma jane nancy leah neerja anna petra helena hedda katja amala seraphina amelie audrey aurelie marie hortense julie caroline denise eloise vivienne charline alice federica paola emma elsa isabella monica paulina marisol laura sabina elvira dalia angelica milena katya irina svetlana kyoko ren ayumi haruka sayaka nanami yuna heami sunhi melina athina alva klara sofie hedvig ellen claire colette fenna zuzana iveta vlasta tunde mariska noemi ioana alina zosia ewa agnieszka nora sara satu heidi helle christel pernille');
+/** Android's voices go by letters: en-gb-x-rjs. */
+const CODES: Record<string, Sex> = { gba: 'f', gbb: 'm', gbc: 'f', gbd: 'm', gbg: 'f', rjs: 'm', fis: 'f', sfg: 'f', iob: 'f', iog: 'f', iol: 'm', iom: 'm', tpc: 'f', tpd: 'm', tpf: 'f', aua: 'f', aub: 'm', auc: 'f', aud: 'm', ena: 'f', enc: 'f', end: 'm', ene: 'm' };
+/** Bells, bubbles and robots. */
+const TOYS = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|deranged|hysterical|junior|ralph|kathy|princess|bruce|agnes|pipe organ)\b/i;
+
+export interface DeviceVoice { name: string; lang: string; localService?: boolean; voiceURI?: string }
+const tag = (s: string) => s.toLowerCase().replace(/_/g, '-');
+export function sexOf(v: DeviceVoice): Sex | null {
+	const code = /-x-([a-z]{3})/.exec(tag(`${v.name} ${v.voiceURI ?? ''}`))?.[1];
+	if (code && CODES[code]) return CODES[code];
+	const said = v.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/);
+	return said.some((w) => WOMEN.has(w)) ? 'f' : said.some((w) => MEN.has(w)) ? 'm' : null;
+}
+/** How well a voice answers an accent, 0 to 4. */
+function speaks(v: DeviceVoice, accent: string): number {
+	const l = tag(v.lang), is = (a: string) => l === tag(a) || l.startsWith(tag(a) + '-') || (a === 'en-scotland' && /fiona|scot/i.test(v.name + l));
+	if (is(accent)) return 4;
+	if ((NEAR[accent] ?? []).some(is)) return 3;
+	return l.startsWith('en-gb') ? 2 : l.startsWith('en') ? 1.6 : -9;
+}
+
+export interface Part { voice: DeviceVoice | null; pitch: number; rate: number }
+/** Voices for a whole table, no two alike. Without accents everyone reads in some kind of English. */
+export function castVoices(folk: { id: string; tongue: Tongue }[], voices: DeviceVoice[], accents = true): Map<string, Part> {
+	const have = voices.filter((v) => !TOYS.test(v.name)), used = new Map<DeviceVoice, number>(), pitches = new Map<DeviceVoice | null, number[]>(), out = new Map<string, Part>();
+	const good = (v: DeviceVoice) => (/natural|premium|neural/i.test(v.name) ? 0.8 : /enhanced|siri/i.test(v.name) ? 0.6 : /eloquence/i.test(v.voiceURI ?? '') || /^(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i.test(v.name) || /espeak/i.test(v.name + v.voiceURI) ? -0.9 : 0) + (v.localService === false ? -0.5 : 0);
+	for (const p of folk) {
+		const [sex, from] = whose(p.id), accent = accents || from.startsWith('en') ? from : 'en-GB';
+		let voice: DeviceVoice | null = null, best = -Infinity;
+		for (const v of have) {
+			const s = sexOf(v), n = used.get(v) ?? 0, fit = speaks(v, accent);
+			if (fit < 0) continue;
+			const score = fit * 1.1 + (s === sex ? 4 : s === null ? 1.5 : 0) - n * 1.3 + good(v);
+			if (score > best) { best = score; voice = v; }
+		}
+		if (voice) used.set(voice, (used.get(voice) ?? 0) + 1);
+		const s = voice && sexOf(voice), [pitch, rate] = MANNER[p.tongue];
+		// A voice of the wrong kind is bent towards the right one; one that does not say is only leant on.
+		const base = pitch * (s === sex ? 1 : sex === 'm' ? (s ? 0.62 : 0.78) : s ? 1.5 : 1.22);
+		const taken = pitches.get(voice) ?? [];
+		let at = base;
+		// (the nearest pitch to their own that nobody with this voice has)
+		for (let k = 0; k < 32; k++) { const x = base + 0.1 * Math.ceil(k / 2) * (k % 2 ? 1 : -1); if (x >= 0.45 && x <= 1.9 && taken.every((q) => Math.abs(q - x) > 0.075)) { at = x; break; } }
+		pitches.set(voice, [...taken, at]);
+		out.set(p.id, { voice, pitch: Math.round(at * 100) / 100, rate });
+	}
+	return out;
+}
+
+const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
+/** For the ear: figures in words, or a French voice says them in French. */
+export const spoken = (text: string) => text.replace(/\d+/g, (d) => (d === '0' ? 'zero' : NUMBERS[Number(d)] ?? d)).replace(/[\u2018\u2019]/g, '\'').replace(/["\u201c\u201d]/g, '').replace(/\u2026/g, ', ').replace(/\s*;\s*/g, ', ');
+
+export type Hear = 'none' | 'aloud' | 'all';
+interface Line { who: string; text: string; tell: number; loud: number }
+
+/** Reads lines out one after another. */
+export class Speaker {
+	private parts = new Map<string, Part>();
+	private folk: { id: string; tongue: Tongue }[] = [];
+	private queue: Line[] = [];
+	private now: Line | null = null;
+	private watch: ReturnType<typeof setTimeout> | null = null;
+	private accents = true;
+	/** How fast the table's time runs: they keep up with it as far as anyone can follow. */
+	pace = 1;
+	private get synth(): SpeechSynthesis | null { return typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined' ? null : speechSynthesis; }
+	/** Whether the device can speak at all. */
+	get able() { return !!this.synth; }
+	get busy() { return !!this.now || this.queue.length > 0; }
+	constructor() {
+		// (many browsers only find their voices a moment after they are asked)
+		this.synth?.getVoices();
+		this.synth?.addEventListener?.('voiceschanged', () => this.recast());
+	}
+	private recast() { this.parts = castVoices(this.folk, this.synth?.getVoices() ?? [], this.accents); }
+	company(folk: { id: string; tongue: Tongue }[], accents: boolean) { this.folk = folk.map(({ id, tongue }) => ({ id, tongue })); this.accents = accents; this.recast(); }
+	/** A browser speaks only once it has been touched: called under a finger, with nothing to say. */
+	prime() { const s = this.synth; if (s && !this.now) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u); } }
+	say(l: Line) { this.queue.push(l); this.next(); }
+	hush() { this.queue = []; this.now = null; if (this.watch) clearTimeout(this.watch); this.synth?.cancel(); }
+	private next() {
+		const s = this.synth;
+		if (!s) { this.queue = []; return; }
+		if (this.now || !this.queue.length) return;
+		const l = this.now = this.queue.shift()!, p = this.parts.get(l.who) ?? { voice: null, pitch: 1, rate: 1 }, u = new SpeechSynthesisUtterance(spoken(l.text));
+		if (p.voice) { u.voice = p.voice as SpeechSynthesisVoice; u.lang = p.voice.lang; } else u.lang = 'en-GB';
+		// (an uneasy speaker goes a little high and quick: it is what the others hear too)
+		u.pitch = Math.min(2, p.pitch * (1 + 0.1 * l.tell)); u.rate = Math.min(2, p.rate * (1 + 0.1 * l.tell) * (this.pace > 1 ? 1.3 : 1)); u.volume = Math.max(0.15, Math.min(1, l.loud));
+		const over = () => { if (this.now !== l) return; if (this.watch) clearTimeout(this.watch); this.now = null; this.next(); };
+		u.onend = over; u.onerror = over;
+		// (some never say that they have finished)
+		this.watch = setTimeout(() => { if (this.now === l) { s.cancel(); over(); } }, 3500 + l.text.length * 130);
+		s.speak(u);
+	}
+}

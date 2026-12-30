@@ -3326,6 +3326,8 @@ export interface VillageHost {
 	toast(text: string, ms?: number): void;
 	/** Nobody here has a voice (the practice table): the voice's button opens what has been said instead. */
 	solo(open: () => void): void;
+	/** How well the one looking on hears this player from where they stand, 0 to 1. */
+	near(peer: string): number;
 	/** Somebody says this (a practice player: they have no voice), over their head for those who can hear. */
 	say(peer: string, text: string, ms: number): void;
 	/** The voice, for a page laid over the village: can the player on phone `peer` be spoken to? */
@@ -3370,6 +3372,7 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 		clock: (src) => { S.clock = src; },
 		toast,
 		solo: (open) => { S.solo = open; drawChrome(); },
+		near: (peer) => { const p = me(), q = S.people.get(peer); return p && q ? loudness(lvl(p), p, q, S.phase) : 0; },
 		say: (peer, text, ms) => {
 			// (an answer takes the place of what it answers)
 			const p = S.people.get(peer);
