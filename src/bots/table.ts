@@ -37,7 +37,7 @@ export interface TableSave { level: Level; seed: number; bots: Seat[]; log: Utte
 export function gather(count: number, level: Level, seed: number, folk?: string[]): TableSave {
 	const r = rng(seed), pool = CAST.map((c) => c.id).filter((id) => !folk?.includes(id)).sort(() => r() - 0.5);
 	const names = [...(folk ?? []), ...pool].slice(0, count);
-	return { level, seed, bots: names.map((id) => ({ client: `bot-${id}-${seed.toString(36)}`, mem: newMemory(id, level) })), log: [], n: 0 };
+	return { level, seed, bots: names.map((id) => ({ client: `bot-${id}-${seed.toString(36)}`, mem: newMemory(id, folkOf(id)?.level ?? level) })), log: [], n: 0 };
 }
 
 interface Sitter { client: string; peer: string; mind: Mind; wake: { w: Wake; send: string; at: number; /** What is left to do on their pages, in turn, each after its own wait. */ left: { ms: number; run: () => void }[] } | null; handAt: number; hand: boolean; quietUntil: number }

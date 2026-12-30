@@ -3,8 +3,8 @@
  * own. What they are like decides how they play whatever they are dealt: how well and how gladly they lie, whether they
  * keep faith, how soon they speak up, whom they believe, what they do with a grudge.
  *
- * All but two of them are dead or made up; the two who are not, Herzog and Takeshi, are here with affection. The portraits are broad
- * and playful, not history; what they say is mostly written for this table, and none of it by those two.
+ * Nearly all are dead or made up; those who are not (Herzog, Takeshi and four friends) are here with affection. The portraits are broad
+ * and playful, not history; what they say is mostly written for this table, and none of it by the living.
  */
 export type Tongue = 'plain' | 'grand' | 'sly' | 'blunt' | 'homely' | 'dark' | 'gentle' | 'curious';
 
@@ -23,11 +23,16 @@ export interface Folk {
 	trusting: number;
 	grudge: number;
 	wits: number;
+	/** Plays at least this well, whatever is asked of the table. */
+	level?: Level;
 	/** Things only they would say, dropped in now and then. */
 	own: string[];
 }
 const f = (id: string, name: string, who: string, tongue: Tongue, [guile, loyal, bold, chatty, trusting, grudge, wits]: number[], ...own: string[]): Folk =>
 	({ id, name, who, tongue, guile, loyal, bold, chatty, trusting, grudge, wits, own });
+
+/** Real friends of the table, who know the game. (They are named by a first name and nothing else.) */
+const good = (x: Folk): Folk => ({ ...x, level: 'veteran' });
 
 /** Everyone there has ever been a character written for. */
 const ALL: Folk[] = [
@@ -86,14 +91,14 @@ const ALL: Folk[] = [
 	f('bateman', 'Bateman', 'Patrick Bateman, very proud of a business card', 'grand', [0.9, 0.05, 0.6, 0.7, 0.1, 0.8, 0.75], 'I had to return some tapes.', 'Is that bone? Mine is better.'),
 	f('angel', 'Sgt Angel', 'Nicholas Angel, who does not believe in accidents', 'plain', [0.05, 0.95, 0.9, 0.65, 0.25, 0.25, 0.95], 'That was no accident.', 'There will be paperwork for this.'),
 	f('hanshiro', 'Hanshiro', 'Tsugumo Hanshiro, who has a story to tell first', 'grand', [0.5, 1, 0.7, 0.5, 0.2, 0.85, 0.95], 'Before you vote, a story.', 'What befalls others today may be yours tomorrow.'),
-	f('death', 'Death', 'Death, who plays chess and does not lose', 'dark', [0.25, 0.5, 0.4, 0.3, 0.45, 0, 1], 'I have been at your side a long while.', 'It is your move.'),
+	f('death', 'D\u00f6d', 'Death, who plays chess and does not lose', 'dark', [0.25, 0.5, 0.4, 0.3, 0.45, 0, 1], 'I have been at your side a long while.', 'It is your move.'),
 	f('herzog', 'Herzog', 'Werner Herzog, film-maker, for whom the facts are only a beginning', 'dark', [0.85, 0.65, 0.9, 0.8, 0.3, 0.15, 0.9], 'The forest does not care who you vote for.', 'It is not true. But it is truer.', 'I look at this village and I see only indifference.', 'I would pull a ship over that hill. You cannot raise a hand.'),
 	f('vlad', 'Vlad', 'Vlad the Impaler, strict about manners', 'dark', [0.55, 0.45, 0.95, 0.35, 0.1, 1, 0.75], 'You did not take off your hat.', 'I had a dinner once. Nobody left.'),
 	f('orlok', 'Orlok', 'Count Orlok, new to the neighbourhood', 'dark', [0.75, 0.2, 0.55, 0.15, 0.2, 0.5, 0.7], 'You have hurt yourself.', 'I sleep in the day. Is that a clue?'),
 	f('mephisto', 'Mephisto', 'Mephisto, with something for you to sign', 'sly', [0.95, 0.1, 0.65, 0.8, 0.2, 0.2, 0.95], 'It is only a signature.', 'I never lie. I let you finish the sentence.'),
 	f('duke', 'Raoul Duke', 'Raoul Duke, not well', 'curious', [0.6, 0.55, 0.8, 0.95, 0.05, 0.4, 0.45], 'Did anyone else see the bats?', 'Act normal. They can smell it.'),
 	f('antonius', 'Antonius', 'Antonius Block, the knight playing Death at chess', 'grand', [0.2, 0.9, 0.6, 0.5, 0.45, 0.1, 0.85], 'I want knowledge, not faith.', 'I have a game to finish first.'),
-	f('onibaba', 'Onibaba', 'Onibaba, who sells the armour of lost samurai', 'homely', [0.8, 0.2, 0.75, 0.5, 0.1, 0.9, 0.7], 'Mind the hole in the grass.', 'That is a good helmet you have.'),
+	f('onibaba', 'Baba', 'The old woman of Onibaba, who sells the armour of lost samurai', 'homely', [0.8, 0.2, 0.75, 0.5, 0.1, 0.9, 0.7], 'Mind the hole in the grass.', 'That is a good helmet you have.'),
 	f('marketa', 'Markéta', 'Markéta Lazarová, promised to a convent, carried off by a clan', 'gentle', [0.1, 0.85, 0.3, 0.2, 0.65, 0.35, 0.6], 'I was promised elsewhere.', 'There were wolves the whole way here.'),
 	f('leto', 'Leto', 'Leto II, God Emperor of Dune, three and a half thousand years old and mostly worm', 'grand', [0.7, 0.65, 0.85, 0.8, 0.15, 0.2, 1], 'I have seen this vote. It goes on for centuries.', 'I was a boy once. Now I am mostly worm.', 'Do surprise me. Nobody has in three thousand years.', 'Kindly keep the water away from me.'),
 	f('faust', 'Faust', 'Doctor Faust, who read everything and then signed something', 'curious', [0.6, 0.3, 0.75, 0.75, 0.4, 0.3, 0.85], 'I have studied all of it, and I am no wiser.', 'I read the small print. Afterwards.', 'One perfect moment, and you may have my vote.'),
@@ -122,10 +127,39 @@ const ALL: Folk[] = [
 	f('borat', 'Borat', 'Borat of Borat, a reporter sent abroad to learn, with mixed results', 'homely', [0.25, 0.65, 0.9, 1, 0.85, 0.3, 0.2], 'Very nice!', 'In my village we vote with potatoes.', 'I like you. Do you like me? I put that in my report.'),
 	f('ash', 'Ash', 'Ash Williams of Evil Dead, shop assistant with a chainsaw for a hand', 'blunt', [0.55, 0.7, 0.95, 0.8, 0.3, 0.55, 0.3], 'I may have read the book aloud. A bit.', 'Groovy.', 'I work in hardware. I know what I am doing.'),
 	f('austin', 'Austin', 'Austin Powers, a secret agent thawed out thirty years late', 'curious', [0.35, 0.85, 0.85, 0.95, 0.75, 0.1, 0.5], 'Yeah, baby!', 'I have been frozen, what did I miss?', 'Shall we vote, or shall we vote?'),
-	f('drevil', 'Dr Evil', 'Dr Evil of Austin Powers, who demands a ransom and gets the sum wrong', 'grand', [0.85, 0.15, 0.7, 0.85, 0.2, 0.85, 0.6], 'I demand one million dollars.', 'Throw me a bone here.', 'Why must I be surrounded by villagers?')
+	f('drevil', 'Dr Evil', 'Dr Evil of Austin Powers, who demands a ransom and gets the sum wrong', 'grand', [0.85, 0.15, 0.7, 0.85, 0.2, 0.85, 0.6], 'I demand one million dollars.', 'Throw me a bone here.', 'Why must I be surrounded by villagers?'),
+	f('begbie', 'Begbie', 'Begbie of Trainspotting, who needs no reason', 'blunt', [0.4, 0.25, 1, 0.9, 0.05, 1, 0.25], 'What are you looking at?', 'Nobody leaves till I know who it was.'),
+	f('viago', 'Viago', 'Viago of What We Do in the Shadows, a tidy vampire with a chore wheel', 'homely', [0.3, 0.9, 0.45, 0.8, 0.8, 0.2, 0.45], 'Somebody has not done the dishes for five years.', 'I put down newspaper first.', 'Let us have a flat meeting.'),
+	f('vladislav', 'Vladislav', 'Vladislav of What We Do in the Shadows, who used to be better at this', 'grand', [0.75, 0.5, 0.75, 0.7, 0.3, 0.85, 0.4], 'I used to do this with my eyes.', 'I was known for poking.', 'We do not speak of the Beast.'),
+	f('deacon', 'Deacon', 'Deacon of What We Do in the Shadows, the young rebel at 183', 'dark', [0.7, 0.35, 0.85, 0.7, 0.25, 0.65, 0.4], 'I am the bad one. I knit as well.', 'I did not do the dishes, and I never will.', 'Watch me dance. It is quite erotic.'),
+	f('petyr', 'Petyr', 'Petyr of What We Do in the Shadows, eight thousand years old, lives in the basement', 'dark', [0.5, 0.5, 0.5, 0.05, 0.2, 0.45, 0.7], 'Hsss.', '...', 'You woke me.'),
+	f('stu', 'Stu', 'Stu of What We Do in the Shadows, who works with computers and is liked by all', 'plain', [0.05, 0.9, 0.15, 0.15, 0.8, 0, 0.7], 'I work in software.', 'I am all right, thanks.', 'I just came with Nick.'),
+	f('beria', 'Beria', 'Beria of The Death of Stalin, who has a file on each of you', 'dark', [1, 0, 0.8, 0.7, 0.05, 0.85, 0.9], 'I have a file on you. It is not a thin one.', 'There is a new list.', 'I know what you all signed.'),
+	f('malenkov', 'Malenkov', 'Malenkov of The Death of Stalin, in charge, if somebody will say so', 'grand', [0.4, 0.3, 0.2, 0.6, 0.6, 0.3, 0.2], 'I am in charge. Am I in charge?', 'I cannot remember who is alive and who is not.', 'Is my hair all right from this side?'),
+	f('molotov', 'Molotov', 'Molotov of The Death of Stalin, loyal to the end and some way past it', 'plain', [0.5, 1, 0.35, 0.6, 0.4, 0.2, 0.5], 'If the town says I am evil, then I must be.', 'I supported it, then I opposed it, and I was right both times.', 'Is this a test?'),
+	f('zhukov', 'Zhukov', 'Marshal Zhukov of The Death of Stalin, more medals than coat', 'blunt', [0.35, 0.75, 1, 0.8, 0.3, 0.6, 0.75], 'Right. Who do I have to hit?', 'I took Berlin. I can take this.', 'Hold my coat. Both hands.'),
+	f('svetlana', 'Svetlana', 'Svetlana of The Death of Stalin, whom everyone suddenly wants to protect', 'plain', [0.25, 0.65, 0.6, 0.65, 0.2, 0.5, 0.7], 'You are all being very kind. Why?', 'Where is my brother, and is he sober?', 'I do not want protecting from protection.'),
+	f('omar', 'Omar', 'Omar of Four Lions, the clever one, which is not saying much', 'plain', [0.65, 0.65, 0.7, 0.7, 0.45, 0.3, 0.6], 'I am surrounded by idiots.', 'We had a plan. Then you lot got hold of it.', 'Think about it for one second. One.'),
+	f('barry', 'Barry', 'Barry of Four Lions, angriest when he is wrong', 'blunt', [0.6, 0.25, 1, 0.9, 0.05, 0.85, 0.15], 'I am the most trusted one here. Ask me.', 'The car broke because of them.', 'I invented this game.'),
+	f('waj', 'Waj', 'Waj of Four Lions, who would like to be told what his heart says', 'homely', [0.15, 0.9, 0.6, 0.65, 0.95, 0.1, 0.05], 'Is that my confused face? I cannot tell.', 'What did we decide again?', 'Rubber dinghy rapids, brother!'),
+	f('faisal', 'Faisal', 'Faisal of Four Lions, who has been training a crow', 'curious', [0.2, 0.8, 0.3, 0.35, 0.8, 0.05, 0.15], 'I have been teaching a crow.', 'My dad is not well. He keeps eating newspaper.', 'I bought it all from one shop. I did voices.'),
+	f('cooper', 'Cooper', 'Agent Cooper of Twin Peaks, who had a dream about this', 'curious', [0.3, 0.95, 0.75, 0.75, 0.7, 0.05, 0.95], 'That is a very fine cup of coffee.', 'I had a dream, and you were in it, backwards.', 'Give yourself a small present every day.'),
+	f('audrey', 'Audrey', 'Audrey Horne of Twin Peaks, listening behind the wall', 'sly', [0.7, 0.7, 0.8, 0.65, 0.5, 0.4, 0.75], 'I can tie a cherry stalk in a knot.', 'There is a hole in that wall. I use it.', 'Is this music not too dreamy?'),
+	f('leland', 'Leland', 'Leland Palmer of Twin Peaks, who will not stop dancing', 'dark', [0.8, 0.2, 0.6, 0.8, 0.4, 0.3, 0.5], 'Dance with me. Somebody dance with me!', 'My hair went white in a night.', 'I feel so much lighter today.'),
+	f('bob', 'Bob', 'BOB of Twin Peaks, at the foot of the bed', 'dark', [0.9, 0, 1, 0.35, 0.05, 0.8, 0.6], 'I am already in the room.', 'I can wear anyone.', 'Catch me with a sack.'),
+	f('gordon', 'Gordon Cole', 'Gordon Cole of Twin Peaks, who is a little deaf', 'blunt', [0.15, 0.85, 0.75, 0.9, 0.65, 0.05, 0.8], 'WHAT DID THEY SAY?', 'I HEARD THAT. SOMETHING ABOUT A CHEESE.', 'THIS IS A SECRET. DO NOT REPEAT IT.'),
+	f('giant', 'The Giant', 'The Giant of Twin Peaks, who will tell you three things', 'gentle', [0, 0.8, 0.3, 0.15, 0.6, 0, 1], 'I will tell you three things.', 'It is happening again.', 'The owls are not what they seem.'),
+	f('bugs', 'Bugs', 'Bugs Bunny, who is never the one in the pot', 'sly', [0.9, 0.65, 0.85, 0.9, 0.3, 0.3, 0.95], 'What seems to be the trouble, doc?', 'I should have turned left.', 'Of course you know, this means a vote.'),
+	f('daffy', 'Daffy', 'Daffy Duck, robbed of every award there is', 'grand', [0.75, 0.1, 0.95, 1, 0.2, 0.9, 0.35], 'It is rabbit season. Ask anyone.', 'You are despicable, all of you.', 'Mine! Mine, mine, mine!'),
+	f('wile', 'Wile E', 'Wile E. Coyote, genius, with something in the post', 'curious', [0.5, 0.4, 0.9, 0.05, 0.45, 0.95, 0.7], 'Genius.', 'This time I have ordered a bigger one.', 'I am fine until I look down.'),
+	f('yosemite', 'Yosemite Sam', 'Yosemite Sam, small, loud and armed', 'blunt', [0.3, 0.3, 1, 0.9, 0.1, 1, 0.15], 'I hate that rabbit.', 'Say your prayers, varmint.', 'Step over this line. Now this one.'),
+	good(f('maddy', 'Maddy', 'Maddy, a friend: full of energy, convincing on either side', 'curious', [0.9, 0.7, 0.8, 0.9, 0.4, 0.2, 0.9], 'I can see both sides of this. I have been on both.', 'Oh, this is going to be a good one.', 'Trust me. I mean it this time.')),
+	good(f('ruben', 'Ruben', 'Ruben, a friend: calm, collected, and laying a trap', 'sly', [0.9, 0.8, 0.5, 0.45, 0.3, 0.2, 1], 'Take your time. I am in no hurry.', 'That is an interesting thing to say first.', 'I only asked to see what you would answer.')),
+	good(f('simon', 'Simon', 'Simon, a friend: says it with conviction', 'plain', [0.6, 0.8, 0.95, 0.7, 0.5, 0.3, 0.85], 'I know what I know.', 'I will stand by that all day.', 'Put my name next to it.')),
+	good(f('lucy', 'Lucy', 'Lucy, a friend: underestimated, once per game', 'gentle', [0.75, 0.8, 0.45, 0.5, 0.55, 0.2, 0.9], 'It is always me, is it not?', 'Go on, accuse me. I will wait.', 'You were not watching me. That is fine.')),
 ];
 /** Those who no longer come to the table. They are kept for games put away with them still in a chair, and to be asked back. */
-const AWAY = ['iago', 'cassandra', 'quixote', 'sancho', 'cleopatra', 'hypatia', 'falstaff', 'reynard', 'livia', 'candide', 'talleyrand', 'greta'];
+const AWAY = ['robespierre', 'babayaga', 'iago', 'cassandra', 'quixote', 'sancho', 'cleopatra', 'hypatia', 'falstaff', 'reynard', 'livia', 'candide', 'talleyrand', 'greta'];
 /** Who may be dealt a chair. */
 export const CAST: Folk[] = ALL.filter((x) => !AWAY.includes(x.id));
 /** What each of them wears in the village (town/forms.ts). */
@@ -142,7 +176,8 @@ export const WEAR: Record<string, { form: string; hat?: string; dye?: string }> 
 	ripley: { form: 'studded' }, jeanne: { form: 'habit', hat: 'veil', dye: 'bone' }, marianne: { form: 'robe', dye: 'red' }, elisabet: { form: 'robe', hat: 'coif', dye: 'bone' }, sookhee: { form: 'tunic', dye: 'blue' }, clarice: { form: 'cloak', dye: 'green' }, laura: { form: 'robe', hat: 'crown', dye: 'violet' }, valerie: { form: 'robe', hat: 'flowers', dye: 'bone' }, viktorie: { form: 'robe', hat: 'feather', dye: 'violet' }, popelka: { form: 'tunic', hat: 'bycocket', dye: 'green' }, coraline: { form: 'hood', dye: 'gold' }, circe: { form: 'robe', hat: 'pointed', dye: 'violet' }, elizabeth: { form: 'robe', hat: 'crown', dye: 'red' }, samwise: { form: 'cloak', hat: 'acorn', dye: 'green' }, bateman: { form: 'halved', dye: 'bone' }, angel: { form: 'studded', hat: 'helmet', dye: 'blue' }, hanshiro: { form: 'robe' }, death: { form: 'hood' }, herzog: { form: 'cloak', hat: 'brim' },
 	vlad: { form: 'cloak', hat: 'feather', dye: 'red' }, orlok: { form: 'cloak', hat: 'ears' }, mephisto: { form: 'cloak', hat: 'horns', dye: 'red' }, duke: { form: 'tunic', hat: 'brim', dye: 'gold' }, antonius: { form: 'surcoat', hat: 'coif', dye: 'bone' }, onibaba: { form: 'robe', hat: 'horns', dye: 'bone' }, marketa: { form: 'cloak', hat: 'veil', dye: 'bone' },
 	leto: { form: 'robe', hat: 'liripipe', dye: 'gold' }, faust: { form: 'habit', hat: 'acorn' }, alia: { form: 'hood', dye: 'blue' }, almalexia: { form: 'plates', hat: 'crown', dye: 'gold' }, vivec: { form: 'halved', hat: 'halo', dye: 'gold' }, dagoth: { form: 'robe', hat: 'horns', dye: 'gold' }, indoril: { form: 'plates', hat: 'helmet', dye: 'gold' }, gandalf: { form: 'cloak', hat: 'pointed', dye: 'bone' }, galadriel: { form: 'robe', hat: 'flowers', dye: 'bone' }, jessica: { form: 'habit', hat: 'veil', dye: 'violet' }, irulan: { form: 'robe', hat: 'hennin', dye: 'gold' }, edric: { form: 'cloak', hat: 'mushroom', dye: 'violet' },
-	curie: { form: 'robe', hat: 'coif', dye: 'bone' }, katia: { form: 'studded', hat: 'helmet', dye: 'gold' }, maurice: { form: 'studded', hat: 'helmet', dye: 'red' }, takeshi: { form: 'cloak', dye: 'blue' }, ryuichi: { form: 'robe', dye: 'bone' }, nadja: { form: 'hood', dye: 'violet' }, ida: { form: 'habit', hat: 'veil', dye: 'bone' }, jack: { form: 'tunic', dye: 'red' }, sailor: { form: 'halved', dye: 'gold' }, lula: { form: 'tunic', hat: 'flowers', dye: 'red' }, bobbyperu: { form: 'cloak', hat: 'brim' }, bronson: { form: 'tunic', hat: 'bycocket', dye: 'bone' }, borat: { form: 'tunic', hat: 'acorn', dye: 'green' }, ash: { form: 'studded', dye: 'blue' }, austin: { form: 'halved', hat: 'feather', dye: 'blue' }, drevil: { form: 'robe', hat: 'coif', dye: 'bone' }
+	curie: { form: 'robe', hat: 'coif', dye: 'bone' }, katia: { form: 'studded', hat: 'helmet', dye: 'gold' }, maurice: { form: 'studded', hat: 'helmet', dye: 'red' }, takeshi: { form: 'cloak', dye: 'blue' }, ryuichi: { form: 'robe', dye: 'bone' }, nadja: { form: 'hood', dye: 'violet' }, ida: { form: 'habit', hat: 'veil', dye: 'bone' }, jack: { form: 'tunic', dye: 'red' }, sailor: { form: 'halved', dye: 'gold' }, lula: { form: 'tunic', hat: 'flowers', dye: 'red' }, bobbyperu: { form: 'cloak', hat: 'brim' }, bronson: { form: 'tunic', hat: 'bycocket', dye: 'bone' }, borat: { form: 'tunic', hat: 'acorn', dye: 'green' }, ash: { form: 'studded', dye: 'blue' }, austin: { form: 'halved', hat: 'feather', dye: 'blue' }, drevil: { form: 'robe', hat: 'coif', dye: 'bone' },
+	begbie: { form: 'halved', dye: 'red' }, viago: { form: 'halved', hat: 'brim', dye: 'violet' }, vladislav: { form: 'cloak', hat: 'feather', dye: 'red' }, deacon: { form: 'cloak', dye: 'violet' }, petyr: { form: 'hood', hat: 'ears', dye: 'bone' }, stu: { form: 'tunic', dye: 'blue' }, beria: { form: 'cloak', hat: 'brim', dye: 'green' }, malenkov: { form: 'halved', dye: 'bone' }, molotov: { form: 'cloak', hat: 'brim', dye: 'blue' }, zhukov: { form: 'surcoat', hat: 'kettle', dye: 'red' }, svetlana: { form: 'robe', hat: 'escoffion', dye: 'red' }, omar: { form: 'studded', dye: 'green' }, barry: { form: 'hood', dye: 'green' }, waj: { form: 'tunic', hat: 'acorn', dye: 'gold' }, faisal: { form: 'cloak', hat: 'acorn', dye: 'bone' }, cooper: { form: 'cloak', dye: 'blue' }, audrey: { form: 'robe', dye: 'red' }, leland: { form: 'halved', dye: 'bone' }, bob: { form: 'studded', dye: 'blue' }, gordon: { form: 'cloak', hat: 'coif', dye: 'bone' }, giant: { form: 'robe', dye: 'gold' }, bugs: { form: 'tunic', hat: 'ears', dye: 'bone' }, daffy: { form: 'cloak', hat: 'feather', dye: 'gold' }, wile: { form: 'tunic', hat: 'ears', dye: 'gold' }, yosemite: { form: 'studded', hat: 'brim', dye: 'red' }, maddy: { form: 'halved', hat: 'feather', dye: 'gold' }, ruben: { form: 'cloak', hat: 'bycocket', dye: 'violet' }, simon: { form: 'surcoat', dye: 'blue' }, lucy: { form: 'hood', hat: 'flowers', dye: 'green' }
 };
 export const folkOf = (id: string) => ALL.find((x) => x.id === id);
 

@@ -12,7 +12,7 @@ const ANDROID = list('English United Kingdom|en_GB,English United States|en_US,G
 
 test('everyone who may come has a voice written for them', () => {
 	const none = CAST.filter((c) => JSON.stringify(whose(c.id)) === JSON.stringify(whose('nobody'))).map((c) => c.id);
-	assert.deepEqual(none.sort(), ['angel', 'austin', 'bronson', 'dagoth', 'falstaff', 'gandalf', 'holmes', 'horatio', 'leto', 'samwise'].filter((id) => CAST.some((c) => c.id === id)));
+	assert.deepEqual(none.sort(), ['angel', 'austin', 'barry', 'bronson', 'dagoth', 'faisal', 'falstaff', 'gandalf', 'holmes', 'horatio', 'leto', 'omar', 'samwise', 'waj'].filter((id) => CAST.some((c) => c.id === id)));
 });
 test('the names of voices are read for what they are', () => {
 	assert.equal(sexOf({ name: 'Google UK English Female', lang: 'en-GB' }), 'f');
@@ -32,8 +32,8 @@ test('no two at a table sound the same, on any device, and none is a bell', () =
 });
 test('a man has a man\u2019s voice and a woman a woman\u2019s where the device has both, and an accent where it has that', () => {
 	const at = (ids: string[], v: DeviceVoice[]) => castVoices(ids.map((id) => CAST.find((c) => c.id === id)!), v);
-	for (const c of CAST) assert.equal(sexOf(at([c.id], WINDOWS).get(c.id)!.voice!), whose(c.id)[0], c.id);
-	const a = at(['urbain', 'babayaga', 'elisabet', 'holmes', 'popelka'], APPLE);
+	for (const c of CAST.filter((x) => whose(x.id)[0])) assert.equal(sexOf(at([c.id], WINDOWS).get(c.id)!.voice!), whose(c.id)[0], c.id);
+	const a = at(['urbain', 'svetlana', 'elisabet', 'holmes', 'popelka'], APPLE);
 	assert.deepEqual([...a.values()].map((p) => p.voice!.name), ['Thomas', 'Milena', 'Alva', 'Daniel', 'Zuzana']);
 });
 test('figures are spoken as words', () => {

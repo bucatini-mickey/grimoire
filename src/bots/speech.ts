@@ -8,9 +8,11 @@
 import type { Tongue } from './cast.ts';
 
 type Sex = 'm' | 'f';
+/** `null`: either will do. */
+type Whose = Sex | null;
 /** Voice and accent. Accents are languages: a German voice reading English has a German accent. */
-const WHOSE: Record<string, [Sex, string]> = {};
-const set = (sex: Sex, accent: string, ids: string) => { for (const id of ids.split(' ')) WHOSE[id] = [sex, accent]; };
+const WHOSE: Record<string, [Whose, string]> = {};
+const set = (sex: Whose, accent: string, ids: string) => { for (const id of ids.split(' ')) WHOSE[id] = [sex, accent]; };
 set('m', 'en-GB', 'falstaff holmes horatio samwise angel gandalf leto dagoth');
 set('m', 'en-US', 'plainview bateman duke');
 set('m', 'en-IE', 'vivec'); set('m', 'en-AU', 'indoril'); set('m', 'en-ZA', 'edric');
@@ -25,7 +27,11 @@ set('f', 'fr', 'joan jeanne marianne'); set('f', 'el', 'cassandra cleopatra hypa
 set('f', 'nl', 'greta'); set('f', 'ja', 'mima onibaba'); set('f', 'ko', 'sookhee'); set('f', 'sv', 'elisabet'); set('f', 'cs', 'valerie viktorie popelka marketa');
 set('f', 'pl', 'curie ida'); set('f', 'fr', 'katia'); set('m', 'fr', 'maurice'); set('m', 'ja', 'takeshi ryuichi'); set('f', 'ro', 'nadja');
 set('m', 'en-US', 'jack sailor bobbyperu ash drevil'); set('f', 'en-US', 'lula'); set('m', 'en-GB', 'bronson austin'); set('m', 'kk', 'borat');
-export const whose = (id: string): [Sex, string] => WHOSE[id] ?? ['m', 'en-GB'];
+set('m', 'en-scotland', 'begbie'); set('m', 'de', 'viago petyr'); set('m', 'ro', 'vladislav deacon'); set('m', 'en-AU', 'stu');
+set('m', 'ru', 'beria malenkov molotov zhukov'); set('f', 'ru', 'svetlana'); set('m', 'en-GB', 'omar barry waj faisal');
+set('m', 'en-US', 'cooper leland bob gordon giant bugs daffy wile yosemite'); set('f', 'en-US', 'audrey');
+set('f', 'en-GB', 'maddy'); set(null, 'en-GB', 'ruben simon lucy');
+export const whose = (id: string): [Whose, string] => WHOSE[id] ?? ['m', 'en-GB'];
 
 /** Where the device has nobody from there: the nearest to it. */
 const NEAR: Record<string, string[]> = { kk: ['ru'], pl: ['cs', 'sk'], ro: ['it'], cs: ['sk', 'pl'], hu: ['cs'], nl: ['de'], sv: ['nb', 'no', 'da', 'de'], 'es-MX': ['es-US', 'es-419', 'es'], es: ['es-ES', 'es-US'], el: ['it'], 'en-scotland': ['en-GB'], 'en-IE': ['en-GB'], 'en-ZA': ['en-AU', 'en-GB'] };
@@ -70,13 +76,13 @@ export function castVoices(folk: { id: string; tongue: Tongue }[], voices: Devic
 		for (const v of have) {
 			const s = sexOf(v), n = used.get(v) ?? 0, fit = speaks(v, accent);
 			if (fit < 0) continue;
-			const score = fit * 1.1 + (s === sex ? 4 : s === null ? 1.5 : 0) - n * 1.3 + good(v);
+			const score = fit * 1.1 + (s === sex || !sex ? 4 : s === null ? 1.5 : 0) - n * 1.3 + good(v);
 			if (score > best) { best = score; voice = v; }
 		}
 		if (voice) used.set(voice, (used.get(voice) ?? 0) + 1);
 		const s = voice && sexOf(voice), [pitch, rate] = MANNER[p.tongue];
 		// A voice of the wrong kind is bent towards the right one; one that does not say is only leant on.
-		const base = pitch * (s === sex ? 1 : sex === 'm' ? (s ? 0.62 : 0.78) : s ? 1.5 : 1.22);
+		const base = pitch * (s === sex || !sex ? 1 : sex === 'm' ? (s ? 0.62 : 0.78) : s ? 1.5 : 1.22);
 		const taken = pitches.get(voice) ?? [];
 		let at = base;
 		// (the nearest pitch to their own that nobody with this voice has)
