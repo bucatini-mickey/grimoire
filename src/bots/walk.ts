@@ -10,7 +10,7 @@ import type { VillageDown, VillageUp } from '../town/village.ts';
 type Folk = Extract<VillageDown, { t: 'people' }>['people'][number];
 interface Feet { x: number; y: number; route: P[]; rest: number; next: number; with: string | null; spot: P | null; asked: boolean; /** On the way to their seat, or in it: the bell has rung. */ bound?: boolean }
 /** A step every this many ms (a player's stroll). */
-const STEP = 240;
+const STEP = 208;
 
 export class Walkers {
 	private town: Town | null = null;

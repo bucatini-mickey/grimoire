@@ -73,7 +73,7 @@ test('quicker on their way, but no quicker on their feet: the paces are longer',
 
 test('a short way is walked briskly, not strolled, and a long one hurried', () => {
 	assert.equal(paceFor(1), paceFor(4));
-	assert.ok(paceFor(4) >= 150 && paceFor(4) <= 180 && paceFor(12) < paceFor(4) && paceFor(40) < paceFor(12) && paceFor(400) >= 90);
+	assert.ok(paceFor(4) >= 120 && paceFor(4) <= 180 && paceFor(12) < paceFor(4) && paceFor(40) < paceFor(12) && paceFor(400) >= 90);
 });
 
 test('every hat has a name and is kept and sent; a made-up one is none', () => {
