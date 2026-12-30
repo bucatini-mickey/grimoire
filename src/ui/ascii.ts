@@ -86,7 +86,7 @@ export interface Block {
 export type Plain =
 	| { k: 'none' }
 	| { k: 'para'; text: string; tone?: Tone }
-	| { k: 'buttons'; buttons: Button[]; names?: boolean; answers?: boolean; /** Things to say, two abreast, each with its key. */ choices?: boolean; /** Three short ones, in a row on any screen. */ three?: boolean; /** Kept together at the foot of a phone. */ both?: boolean }
+	| { k: 'buttons'; buttons: Button[]; names?: boolean; answers?: boolean; /** Things to say, two abreast, each with its key. */ choices?: boolean; /** Three short ones, in a row on any screen. */ /** Short words, all on one line. */ line?: boolean; three?: boolean; /** Kept together at the foot of a phone. */ both?: boolean }
 	| { k: 'list'; text: string; tone?: Tone; buttons: Button[]; /** A picture before it, drawn 96 pixels square. */ draw?: (g: CanvasRenderingContext2D) => void }
 	| { k: 'tabs'; tabs: Tab[] }
 	| { k: 'nav'; label: string; act: () => void; right?: Button }

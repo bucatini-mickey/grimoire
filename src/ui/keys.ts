@@ -15,6 +15,7 @@ const KEYS: [string, string][] = [
 	['R and F', 'Note who they say they are, and who you think they are'],
 	['Z and X', 'Trust them, or suspect them'],
 	['N', 'Your notes, or put them away'],
+	['B', 'The script: who might be in play, and how many of each'],
 	['Space', 'The red button: nominate, raise your hand or lower it, go on'],
 	['Esc', 'Close what is open'],
 	['?', 'This list']
@@ -24,7 +25,7 @@ const KEYS: [string, string][] = [
 export const deskbound = () => innerWidth >= 900 && matchMedia('(pointer:fine)').matches;
 
 /** The keys a list of things is given, in order: the figures, then letters that do nothing else while a list is up. */
-export const LIST_KEYS = [...'1234567890bhijklopuvyrfgzx'];
+export const LIST_KEYS = [...'1234567890hijklopuvyrfgzx'];
 export const keyName = (k: string) => (k === 'space' ? 'Space' : k === 'enter' ? 'Enter' : k === 'escape' ? 'Esc' : k.toUpperCase());
 
 let list: HTMLDialogElement | null = null;

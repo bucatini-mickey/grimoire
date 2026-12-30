@@ -7,8 +7,8 @@
  * *can* do, not which of them is in play: saying "Baron: +2 Outsiders" for the
  * players is fine, saying that the Baron is in this game is not.
  */
-import type { CharacterDef, Composition, Script } from './types.ts';
-import { MAX_PLAYERS, MIN_PLAYERS, baseComposition } from './script.ts';
+import type { CharacterDef, CharacterId, Composition, Script } from './types.ts';
+import { CATALOG, MAX_PLAYERS, MIN_PLAYERS, baseComposition, withinRoom } from './script.ts';
 
 /** The official script-tool id: lower case, letters and digits only ("Pit-Hag" is "pithag"). */
 export const officialId = (id: string) => id.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -34,6 +34,37 @@ export function setupModifiers(script: Script): { name: string; change: string }
 		else if (c.setupOptions) out.push({ name: c.name, change: c.setupOptions.map(change).join(' or ') });
 	}
 	return out;
+}
+
+const ONE: Record<keyof Composition, string> = { townsfolk: 'Townsfolk', outsider: 'Outsider', minion: 'Minion', demon: 'Demon' };
+/** "2 Outsiders", "1 Minion", "no Outsiders". */
+export const countOf = (n: number, team: keyof Composition) => `${n || 'no'} ${ONE[team]}${n === 1 || team === 'townsfolk' ? '' : 's'}`;
+
+/**
+ * What everyone may know of how many of each there are: the usual numbers for this many players, and what each
+ * character of the script would make of them, were it in play. From the script and the head count alone (Travellers
+ * apart), so it gives nothing away. `players` out of range: no numbers, only the changes.
+ */
+export function setupFacts(ids: CharacterId[], players: number, sentinel = false): { counts: Composition | null; changes: { name: string; text: string }[] } {
+	const on = ids.flatMap((id) => CATALOG.filter((c) => c.id === id)), of = (t: string) => on.filter((c) => c.team === t).length, n = usablePlayerCount(players);
+	const fit = (m: Partial<Composition>): Composition | null => {
+		if (n === null) return null;
+		const c = baseComposition(n), out = Math.max(0, c.outsider + (m.outsider ?? 0));
+		return withinRoom({ townsfolk: c.townsfolk + (m.townsfolk ?? 0) + (c.outsider + (m.outsider ?? 0) - out), outsider: out, minion: c.minion + (m.minion ?? 0), demon: c.demon + (m.demon ?? 0) }, of('outsider'), of('minion'));
+	};
+	const say = (ms: Partial<Composition>[]) => {
+		const outs = [...new Set(ms.map((m) => fit(m)?.outsider))];
+		if (outs[0] === undefined) return ms.map(change).join(' or ');
+		return outs.sort((a, b) => a! - b!).map((o) => countOf(o!, 'outsider')).join(' or ').replace(/ Outsiders? or /g, ' or ');
+	};
+	const changes: { name: string; text: string }[] = [];
+	for (const c of on as CharacterDef[]) {
+		const noted = /\[(.+)\]/.exec(c.ability)?.[1];
+		if (c.setup || c.setupOptions) changes.push({ name: c.name, text: say(c.setup ? [c.setup] : c.setupOptions!) });
+		else if (noted) changes.push({ name: c.name, text: noted });
+	}
+	if (sentinel) changes.push({ name: 'Sentinel', text: 'maybe one more or one fewer Outsider' });
+	return { counts: fit({}), changes };
 }
 
 /** Players this summary can speak about: 5 to 15 (Travellers are not counted), else null. */

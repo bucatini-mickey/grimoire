@@ -35,7 +35,7 @@ export interface Tile {
 }
 export interface Seat { id: string; seat: number; name: string; dead: boolean; nominee: boolean; up: boolean; counted: boolean; at: boolean; tile: Tile; /** What this player's own notes say of them. */ worn: Worn | null }
 export interface HudState {
-	menuOn: boolean; /** What this person goes to most (their notes, the grimoire), on the bar itself. */ key: Button | null; /** The Storyteller's way to anybody's side at once. */ go: { on: boolean; act: () => void } | null; camOn: boolean; cameras: boolean; menu: () => void; camera: () => void;
+	menuOn: boolean; /** What this person goes to most (their notes, the grimoire), on the bar itself. */ key: Button | null; /** The script, for a player. */ book?: Button | null; /** The Storyteller's way to anybody's side at once. */ go: { on: boolean; act: () => void } | null; camOn: boolean; cameras: boolean; menu: () => void; camera: () => void;
 	voice: Button;
 	/** The hour and who hears you; or, in gold, a notice that takes their place. */
 	when: string; words: string[]; notice: string;
@@ -157,6 +157,7 @@ const STYLES = `
 const VILLAGE_ICONS: Record<string, string> = {
 	menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
 	camera: '<path d="M3 7h12v11H3zM15 11l6-3v9l-6-3"/>',
+	book: '<path d="M12 7v13M12 7C10 5 7 4 3 4v13c4 0 7 1 9 3 2-2 5-3 9-3V4c-4 0-7 1-9 3"/>',
 	mic: '<path d="M9 3h6v10H9zM5 11v5h14v-5M12 16v5"/>',
 	mute: '<path d="M9 3h6v10H9zM5 11v5h14v-5M12 16v5M3 3l18 18"/>',
 	talk: '<path d="M3 4h18v12h-9l-5 4v-4H3zM7 8h10M7 12h6"/>',
@@ -275,11 +276,12 @@ export function showHud(s: HudState): Insets {
 	// The voice is never red (that is for the thing to do now): gold while you are heard, a gold edge while it waits for you.
 	const vb: Button = { ...v, style: live ? 'on' : v.label === 'Unmute' ? undefined : undefined };
 	const inline = wide && s.actions.length > 0;
-	part('foot', JSON.stringify([s.key?.label, vb.key, s.go?.on, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
+	part('foot', JSON.stringify([s.key?.label, s.book?.label, vb.key, s.go?.on, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
 		const keys = el('div', 'keys');
 		keys.append(button('menu', { label: 'Menu', key: 'm', act: s.menu, style: s.menuOn ? 'on' : undefined }, { cls: 'key', icon: 'menu' }));
 		if (s.cameras) keys.append(button('camera', { label: 'Face', key: 'c', act: s.camera, style: s.camOn ? 'on' : undefined }, { cls: 'key', icon: 'camera' }));
 		if (s.key) { keys.append(button('key', s.key, { cls: 'key', icon: s.key.label === 'Notes' ? 'notes' : 'table' })); keys.classList.add('four'); }
+		if (s.book) { keys.append(button('book', s.book, { cls: 'key', icon: 'book' })); keys.classList.add('five'); }
 		if (s.go) { keys.append(button('go', { label: 'Go to', act: s.go.act, style: s.go.on ? 'on' : undefined }, { cls: 'key', icon: 'go' })); keys.classList.add('five'); }
 		const words = el('div', 'words', el('b', s.notice ? 'alert' : '', s.notice || s.when), ...(s.notice ? [] : s.words).map((w) => el('span', '', w)));
 		words.setAttribute('role', 'status');
@@ -295,7 +297,7 @@ export function showHud(s: HudState): Insets {
 		if (wide) { if (story) words.prepend(story); if (storyActs) words.after(storyActs); return el('div', 'foot', keys); }
 		return el('div', 'foot', story, storyActs, row, keys);
 	});
-	acts.set('menu', s.menu); if (s.key) acts.set('key', s.key.act); acts.set('camera', s.camera); if (s.go) acts.set('go', s.go.act); acts.set('voice', v.act);
+	acts.set('menu', s.menu); if (s.key) acts.set('key', s.key.act); if (s.book) acts.set('book', s.book.act); acts.set('camera', s.camera); if (s.go) acts.set('go', s.go.act); acts.set('voice', v.act);
 	refresh('act', s.actions); refresh('st', s.story?.buttons ?? []);
 
 	part('hint', s.hint?.text ?? '', () => {

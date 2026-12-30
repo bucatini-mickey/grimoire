@@ -31,6 +31,8 @@ import { MARKS, MARK_LABEL, MARK_SIGN, MAX_LINES, MAX_TEXT, cleanNotebook, hasNo
 import type { Notebook, SeatNote } from '../net/notebook.ts';
 import type { CharacterCard, LogEntry, PublicView, SheetEntry, Wake } from '../net/views.ts';
 import { getScript } from '../core/index.ts';
+import { setupFacts } from '../core/share.ts';
+import { factRows } from './scriptfacts.ts';
 import type { SeatId } from '../core/index.ts';
 import { saveSheet, sheetFileName, sheetHtml } from './sheet.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, characterRows, note, revealRows, wakeRows } from './wakepages.ts';
@@ -49,6 +51,7 @@ import { LobbyVoice } from '../town/lobbyvoice.ts';
 import { talkRowsOf } from './lobbytalk.ts';
 import { audio } from '../town/voice.ts';
 import { bell, inVillage, mainPhone, sound, wantsSound } from '../town/sounds.ts';
+import { heard, hearsBots, keepHeard } from './heard.ts';
 import { heardView, soundRows } from './soundpage.ts';
 import type { Extra } from '../town/village.ts';
 
@@ -294,7 +297,7 @@ function botWords(): Extra | null {
 	return null;
 }
 function villageButtons(): Extra[] {
-	const out: Extra[] = [{ label: 'Notes', key: true, hot: 'n', act: () => { if (room() === 'side' && !village?.sitting()) { if (P.menu && railOn()) { P.menu = null; render(); } else showRail(!railOn()); return; } const on = P.direct && !!P.menu; P.direct = !on; P.menu = on ? null : inLobby() ? 'notebook' : 'circle'; P.chatNote = ''; render(); } }, { label: 'The characters', act: () => { P.direct = true; P.menu = 'chars'; render(); } }, { label: 'My character', act: () => { P.cardOpen = !P.cardOpen; render(); } }, { label: 'Menu', act: () => { P.direct = false; P.menu = P.menu ? null : 'home'; render(); } }];
+	const out: Extra[] = [{ label: 'Notes', key: true, hot: 'n', act: () => { if (room() === 'side' && !village?.sitting()) { if (P.menu && railOn()) { P.menu = null; render(); } else showRail(!railOn()); return; } const on = P.direct && !!P.menu; P.direct = !on; P.menu = on ? null : inLobby() ? 'notebook' : 'circle'; P.chatNote = ''; render(); } }, { label: 'Script', book: true, hot: 'b', act: openScript }, { label: 'My character', act: () => { P.cardOpen = !P.cardOpen; render(); } }, { label: 'Menu', act: () => { P.direct = false; P.menu = P.menu ? null : 'home'; render(); } }];
 	const v = P.view, me = P.seat;
 	if (!v || me === null || v.phase !== 'day') return out;
 	if (P.teller?.ask) out.push({ label: P.teller.said ? 'One moment\u2026' : P.teller.ask, primary: true, act: () => P.link?.send({ t: 'ready', yes: !P.teller!.said }) });
@@ -756,8 +759,8 @@ function tellerRows(): Row[] {
 }
 const mainDock = (): Row => {
 	const n = news().length, talk = !desk() && P.bots.length && P.view?.phase !== 'over' ? [btn(n ? `Talk (${n})` : 'Talk', openTalk, { style: n ? 'on' : undefined })] : [];
-	const buttons = [...(desk() ? [] : [btn(talk.length ? 'Notes' : 'My notes', openNotebook, { style: 'primary' })]), ...talk, btn('Menu', openMenu)];
-	return as({ k: 'buttons', both: true, buttons }, buttonBlock(buttons));
+	const buttons = [...(desk() ? [] : [btn(talk.length ? 'Notes' : 'My notes', openNotebook, { style: 'primary' })]), ...talk, ...(P.chars.length && !desk() ? [btn('Script', openScript)] : []), btn('Menu', openMenu)];
+	return as({ k: 'buttons', both: true, line: true, buttons }, buttonBlock(buttons));
 };
 /** During a count: my hand, held where a thumb is, until the clock has gone by. */
 function handDock(): Row[] {
@@ -765,6 +768,15 @@ function handDock(): Row[] {
 	const said_ = how === 'none' ? 'You have no vote to give.' : how === 'taken' ? `Your vote is in: hand ${P.seat !== null && vote.counted.includes(P.seat) ? 'up' : 'down'}.` : P.handUp ? 'Your hand is up.' : handWords().note ?? 'Your hand is down.';
 	return [...said(said_, how === 'open' ? 'gold' : 'dim'), ...(how === 'open' ? [buttonBlock([btn(P.handUp ? 'Lower my hand' : P.sure === 'hand' ? 'Yes, use my last vote' : 'Raise my hand', turnHand, { style: P.handUp ? 'on' : 'primary', key: 'space', width: INNER })])] : [mainDock()])];
 }
+/** Playing with bots on this phone: whether they are heard. */
+function botVoiceRows(): Row[] {
+	if (!inFrame || !P.bots.length) return [];
+	const town = !!village, on = hearsBots(town), to = (hear: 'all' | 'none') => () => { keepHeard({ ...heard(), hear }); render(); };
+	return [rubric('The bots\u2019 voices', CARD_COLS), buttonBlock([btn('Silent', to('none'), { style: on ? undefined : 'on' }), btn(town ? 'Those near you' : 'Aloud', to('all'), { style: on ? 'on' : undefined })], CARD_INNER),
+		...said(!on ? 'You read what they say.' : town ? 'You hear whoever is near, fainter with every step.' : 'You hear what they say.', 'dim')];
+}
+/** The script: everyone who might be in play, and how many of each to look for. Pressed again, it is put away. */
+function openScript() { const on = P.menu === 'chars'; P.direct = !on; P.menu = on ? null : 'chars'; render(); }
 const openMenu = () => { P.direct = false; P.menu = 'home'; render(); };
 
 function mainScreen(): Row[] {
@@ -1046,8 +1058,8 @@ function deskRows(): Row[] {
 	const id = P.pick !== null && P.view!.order.includes(P.pick) ? P.pick : null, go = (m: Menu) => () => { P.direct = true; P.menu = m; render(); };
 	return [...ring(), ...bluffRow(), ...(id !== null ? personRows(id) : [
 		...(P.latest ? said(P.latest) : []), ...said('Pick a player to note who they say they are' + (P.bots.length && P.view?.phase === 'day' ? ', or to talk.' : '.'), 'dim'),
-		...(village ? [as({ k: 'buttons', choices: true, buttons: [btn('All my notes', go('notebook')), btn('The characters', go('chars')), btn('My character', go('me')), ...(P.log ? [btn('What I was told', go('log'))] : [])] }, blank())]
-			: ACROSS.includes(P.menu) ? [] : [as({ k: 'buttons', choices: true, buttons: [...(P.bots.length && P.view?.phase !== 'over' ? [btn(news().length ? `${nameOf(news().at(-1)!.by)} wants a word` : 'Talk', openTalk, { key: 't', style: news().length ? 'on' as const : undefined }), btn('Tell everyone', () => { P.talkTo = null; P.menu = 'talk'; render(); })] : []), btn('All my notes', go('notebook'), { key: 'n' }), btn('The characters', go('chars'))] }, blank())])
+		...(village ? [as({ k: 'buttons', choices: true, buttons: [btn('All my notes', go('notebook')), btn('Script', openScript), btn('My character', go('me')), ...(P.log ? [btn('What I was told', go('log'))] : [])] }, blank())]
+			: ACROSS.includes(P.menu) ? [] : [as({ k: 'buttons', choices: true, buttons: [...(P.bots.length && P.view?.phase !== 'over' ? [btn(news().length ? `${nameOf(news().at(-1)!.by)} wants a word` : 'Talk', openTalk, { key: 't', style: news().length ? 'on' as const : undefined }), btn('Tell everyone', () => { P.talkTo = null; P.menu = 'talk'; render(); })] : []), btn('All my notes', go('notebook'), { key: 'n' }), btn('Script', openScript, { key: 'b' })] }, blank())])
 	])];
 }
 
@@ -1057,7 +1069,7 @@ function deskRows(): Row[] {
  */
 function menuRows(): Row[] {
 	const go = (m: Menu) => () => { P.menu = m; render(); };
-	const back = (label: string, m: Menu) => (P.direct && m === 'home' ? navRow('Town', () => { P.direct = false; P.menu = null; render(); }) : navRow(label, go(m)));
+	const back = (label: string, m: Menu) => (P.direct && m === 'home' ? navRow(village ? 'Town' : 'Close', () => { P.direct = false; P.menu = null; render(); }) : navRow(label, go(m)));
 	const v = P.view;
 	const dim = (s: string) => said(s, 'dim');
 	switch (P.menu) {
@@ -1136,13 +1148,15 @@ function menuRows(): Row[] {
 					P.menu = 'home'; render();
 				}, { style: 'danger' }))];
 		case 'chars': {
-			const rows: Row[] = [back('Menu', 'home')];
+			const facts = setupFacts(P.chars.map((c) => c.id), v ? v.order.length - (v.travellers ?? 0) : 0, v?.sentinel), rows: Row[] = [back('Menu', 'home'), rubric('The script', CARD_COLS), ...factRows(facts, v ? v.order.length - (v.travellers ?? 0) : 0, said)];
 			const mine = Object.entries(notes());
 			const who = (key: 'claim' | 'guess', name: string) => mine.filter(([, n]) => n[key] === name).map(([s]) => nameOf(Number(s))).join(', ');
 			for (const team of Object.keys(TEAM)) {
 				const cs = P.chars.filter((c) => c.team === team);
 				if (!cs.length) continue;
 				rows.push(rubric(TEAM[team], CARD_COLS));
+				const usual = facts.counts?.[team as 'outsider'];
+				if (usual !== undefined) rows.push(...said(`${usual || 'None'} of these ${cs.length} ${usual === 1 ? 'is' : 'are'} usually in play.`, 'dim'));
 				for (const c of cs) {
 					const heard = [who('claim', c.name) && 'Claimed: ' + who('claim', c.name), who('guess', c.name) && 'You think: ' + who('guess', c.name)].filter(Boolean);
 					rows.push(row(txt(c.name, team === 'minion' || team === 'demon' ? 'evil' : 'good', 'heading')), ...dim(c.ability), ...heard.flatMap((s) => said(s, 'gold')));
@@ -1157,7 +1171,7 @@ function menuRows(): Row[] {
 		case 'me':
 			return characterRows(P.card, btn('Back', go('home'), { style: 'primary' }));
 		case 'sounds':
-			return [back('Menu', 'home'), rubric('Sounds', CARD_COLS), ...soundRows((t, ink) => said(t, ink), render, CARD_INNER), footButtons(btn('\u2039 Menu', go('home'), { style: 'quiet' }))];
+			return [back('Menu', 'home'), rubric('Sounds', CARD_COLS), ...botVoiceRows(), ...soundRows((t, ink) => said(t, ink), render, CARD_INNER), footButtons(btn('\u2039 Menu', go('home'), { style: 'quiet' }))];
 		case 'log': {
 			const rows: Row[] = [back('Menu', 'home'), rubric('What you have been told', CARD_COLS)];
 			if (!P.log?.length) rows.push(row(txt('Nothing yet.', 'dim')));
@@ -1170,10 +1184,10 @@ function menuRows(): Row[] {
 	const entry = (glyph: string, label: string, sub: string, m: Menu) => rows.push(entryRow(glyph, label, sub, go(m)));
 	if (v) entry('\u25cb', 'The circle', 'Your notes, round the table', 'circle');
 	entry('\u263a', 'The notebook', 'Your own page, and a note for each player', 'notebook');
-	entry('\u2663', 'The characters', 'This script\u2019s characters and what they do', 'chars');
+	entry('\u2663', 'The script', 'Who might be in play, what they do, and how many of each', 'chars');
 	entry('\u2666', 'My character', 'Its picture and your ability', 'me');
 	if (P.log) entry('\u00a7', 'What I have been told', 'What the Storyteller showed you at night', 'log');
-	entry('♪', 'Sounds', 'The bell, nightfall, footsteps and the rest: choose each, or none', 'sounds');
+	entry('♪', 'Sounds', inFrame && P.bots.length ? 'The bots\u2019 voices, the bell, nightfall and the rest' : 'The bell, nightfall, footsteps and the rest: choose each, or none', 'sounds');
 	if (v?.script) rows.push(entryRow('\u25a0', 'Save my notes', 'The circle and script as a web page', saveNotes));
 	if (Object.keys(notes()).length || ownPage()) entry('x', 'Clear my notes', 'Start a clean notebook', 'wipe');
 	rows.push(endPanel(), ...(inFrame ? [] : [blank(), entryRow('\u25c4', 'Leave the game', 'Go back to the title page', go('leave'), 'danger')]),

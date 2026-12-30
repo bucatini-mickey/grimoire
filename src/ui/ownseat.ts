@@ -30,7 +30,7 @@ export class OwnSeat {
 	private drawn = '';
 	private hear: (e: MessageEvent) => void;
 	/** `seat`: the name this phone's owner plays under, or nobody. */
-	constructor(room: string, seat: string | null, on: (m: PlayerMsg) => void) {
+	constructor(room: string, seat: string | null, on: (m: PlayerMsg) => void, touched: () => void = () => {}) {
 		const peers = new Map(seat ? [[OWN_PEER, { open: true }]] : []);
 		this.link = { room, status: 'open', peers: peers as never, peer: quietPeer('own'), retry() {}, close: () => this.shut(),
 			send: (to, msg) => { if (to !== OWN_PEER || !this.frame?.contentWindow) return false; this.frame.contentWindow.postMessage({ grimoire: msg }, '*'); return true; } };
@@ -42,6 +42,9 @@ export class OwnSeat {
 			this.frame.title = 'Your own seat';
 			this.frame.allow = 'autoplay';
 			this.frame.src = `${location.href.split('#')[0]}#seat=${room}:${encodeURIComponent(seat)}`;
+			// (a finger on their page is a finger on this one: a browser lets it speak from then on)
+			const f = this.frame;
+			f.addEventListener('load', () => { try { for (const k of ['pointerup', 'keydown']) f.contentWindow!.addEventListener(k, touched, true); } catch { /* a page opened as a file */ } });
 			this.box.append(this.frame);
 		}
 		this.hear = (e) => { if (this.frame && e.source === this.frame.contentWindow && e.data?.grimoire) on(e.data.grimoire as PlayerMsg); };

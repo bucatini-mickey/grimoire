@@ -64,6 +64,7 @@ const STYLES = `
 @media (max-width:479px){#clean .top:has(button:nth-of-type(4)) .title{font-size:25px;white-space:nowrap}#clean .top:has(button:nth-of-type(4)){gap:5px}#clean .top:has(button:nth-of-type(4)) button{padding:0 8px 4px;font-size:14px}}
 #clean .dock:not(.next) .btns.both{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #clean .dock:not(.next) .btns.both:has(>:nth-child(3):last-child){grid-template-columns:1fr 1fr 1fr}
+#clean .dock:not(.next) .btns.both.line{display:flex;flex-wrap:nowrap;gap:8px}#clean .dock:not(.next) .btns.both.line>button{flex:1 1 auto;min-width:0;padding-left:6px;padding-right:6px}
 #clean.leaf{--vine:24px}
 #clean.leaf .body{padding-left:calc(16px + var(--vine));padding-right:calc(16px + var(--vine))}
 #clean .ivy{position:absolute;left:0;bottom:0;image-rendering:pixelated;pointer-events:none}
@@ -653,7 +654,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'buttons':
 			if (p.choices) return el('div', 'btns choices' + (p.buttons.some((b) => b.of || b.pic) ? ' faces' : ''), ...p.buttons.map((b) => make(b)));
 			if (p.answers) return el('div', 'btns', ...p.buttons.map((b) => { const e = make(b, { cls: 'answerhand' + (b.style === 'on' ? ' gold' : '') }); e.removeAttribute('aria-pressed'); return e; }));
-			if (p.names && circled || !p.buttons.length) return null; { const b = buttons(p.buttons, p.names, p.both); if (p.three) b.classList.add('three'); return b; }
+			if (p.names && circled || !p.buttons.length) return null; { const b = buttons(p.buttons, p.names, p.both); if (p.three) b.classList.add('three'); if (p.line) b.classList.add('line'); return b; }
 		case 'list': return el('div', 'line', p.draw && picture(96, 96, 0.45, p.draw), el('span', '', p.text), ...p.buttons.map((b) => make(b)));
 		case 'field': return field(p);
 		case 'steps': { const d = el('div', 'steps', ...p.steps.map((s) => el('i', s))); d.setAttribute('role', 'img'); d.setAttribute('aria-label', `${p.steps.filter((s) => s === 'done').length} of ${p.steps.length} done tonight`); return d; }

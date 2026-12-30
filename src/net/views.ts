@@ -84,6 +84,10 @@ export interface PublicView {
 	reason: string;
 	/** A Voudon sits at the table (a Traveller, so the room knows): the dead may raise a hand without a vote token. */
 	freeDeadVotes?: boolean;
+	/** How many of the seats are Travellers', who are not counted among the players a script deals to. */
+	travellers?: number;
+	/** The Sentinel is among the Fabled, which the table is told: the Outsiders may be one out. */
+	sentinel?: boolean;
 }
 
 export interface CharacterCard {
@@ -188,7 +192,9 @@ export function publicView(state: GameState): PublicView {
 		winner: p.kind === 'over' ? p.winner : null,
 		reason: p.kind === 'over' ? p.reason : '',
 		// (from what the room can see only: never whether the Voudon is drunk or poisoned)
-		...(state.seats.some((s) => s.traveller && s.character === 'voudon' && !deadAtDusk(state, s.id)) ? { freeDeadVotes: true } : {})
+		...(state.seats.some((s) => s.traveller && s.character === 'voudon' && !deadAtDusk(state, s.id)) ? { freeDeadVotes: true } : {}),
+		...(state.seats.some((s) => s.traveller) ? { travellers: state.seats.filter((s) => s.traveller).length } : {}),
+		...(state.fabled?.some((f) => f.id === 'sentinel') ? { sentinel: true } : {})
 	};
 }
 

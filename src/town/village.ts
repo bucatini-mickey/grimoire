@@ -153,7 +153,7 @@ export interface Person {
 }
 
 /** A button a game puts in the village. */
-export interface Extra { label: string; act: () => void; /** Its key on a computer. */ hot?: string; /** Done already, and pressed again to undo it: it stands where it stood, on the same key. */ down?: boolean; /** What it costs, while it waits for one more tap. */ note?: string; primary?: boolean; /** Used so often that it stands on the bar itself. */ key?: boolean }
+export interface Extra { label: string; act: () => void; /** Its key on a computer. */ hot?: string; /** The script: a button of its own on the bar. */ book?: boolean; /** Done already, and pressed again to undo it: it stands where it stood, on the same key. */ down?: boolean; /** What it costs, while it waits for one more tap. */ note?: string; primary?: boolean; /** Used so often that it stands on the bar itself. */ key?: boolean }
 
 /** A clock the village shows: time left of how long, whether it runs; the Storyteller may start or pause it. */
 export interface ClockSource {
@@ -1363,7 +1363,7 @@ function cardVoice(peer?: string): CardVoice | null {
  * What the village offers just now: the voice; the actions of the moment, which stand above the dock; and
  * everything else, nested under the menu.
  */
-function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key: Button | null } {
+function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key: Button | null; book: Button | null } {
 	const p = me();
 	const context: Button[] = [];
 	const menu: Button[] = [btn('People', () => act('people'))];
@@ -1384,9 +1384,10 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 		if (mate && p && (Math.hypot(mate.x - p.x, mate.y - p.y) > 4 || (mate.z ?? 0) !== (p.z ?? 0))) context.push(btn('Find ' + (mate.st ? 'them' : mate.name.slice(0, 8)), () => act('find'), { style: 'primary' }));
 	}
 	const often = S.extra().find((e) => e.key);
+	const book = S.extra().find((e) => e.book);
 	const key = S.host && S.game ? btn('Grimoire', () => act('back-game')) : often ? btn(often.label, often.act, { key: often.hot }) : null;
 	for (const e of S.extra()) {
-		if (e.label === 'Menu' || e.label === often?.label) continue;
+		if (e.label === 'Menu' || e.label === often?.label || e.book) continue;
 		if (e.primary || e.down) context.push(btn(e.label, e.act, { style: e.down ? 'on' : 'primary', note: e.note, key: e.down ? 'space' : undefined })); else menu.push(btn(e.label, e.act));
 	}
 	if (S.status === 'error' && S.retry) context.unshift(btn('Try again', () => act('retry'), { style: 'primary' }));
@@ -1397,12 +1398,12 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 	menu.push(btn('Signs', () => act('signs')));
 	if (deskbound()) menu.push(btn('Keys', () => { S.nested = false; showKeys(); }));
 	if (FACES) menu.push(btn('Faces', () => act('faces')));
-	const order = ['Storyteller tools', 'The characters', 'My character', 'My game', 'People', 'My face'], place = (b: Button) => { const i = order.indexOf(b.label); return i < 0 ? order.length : i; };
+	const order = ['Storyteller tools', 'My character', 'My game', 'People', 'My face'], place = (b: Button) => { const i = order.indexOf(b.label); return i < 0 ? order.length : i; };
 	// (the thing to do now is under the longest key)
 	const main = context.find((b) => b.style === 'primary');
 	if (main && !context.some((b) => b.key === 'space')) main.key = 'space';
 	menu.sort((x, y) => place(x) - place(y));
-	return { voice: voiceButton(), context, menu, key };
+	return { voice: voiceButton(), context, menu, key, book: book ? btn(book.label, book.act, { key: book.hot }) : null };
 }
 
 // ---- the dock -------------------------------------------------------------------------------------
@@ -1638,7 +1639,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	camOverlay.show([]);
 	const stbar = S.host ? S.stActions : null, named = v ? ring.find((r) => r.seat === v.nominee) : null, counting = v && v.at !== null ? ring.find((r) => r.seat === v.at) : null;
 	const off = showHud({
-		menuOn: S.sheet === 'menu' || S.stOpen || S.nested, camOn: S.sheet === 'cams', cameras: CAMS, key: tools.key, go: p.st && S.host && !circle ? { on: S.sheet === 'goto', act: () => act('goto') } : null, menu: () => act('menu'), camera: () => act('cams'),
+		menuOn: S.sheet === 'menu' || S.stOpen || S.nested, camOn: S.sheet === 'cams', cameras: CAMS, key: tools.key, book: tools.book, go: p.st && S.host && !circle ? { on: S.sheet === 'goto', act: () => act('goto') } : null, menu: () => act('menu'), camera: () => act('cams'),
 		voice: tools.voice, actions: tools.context, notice,
 		when: PHASE_NAME[S.phase] + (time && !circle ? ' ' + time : ''),
 		words: [p.st && S.phase === 'dusk' && t.council ? seatedNow(t) : hearing(t, p), near ? 'near: ' + near : S.voice || S.solo || S.words?.() ? '' : 'voice off'].filter(Boolean),
@@ -2819,7 +2820,6 @@ const MENU_ABOUT: Record<string, [string, string]> = {
 	'Storyteller tools': ['\u2660', 'The hour, your hearing, the town'],
 	'My game': ['\u2663', 'What you were told, the circle, the bell'],
 	Notes: ['\u263a', 'What you think of everyone'],
-	'The characters': ['\u2663', 'What each one on this script does'],
 	'My character': ['\u2666', 'Look at who you are'],
 	'My face': ['\u263b', 'Your face and your figure in the village'],
 	Signs: ['\u00b6', 'What the letters on the map are'],

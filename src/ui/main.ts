@@ -94,6 +94,9 @@ import { forgetName, keepName, keepTable, otherNames, readNames } from './names.
 import { loaded, reload, waiting } from './loading.ts';
 import { audio } from '../town/voice.ts';
 import { bell, heardFromSeat, mainPhone, sound as hearing, wantsSound } from '../town/sounds.ts';
+import { setupFacts } from '../core/share.ts';
+import { factRows } from './scriptfacts.ts';
+import { heard, heardChanged, keepHeard } from './heard.ts';
 import { hearButtons, heardView, soundRows } from './soundpage.ts';
 import type { Recall } from './recallflow.ts';
 import type { Page } from './wakepages.ts';
@@ -2175,7 +2178,8 @@ function readingPage(): Row[] {
 	const chars = chosen?.characters ?? G.CATALOG.filter((c) => ui.customIds.includes(c.id));
 	const close = () => { ui.reading = false; ui.lookAt = ''; render(); };
 	const rows: Row[] = [...keptHead('The characters', 'Back', close)];
-	rows.push(...prose(scName + '. What each character does.', 'dim'));
+	const heads = state.seats.length ? state.seats.filter((s) => !s.traveller).length : 0;
+	rows.push(...prose(scName + '. What each character does.', 'dim'), ...factRows(setupFacts(chars.map((c) => c.id), ui.lookAt ? 0 : heads, state.fabled?.some((f) => f.id === 'sentinel')), heads, (t, ink) => prose(t, ink)));
 	const teams: [string, G.Team][] = [['Townsfolk', 'townsfolk'], ['Outsiders', 'outsider'], ['Minions', 'minion'], ['Demons', 'demon'], ['Travellers', 'traveller']];
 	for (const [label, team] of teams) {
 		const of = chars.filter((c) => c.team === team);
@@ -2568,7 +2572,7 @@ function settingsScreen(): Row[] {
 	const entry = (label: string, sub: string, act: () => void, style?: Button['style']) => rows.push(as({ k: 'entry', label, sub, act, style }, buttonBlock([btn(label, act, { width: INNER, style })])), ...prose(sub, 'dim').map((l) => as({ k: 'none' }, l)), blank());
 	entry('The clocks', 'How long the discussion, nominations and speeches run.', to('options'));
 	entry(link ? 'Players\u2019 phones (room open)' : 'Players\u2019 phones', 'Link each player\u2019s phone, and the village.', to('phones'));
-	entry('The characters', 'What each character of this script does.', () => { ui.reading = true; render(); });
+	entry('The script', 'Its characters, what they do, and how many of each.', () => { ui.reading = true; render(); });
 	entry('Share the script', 'A link or a web page with every character, for your players. Nothing secret.', () => { ui.sharing = true; ui.lookAt = ''; render(); });
 	entry(rec.on ? 'Sound and recording (recording)' : 'Sound and recording (recording off)', 'The bell, the buzz when time is up, and every game written down on this phone, with a summary of each to share. Never sent anywhere.', () => { ui.records = true; void refreshRecords(); render(); });
 	const names = state.seats.map((x) => x.name);
@@ -4805,11 +4809,13 @@ const practising = () => !!bots && !!saved.net?.practice;
 
 /** Their voices, made when first wanted; what is read out is kept for the next table. */
 let speaker: Speaker | null = null;
-const HEAR_KEY = 'grimoire.voices';
-try {
-	const v = JSON.parse(localStorage.getItem(HEAR_KEY) ?? 'null');
-	if (v && ['none', 'aloud', 'all'].includes(v.hear)) { ui.practice.hear = v.hear as Hear; ui.practice.accents = v.accents !== false; ui.practice.natural = v.natural ?? deskbound(); } else ui.practice.natural = deskbound();
-} catch { /* nothing kept */ }
+/** How they are heard: as was chosen, or (nothing chosen) aloud to somebody playing alone in the village, and read otherwise. */
+function settleHearing(alone = !!saved.net?.solo && !!saved.net.village) {
+	const h = heard();
+	ui.practice.hear = h.hear ?? (alone ? 'all' : 'none'); ui.practice.accents = h.accents; ui.practice.natural = h.natural ?? (h.hear !== undefined && deskbound());
+}
+settleHearing();
+heardChanged(() => { const was = ui.practice.hear; settleHearing(); if (!bots || was === ui.practice.hear) return; if (ui.practice.hear === 'none') speaker?.hush(); else { theSpeaker().prime(); seatVoices(); } if (own) drawOwn(); });
 const theSpeaker = () => {
 	if (!speaker) { speaker = new Speaker(); let drawn = 0; speaker.changed = () => { const s = speaker!.natural; if (s.state !== 'loading' || Date.now() - drawn > 700) { drawn = Date.now(); if (own) drawOwn(); else render(); } }; }
 	if (ui.practice.natural && ui.practice.hear !== 'none' && speaker.natural.state === 'off' && Natural.able) speaker.natural.load();
@@ -4824,7 +4830,7 @@ function voices(): P.Voices {
 			Object.assign(v, o);
 			if (o.natural === false) s.natural.stop();
 			if (o.natural && s.natural.state === 'failed') s.natural.load();
-			try { localStorage.setItem(HEAR_KEY, JSON.stringify({ hear: v.hear, accents: v.accents, natural: v.natural })); } catch { /* private mode */ }
+			keepHeard({ hear: v.hear, accents: v.accents, natural: v.natural });
 			theSpeaker();
 			s.hush(); s.prime(); seatVoices(); render();
 		},
@@ -4832,7 +4838,10 @@ function voices(): P.Voices {
 	};
 }
 // (a game taken up again has not been touched yet, and a browser says nothing until it is)
-addEventListener('pointerdown', () => { if (bots && ui.practice.hear !== 'none') theSpeaker().prime(); }, { once: true });
+// (and it is their own seat's page, in its frame, that most of the touching is done on)
+let primed = false;
+const primeVoices = () => { if (primed || !bots || ui.practice.hear === 'none') return; primed = true; theSpeaker().prime(); };
+for (const k of ['pointerup', 'keydown']) addEventListener(k, primeVoices, true);
 addEventListener('pagehide', () => speaker?.hush());
 
 /** Open the practice table in place of a room: the same messages, to phones that are not there. */
@@ -4848,6 +4857,7 @@ function startPractice(kept: TableSave) {
 function runBots(kept: TableSave) {
 	const t: Table = new Table(kept, (peer, msg) => { if (t === bots) fromPhone(peer, msg); });
 	bots = t;
+	settleHearing();
 	const real = !saved.net?.practice;
 	if (real) ui.practice.speed = 1;
 	// (in practice their phones are the whole room, there before the first of them says hello)
@@ -4919,7 +4929,7 @@ function takeOwnSeat() {
 	if (!t || own || !link || !saved.net) return;
 	const mySeat = state.order.find((id) => name(id) === t.who);
 	if (mySeat !== undefined) saved.net.claims['own-' + link.room] = mySeat;
-	const mine: OwnSeat = own = new OwnSeat(link.room, t.who, (m) => { if (own === mine) fromPhone(OWN_PEER, m); });
+	const mine: OwnSeat = own = new OwnSeat(link.room, t.who, (m) => { if (own === mine) fromPhone(OWN_PEER, m); }, primeVoices);
 	ownMenu = ownSure = false;
 	if (tellerTimer) clearInterval(tellerTimer);
 	tellerTimer = setInterval(() => { if (own === mine) { tellerTick(); drawOwn(); } }, 200);
@@ -5232,6 +5242,7 @@ function seatPractice(set: P.Setting) {
 
 function practicePage(): Row[] {
 	const set = ui.setting!;
+	settleHearing(set.play && set.village);
 	if (ui.customOpen) return customPage();
 	if (ui.scriptsOpen) { const close = () => { ui.scriptsOpen = false; render(); }; return scriptPage(close, 'Back to practice', ['Practice', close]); }
 	if (ui.casting) return P.castPage({ copy: copyLooks, view: ui.casting, picked: set.asked, most: set.count - (set.play ? 1 : 0), mayDrop: true, not: set.play ? [set.name] : [], prose, render, back: 'Practice', set: (next) => { set.asked = next; }, done: () => { ui.casting = null; render(); } });
@@ -5250,6 +5261,7 @@ function practicePage(): Row[] {
 function villageOn() {
 	if (!link || !saved.net) return;
 	saved.net.village = true;
+	settleHearing();
 	save();
 	const l = link;
 	village = villageForGame({ peer: l.peer, send: (p, m) => sendTo(p, { t: 'village', m }), peers: () => [] }, () => openDrawer('actions'));
@@ -5266,7 +5278,7 @@ function villageOff() {
 	village = null;
 	villageShown = false;
 	ui.tab = 'grimoire';
-	if (saved.net) { saved.net.village = false; save(); }
+	if (saved.net) { saved.net.village = false; settleHearing(); save(); }
 	render();
 }
 
