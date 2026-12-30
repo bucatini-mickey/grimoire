@@ -2,14 +2,30 @@
 import { btn, buttonBlock, endPanel, rubric } from './ascii.ts';
 import type { Row } from './ascii.ts';
 import type { PublicView } from '../net/views.ts';
-import { asFirst, atNight, choicesOf, isFirst, MOMENTS, ORDER, picked, pickSound, setVolume, sound, tryOut, volume, type Volume } from '../town/sounds.ts';
+import { heard, hearsBots, keepHeard } from './heard.ts';
+import { asFirst, atNight, KINDS, levelAt, setLevel, type Kind, type Level, choicesOf, isFirst, MOMENTS, ORDER, picked, pickSound, setVolume, sound, tryOut, volume, type Volume } from '../town/sounds.ts';
 
-export function soundRows(prose: (t: string, ink?: 'dim') => Row[], render: () => void, width?: number): Row[] {
+/** What is played, to try how loud a kind has been made. */
+const TRY: Partial<Record<Kind, 'bell' | 'nominate' | 'word' | 'page'>> = { bells: 'bell', votes: 'nominate', town: 'word', buttons: 'page' };
+/** A volume for each kind of sound. `bots`: whether there are any here, and how they are heard. */
+function levelRows(prose: (t: string, ink?: 'dim') => Row[], render: () => void, width: number | undefined, bots: 'near' | 'table' | null): Row[] {
+	return (Object.keys(KINDS) as Kind[]).filter((k) => k !== 'bots' || bots).flatMap((k) => {
+		const mute = k === 'bots' && !hearsBots(bots === 'near'), now = mute ? 0 : levelAt(k);
+		const to = (l: Level) => () => {
+			// (off, they are read, and nobody waits for them to finish)
+			if (k === 'bots') { if (l) setLevel(k, l); if (!l !== mute) keepHeard({ ...heard(), hear: l ? 'all' : 'none' }); } else setLevel(k, l);
+			const m = TRY[k]; if (l && m && volume()) tryOut(m, picked(m)); render();
+		};
+		return [...prose(KINDS[k]), buttonBlock((['Off', 'Low', 'Half', 'Full'] as const).map((n, l) => btn(n, to(l as Level), { style: now === l ? 'on' : undefined, aria: `${KINDS[k]}: ${n}` })), width)];
+	});
+}
+
+export function soundRows(prose: (t: string, ink?: 'dim') => Row[], render: () => void, width?: number, bots: 'near' | 'table' | null = null): Row[] {
 	const vol = volume(), at = (v: Volume, label: string) => btn(label, () => { setVolume(v); if (v) tryOut('bell', picked('bell')); render(); }, { style: vol === v ? 'on' : undefined });
 	return [
-		...prose('Tap one to hear it and choose it. These are for this phone only; its own volume and silent switch still decide.', 'dim'),
-		rubric('How loud'), buttonBlock([at(0, 'Off'), at(1, 'Quiet'), at(2, 'Full')], width),
+		rubric('Volume'), ...prose('The game\u2019s sounds, all together'), buttonBlock([at(0, 'Off'), at(1, 'Quiet'), at(2, 'Full')], width), ...levelRows(prose, render, width, bots),
 		...prose('Nothing sounds when somebody is woken at night, and buttons and steps are silent then, so no phone gives anyone away. Round one table, nightfall, deaths, votes and the like come from the Storyteller\u2019s phone alone, unless you choose a volume here.', 'dim'),
+		...prose('Below, tap one to hear it and choose it. All of this is for this device only; its own volume and silent switch still decide.', 'dim'),
 		...ORDER.flatMap((m) => [
 			rubric(MOMENTS[m].label), ...prose(MOMENTS[m].about, 'dim'),
 			buttonBlock(choicesOf(m).map((c) => btn(c.name, () => { pickSound(m, c.id); tryOut(m, c.id); render(); }, { style: picked(m) === c.id ? 'on' : undefined, aria: `${MOMENTS[m].label}: ${c.name}` })), width)

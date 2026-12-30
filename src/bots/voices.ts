@@ -83,7 +83,7 @@ vladislav .904 4 im_nicola .9 bm_fable .1
 deacon .894 4 em_alex .94 bm_lewis .06
 petyr .76 4 im_nicola .7 pm_santa .3 pitch .76 grit .3
 stu .98 71 bm_daniel .5 bm_george .5
-beria .884 4 im_nicola .86 bm_lewis .14 pitch 1.42
+beria .884 4 im_nicola .86 bm_lewis .14 pitch 1.2
 malenkov .925 4 em_alex .9 bm_daniel .1
 molotov 1.016 4 pm_alex .86 bm_fable .14
 zhukov 1.14 4 bm_lewis .76 bm_daniel .24 pitch 1.02 zeal

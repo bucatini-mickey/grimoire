@@ -49,6 +49,9 @@ export function natural(folk: { id: string; tongue: Tongue }[], accents = true):
 	return out;
 }
 
+/** A phone or a tablet (one of which says it is a Mac): the model would take more room than its browser allows a page, which is then shut. */
+export const onPhone = (n: { userAgent?: string; maxTouchPoints?: number } = globalThis.navigator ?? {}) => /Android|iPhone|iPad|iPod|Mobile/.test(n.userAgent ?? '') || (/Macintosh/.test(n.userAgent ?? '') && (n.maxTouchPoints ?? 0) > 1);
+
 export type State = 'off' | 'loading' | 'ready' | 'failed';
 const ENGINE = 'grimoire.voiceEngine2';
 type Out = { parts: { pcm: Float32Array; rate: number }[]; whole: boolean; wake: (() => void) | null };
@@ -65,7 +68,7 @@ export class Natural {
 	private changed: () => void;
 	constructor(changed: () => void) { this.changed = changed; }
 	/** Whether this page can have them: not from a file, and not on a phone, whose thread is too slow and whose data is dear. */
-	static get able() { return typeof Worker !== 'undefined' && typeof AudioContext !== 'undefined' && /^https?:$/.test(location.protocol) && typeof caches !== 'undefined'; }
+	static get able() { return !onPhone() && typeof Worker !== 'undefined' && typeof AudioContext !== 'undefined' && /^https?:$/.test(location.protocol) && typeof caches !== 'undefined'; }
 	load() {
 		if (this.state === 'loading' || this.state === 'ready') return;
 		this.state = 'loading'; this.got = 0; this.changed();

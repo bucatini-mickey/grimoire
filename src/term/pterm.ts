@@ -450,6 +450,8 @@ export class Term extends Grid {
 		this.fit();
 	}
 
+	/** How wide a letter is for its height, as last measured. */
+	private ratio = 0.6;
 	/** Measure a glyph, pick the font so `cols` columns fit the width, then count rows to fill the height. */
 	fit() {
 		const doc = this.pre.ownerDocument;
@@ -463,7 +465,8 @@ export class Term extends Grid {
 		probe.style.cssText = `position:absolute;visibility:hidden;font:100px ${this.pre.style.fontFamily};white-space:pre;`;
 		probe.textContent = '0'.repeat(20);
 		doc.body.appendChild(probe);
-		const ratio = probe.getBoundingClientRect().width / 20 / 100;
+		// (put out of sight, a page has no size to measure: a letter without width would make a map without end)
+		const ratio = this.ratio = probe.getBoundingClientRect().width / 20 / 100 || this.ratio;
 		probe.remove();
 		let font = Math.min(this.opts.maxFont ?? 24, Math.floor(W / (want * ratio)));
 		// On a wide, short screen the height matters too: keep at least `rows` rows.

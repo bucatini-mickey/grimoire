@@ -496,7 +496,7 @@ function onUp(from: string, msg: Up) {
 	else if (msg.t === 'door') {
 		const c = msg.cell;
 		if (msg.x !== undefined && msg.y !== undefined && walkable(t, msg.x, msg.y, p.st)) { p.x = msg.x; p.y = msg.y; }
-		if (!mayWorkDoor(t, p, c)) return sendTo(from, { t: 'notice', text: S.phase === 'day' || S.phase === 'dusk' ? 'Get nearer the door, on the inside.' : 'The doors stay as they are now.' });
+		if (!mayWorkDoor(t, p, c)) return sendTo(from, { t: 'notice', text: S.phase === 'day' ? 'Get nearer the door, on the inside.' : S.phase === 'dusk' ? 'The bell has rung: every door stays open until all are seated.' : 'The doors stay as they are now.' });
 		// Double doors go together.
 		const leaves = doorLeaves(t, c);
 		if ([...S.people.values()].some((q) => leaves.includes(q.x + q.y * t.w))) return sendTo(from, { t: 'notice', text: 'Someone is standing in the doorway.' });
@@ -540,9 +540,9 @@ function endPrivate(p: Person) {
 	}
 }
 
-/** You may lock or unlock a door from inside (never from the street), and not at night. The Storyteller never does: they walk through. */
+/** You may lock or unlock a door from inside (never from the street), and by day alone: from the bell on nobody can be shut out of the hall, or off the way to it. The Storyteller never does: they walk through. */
 function mayWorkDoor(t: Town, p: Person, cell: number): boolean {
-	return !p.st && S.phase !== 'night' && S.phase !== 'circle' && canWorkDoor(t, p, cell);
+	return !p.st && S.phase === 'day' && canWorkDoor(t, p, cell);
 }
 
 /** Where you stood before your last step (to know which way is "in" from a doorway). */
@@ -725,9 +725,9 @@ function setPhase(phase: Phase) {
 	if (phase === 'circle' && t.council) gatherAtCross(t);
 	else if (phase === 'dusk' && S.game && !t.council) gatherAtCross(t);
 	for (const id of S.hostWire?.peers() ?? []) sendTo(id, { t: 'phase', phase });
-	// The bell in a town with a hall: every door is opened, and each of them sets off for their own seat (and may turn aside).
+	if (phase === 'dusk') t.locked.clear();
+	// The bell in a town with a hall: each of them sets off for their own seat (and may turn aside).
 	if (phase === 'dusk' && S.game && t.council) {
-		t.locked.clear();
 		pushPeople(true);
 		for (const q of S.people.values()) { const c = q.st ? { x: Math.round(t.council.at.x), y: Math.round(t.council.at.y) } : seatCell(t, q.seat); if (c) sendTo(q.id, { t: 'go', x: c.x, y: c.y }); }
 	}

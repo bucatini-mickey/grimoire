@@ -49,6 +49,8 @@ export interface VoteView {
 export type HostMsg =
 	/** On joining: the room, the seats to choose from, and the seat already held, if any. */
 	| { t: 'welcome'; room: string; seats: { id: SeatId; name: string; taken: boolean }[]; you: SeatId | null; /** Which game this is (none yet: absent). The room outlasts its games; what a player wrote in it does not. */ game?: string }
+	/** To the owner's own seat, in its frame: open the page of sounds. */
+	| { t: 'sounds' }
 	| { t: 'public'; view: PublicView; clock: ClockView | null }
 	/** Your own character (null until the characters are dealt). */
 	| { t: 'card'; card: CharacterCard | null }

@@ -10,6 +10,7 @@
  */
 import type { MediaConnection, Peer } from 'peerjs';
 import { isVideoCall } from './videocalls.ts';
+import { level } from './sounds.ts';
 
 export type VoiceMode = 'mic' | 'tone' | 'listen';
 
@@ -168,7 +169,7 @@ export async function startVoice(peer: Peer, mode: VoiceMode): Promise<Voice> {
 				}
 				// Whoever has the smaller id rings, so two phones never call each other at once.
 				if (!h.hum && !s.call && peer.id < h.id) wire(peer.call(h.id, local));
-				s.gain.gain.setTargetAtTime(h.loud, ctx.currentTime, 0.15);
+				s.gain.gain.setTargetAtTime(h.loud * level('people'), ctx.currentTime, 0.15);
 			}
 			const near = new Set(hear.filter((h) => h.loud > 0).map((h) => h.id));
 			for (const [id, s] of sources) {

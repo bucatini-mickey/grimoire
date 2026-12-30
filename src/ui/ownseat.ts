@@ -11,13 +11,13 @@ const quietPeer = (id: string) => ({ id, on() {}, off() {}, call() { return null
 /** A room with nobody in it but those who are here already. */
 export const nowhere = (room: string): HostLink => ({ room, status: 'open', peers: new Map(), peer: quietPeer('nowhere'), send: () => false, retry() {}, close() {} });
 
-const STYLE = `#own{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;background:#1b120d;font:600 16px/1.35 var(--sans,Georgia,serif);color:#eadcbc}
-#own[hidden]{display:none}#own iframe{flex:1;border:0;width:100%;min-height:0;background:#1b120d}
+const STYLE = `#own{position:fixed;inset:0;z-index:70;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr);background:#1b120d;font:600 16px/1.35 var(--sans,Georgia,serif);color:#eadcbc}
+#own[hidden]{display:none}#own iframe,#own .sheet{grid-area:2/1}#own iframe{border:0;width:100%;height:100%;min-height:0;background:#1b120d}
 #own .strip{display:flex;align-items:center;gap:10px;padding:max(4px,env(safe-area-inset-top)) 10px 4px 14px;background:#2b1611;min-height:44px;flex:none}
 #own .strip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #own button{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;font-weight:700;background:#54392a;color:#f4e8cc;padding:0 14px;min-height:36px;line-height:36px;box-shadow:inset 0 -3px 0 rgba(0,0,0,.35)}
 #own button:focus-visible{outline:3px solid #e8bf5a;outline-offset:2px}#own button.main{background:#a5342a}
-#own .sheet{padding:18px;display:flex;flex-direction:column;gap:12px;overflow:auto;flex:1;width:100%;max-width:560px;margin:0 auto;box-sizing:border-box}#own .sheet[hidden]{display:none}
+#own .sheet{padding:18px;display:flex;flex-direction:column;gap:12px;overflow:auto;width:100%;max-width:560px;margin:0 auto;box-sizing:border-box}#own .sheet[hidden]{display:none}
 #own .sheet button{min-height:52px;line-height:1.3;padding:14px}#own .sheet p{margin:0 0 4px}#own .sheet b{font-size:21px}`;
 
 export interface OwnBar { said: string; open: boolean; words: { text: string; big?: boolean }[]; buttons: { label: string; act: () => void; main?: boolean }[]; menu: () => void }
@@ -60,7 +60,8 @@ export class OwnSeat {
 		said.textContent = b.said;
 		this.strip.replaceChildren(said, ...(this.frame ? [button(b.open ? 'Back' : 'Game', b.menu)] : []));
 		this.sheet.hidden = !open;
-		if (this.frame) this.frame.style.display = open ? 'none' : '';
+		// (hidden, not taken away: a page without a size cannot draw, and froze trying)
+		if (this.frame) this.frame.style.visibility = open ? 'hidden' : '';
 		this.sheet.replaceChildren(...b.words.map((w) => { const p = document.createElement('p'); p.append(w.big ? Object.assign(document.createElement('b'), { textContent: w.text }) : w.text); return p; }), ...b.buttons.map((x) => button(x.label, x.act, x.main)));
 	}
 	shut() { removeEventListener('message', this.hear); this.box.remove(); this.frame = null; }

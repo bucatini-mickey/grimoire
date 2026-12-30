@@ -4988,6 +4988,7 @@ function drawOwn() {
 			...(bots && !setup && theSpeaker().able ? [{ label: 'Voices: ' + voiceIs + (coming ? ', on their way' : ''), act: turnVoices }] : []),
 			...(setup ? [{ label: 'Copy the invite', act: copyInvite }, { label: 'Back to the players', act: () => { own?.shut(); own = null; phones.delete(OWN_PEER); undo(); ui.setup = 'players'; ui.message = ''; render(); } }] : []),
 			...(!setup ? [...(over && saved.net!.solo ? [{ label: 'Play again', act: () => { own?.shut(); own = null; newGame(); }, main: true }] : []), { label: over ? 'See the grimoire' : ownSure ? 'You will see everyone\u2019s character. Sure?' : 'Be the Storyteller myself', act: () => { if (over || ownSure) endTelling(); else { ownSure = true; drawOwn(); } }, main: over && !saved.net!.solo }] : []),
+			{ label: 'Sounds and volume', act: () => { ownMenu = false; drawOwn(); own?.link.send(OWN_PEER, { t: 'sounds' }); } },
 			{ label: 'The title page', act: () => { save(); go(''); } }
 		]
 	});

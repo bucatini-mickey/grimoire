@@ -8,6 +8,7 @@
 import type { Tongue } from './cast.ts';
 import { bidden, Natural, natural } from './natural.ts';
 import { OWN } from './voices.ts';
+import { level } from '../town/sounds.ts';
 import type { Own } from './voices.ts';
 import type { Voice } from '../voice/worker.ts';
 
@@ -248,7 +249,7 @@ export class Speaker {
 		if (this.now || !this.queue.length) return;
 		const first = this.now = this.queue.shift()!;
 		if (first.made !== undefined) {
-			this.cut = this.natural.play(first.made, first.loud, first.side ?? (() => 0), (heard) => {
+			this.cut = this.natural.play(first.made, () => first.loud() * level('bots'), first.side ?? (() => 0), (heard) => {
 				if (this.now !== first) return;
 				this.cut = null; this.now = null;
 				// (it could not be made: said by the device after all)
@@ -261,7 +262,7 @@ export class Speaker {
 		const l = first, p: Part = this.parts.get(l.who) ?? { voice: null, pitch: 1, rate: 1 }, u = new SpeechSynthesisUtterance(accented(spoken(unarticled(l.text, p.accent)), p.accent));
 		if (p.voice) { u.voice = p.voice as SpeechSynthesisVoice; u.lang = p.voice.lang; } else u.lang = 'en-GB';
 		// (an uneasy speaker goes a little high and quick: it is what the others hear too)
-		u.pitch = Math.min(2, p.pitch * (1 + 0.1 * l.tell)); u.rate = Math.min(2, p.rate * (1 + 0.1 * l.tell) * (this.pace > 1 ? 1.3 : 1)); u.volume = Math.max(0.15, Math.min(1, l.loud()));
+		u.pitch = Math.min(2, p.pitch * (1 + 0.1 * l.tell)); u.rate = Math.min(2, p.rate * (1 + 0.1 * l.tell) * (this.pace > 1 ? 1.3 : 1)); u.volume = Math.max(0.15, Math.min(1, l.loud())) * level('bots');
 		const over = () => { if (this.now !== l) return; if (this.watch) clearTimeout(this.watch); this.now = null; this.next(); };
 		u.onend = over; u.onerror = over;
 		// (some never say that they have finished)

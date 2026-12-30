@@ -57,3 +57,12 @@ test('a voice is raised or lowered without hurrying it, and a rough one stays wi
 	for (const x of toned(a, rate, { grit: 1, warm: 1 })) assert.ok(Number.isFinite(x) && Math.abs(x) < 1.2);
 	assert.equal(bidden('I know. Do you? Well\u2026 no.', { zeal: true }), 'I know! Do you? Well\u2026 no!');
 });
+
+test('the natural voices are never asked of a phone or a tablet', async () => {
+	const { onPhone } = await import('../src/bots/natural.ts');
+	assert.ok(onPhone({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', maxTouchPoints: 5 }));
+	assert.ok(onPhone({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)', maxTouchPoints: 5 }));
+	assert.ok(onPhone({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }));
+	assert.ok(!onPhone({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 0 }));
+	assert.ok(!onPhone({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 10 }));
+});

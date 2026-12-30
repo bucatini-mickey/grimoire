@@ -253,7 +253,14 @@ export function made(m: Moment, id: string): [Tape, Tape] | null {
 // ---- this phone's own choice -------------------------------------------------------------------------------------
 
 export type Volume = 0 | 1 | 2;
-interface Kept { /** Unset, it is quiet. */ vol?: Volume; /** Which set of first choices it was made against. */ v?: number; pick: Partial<Record<Moment, string>> }
+/** What has a volume of its own, under the one over all: the voices, and the moments by kind. */
+export const KINDS = { bots: 'The bots\u2019 voices', people: 'Other players\u2019 voices', bells: 'Bells, nightfall, dawn and deaths', votes: 'Nominations and votes', town: 'Footsteps, doors and knocks', buttons: 'Buttons' } as const;
+export type Kind = keyof typeof KINDS;
+const KIND_OF: Record<Moment, Kind> = { bell: 'bells', night: 'bells', dawn: 'bells', death: 'bells', end: 'bells', nominate: 'votes', tick: 'votes', hand: 'votes', word: 'town', door: 'town', steps: 'town', page: 'buttons' };
+/** Off, low, half and full; full is as loud as it was made to be. */
+export const LEVELS = [0, 0.2, 0.5, 1] as const;
+export type Level = 0 | 1 | 2 | 3;
+interface Kept { /** Unset, it is full. */ levels?: Partial<Record<Kind, Level>>; /** Unset, it is quiet. */ vol?: Volume; /** Which set of first choices it was made against. */ v?: number; pick: Partial<Record<Moment, string>> }
 const KEY = 'grimoire.sounds', OLD_BELL = 'grimoire.bell-sound', NOW = 2;
 let kept: Kept | null = null, village = false, main = false, night = false, seated = false;
 function mine(): Kept {
@@ -263,7 +270,7 @@ function mine(): Kept {
 		const x = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept | null;
 		// (what was tapped while the first set was being tried out is let go, once: silence is kept)
 		if (x && typeof x === 'object' && x.v !== NOW) { if (x.vol === 0) kept.vol = 0; for (const m of ORDER) if (x.pick?.[m] === NONE) kept.pick[m] = NONE; }
-		else if (x && typeof x === 'object') { if (x.vol === 0 || x.vol === 1 || x.vol === 2) kept.vol = x.vol; for (const m of ORDER) { const id = x.pick?.[m]; if (id === NONE || (typeof id === 'string' && Object.hasOwn(MOMENTS[m].sounds, id))) kept.pick[m] = id; } }
+		else if (x && typeof x === 'object') { if (x.vol === 0 || x.vol === 1 || x.vol === 2) kept.vol = x.vol; for (const k of Object.keys(KINDS) as Kind[]) { const l = x.levels?.[k]; if (l === 0 || l === 1 || l === 2 || l === 3) (kept.levels ??= {})[k] = l; } for (const m of ORDER) { const id = x.pick?.[m]; if (id === NONE || (typeof id === 'string' && Object.hasOwn(MOMENTS[m].sounds, id))) kept.pick[m] = id; } }
 		else if (localStorage.getItem(OLD_BELL) === 'off') kept.pick.bell = NONE;
 	} catch { /* the first of each */ }
 	return kept;
@@ -275,9 +282,14 @@ export const picked = (m: Moment): string => mine().pick[m] ?? MOMENTS[m].first;
 export const pickSound = (m: Moment, id: string) => { mine().pick[m] = id; keep(); };
 export const volume = (): Volume => mine().vol ?? 1;
 export const setVolume = (v: Volume) => { mine().vol = v; keep(); };
+export const levelAt = (k: Kind): Level => mine().levels?.[k] ?? 3;
+export const setLevel = (k: Kind, l: Level) => { (mine().levels ??= {})[k] = l; keep(); };
+/** How much of its loudness this kind is given, 0 to 1. */
+export const level = (k: Kind): number => LEVELS[levelAt(k)];
+const levelOf = (m: Moment) => level(KIND_OF[m]);
 /** Back to the first of each, and quiet. */
 export const asFirst = () => { kept = { pick: {}, v: NOW }; keep(); };
-export const isFirst = () => mine().vol === undefined && !Object.keys(mine().pick).length;
+export const isFirst = () => mine().vol === undefined && !Object.values(mine().levels ?? {}).some((l) => l !== 3) && !Object.keys(mine().pick).length;
 /** In the village each is on a phone of their own, and hears the town. */
 export const inVillage = (on: boolean) => { village = on; };
 /** The Storyteller's own phone, or a game played alone: the one that sounds for the whole room. */
@@ -330,14 +342,15 @@ function start(m: Moment, id: string, gain: number, times = 1, rate = 1, wait = 
 	} catch { /* no sound here */ }
 }
 /** Ring this phone's bell: once, or a call of up to three. */
-export function bell(times = 1, loud = false) { const v = volume(); if (v) start('bell', picked('bell'), v === 2 ? (loud ? 0.9 : 0.55) : loud ? 0.35 : 0.25, Math.max(1, Math.min(3, Math.floor(times)))); }
+export function bell(times = 1, loud = false) { const v = volume(); const k = levelOf('bell'); if (v && k) start('bell', picked('bell'), k * (v === 2 ? (loud ? 0.9 : 0.55) : loud ? 0.35 : 0.25), Math.max(1, Math.min(3, Math.floor(times)))); }
 /** The sound of this moment, if this phone has one for it. `rate` lifts or lowers it; `wait` holds it back. */
-export function sound(m: Exclude<Moment, 'bell'>, o: { rate?: number; wait?: number } = {}) { const v = volume(); if (v && heardHere(m)) start(m, picked(m), v === 2 ? 1 : 0.45, 1, o.rate, o.wait); }
+export function sound(m: Exclude<Moment, 'bell'>, o: { rate?: number; wait?: number } = {}) { const v = volume(); const k = levelOf(m); if (v && k && heardHere(m)) start(m, picked(m), k * (v === 2 ? 1 : 0.45), 1, o.rate, o.wait); }
 let lastTread = -1;
 /** A footstep of mine on this ground: never the same one twice running, and none quite as high or as loud as the last. */
 export function step(on: Ground) {
 	const v = volume(), id = picked('steps');
-	if (v && id !== NONE && heardHere('steps')) fall(id, on, v === 2 ? 1 : 0.45, 0);
+	const k = levelOf('steps');
+	if (v && k && id !== NONE && heardHere('steps')) fall(id, on, k * (v === 2 ? 1 : 0.45), 0);
 }
 function fall(id: string, on: Ground, gain: number, wait: number) {
 	try {
@@ -353,7 +366,7 @@ function fall(id: string, on: Ground, gain: number, wait: number) {
 	} catch { /* no sound here */ }
 }
 /** Tried on the page of sounds, as loud as it will be. */
-export function tryOut(m: Moment, id: string) { try { const ctx = audio(); for (const k of ORDER) hush(k, ctx); } catch { /* no sound here */ } const full = volume() === 2;
+export function tryOut(m: Moment, id: string) { try { const ctx = audio(); for (const k of ORDER) hush(k, ctx); } catch { /* no sound here */ } const full = volume() === 2, k = levelOf(m) || LEVELS[1];
 	// (a few paces over grass, a path, boards and flagstones)
-	if (m === 'steps') { if (id !== NONE) (['grass', 'grass', 'earth', 'earth', 'wood', 'wood', 'stone', 'stone'] as Ground[]).forEach((on, i) => fall(id, on, full ? 1 : 0.45, i * 0.34)); lastAt = Date.now(); return; }
-	start(m, id, m === 'bell' ? (full ? 0.9 : 0.35) : full ? 1 : 0.45); }
+	if (m === 'steps') { if (id !== NONE) (['grass', 'grass', 'earth', 'earth', 'wood', 'wood', 'stone', 'stone'] as Ground[]).forEach((on, i) => fall(id, on, k * (full ? 1 : 0.45), i * 0.34)); lastAt = Date.now(); return; }
+	start(m, id, k * (m === 'bell' ? (full ? 0.9 : 0.35) : full ? 1 : 0.45)); }

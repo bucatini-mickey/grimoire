@@ -39,3 +39,14 @@ test('SOUNDS: round a table only the main phone sounds for everyone; at night no
 	mainPhone(); assert.ok(heardHere('death'));
 	heardFromSeat(true); assert.ok(!heardHere('steps') && !heardHere('death') && heardHere('page')); heardFromSeat(false);
 });
+
+test('each kind of sound has a volume of its own, full until it is turned down, and kept', async () => {
+	const s = await import('../src/town/sounds.ts');
+	s.asFirst();
+	for (const k of Object.keys(s.KINDS) as (keyof typeof s.KINDS)[]) assert.equal(s.level(k), 1);
+	assert.ok(s.isFirst());
+	s.setLevel('bells', 1); s.setLevel('town', 0);
+	assert.ok(s.level('bells') > 0 && s.level('bells') < 0.5); assert.equal(s.level('town'), 0); assert.equal(s.level('bots'), 1);
+	assert.ok(!s.isFirst());
+	s.asFirst(); assert.equal(s.level('town'), 1);
+});
