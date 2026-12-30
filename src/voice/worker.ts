@@ -7,9 +7,11 @@
  */
 import * as ort from 'onnxruntime-web/wasm';
 import { phonemize } from 'phonemizer';
+import { paced, toned } from './tone.ts';
+import type { Tone } from './tone.ts';
 import { accentOf, forKokoro, forPiper, said, signs } from './accent.ts';
 
-export interface Voice { /** Kokoro's voices and how much of each. */ mix: [string, number][]; /** Piper's reader. */ reader: number; speed: number; /** Where they are from: how they say their words (accent.ts). */ land: string }
+export interface Voice extends Tone { /** Kokoro's voices and how much of each. */ mix: [string, number][]; /** Piper's reader. */ reader: number; speed: number; /** Where they are from: how they say their words (accent.ts). */ land: string }
 export type ToVoice = { t: 'load'; engine?: 'kokoro' | 'piper'; wasm: string } | { t: 'say'; id: number; text: string; voice: Voice } | { t: 'drop'; id: number };
 export type FromVoice = { t: 'progress'; got: number; of: number } | { t: 'ready'; engine: 'kokoro' | 'piper'; pace: number } | { t: 'part'; id: number; pcm: Float32Array; rate: number; last: boolean } | { t: 'fail'; why: string };
 
@@ -55,7 +57,7 @@ async function kokoro(): Promise<Engine> {
 			const said = forKokoro(await sounds(text, v.land), v.land);
 			const t = [...said].map((c) => vocab[c]).filter((x) => x !== undefined).slice(0, 508), at = Math.min(t.length, 509) * 256, mixed = new Float32Array(256);
 			for (const [name, much] of v.mix) { const s = await style(name); for (let i = 0; i < 256; i++) mixed[i] += s[at + i] * much; }
-			const o = await run.run({ input_ids: ids([0, ...t, 0]), style: new ort.Tensor('float32', mixed, [1, 256]), speed: new ort.Tensor('float32', [v.speed], [1]) });
+			const o = await run.run({ input_ids: ids([0, ...t, 0]), style: new ort.Tensor('float32', mixed, [1, 256]), speed: new ort.Tensor('float32', [paced(v.speed, v)], [1]) });
 			return Object.values(o)[0].data as Float32Array;
 		}
 	};
@@ -68,7 +70,7 @@ async function piper(): Promise<Engine> {
 		async say(text, v) {
 			const t = [1]; for (const c of signs(forPiper(await sounds(text, v.land)), map)) t.push(0, ...map[c]);
 			t.push(0, 2);
-			const o = await run.run({ input: ids(t), input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(t.length)]), [1]), scales: new ort.Tensor('float32', [0.333, 1.06 / v.speed, 0.5], [3]), sid: new ort.Tensor('int64', BigInt64Array.from([BigInt(v.reader)]), [1]) });
+			const o = await run.run({ input: ids(t), input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(t.length)]), [1]), scales: new ort.Tensor('float32', [0.333, 1.06 / paced(v.speed, v), 0.5], [3]), sid: new ort.Tensor('int64', BigInt64Array.from([BigInt(v.reader)]), [1]) });
 			return Object.values(o)[0].data as Float32Array;
 		}
 	};
@@ -96,7 +98,7 @@ async function work() {
 		const parts = pieces(l.text);
 		for (let i = 0; i < parts.length && !dropped.has(l.id); i++) {
 			let pcm = new Float32Array(0);
-			try { pcm = new Float32Array(trimmed(await engine.say(parts[i], l.voice), engine.rate)); } catch (e) { console.warn('voice', e); }
+			try { pcm = new Float32Array(trimmed(toned(await engine.say(parts[i], l.voice), engine.rate, l.voice), engine.rate)); } catch (e) { console.warn('voice', e); }
 			post({ t: 'part', id: l.id, pcm, rate: engine.rate, last: i === parts.length - 1 }, [pcm.buffer]);
 		}
 		dropped.delete(l.id);

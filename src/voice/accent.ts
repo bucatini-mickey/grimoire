@@ -6,7 +6,9 @@
  */
 type Rules = [RegExp, string][];
 /** `from`: which English is changed (British is `gmw/en`: asked for as `en-gb`, the reader stays with whoever spoke last) (one that says its r's, for those who would say them). */
-export interface Accent { from: 'gmw/en' | 'en-us' | 'en-gb-scotland' | 'en-gb-x-gbclan'; rules: Rules; /** Where they lean on a word, if not where the English do. */ lean?: 'first' | 'last' }
+export interface Accent { from: 'gmw/en' | 'en-us' | 'en-gb-scotland' | 'en-gb-x-gbclan'; rules: Rules; /** Where they lean on a word, if not where the English do. */ lean?: Lean }
+/** (`penult`: the last beat but one) */
+type Lean = 'first' | 'last' | 'penult';
 
 const V = 'aeiouyæɐɑɒɔəɛɜɪʊʌœøɯɨʉ';
 /** An American's r's and t's, laid out so that others can say them their own way. */
@@ -35,6 +37,18 @@ export const ACCENTS: Record<string, Accent> = {
 	'en-north': { from: 'en-gb-x-gbclan', rules: [[/eɪ/g, 'eː'], [/ʌ/g, 'ʊ'], [/ɑː(?=[sfθ])/g, 'a'], [/əʊ/g, 'oː'], [/(^|\s)([ˈˌ]?)h/g, '$1$2'], [/(^|\s)ðə(?=\s)/g, '$1ðʔ'], [/aɪ/g, 'ɑː']] },
 	'en-west': { from: 'en-us', rules: [[/ɾ/g, 't'], [/ɚ/g, 'əɹ'], [/ɑː(?!ɹ)/g, 'ɒ'], [/aɪ/g, 'ɒɪ'], [/oʊ/g, 'oː'], [/æ/g, 'a'], [/ɪŋ(?=\s|$)/g, 'ɪn'], [/(^|\s)([ˈˌ]?)h/g, '$1$2']] },
 	'en-south': { from: 'en-us', rules: [[/aɪ/g, 'aː'], [/ɛ(?=n)/g, 'ɪ'], [/ɪŋ(?=\s|$)/g, 'ɪn'], [/æ/g, 'æə'], [/aʊ/g, 'æʊ'], [/ɛ(?=[dt])/g, 'ɛə']] },
+	// (the well-born of long ago: a thin a, an r tapped between two vowels, and "very" that ends short)
+	'en-RP': { from: 'gmw/en', rules: [[/a(?![ɪʊː])/g, 'æ'], [new RegExp(`(?<=[${V}ː])ɹ(?=[ˈˌ]?[${V}])`, 'g'), 'ɾ'], [/(?<=[a-zɹɡʃ])i(?=\s|$)/g, 'ɪ'], [/ɔː/g, 'oː'], [/ʍ|w(?=ˈɪtʃ|ˈɒt|ˈɛn)/g, 'hw']] },
+	'en-cockney': { from: 'gmw/en', rules: [[/(^|\s)([ˈˌ]?)h/g, '$1$2'], [/(^|\s)([ˈˌ]?)ð/g, '$1$2d'], [/ð/g, 'v'], [/θ/g, 'f'], [/aʊ/g, 'æː'], [/aɪ/g, 'ɒɪ'], [/eɪ/g, 'aɪ'], [/əʊ/g, 'ɐʊ'], [/iː/g, 'əi'], [/ɪŋ(?=\s|$)/g, 'ɪn'], [new RegExp(`(?<=[${V}ː])l(?=\\s|$|[^${V}ˈˌ\\s])`, 'g'), 'ʊ'], [new RegExp(`(?<=[${V}ː])t(?=\\s|$|[${V}])`, 'g'), 'ʔ']] },
+	'en-NZ': { from: 'gmw/en', rules: [[/(?<!a|e|ɔ)ɪ(?!ə)/g, 'ə'], [/ɛ/g, 'ɪ'], [/a(?![ɪʊː])/g, 'ɛ'], [/iː/g, 'əi'], [/aɪ/g, 'ɑɪ'], [/eɪ/g, 'æɪ'], [/əʊ/g, 'ʌʊ'], [/eə/g, 'ɪə'], [/ɑː/g, 'aː']] },
+	// (the South African, lightly)
+	'en-cape': { from: 'gmw/en', rules: [[/ɛ/g, 'e'], [/ɜː/g, 'øː'], [/(?<=[lsnwɹ])ɪ/g, 'ə']] },
+	// (one whose first tongue is Welsh, as near as is left to what the Iceni spoke)
+	cy: { from: 'gmw/en', lean: 'penult', rules: [[/eɪ/g, 'eː'], [/əʊ/g, 'oː'], [/ʌ/g, 'ə'], [/ɪə/g, 'iːə'], [/z/g, 's'], [/ɹ/g, 'r'], [/aɪ/g, 'əi'], [/ɑː/g, 'aː'], [/(?<=[a-zɹɡʃ])i(?=\s|$)/g, 'iː']] },
+	// (Nahuatl: no b, d, g, v, f or r of its own, no u apart from o, the last beat but one leant on, and a word that ends open is caught in the throat)
+	nah: { from: 'en-us', lean: 'penult', rules: [...PLAIN, ...T_D, [/v/g, 'w'], [/f/g, 'ɸ'], [/z/g, 's'], [/ʒ/g, 'ʃ'], [/dʒ/g, 'tʃ'], ...HARD, ...TAP, ...FIVE, [/u/g, 'o'], [/ə/g, 'e'], [/(?<=\S\S[aeio])(?=\s|$)/g, 'ʔ']] },
+	// (Quechua: three vowels, i and u where others have e and o, no v, f or z, a k from far back, the last beat but one leant on)
+	qu: { from: 'en-us', lean: 'penult', rules: [...PLAIN, ...T_D, [/v/g, 'w'], [/f/g, 'ɸ'], [/z/g, 's'], [/ʒ/g, 'ʃ'], ...HARD, ...TAP, ...FIVE, [/ə/g, 'a'], [/e(?!i)/g, 'ɪ'], [/o/g, 'ʊ'], [/k(?=[ˈˌ]?[aʊ])/g, 'q']] },
 	fr: { from: 'en-us', lean: 'last', rules: [...PLAIN, ...S_Z, [/h/g, ''], ...THROAT, [/tʃ/g, 'ʃ'], [/dʒ/g, 'ʒ'], [/eɪ/g, 'e'], [/oʊ/g, 'o'], [/iː|ɪ/g, 'i'], [/uː|ʊ/g, 'u'], [/ʌ|ə/g, 'œ'], [/æ|ɐ/g, 'a'], [/ŋ(?![kɡ])/g, 'ŋɡ'], [/ɔː/g, 'ɔ']] },
 	de: { from: 'en-us', rules: [...PLAIN, ...W_V, ...S_Z, ...HARD, [/æ/g, 'ɛ'], [/ʌ/g, 'a'], [/eɪ/g, 'eː'], [/oʊ/g, 'oː'], [new RegExp(`(?<=[${V}ː])ɹ(?![ˈˌ]?[${V}])`, 'g'), 'ɐ'], [/əɐ/g, 'ɐ']] },
 	nl: { from: 'en-us', rules: [...PLAIN, ...W_V, ...S_D, ...HARD, ...ROLL, [/tʃ/g, 'tɕ'], [/dʒ/g, 'dj'], [/ʃ|ʒ/g, 'ɕ'], [/uː|(?<![ao])ʊ/g, 'u'], [/ʌ/g, 'œ'], [/æ/g, 'ɛ'], [/eɪ/g, 'eː'], [/oʊ/g, 'oː']] },
@@ -49,14 +63,20 @@ export const ACCENTS: Record<string, Accent> = {
 	ja: { from: 'gmw/en', rules: [[/θ/g, 's'], [/ð/g, 'z'], [/(^|\s)v/g, '$1b'], [/l|ɹ/g, 'ɾ'], [/s(?=[ˈˌ]?(ɪ|iː|i))/g, 'ɕ'], [/ʃ/g, 'ɕ'], [/f(?=[ˈˌ]?[uʊ])/g, 'ɸ'], [/əʊ/g, 'oː'], [/eɪ/g, 'eː'], [/ɜː/g, 'aː'], [/ɔː/g, 'oː'], [/ɒ/g, 'o'], [/ɛ/g, 'e'], [/ʌ|ɐ|ə|ɑ/g, 'a'], [/ɪ/g, 'i'], [/uː/g, 'ɯː'], [/ʊ/g, 'ɯ'], [/([kɡpbz])(?=\s|$)/g, '$1ɯ']] },
 	ko: { from: 'en-us', rules: [...PLAIN, [/θ/g, 's'], [/ð/g, 'd'], [/v/g, 'b'], [/f/g, 'p'], [/z/g, 'dʒ'], [/ɹ/g, 'ɾ'], [/eɪ/g, 'eː'], [/oʊ/g, 'oː'], [/æ/g, 'ɛ'], [/ɪ/g, 'i']] }
 };
+const also = (land: string, more: Rules): Accent => ({ ...ACCENTS[land], rules: [...ACCENTS[land].rules, ...more] });
+Object.assign(ACCENTS, {
+	'en-glasgow': also('en-scotland', [[/ɪ(?!ə)/g, 'ə'], [new RegExp(`(?<=[${V}ː])t(?=\\s|$|[${V}])`, 'g'), 'ʔ'], [/ɾ/g, 'r']]),
+	'en-dixie': also('en-south', [[/(?<=ˈ[^\s]{0,3})ɪ(?=[nmltdkɡ])/g, 'iə'], [/eɪ/g, 'ɛɪ'], [/oʊ/g, 'əʊ'], [/ɔː(?!ɹ)/g, 'ɔʊ'], [/ɑː(?!ɹ)/g, 'ɔ']]),
+	'ro-old': also('ro', [...HARD, ...KH, [/ə/g, 'e']]), 'de-old': also('de', ROLL), 'ja-old': also('ja', [[/([td])(?=\s|$)/g, '$1o'], [/([sʃɕ])(?=\s|$)/g, '$1ɯ']])
+});
 export const accentOf = (land: string): Accent => ACCENTS[land] ?? ACCENTS[land.split('-')[0]] ?? ACCENTS['en-GB'];
 
 const GROUP = new RegExp(`[${V}][${V}ː]*`, 'g');
 /** The weight of a word moved to its first beat or its last. */
-function leant(word: string, on: 'first' | 'last'): string {
+function leant(word: string, on: Lean): string {
 	const bare = word.replace(/[ˈˌ]/g, ''), beats = [...bare.matchAll(GROUP)].filter((m) => m[0] !== 'ə');
 	if (!word.includes('ˈ') || beats.length < 2) return word;
-	const at = beats.at(on === 'first' ? 0 : -1)!.index;
+	const at = beats.at(on === 'first' ? 0 : on === 'last' ? -1 : -2)!.index;
 	return bare.slice(0, at) + 'ˈ' + bare.slice(at);
 }
 /** The sounds of a sentence, as somebody from there makes them. */

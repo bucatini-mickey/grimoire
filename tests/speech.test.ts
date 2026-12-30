@@ -12,7 +12,7 @@ const ANDROID = list('English United Kingdom|en_GB,English United States|en_US,G
 
 test('everyone who may come has a voice written for them', () => {
 	const none = CAST.filter((c) => JSON.stringify(whose(c.id)) === JSON.stringify(whose('nobody'))).map((c) => c.id);
-	assert.deepEqual(none.sort(), ['angel', 'austin', 'bronson', 'dagoth', 'falstaff', 'gandalf', 'holmes', 'horatio', 'leto'].filter((id) => CAST.some((c) => c.id === id)));
+	assert.deepEqual(none.sort(), ['angel', 'austin', 'bronson', 'dagoth', 'falstaff', 'gandalf', 'horatio', 'leto', 'simon'].filter((id) => CAST.some((c) => c.id === id)));
 });
 test('the names of voices are read for what they are', () => {
 	assert.equal(sexOf({ name: 'Google UK English Female', lang: 'en-GB' }), 'f');
@@ -35,7 +35,7 @@ test('no two at a table sound the same, on any device, and none is a bell', () =
 test('a man has a man\u2019s voice and a woman a woman\u2019s where the device has both, and an accent where it has that', () => {
 	const at = (ids: string[], v: DeviceVoice[]) => castVoices(ids.map((id) => CAST.find((c) => c.id === id)!), v);
 	for (const c of CAST.filter((x) => whose(x.id)[0])) assert.equal(sexOf(at([c.id], WINDOWS).get(c.id)!.voice!), whose(c.id)[0], c.id);
-	assert.deepEqual(['holmes', 'alia', 'almalexia'].map((id) => at([id], APPLE).get(id)!.voice!.name), ['Daniel', 'Tessa', 'Moira']);
+	assert.deepEqual(['holmes', 'alia'].map((id) => at([id], APPLE).get(id)!.voice!.name), ['Daniel', 'Tessa']);
 	assert.deepEqual(['urbain', 'rasputin', 'elisabet', 'holmes'].map((id) => at([id], APPLE).get(id)!.accent), ['fr', 'ru', 'sv', undefined]);
 });
 test('figures are spoken as words', () => {
@@ -70,13 +70,13 @@ test('everyone from somewhere is heard to be, on a device with nobody from there
 	const line = 'I do not trust Waj. He says he is the Washerwoman, but the village would have heard of it.';
 	for (const land of new Set(CAST.map((c) => whose(c.id)[1]))) {
 		const said = accented(line, land);
-		if (land === 'en-GB' || land === 'en-US') { assert.equal(said, line, land); continue; }
+		if (/^en-(GB|US|RP|cape)$/.test(land)) { assert.equal(said, line, land); continue; }
 		const a = line.split(' '), changed = a.filter((w) => !said.split(' ').includes(w)).length;
 		assert.ok(changed >= 3 && /\bWaj\b/.test(said) && /\bWasherwoman\b/.test(said), `${land}: ${said}`);
 	}
-	// A device's own Irish voice needs no such help.
+	// A device's own Australian voice needs no such help.
 	const at = (id: string, v: DeviceVoice[]) => castVoices([CAST.find((c) => c.id === id)!], v).get(id)!.accent;
-	assert.equal(at('almalexia', APPLE), undefined); assert.equal(at('almalexia', WINDOWS), 'en-IE');
+	assert.equal(at('irulan', APPLE), undefined); assert.equal(at('irulan', []), 'en-AU');
 });
 test('those whose own language has no "the" leave some out, and still make sentences', () => {
 	const t = 'The Demon is one of the two. I am the Imp. A story has changed.';

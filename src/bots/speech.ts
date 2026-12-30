@@ -6,7 +6,9 @@
  * in pitch. A device says neither which of its voices are men's nor how good they are, so the names it gives are read.
  */
 import type { Tongue } from './cast.ts';
-import { Natural, natural } from './natural.ts';
+import { bidden, Natural, natural } from './natural.ts';
+import { OWN } from './voices.ts';
+import type { Own } from './voices.ts';
 import type { Voice } from '../voice/worker.ts';
 
 type Sex = 'm' | 'f';
@@ -35,10 +37,16 @@ set('m', 'en-US', 'cooper leland bob gordon giant bugs daffy wile yosemite'); se
 set('f', 'fr', 'maddy'); set('m', 'en-wales', 'ruben'); set(null, 'en-GB', 'simon'); set('f', 'en-GB', 'lucy');
 // (which English: Four Lions is Sheffield’s, as is the film’s Zhukov near enough; Samwise is from the west, and these Americans the south)
 set('m', 'en-north', 'omar barry waj faisal zhukov'); set('m', 'en-west', 'samwise'); set('m', 'en-south', 'sailor bobbyperu yosemite'); set('f', 'en-south', 'lula clarice');
+// (and which kind of each: the well-born, the East End, Glasgow, the deep South, New Zealand; the first tongue of the Iceni's kin, of the Mexica, of the Inca)
+set('m', 'en-RP', 'holmes vivec indoril drevil wile'); set('f', 'en-RP', 'galadriel almalexia'); set('m', 'en-cockney', 'barry'); set('m', 'en-glasgow', 'begbie'); set('m', 'en-dixie', 'bobbyperu yosemite'); set('f', 'en-dixie', 'lula clarice');
+set('m', 'en-NZ', 'stu'); set('f', 'en-cape', 'alia'); set('f', 'cy', 'boudica'); set('f', 'nah', 'malinche'); set('m', 'qu', 'ruminawi'); set('m', 'ro-old', 'orlok'); set('m', 'de-old', 'petyr'); set('m', 'de', 'giant'); set('m', 'ja-old', 'takeshi'); set('m', 'en-GB', 'simon');
+/** The wider land a kind of speech belongs to. */
+const KIN: Record<string, string> = { 'en-RP': 'en-GB', 'en-cockney': 'en-GB', 'en-glasgow': 'en-scotland', 'en-dixie': 'en-south', 'en-cape': 'en-ZA', cy: 'en-wales', nah: 'es', qu: 'es', 'es-MX': 'es', 'ro-old': 'ro', 'de-old': 'de', 'ja-old': 'ja' };
+export const kin = (land: string) => KIN[land] ?? land;
 export const whose = (id: string): [Whose, string] => WHOSE[id] ?? ['m', 'en-GB'];
 
 /** Where the device has nobody from there: the nearest to it. */
-const NEAR: Record<string, string[]> = { 'en-scotland': ['en-GB'], 'en-IE': ['en-GB'], 'en-ZA': ['en-AU', 'en-GB'], 'es-MX': ['en-US'], 'en-wales': ['en-GB'], 'en-north': ['en-GB'], 'en-west': ['en-GB'], 'en-south': ['en-US'] };
+const NEAR: Record<string, string[]> = { 'en-scotland': ['en-GB'], 'en-IE': ['en-GB'], 'en-ZA': ['en-AU', 'en-GB'], 'en-NZ': ['en-AU', 'en-GB'], 'es-MX': ['en-US'], 'en-wales': ['en-GB'], 'en-north': ['en-GB'], 'en-west': ['en-GB'], 'en-south': ['en-US'] };
 /** Pitch and pace. */
 const MANNER: Record<Tongue, [number, number]> = {
 	plain: [1, 1], grand: [0.93, 0.9], sly: [1.04, 0.95], blunt: [0.95, 1.1], homely: [1.06, 1], dark: [0.84, 0.86], gentle: [1.08, 0.88], curious: [1.13, 1.08]
@@ -77,7 +85,7 @@ export function castVoices(folk: { id: string; tongue: Tongue }[], voices: Devic
 	const have = voices.filter((v) => !TOYS.test(v.name)), used = new Map<DeviceVoice, number>(), pitches = new Map<DeviceVoice | null, number[]>(), out = new Map<string, Part>();
 	const good = (v: DeviceVoice) => (/natural|premium|neural/i.test(v.name) ? 0.8 : /enhanced|siri/i.test(v.name) ? 0.6 : /eloquence/i.test(v.voiceURI ?? '') || /^(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i.test(v.name) || /espeak/i.test(v.name + v.voiceURI) ? -0.9 : 0) + (v.localService === false ? -0.5 : 0);
 	for (const p of folk) {
-		const [sex, from] = whose(p.id), accent = accents || from.startsWith('en') ? from : 'en-GB';
+		const [sex, from] = whose(p.id), home = kin(from), accent = accents || home.startsWith('en') ? home : 'en-GB';
 		let voice: DeviceVoice | null = null, best = -Infinity;
 		for (const v of have) {
 			const s = sexOf(v), n = used.get(v) ?? 0, fit = speaks(v, accent);
@@ -88,13 +96,13 @@ export function castVoices(folk: { id: string; tongue: Tongue }[], voices: Devic
 		if (voice) used.set(voice, (used.get(voice) ?? 0) + 1);
 		const s = voice && sexOf(voice), [pitch, rate] = MANNER[p.tongue];
 		// A voice of the wrong kind is bent towards the right one; one that does not say is only leant on.
-		const base = pitch * (s === sex || !sex ? 1 : sex === 'm' ? (s ? 0.62 : 0.78) : s ? 1.5 : 1.22);
+		const base = pitch * (OWN.get(p.id)?.pitch ?? 1) * (s === sex || !sex ? 1 : sex === 'm' ? (s ? 0.62 : 0.78) : s ? 1.5 : 1.22);
 		const taken = pitches.get(voice) ?? [];
 		let at = base;
 		// (the nearest pitch to their own that nobody with this voice has)
 		find: for (const apart of [0.09, 0.06, 0.03]) for (let k = 0; k < 64; k++) { const x = base + 0.05 * Math.ceil(k / 2) * (k % 2 ? 1 : -1); if (x >= 0.45 && x <= 1.9 && taken.every((q) => Math.abs(q - x) > apart)) { at = x; break find; } }
 		pitches.set(voice, [...taken, at]);
-		out.set(p.id, { voice, pitch: Math.round(at * 100) / 100, rate, ...(accents && from !== 'en-GB' && from !== 'en-US' && !(voice && speaks(voice, from) >= 4) ? { accent: from } : {}) });
+		out.set(p.id, { voice, pitch: Math.round(at * 100) / 100, rate, ...(accents && (from === 'en-cockney' || (home !== 'en-GB' && home !== 'en-US' && !(voice && speaks(voice, home) >= 4))) ? { accent: from } : {}) });
 	}
 	return out;
 }
@@ -148,6 +156,10 @@ const SAYS: Record<string, Record<string, string>> = {
 	'en-north': { the: 'thu', my: 'mee', nothing: 'nowt', something: 'summat', anything: 'owt', but: 'boot', up: 'oop', us: 'uz', trust: 'troost', must: 'moost', one: 'won', love: 'loov', come: 'coom', some: 'soom', he: 'ee', his: 'iz', him: 'im', have: 'av', has: 'az', had: 'ad', how: 'ow', here: 'ear', who: 'oo', and: 'an', make: 'mek', take: 'tek' },
 	'en-west': { I: 'Oi', my: 'moi', why: 'whoy', mind: 'moind', night: 'noight', tonight: 'tonoight', right: 'roight', might: 'moight', like: 'loike', side: 'zoide', see: 'zee', say: 'zay', said: 'zed', so: 'zo', he: 'ee', his: 'iz', him: 'im', have: 'av', has: 'az', had: 'ad', and: 'an', are: 'arr', you: 'yew', of: 'o' },
 	'en-south': { I: 'Ah', my: 'mah', why: 'wah', mind: 'mahnd', night: 'naht', tonight: 'tonaht', right: 'raht', might: 'maht', like: 'lahk', side: 'sahd', lie: 'lah', lied: 'lahd', lying: 'lahn', die: 'dah', died: 'dahd', get: 'git', can: 'kin', for: 'fer', and: 'an', your: 'yer', going: 'goin', nothing: 'nuthin', something: 'sumthin', anything: 'anythin', talking: 'talkin', well: 'wayull', them: 'thim', then: 'thin', of: 'uv', have: 'hev', was: 'wuz', not: 'nawt', just: 'jist', you: 'yuh', here: 'hyur' },
+	'en-cockney': { the: 'thuh', nothing: 'nuffin', something: 'sumfin', anything: 'anyfink', everything: 'evryfink', think: 'fink', thing: 'fing', things: 'fings', three: 'free', truth: 'troof', with: 'wiv', other: 'uvver', another: 'anuvver', together: 'togevver', he: 'ee', his: 'iz', him: 'im', have: 'av', has: 'az', had: 'ad', how: 'ow', here: 'ear', who: 'oo', I: 'Oi', my: 'moi', night: 'noight', right: 'roight', like: 'loike', and: 'an', day: 'die', today: 'todie', them: 'em', of: 'ov', your: 'yer', you: 'ya' },
+	'en-cape': {},
+	'en-NZ': { it: 'ut', is: 'uz', his: 'huz', him: 'hum', this: 'thus', will: 'wull', think: 'thunk', in: 'un', have: 'hev', that: 'thet', and: 'end', yes: 'yiss', them: 'thim', then: 'thin', I: 'Oi', night: 'noight', right: 'roight', like: 'loike' },
+	nah: { ...TH_D, ...TH_T, ...EE, very: 'weri', vote: 'wote', voted: 'woted', never: 'newer', have: 'haw', evil: 'eewil', you: 'yo', who: 'ho', two: 'to' }, qu: { ...TH_D, ...TH_T, ...EE, vote: 'wut', very: 'wiri', no: 'nu', not: 'nut', so: 'su', go: 'gu', told: 'tuld', evil: 'iwil', they: 'dey' },
 	'en-IE': { the: 'duh', this: 'dis', that: 'dat', they: 'day', them: 'dem', then: 'den', there: 'dare', think: 'tink', thing: 'ting', nothing: 'nuttin', something: 'someting', three: 'tree', with: 'wit', my: 'me', I: 'Oi', night: 'noight', right: 'roight', like: 'loike', mind: 'moind', trust: 'troost', but: 'boot', and: 'an' },
 	'en-wales': { you: 'yew', to: 'tew', do: 'dew', who: 'hew', here: 'yur', hear: 'yur', year: 'yur', I: 'Oi', is: 'izz', dead: 'ded', say: 'seh', day: 'deh', they: 'theh', name: 'nehm', make: 'mehk', take: 'tehk' },
 	'en-AU': { day: 'die', today: 'todie', say: 'sigh', name: 'nime', take: 'tike', way: 'why', I: 'Oi', like: 'loike', mind: 'moind', night: 'noight', right: 'roight', said: 'sed', no: 'naoh', know: 'naoh', and: 'end', that: 'thet', have: 'hev', do: 'dew', says: 'siz', you: 'yew' },
@@ -163,11 +175,11 @@ const HABITS: Record<string, [RegExp, string][]> = {
 };
 const HAS: Record<string, string> = {
 	fr: 'z i h sh', de: 'w z hard', nl: 'w d hard', sv: 'w d y', ru: 'w z i hard', kk: 'w d i hard', pl: 'w d i hard', cs: 'w d i', hu: 'w d', ro: 'w d i', it: 'd i h', es: 'd i v es', el: 'i', ja: 'z v', ko: 'd v f',
-	'en-scotland': 'in', 'en-north': 'h in', 'en-west': 'h in', 'en-south': 'in', 'en-IE': 'd in'
+	'en-scotland': 'in', 'en-north': 'h in', 'en-cockney': 'h in', nah: 'd i', qu: 'd i', 'en-west': 'h in', 'en-south': 'in', 'en-IE': 'd in'
 };
 const habitsOf = (from: string) => (HAS[from] ?? '').split(' ').flatMap((h) => HABITS[h] ?? []);
 export function accented(text: string, from?: string): string {
-	const land = !from ? '' : SAYS[from] ? from : from.split('-')[0], says = SAYS[land];
+	const land = !from ? '' : SAYS[from] ? from : SAYS[kin(from)] ? kin(from) : from.split('-')[0], says = SAYS[land];
 	if (!says) return text;
 	const habits = habitsOf(land);
 	if (land === 'en-scotland') text = text.replace(/\b(do|does|did|is|was|would|could|has|have) not\b/gi, (_, v: string) => SCOTS_NOT[v.toLowerCase()]);
@@ -182,7 +194,7 @@ export function accented(text: string, from?: string): string {
 /** Those whose own language has no "the" or "a" leave some of them out. */
 const NO_THE = new Set(['ru', 'pl', 'cs', 'kk', 'ja', 'ko']);
 export const unarticled = (text: string, from?: string): string => {
-	if (!from || !NO_THE.has(from)) return text;
+	if (!from || !NO_THE.has(kin(from))) return text;
 	let n = text.length;
 	return text.replace(/(^|\s)(the|a|an) (?=\p{L})/giu, (all, gap: string, the: string) => (n++ % 3 === 0 ? all : gap + (the[0] === the[0].toUpperCase() ? '\u0000' : ''))).replace(/\u0000(\p{L})/gu, (_, c: string) => c.toUpperCase());
 };
@@ -201,7 +213,7 @@ export class Speaker {
 	private now: Line | null = null;
 	private watch: ReturnType<typeof setTimeout> | null = null;
 	private accents = true;
-	private own = new Map<string, Voice>();
+	private own = new Map<string, Voice & Own>();
 	private cut: (() => void) | null = null;
 	/** Natural voices, once they are asked for and have come. */
 	readonly natural = new Natural(() => { if (this.natural.state === 'ready') for (const l of this.queue) this.voiced(l); this.changed(); });
@@ -223,7 +235,7 @@ export class Speaker {
 	/** A browser speaks only once it has been touched: called under a finger, with nothing to say. */
 	prime() { this.natural.prime(); const s = this.synth; if (s && !this.now) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u); } }
 	/** Begun in a natural voice, if there is one to be had: it is ready by the time its turn comes. */
-	private voiced(l: Line) { const v = this.own.get(l.who); if (this.natural.state === 'ready' && v && l.made === undefined) l.made = this.natural.make(spoken(unarticled(l.text, v.land)), v); }
+	private voiced(l: Line) { const v = this.own.get(l.who); if (this.natural.state === 'ready' && v && l.made === undefined) l.made = this.natural.make(bidden(spoken(unarticled(l.text, v.land)), v), v); }
 	say(l: Line) { this.voiced(l); this.queue.push(l); this.next(); }
 	hush() { for (const l of this.queue) this.forget(l); this.queue = []; this.now = null; const cut = this.cut; this.cut = null; cut?.(); if (this.watch) clearTimeout(this.watch); this.synth?.cancel(); }
 	/** Whoever is speaking has been left behind: they are heard no more, and the next is. */

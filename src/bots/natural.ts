@@ -5,7 +5,9 @@
  */
 import type { Tongue } from './cast.ts';
 import type { FromVoice, ToVoice, Voice } from '../voice/worker.ts';
-import { whose } from './speech.ts';
+import { kin, whose } from './speech.ts';
+import { OWN } from './voices.ts';
+import type { Own } from './voices.ts';
 
 /** Kokoro's readers, by who they are: British, American, and those whose own language is another. */
 const READERS: Record<string, string[]> = {
@@ -25,11 +27,15 @@ const VCTK: Record<string, string> = {
 const PACE: Record<Tongue, number> = { plain: 1, grand: 0.9, sly: 0.96, blunt: 1.08, homely: 1, dark: 0.88, gentle: 0.92, curious: 1.06 };
 const hash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
-/** A voice for each of them, the same one every time as far as the company allows, and no two alike. */
-export function natural(folk: { id: string; tongue: Tongue }[], accents = true): Map<string, Voice> {
-	const out = new Map<string, Voice>(), used = new Map<string, number>(), read = new Set<number>();
+/** Said with every stop a shout, by those who say everything so. */
+export const bidden = (text: string, v: { zeal?: boolean }) => (v.zeal ? text.replace(/(?<![.\u2026])\.(?=\s|$)/g, '!') : text);
+/** A voice for each of them: their own (voices.ts), or for a stranger, or where all are to sound English, one no other here has. */
+export function natural(folk: { id: string; tongue: Tongue }[], accents = true): Map<string, Voice & Own> {
+	const out = new Map<string, Voice & Own>(), used = new Map<string, number>(), read = new Set<number>();
 	for (const p of folk) {
-		const [sex, from] = whose(p.id), h = hash(p.id), s = sex ?? (h % 2 ? 'f' : 'm'), land = accents ? from : 'en-GB', near = land === 'es-MX' ? 'es' : land === 'en-south' ? 'en-US' : land, far = !land.startsWith('en');
+		const mine = OWN.get(p.id);
+		if (mine && (accents || kin(whose(p.id)[1]) === 'en-GB')) { out.set(p.id, { ...mine, land: whose(p.id)[1] }); read.add(mine.reader); continue; }
+		const [sex, from] = whose(p.id), h = hash(p.id), s = sex ?? (h % 2 ? 'f' : 'm'), land = accents ? from : 'en-GB', near = kin(land) === 'en-south' ? 'en-US' : kin(land), far = !land.startsWith('en');
 		const home = `${s} ${near === 'en-US' ? 'en-US' : 'en-GB'}`, own = READERS[`${s} ${near}`] ?? READERS[far ? `${s} abroad` : home], base = READERS[far && READERS[`${s} ${near}`] && near !== 'ja' ? `${s} abroad` : near === 'ja' && s === 'f' ? `${s} ja` : home];
 		const least = (list: string[], but = '') => { const some = list.filter((x) => x !== but); return some.map((n, i) => ({ n, k: (used.get(n) ?? 0) * 100 + ((i + h) % some.length) })).sort((a, b) => a.k - b.k)[0].n; };
 		const first = least(own); used.set(first, (used.get(first) ?? 0) + 1);
@@ -38,7 +44,7 @@ export function natural(folk: { id: string; tongue: Tongue }[], accents = true):
 		const list = (VCTK[`${s} ${near}`] ?? VCTK[home]).split(' ').map(Number), free = [...list, ...VCTK[home].split(' ').map(Number)].filter((n) => !read.has(n));
 		const reader = free[free.length > list.length ? h % Math.max(1, list.filter((n) => !read.has(n)).length || free.length) : h % free.length] ?? list[0];
 		read.add(reader);
-		out.set(p.id, { mix: [[first, much], [second, Math.round((1 - much) * 100) / 100]], reader, speed: PACE[p.tongue] * (0.98 + (h % 5) * 0.012), land });
+		out.set(p.id, { ...(mine && { pitch: mine.pitch, grit: mine.grit, warm: mine.warm, zeal: mine.zeal }), mix: [[first, much], [second, Math.round((1 - much) * 100) / 100]], reader, speed: PACE[p.tongue] * (0.98 + (h % 5) * 0.012), land });
 	}
 	return out;
 }
