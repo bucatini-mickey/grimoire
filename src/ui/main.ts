@@ -61,6 +61,9 @@ import { cleanTap } from '../bots/tap.ts';
 import { SCHEMES, SCHEME_KEYS, dealFor, limits, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
 import type { Scheme } from '../teller/teller.ts';
 import { looksText } from './botlooks.ts';
+import { Pace } from '../town/chat.ts';
+import { came, gone, lately as hereLately, loadHall, said as saidInHall, saveHall } from '../net/hall.ts';
+import { talkRowsOf } from './lobbytalk.ts';
 import { OWN_PEER, OwnSeat, nowhere, seatInFrame } from './ownseat.ts';
 import { Speaker } from '../bots/speech.ts';
 import type { Hear } from '../bots/speech.ts';
@@ -302,7 +305,9 @@ const ui = {
 	/** The home page starts as the book's shut cover; a tap opens it to the menu. */
 	coverOpen: false,
 	/** Which leaf of the opened book: its contents, the Storyteller's leaf, or the players'. */
-	leaf: 'front' as 'front' | 'st' | 'codex' | 'credits',
+	leaf: 'front' as 'front' | 'st' | 'lobby' | 'codex' | 'credits',
+	/** A second tap to confirm giving the lobby a new code. */
+	newCode: false,
 	/** Where the codex is open: its index, a page of it, the characters of a script, or one character. */
 	codex: { page: 'index' as 'index' | 'how' | 'meet' | 'list' | 'char', script: 'trouble-brewing', char: '', team: 'townsfolk', query: '', view: 'names' as 'names' | 'portraits' },
 	/** Second taps that confirm ending a game (home: host anew, play in person, end it). */
@@ -546,6 +551,17 @@ function newGame() {
 	if (saved.net?.village) ui.mode = 'village';
 	clearPicks();
 	render();
+	for (const peer of phones.keys()) welcome(peer);
+}
+/** The seats are named: every phone in the lobby has the seat of its own name. */
+function seatLobby() {
+	if (!saved.net) return;
+	const held = Object.values(saved.net.claims);
+	for (const e of lobby()) {
+		const seat = state.order.find((id) => state.seats[id].name.toLowerCase() === e.name.toLowerCase());
+		if (seat !== undefined && !e.client.startsWith('local:') && saved.net.claims[e.client] === undefined && !held.includes(seat)) { saved.net.claims[e.client] = seat; held.push(seat); }
+	}
+	save();
 	for (const peer of phones.keys()) welcome(peer);
 }
 
@@ -965,8 +981,8 @@ function gameSummary(): string {
 }
 
 /** Throw away the saved game (and its room, unless a new room is about to take its phones). */
-function endSaved(keepLine = false) {
-	if (!keepLine) { link?.close(); link = null; bots = null; own = null; speaker?.hush(); }
+function endSaved() {
+	link?.close(); link = null; bots = null; own = null; speaker?.hush();
 	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings) };
 	state = G.replay([]);
 	save();
@@ -975,32 +991,13 @@ function endSaved(keepLine = false) {
 	render();
 }
 
-/**
- * Let go of the old room for a new one. Phones still in the old room are told where the new
- * game is, so players who left the page open follow the Storyteller into it.
- */
-function moveRoom(): string {
-	const room = newRoomCode();
-	const old = link;
-	if (old) for (const peer of old.peers.keys()) old.send(peer, { t: 'moved', room });
-	// The old room (open now, or shut while the book was on its home page) is opened again after the page
-	// reloads, for a while, to send on any phone still looking for it (forwardOldRoom).
-	const from = old?.room ?? saved.net?.room;
-	if (from) try { localStorage.setItem(FORWARD_KEY, JSON.stringify({ from, to: room, until: Date.now() + 20 * 60_000 })); } catch { /* private mode */ }
-	link = null;
-	village?.stop();
-	village = null;
-	phones.clear();
-	lastSent.clear();
-	return room;
-}
 const FORWARD_KEY = 'grimoire.forward';
 
 /** A room let go of for a new game: open it again until its time is up, and send any phone that comes to it on. */
 function forwardOldRoom() {
 	let f: { from: string; to: string; until: number } | null = null;
 	try { f = JSON.parse(localStorage.getItem(FORWARD_KEY) ?? 'null'); } catch { /* none */ }
-	if (!f || f.until < Date.now() || f.from === saved.net?.room) return;
+	if (!f || f.until < Date.now() || f.from === hall.code) return;
 	const { from, to, until } = f;
 	let tries = 0;
 	const open = () => {
@@ -1016,25 +1013,126 @@ function forwardOldRoom() {
 	open();
 }
 
-/** An in-person game where each player's own phone is linked: a room, then the grimoire. */
-function hostTable() {
-	const told = !!link;
-	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: moveRoom(), claims: {}, village: false } };
-	state = G.replay([]);
-	save();
-	// A moment for the word to reach the phones before the page reloads.
-	waiting();
-	setTimeout(() => go('#grimoire'), told ? 700 : 0);
-}
+// ---- the lobby that lasts (net/hall.ts): one code for good, open whatever this phone is doing --------------
 
-/** A new online game: a fresh room and its lobby. */
-function hostNew() {
-	const told = !!link;
-	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: moveRoom(), claims: {}, village: true, lobby: [] } };
+const hallStore = () => { try { return localStorage; } catch { return null; } };
+const hall = loadHall(hallStore(), newRoomCode);
+const keepHall = () => saveHall(hallStore(), hall);
+/** A room of real people, not a practice table. */
+const realNet = () => (saved.net && !saved.net.practice && !saved.net.solo ? saved.net : undefined);
+// (a game begun before there was a lasting lobby: its room becomes it)
+if (realNet() && realNet()!.room !== hall.code && !hall.people.length) { hall.code = realNet()!.room; for (const e of realNet()!.lobby ?? []) came(hall, e.client, e.name, Date.now()); keepHall(); }
+/** The friends to begin a new game's lobby with. */
+const friends = () => hereLately(hall, Date.now()).map(({ client, name }) => ({ client, name }));
+
+/** The lobby's line while no game of theirs is open here: on the title page, or while the Storyteller practises. */
+let door: HostLink | null = null;
+let doorStatus: LinkStatus = 'closed', doorDetail = '';
+/** The phones at it, by connection. */
+const atDoor = new Map<string, string>();
+const doorChanged = () => { if (ui.page === 'home') render(); };
+const nameOfClient = (client: string) => hall.people.find((x) => x.client === client)?.name ?? '';
+function sayAtDoor() {
+	if (!door) return;
+	const here = [...new Set(atDoor.values())], names = here.map(nameOfClient).filter(Boolean), away = realNet() && state.seats.length && state.phase.kind !== 'over' ? 'game' as const : 'none' as const;
+	for (const [peer, client] of atDoor) { const at = names.indexOf(nameOfClient(client)); door.send(peer, { t: 'lobby', names, you: at < 0 ? null : at, peers: [door.peer.id, ...atDoor.keys()], away }); }
+	if (lobbyVoice.voice) lobbyVoice.setPeers([...atDoor.keys()]);
+}
+function openDoor() {
+	if (door || framed || demoOnly) return;
+	const mine: HostLink = door = hostRoom(hall.code, {
+		message: (peer, msg) => {
+			if (door !== mine) return;
+			if (msg.t === 'hello') {
+				const fresh = ![...atDoor.values()].includes(msg.clientId);
+				atDoor.set(peer, msg.clientId);
+				const f = came(hall, msg.clientId, msg.name ?? '', Date.now());
+				keepHall();
+				if (!f) door.send(peer, { t: 'note', text: 'Somebody in the lobby has that name already. Change yours, so everyone can tell you apart.' });
+				door.send(peer, { t: 'words', words: hall.words });
+				sayAtDoor();
+				if (fresh && f && ui.page !== 'home') tell(`${f.name} is in your lobby.`);
+			} else if (msg.t === 'words') hallWord(nameOfClient(atDoor.get(peer) ?? ''), peer, msg.text);
+			else if (msg.t === 'bye') { gone(hall, atDoor.get(peer) ?? ''); keepHall(); atDoor.delete(peer); sayAtDoor(); }
+			doorChanged();
+		},
+		joined: () => {},
+		left: (peer) => { if (door === mine && atDoor.delete(peer)) { sayAtDoor(); doorChanged(); } },
+		status: (st, detail) => {
+			if (door !== mine) return;
+			doorStatus = st; doorDetail = detail ?? '';
+			// (still held by this phone's last page: it is let go of in a moment)
+			if (st === 'error' && detail === 'unavailable-id') { shutDoor(); doorStatus = 'connecting'; doorTimer = setTimeout(openDoor, 2500); }
+			if (st === 'open') sayAtDoor();
+			doorChanged();
+		}
+	});
+	doorStatus = 'connecting';
+}
+let doorTimer: ReturnType<typeof setTimeout> | null = null;
+function shutDoor() {
+	if (doorTimer) clearTimeout(doorTimer);
+	doorTimer = null;
+	const was = door;
+	door = null; atDoor.clear();
+	was?.close();
+}
+const talkPace = new Pace();
+/** Something typed in the lobby: to all of it who are not playing just now. */
+function hallWord(by: string, from: string, text: unknown) {
+	if (!by || !talkPace.ok(from, Date.now()) || !saidInHall(hall, by, text)) return;
+	keepHall();
+	const w = hall.words.at(-1)!;
+	if (door) for (const peer of atDoor.keys()) door.send(peer, { t: 'words', words: hall.words });
+	else for (const peer of phones.keys()) if (inHall(peer)) sendTo(peer, { t: 'words', words: hall.words });
+	// (never over a game being played: this phone may be in a player's hands)
+	if (from !== 'me' && (door || between()) && !lobbyTalkShown()) tell(`${by}: ${w.text}`);
+}
+/** Whether this phone is in the lobby, and not in a game that is being played. */
+const between = () => state.phase.kind === 'setup' || state.phase.kind === 'over';
+const isReal = (peer: string) => peer !== OWN_PEER && !bots?.link.peers.has(peer);
+const inHall = (peer: string) => isReal(peer) && (between() || seatOfClient(phones.get(peer) ?? '') === null);
+/** Whom a phone in the lobby can talk with aloud: the others in it, and the Storyteller when no game is on. */
+const hallPeers = () => [...(between() && link ? [link.peer?.id] : []), ...[...phones.keys()].filter(inHall)].filter((x): x is string => !!x);
+const lobbyTalkShown = () => !!document.querySelector('#clean:not([hidden]) [data-field="lobby-say"]') && document.activeElement?.tagName !== 'INPUT';
+const myName = () => ownName() || 'Storyteller';
+const hallTalk = (): Row[] => talkRowsOf({ words: hall.words, voice: lobbyVoice, me: myName(), say: (text) => { hallWord(myName(), 'me', text); render(); } });
+
+/** A new game for whoever is in the lobby: the same code, so nobody has to come in again. */
+function hostIn(village: boolean) {
+	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: hall.code, claims: {}, village, lobby: friends() } };
 	state = G.replay([]);
 	save();
 	waiting();
-	setTimeout(() => go('#host'), told ? 700 : 0);
+	go(village ? '#host' : '#grimoire');
+}
+/** An in-person game where each player's own phone is linked. */
+const hostTable = () => hostIn(false);
+/** A new online game. */
+const hostNew = () => hostIn(true);
+
+/** The lobby's own page: invite, see who is here, talk, and begin. */
+function lobbyLeaf(busy: boolean, back: () => void): Row[] {
+	openDoor();
+	const here = new Set(atDoor.values()), now = hall.people.filter((x) => here.has(x.client)), away = hall.people.filter((x) => !here.has(x.client)), sure = ui.confirm;
+	const start = (key: 'table' | 'host', label: string, run: () => void) => btn(sure === key ? 'Sure? The game going ends' : label, () => { if (busy && sure !== key) { ui.confirm = key; render(); } else run(); }, { style: sure === key ? 'danger' : 'primary' });
+	return [navRow('Back', back), mainRubric('Your lobby'), ...prose('One lobby, with one code for good. Friends come in once and stay: games begin and end in it, and they never need a new invite.'),
+		roomCodeRow(hall.code), ...prose(doorStatus === 'open' ? 'Open: friends can come in.' : doorStatus === 'error' ? trouble(doorDetail) : 'Opening\u2026', doorStatus === 'open' ? 'good' : doorStatus === 'error' ? 'evil' : 'dim'),
+		buttonBlock([btn('Invite friends', () => inviteTo(hall.code), { style: 'primary' })]), endPanel(),
+		rubric(`Here now - ${now.length}`), ...prose(now.length ? now.map((x) => x.name).join(', ') + '.' : 'Nobody yet. Send them the invite; they can wait here and talk.', now.length ? undefined : 'dim'),
+		...(away.length ? [...prose('Not here just now: ' + away.map((x) => x.name).join(', ') + '.', 'dim'), buttonBlock([btn('Forget those not here', () => { hall.people = now; keepHall(); render(); }, { style: 'quiet' })])] : []), endPanel(),
+		...hallTalk(),
+		rubric('Begin a game'), ...(busy ? prose('A game is going: starting another ends it.', 'dim') : []), buttonBlock([start('table', 'Party: round a table', hostTable), start('host', 'Village: online', hostNew)]),
+		...prose('You can also practise, or read the codex, while they wait: the lobby stays open as long as this app is open on your phone.', 'dim'), endPanel(),
+		buttonBlock([btn(ui.newCode ? 'Sure? The old invite stops working' : 'A new code', () => { if (ui.newCode) newCode(); else { ui.newCode = true; render(); } }, { style: ui.newCode ? 'danger' : 'quiet' })])];
+}
+/** Let go of the code for another. Whoever is here is taken along. */
+function newCode() {
+	const code = newRoomCode();
+	for (const peer of atDoor.keys()) door?.send(peer, { t: 'moved', room: code });
+	try { localStorage.setItem(FORWARD_KEY, JSON.stringify({ from: hall.code, to: code, until: Date.now() + 20 * 60_000 })); } catch { /* private mode */ }
+	ui.newCode = false;
+	setTimeout(() => { shutDoor(); hall.code = code; if (realNet()) { saved.net!.room = code; save(); } keepHall(); openDoor(); forwardOldRoom(); render(); }, 600);
 }
 
 /**
@@ -1042,7 +1140,7 @@ function hostNew() {
  * the Storyteller and the players), each leaf a page of its own.
  */
 function homeScreen(): Row[] {
-	const busy = saved.events.length > 0 || (saved.net?.lobby?.length ?? 0) > 0;
+	const busy = saved.events.length > 0;
 	// Shut: the cover alone. Open: the first page, the illuminated G at its head.
 	if (!ui.coverOpen) return [coverRow(() => onLift(openCover))];
 	const toLeaf = (l: typeof ui.leaf) => () => { ui.leaf = l; ui.confirm = ''; render(); };
@@ -1053,6 +1151,7 @@ function homeScreen(): Row[] {
 	]);
 	const besideHead = (rows: Row[]) => (twoLeaves() ? [rows[0], headRow(), leafBreak(), ...rows.slice(1)] : rows);
 	if (ui.leaf === 'st') return besideHead(storytellerLeaf(busy, toLeaf('front')));
+	if (ui.leaf === 'lobby') return lobbyLeaf(busy, toLeaf('front'));
 	if (ui.leaf === 'codex') return codexRows(toLeaf('front'));
 	return codexPage(CREDITS, toLeaf('front'), 'Back');
 }
@@ -1067,6 +1166,7 @@ function frontPage(busy: boolean, toLeaf: (l: typeof ui.leaf) => () => void): Ro
 		...(mine.room && mine.name && !busy ? [buttonBlock([btn(`Back to room ${mine.room} as ${mine.name}`, () => go('#join=' + mine.room), { style: 'primary', width: INNER })])] : []),
 		...choiceRows('Join a game', 'With the four letters the Storyteller gives you.', () => go('#join'), 1),
 		...choiceRows('Run a game', 'You are the Storyteller: round a table, or online.', toLeaf('st'), 0),
+		...choiceRows('Your lobby', atDoor.size ? `${[...new Set(atDoor.values())].map(nameOfClient).filter(Boolean).join(', ')} ${atDoor.size === 1 ? 'is' : 'are'} here. Code ${hall.code}.` : 'Invite friends once: they stay, and talk, from game to game.', toLeaf('lobby'), 1),
 		...choiceRows('Codex', 'How to play, and what every character does.', () => { ui.leaf = 'codex'; ui.codex.page = 'index'; render(); }, 1),
 		...choiceRows('Walk the village', 'Try the online town by yourself.', () => go('#village'), 0),
 		...buttonRows([btn('Credits', toLeaf('credits'), { style: 'quiet' })])
@@ -1230,8 +1330,7 @@ function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 		const sure = ui.confirm === key;
 		const choose = () => {
 			if (busy && !sure) { ui.confirm = key; render(); return; }
-			// Phones in the old room follow into a new one (moveRoom), so the line stays up for that.
-			if (busy) endSaved(start === hostTable || start === hostNew);
+			if (busy) endSaved();
 			// An opened room nobody has used yet is not a game going, but it is still saved (and may be the village's):
 			// the one-phone grimoire starts with none, or it would open that room, and the village with it.
 			else if (key === 'grimoire' && saved.net) endSaved();
@@ -1269,9 +1368,12 @@ function addLocal(raw: string) {
 /** The invite link, copied (or shared, where the phone can). */
 function copyInvite() {
 	if (!saved.net) return;
-	const url = joinUrl(saved.net.room);
+	inviteTo(saved.net.room);
+}
+function inviteTo(room: string) {
+	const url = joinUrl(room);
 	const nav = navigator as Navigator & { share?: (d: { url: string; title: string }) => Promise<void> };
-	if (nav.share && matchMedia('(pointer: coarse)').matches) { void nav.share({ url, title: 'Join my Grimoire game' }).catch(() => {}); return; }
+	if (nav.share && matchMedia('(pointer: coarse)').matches) { void nav.share({ url, title: 'Join my Grimoire lobby' }).catch(() => {}); return; }
 	void copyText(url, 'The link is copied. Paste it in a message.');
 }
 
@@ -1301,7 +1403,7 @@ function hostLobbyPage(): Row[] {
 	const rows: Row[] = [...pageHead('Lobby'), rubric('Room code'), roomCodeRow(net.room), ...lineRows(status),
 		...prose('Players open this app, tap Join a game, and type the code and their name.', 'dim'),
 		buttonBlock([btn('Invite link', copyInvite)]), endPanel(),
-		rubric('Voice'), ...prose(lobbyVoice.line(), 'dim'), buttonBlock(lobbyVoice.buttons()), endPanel(),
+		...hallTalk(),
 		rubric('Players - ' + list.length)];
 	// (the circle stands straight under its heading, so the two turn the page together)
 	if (!list.length) rows.push(...prose('5 to 15 to play.', 'dim'), row(txt('Waiting for players to join...', 'dim')));
@@ -1311,7 +1413,7 @@ function hostLobbyPage(): Row[] {
 		rows.push(...seatingRows(list, (e) => ({ name: e.name, dim: away.includes(e) }), setLobby, (e) => dropFromLobby(e.client)));
 		const phoneless = list.filter(local).map((e) => e.name);
 		if (phoneless.length) rows.push(...prose('No phone: ' + phoneless.join(', ') + '.', 'dim'));
-		if (away.length) rows.push(...prose('Away: ' + away.map((e) => e.name).join(', ') + '.', 'evil'));
+		if (away.length) rows.push(...prose('Away: ' + away.map((e) => e.name).join(', ') + '.', 'evil'), buttonBlock([btn('Leave out those away', () => { setLobby(list.filter((e) => !away.includes(e))); }, { style: 'quiet' })]));
 	}
 	rows.push(field('add-name', 'Add someone without a phone', '', addLocal, 14, 'tap to type a name'), ...namesAgain(list.map((e) => e.name), addLocal), ...recordingNote(), endPanel());
 	const n = list.length, ok = n >= 5 && n <= 15;
@@ -1677,14 +1779,15 @@ function playersPage(): Row[] {
 	if (!names.length) rows.push(...prose('Name the players clockwise, starting from the one on your left. 5 to 15 players.', 'dim'));
 	const keep = (next: string[]) => { ui.names = next.join('\n'); keepTable(namesStore, next); ui.clearAsk = false; render(); };
 	if (names.length) rows.push(...seatingRows(names, (nm) => ({ name: nm }), keep, (nm) => { const at = names.indexOf(nm); keep(names.filter((_, k) => k !== at)); }));
-	const n = names.length;
+	const n = names.length, come = realNet() ? lobby().filter((e) => [...phones].some(([q, c]) => c === e.client && isReal(q)) && !names.some((x) => x.toLowerCase() === e.name.toLowerCase())).map((e) => e.name) : [];
+	if (come.length) rows.push(...prose(`In the lobby: ${come.join(', ')}.`, 'gold'), buttonBlock([btn(come.length === 1 ? `Seat ${come[0]}` : `Seat all ${come.length}`, () => keep([...names, ...come]), { style: 'primary' })]));
 	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); keep([...names, ...add]); }, 14, 'tap to type a name'));
 		rows.push(...namesAgain(names, (nm) => keep([...names, nm]), names.length > 1 ? [btn(ui.clearAsk ? 'Sure? Clear all' : 'Clear the table', () => { if (ui.clearAsk) keep([]); else { ui.clearAsk = true; render(); } }, { style: ui.clearAsk ? 'danger' : 'quiet' })] : []));
-	rows.push(...messageRows(), ...recordingNote(), endPanel(), ...botRows(names, keep), ...tellerChoice(names), clocksEntry(), soundEntry());
+	rows.push(...messageRows(), ...recordingNote(), endPanel(), ...botRows(names, keep), ...tellerChoice(names), clocksEntry(), soundEntry(), ...(link && realNet() ? hallTalk() : []));
 	const small = !!saved.net?.teller && !botCanDeal(n);
 	if (small) rows.push(...prose(`The bot cannot deal this script to ${n}: too few of its characters are ones it can run. Choose another script, or fewer players.`, 'evil'));
 	rows.push(onward(n < 5 ? `Need ${5 - n} more` : n > 15 ? 'Too many (15 at most)' : 'Next: the characters', () => {
-		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; render(); }
+		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; seatLobby(); render(); }
 	}, n < 5 || n > 15 || small, toScript));
 	return rows;
 }
@@ -2451,7 +2554,7 @@ function settingsScreen(): Row[] {
 		const scriptId = state.scriptId;
 		ui.names = names.join('\n');
 		newGame();
-		if (act({ type: 'create', names, scriptId })) { ui.setup = 'characters'; render(); }
+		if (act({ type: 'create', names, scriptId })) { ui.setup = 'characters'; seatLobby(); render(); }
 	});
 	sure('new', 'A new game', 'Back to the script and the names.', () => { if (names.length) ui.names = names.join('\n'); ui.setup = 'script'; newGame(); });
 	entry('Home', 'Close the grimoire; the game is kept for later.', () => go(''), 'quiet');
@@ -4327,6 +4430,7 @@ function joinLobby(client: string, raw: string) {
 	if (mine) { if (mine.name !== name) rec.add('lobby', { ev: 'rename', who: name, was: mine.name, device: client.slice(0, 8) });mine.name = name; }
 	else if (!list.some((e) => e.name.toLowerCase() === name.toLowerCase())) { list.push({ client, name }); rec.add('lobby', { ev: 'join', who: name, device: client.slice(0, 8), order: list.map((e) => e.name) }); }
 	if (!saved.net.practice && !isBot(name)) keepName(namesStore, name);
+	if (realNet()) { came(hall, client, name, Date.now()); keepHall(); }
 	// The game is already set: the seat with their name, if it is free, is theirs.
 	if (state.seats.length && claims()[client] === undefined) {
 		const seat = state.order.find((id) => state.seats[id].name.toLowerCase() === name.toLowerCase());
@@ -4342,6 +4446,7 @@ function dropFromLobby(client: string) {
 	if (!saved.net?.lobby) return;
 	rec.add('lobby', { ev: 'drop', who: saved.net.lobby.find((e) => e.client === client)?.name ?? '?', device: client.slice(0, 8) });
 	saved.net.lobby = saved.net.lobby.filter((e) => e.client !== client);
+	gone(hall, client); keepHall();
 	save();
 	for (const p of phones.keys()) welcome(p);
 	render();
@@ -4368,8 +4473,12 @@ function welcome(peer: string) {
 	const client = phones.get(peer)!;
 	const order = state.seats.length ? state.order.map((id) => state.seats[id].name) : lobby().map((e) => e.name);
 	const mine = state.seats.length ? (seatOfClient(client) === null ? null : state.order.indexOf(seatOfClient(client)!)) : lobby().findIndex((e) => e.client === client);
-	// Everyone's phone (and this one), so the lobby can talk before the game.
-	sendTo(peer, { t: 'lobby', names: order, you: mine === -1 ? null : mine, peers: [link!.peer.id, ...phones.keys()] });
+	// (a phone with no seat in the game being played waits in the lobby, with the others who do)
+	if (state.seats.length && seatOfClient(client) === null) {
+		const names = [...new Set([...phones].filter(([q]) => inHall(q)).map(([, c]) => lobby().find((e) => e.client === c)?.name ?? '').filter(Boolean))], at = names.indexOf(lobby().find((e) => e.client === client)?.name ?? '');
+		sendTo(peer, { t: 'lobby', names, you: at < 0 ? null : at, peers: hallPeers(), going: !between() });
+	} else sendTo(peer, { t: 'lobby', names: order, you: mine === -1 ? null : mine, peers: hallPeers() });
+	if (isReal(peer)) sendTo(peer, { t: 'words', words: inHall(peer) ? hall.words : [] });
 	const taken = new Set(Object.entries(claims()).filter(([c]) => c !== client).map(([, seat]) => seat));
 	sendTo(peer, { t: 'welcome', room: link!.room, seats: state.order.map((id) => ({ id, name: state.seats[id].name, taken: taken.has(id) })), you: seatOfClient(client) });
 	// Everyone is told, once, that the game is being written down.
@@ -4415,12 +4524,16 @@ function roomClock(): ClockView | null {
 	return { label: key, remainingMs: T.remaining(t, now), running: T.running(t), sentAt: now, totalMs: t.durationMs };
 }
 
+let talkersWere = '';
 /** Send every phone the circle, the clock and its own card, when they change. */
 function updatePhones() {
 	if (!link) return;
 	const view = V.publicView(state);
 	const clock = roomClock();
 	const vote = voteView();
+	// A game beginning or ending changes who is in the lobby: everyone in it is told whom they can talk with now.
+	const talkers = `${between()} ${hallPeers().join()}`;
+	if (talkers !== talkersWere) { talkersWere = talkers; for (const peer of phones.keys()) if (isReal(peer)) welcome(peer); }
 	for (const [peer, client] of phones) {
 		const seat = seatOfClient(client);
 		if (seat === null) continue;
@@ -4441,7 +4554,7 @@ function updatePhones() {
 
 function recordIn(peer: string, msg: PlayerMsg) {
 	// Only what a player does in the game: not the village (walking, voices, cameras), nor which page of a wake they are on.
-	if (msg.t === 'village' || msg.t === 'turn') return;
+	if (msg.t === 'village' || msg.t === 'turn' || msg.t === 'words') return;
 	const from = whoPeer(peer);
 	// (a phone's first words come before the lobby knows its name)
 	if (msg.t === 'hello') return; // (a phone connecting is not a thing the game does: who joins is written as the lobby)
@@ -4455,6 +4568,17 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 	recordIn(peer, msg);
 	if (telling() && tellerHears(peer, msg)) return;
 	switch (msg.t) {
+		case 'words': {
+			const client = phones.get(peer) ?? '';
+			if (inHall(peer)) hallWord(lobby().find((e) => e.client === client)?.name ?? whoPeer(peer).name, peer, msg.text);
+			break;
+		}
+		case 'bye': {
+			// (in a game their seat is kept for them, should they think better of it)
+			const client = phones.get(peer);
+			if (client && !state.seats.length) dropFromLobby(client); else if (client) { gone(hall, client); keepHall(); }
+			break;
+		}
 		case 'hello': {
 			phones.set(peer, msg.clientId);
 			if (msg.name) joinLobby(msg.clientId, msg.name);
@@ -4596,7 +4720,8 @@ function notebookCtx() {
 /** Tries at taking back our own code after a reload, while the broker still holds the old one. */
 let reclaimTries = 0;
 
-function startHosting(room = saved.net?.room ?? newRoomCode()) {
+function startHosting(room = saved.net?.room ?? hall.code) {
+	shutDoor();
 	if (!saved.net || saved.net.room !== room) saved.net = { room, claims: saved.net?.claims ?? {}, village: saved.net?.village };
 	save();
 	link?.close();
@@ -4614,9 +4739,11 @@ function startHosting(room = saved.net?.room ?? newRoomCode()) {
 			// keep asking for it for a while, so the players' phones find us again; then take a fresh one.
 			if (st === 'error' && detail === 'unavailable-id') {
 				link?.close();
-				if (reclaimTries++ < 12) { linkStatus = 'connecting'; linkDetail = ''; setTimeout(() => startHosting(room), 2500); render(); return; }
-				reclaimTries = 0;
-				startHosting(newRoomCode());
+				// (never a new code: the friends in the lobby would be left in the old one)
+				const long = reclaimTries++ > 12;
+				linkStatus = long ? 'error' : 'connecting'; linkDetail = long ? 'This lobby is open in another tab or window. Close it there, and it opens here.' : '';
+				setTimeout(() => { if (saved.net?.room === room) startHosting(room); }, long ? 5000 : 2500);
+				render();
 				return;
 			}
 			if (st === 'open') reclaimTries = 0;
@@ -5144,6 +5271,7 @@ function stopHosting() {
 	village = null;
 	link?.close();
 	link = null;
+	hall.people = []; keepHall();
 	bots = null; speaker?.hush();
 	phones.clear();
 	lastSent.clear();
@@ -5195,7 +5323,7 @@ function phonesScreen(): Row[] {
 	if (!state.seats.length) rows.push(...prose('Enter the players\u2019 names first; then they can each claim theirs.', 'dim'));
 	const waiting = [...phones.values()].filter((c) => seatOfClient(c) === null).length;
 	if (waiting) rows.push(...prose(`${waiting} phone${waiting === 1 ? '' : 's'} linked but not yet seated.`, 'gold'));
-	rows.push(blank(), ...buttonRows([btn('Close the room', stopHosting, { style: 'danger' })]));
+	rows.push(blank(), ...buttonRows([btn('Close the lobby: everyone leaves', stopHosting, { style: 'danger' })]));
 	return rows;
 }
 
@@ -5300,6 +5428,7 @@ function actionRows(): Row[] {
 	if (p.kind === 'over') {
 		rows.push(rubric(p.winner === 'good' ? 'Good Prevails' : 'Evil Prevails'), ...prose(p.reason, 'gold'));
 		rows.push(...buttonRows([btn('Summary', () => { ui.summary = { kind: 'game', id: '' }; ui.summaryNote = ''; render(); }, { style: 'primary' }), btn('New game', newGame, { style: 'quiet' })]));
+		if (link && realNet()) rows.push(...prose('The lobby stays open: a new game begins for everyone in it, with no new invite.', 'dim'), endPanel(), ...hallTalk());
 	} else if (p.kind === 'night') rows.push(...nightPanel());
 	else rows.push(...dayPanel());
 	rows.push(endPanel(), blank());
@@ -5364,7 +5493,7 @@ const cardRoot = document.createElement('div');
 /** Talking in the lobby: everyone in the room hears everyone, until the game begins. */
 /** How the room's line stands, and a way to try it again when it is down. */
 const lineRows = (said: string): Row[] => [...prose(said, linkStatus === 'open' ? 'good' : linkStatus === 'error' ? 'evil' : 'dim'), ...(linkStatus === 'error' ? [buttonBlock([btn('Try again', () => link?.retry())])] : [])];
-const lobbyVoice = new LobbyVoice(() => link?.peer ?? null, () => render());
+const lobbyVoice = new LobbyVoice(() => (door ?? link)?.peer ?? null, () => render());
 
 /** The wake id of the night step in hand, or null by day, at dawn and outside a game. */
 function stepInHand(): string | null {
@@ -5420,9 +5549,11 @@ function render() {
 
 function draw() {
 	keepNight();
-	if (lobbyVoice.voice) {
-		if (state.phase.kind !== 'setup' || !link) lobbyVoice.stop();
-		else lobbyVoice.setPeers([...phones.keys()]);
+	// The lobby's voice rests while a game is played, and goes on after it; in the village it is the village's.
+	if (link && realNet()) {
+		const k = villageGame() || !between() ? lobbyVoice.rest() : null;
+		if (villageGame()) { if (k) { lobbyVoice.handOver(); village!.talkOn(k); } }
+		else if (between()) { const was = village?.hush(); void lobbyVoice.back(was ?? undefined); lobbyVoice.setPeers([...phones.keys()].filter(inHall)); }
 	}
 	// The script sets the look (src/ui/theme.ts); the night is the leaf by candlelight, the day light.
 	const theme = themeOf(state.seats.length ? state.scriptId : ui.scriptId);
@@ -5442,7 +5573,7 @@ function draw() {
 	if (vg && lastKind !== 'night' && state.phase.kind === 'night' && room() === 'side') ui.drawer ??= 'actions';
 	lastKind = state.phase.kind;
 	// (where a bot tells the story the town is on the players' own pages, and not under them as well)
-	if (vg && !villageShown && !own) { villageShown = true; village!.open(); }
+	if (vg && !villageShown && !own && ui.page !== 'home') { villageShown = true; village!.open(); }
 	if (!vg && villageShown) { village?.close(); villageShown = false; }
 	if (ui.page === 'home') {
 		const rows = homeScreen();
@@ -5625,15 +5756,19 @@ if (framed) {
 	restoreNight();
 	render();
 	if (saved.net) startHosting(saved.net.room);
+	if (!realNet() && hall.people.length) openDoor();
 	forwardOldRoom();
 } else if (location.hash === '#practice') {
 	ui.setting = P.freshSetting(Date.now() % 1e6, ownName());
 	render();
+	if (hall.people.length) openDoor();
 } else {
 	ui.page = 'home';
 	if (location.hash) setAddress(location.pathname + location.search);
 	restoreNight(); // (kept while the title page shows)
 	render();
+	if (hall.people.length) openDoor();
+	forwardOldRoom();
 }
 
 // A different page in the address (typed, a link, back or forward): open that page afresh.
@@ -5656,4 +5791,4 @@ for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if 
 requestAnimationFrame(() => loaded());
 
 // For trying things from the browser's console: __grim.act({ type: 'create', names: [...] }), __grim.hostTable().
-(globalThis as {__grim?: unknown }).__grim = { practice: ui.practice, act, actAll, hostTable, ringBell, callBack, bellOff, gamePoster, nightPoster, nightOf, rec, refreshRecords, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };
+(globalThis as {__grim?: unknown }).__grim = { practice: ui.practice, act, actAll, hostTable, hostNew, newGame, hall, atDoor: () => [...atDoor.values()], ringBell, callBack, bellOff, gamePoster, nightPoster, nightOf, rec, refreshRecords, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };

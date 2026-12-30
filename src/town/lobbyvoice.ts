@@ -51,6 +51,24 @@ export class LobbyVoice {
 		this.redraw();
 	}
 
+	/** How they were talking when a game began: it goes on by itself when they are back. */
+	private kept: { mode: VoiceMode; muted: boolean } | null = null;
+	/** A game begins: the lobby is quiet until it is over. Gives how they were talking, for the village to carry on with. */
+	rest(): { mode: VoiceMode; muted: boolean } | null {
+		if (this.voice) { this.kept = { mode: this.voice.mode, muted: this.voice.muted }; this.stop(); }
+		return this.kept;
+	}
+	/** Back in the lobby. `as`: how they were talking in the village just now. */
+	async back(as?: { mode: VoiceMode; muted: boolean } | null) {
+		const k = as === undefined ? this.kept : as;
+		this.kept = null;
+		if (!k || this.voice || this.busy) return;
+		await this.start(k.mode);
+		if (k.muted) (this as LobbyVoice).voice?.setMuted(true);
+	}
+	/** The village has the voice now, and will say how it stands. */
+	handOver() { this.kept = null; }
+
 	setPeers(ids: string[]) {
 		this.peers = ids;
 		this.update();
@@ -79,8 +97,8 @@ export class LobbyVoice {
 
 	line(): string {
 		const v = this.voice;
-		if (!v) return 'Voice is off. Everyone in the room can talk here before the game.';
+		if (!v) return 'Voice is off. Everyone in the lobby can talk here, before a game and after it.';
 		const n = this.speaking();
-		return (v.mode === 'mic' ? (v.muted ? 'Muted' : 'Talking') : 'Listening') + ` - everyone in the room hears everyone${n ? `; ${n} speaking` : ''}.`;
+		return (v.mode === 'mic' ? (v.muted ? 'Muted' : 'Talking') : 'Listening') + ` - everyone in the lobby hears everyone${n ? `; ${n} speaking` : ''}.`;
 	}
 }

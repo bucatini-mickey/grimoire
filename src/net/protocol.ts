@@ -87,8 +87,14 @@ export type HostMsg =
 	| { t: 'teller'; ask: string | null; said: boolean; ready: number; of: number; slay: boolean }
 	/** The Storyteller began a new game in a new room: follow them there. */
 	| { t: 'moved'; room: string }
-	/** Who is in the room so far, in seating order; `you` is this phone's place in it. */
-	| { t: 'lobby'; names: string[]; you: number | null; peers?: string[] };
+	/**
+	 * Who is in the room so far, in seating order; `you` is this phone's place in it; `peers`, whom it may talk with. `going`: a
+	 * game is being played that this phone has no seat in. `away`: the lobby is open while its Storyteller is elsewhere:
+	 * a game that was going waits for them (`game`), or there is none (`none`).
+	 */
+	| { t: 'lobby'; names: string[]; you: number | null; peers?: string[]; going?: boolean; away?: 'game' | 'none' }
+	/** What has been typed in the lobby (hall.ts): only to those who are not playing just now. */
+	| { t: 'words'; words: { n: number; by: string; text: string }[] };
 
 export type PlayerMsg =
 	/**
@@ -98,6 +104,10 @@ export type PlayerMsg =
 	| { t: 'hello'; clientId: string; name?: string; wake?: string }
 	| { t: 'claim'; seat: SeatId }
 	| { t: 'leave-seat' }
+	/** Something typed to everyone in the lobby. */
+	| { t: 'words'; text: string }
+	/** I am leaving the lobby. */
+	| { t: 'bye' }
 	/** The players chosen on a wake's pick page. */
 	| { t: 'answer'; wakeId: string; picks: SeatId[] }
 	/** Finished reading a wake. */

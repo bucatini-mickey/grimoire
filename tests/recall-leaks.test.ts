@@ -335,7 +335,9 @@ test('only what is built from the script reaches the clipboard or a file from th
 	assert.ok(!/clipboard|execCommand/.test(code), 'the clipboard is reached another way');
 	assert.ok(!/^import /m.test(src('src/ui/tell.ts')), 'the slip knows only what it is told');
 	// A slip outlasts the page it came from, and the phone may be handed on: nothing of the game is said on one.
-	assert.deepEqual([...code.matchAll(/\btell\(([^;]*)\);/g)].map((m) => m[1]).sort(), ["'Saving ' + name", "'The last step is undone.'"]);
+	assert.deepEqual([...code.matchAll(/\btell\(([^;]*)\);/g)].map((m) => m[1]).sort(), ["'Saving ' + name", "'The last step is undone.'", '`${by}: ${w.text}`', '`${f.name} is in your lobby.`']);
+	// (the last two are the lobby's: who came in, and what a friend typed there; words are only slipped in when no game is being played on this phone)
+	assert.match(bodyOf(code, 'hallWord'), /\(door \|\| between\(\)\) && !lobbyTalkShown\(\)\) tell\(/);
 	assert.deepEqual([...code.matchAll(/(?<!function )\bdownload\([^,]+(?:\([^)]*\))?, ([^,]+), '/g)].map((m) => m[1]).sort(), ['f.text', 'f.text', 'f.text', 'html()', 'text']);
 	// (f.text, three times: the Storyteller's own record of a game, saved from the Sound and recording page (one game or all) or from a game's summary;
 	// a night's summary saves its games' records the same way, and the summaries' pictures are made in poster.ts, not here)

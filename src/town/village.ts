@@ -3027,6 +3027,16 @@ function announcePhase() {
 	S.dirty = true;
 }
 
+/** The voice goes from the lobby to the village and back again without being asked for each time. */
+async function voiceFrom(k: { mode: VoiceMode; muted: boolean }) {
+	await voiceOn(k.mode);
+	if (k.muted && S.voice) { S.voice.setMuted(true); drawChrome(); }
+}
+function voiceAway(): { mode: VoiceMode; muted: boolean } | null {
+	const k = S.voice && { mode: S.voice.mode, muted: S.voice.muted };
+	if (S.voice) voiceOff();
+	return k;
+}
 async function voiceOn(mode: VoiceMode) {
 	const peer = S.hostWire?.peer ?? S.playerWire?.peer;
 	if (!peer || S.voice || S.voiceBusy) return;
@@ -3338,6 +3348,8 @@ export interface VillageHost {
 	near(peer: string, by?: string): number;
 	/** Somebody says this (a practice player: they have no voice), over their head for those who can hear. */
 	say(peer: string, text: string, ms: number): void;
+	talkOn(k: { mode: VoiceMode; muted: boolean }): void;
+	hush(): { mode: VoiceMode; muted: boolean } | null;
 	/** They say this to all, or to whoever is near enough: over their head on those players' own phones. */
 	speak(peer: string, text: string, to: Reach): void;
 	/** The voice, for a page laid over the village: can the player on phone `peer` be spoken to? */
@@ -3388,6 +3400,7 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 			const p = S.people.get(peer);
 			for (const id of [...saying.keys()]) { const q = S.people.get(id); if (id === peer || id === p?.with || (p && q && Math.hypot(p.x - q.x, p.y - q.y) < 4)) saying.delete(id); }
 			 saying.set(peer, { text, until: performance.now() + ms }); S.dirty = true; },
+		talkOn: (k) => void voiceFrom(k), hush: voiceAway,
 		speak: (peer, text, to) => { const p = S.people.get(peer); if (p) spread(p, cleanLine(text), to); },
 		voice: cardVoice,
 		script: (id) => changeTown(townFor(id)),
@@ -3484,6 +3497,7 @@ export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: (
 		/** The game's clock, as this phone last heard it. */
 		clock: (src: ClockSource | null) => { S.clock = src; },
 		toast,
+		talkOn: (k: { mode: VoiceMode; muted: boolean }) => void voiceFrom(k), hush: voiceAway,
 		words: (f: () => Extra | null) => { S.words = f; },
 		/** The voice, for a page laid over the village: can the Storyteller be spoken to? */
 		voice: () => cardVoice(),

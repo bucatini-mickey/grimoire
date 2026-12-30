@@ -40,7 +40,9 @@ import { villageOnPhone } from '../town/village.ts';
 import { faceTile, figureRows, youPictures } from './figure.ts';
 import { decodeStyle } from '../avatar/rig.ts';
 import { loadLook } from '../town/avatar.ts';
+import { tell } from './tell.ts';
 import { LobbyVoice } from '../town/lobbyvoice.ts';
+import { talkRowsOf } from './lobbytalk.ts';
 import { audio, bell } from '../town/voice.ts';
 import type { Extra } from '../town/village.ts';
 
@@ -102,6 +104,11 @@ const P = {
 	figure: false,
 	lobby: [] as string[],
 	lobbyYou: null as number | null,
+	/** A game is on that I have no seat in; and whether the Storyteller is elsewhere just now. */
+	going: false,
+	away: null as 'game' | 'none' | null,
+	/** What has been typed in the lobby. */
+	words: [] as { n: number; by: string; text: string }[],
 	/** The script's characters (the sheet on the table), for the menu. */
 	chars: [] as SheetEntry[],
 	/** What I have been told, kept by the Storyteller's phone (null: they keep no log). */
@@ -276,7 +283,7 @@ function receive(msg: HostMsg) {
 			P.seat = msg.you;
 			// Not seated (a new game, a freed seat): nothing of the last game stays on screen.
 			if (msg.you !== null) setTimeout(sendNotes, 0);
-			if (msg.you === null) { P.card = null; closeWake(); P.announce = null; P.bell = null; P.cardOpen = false; P.vote = null; P.handUp = false; }
+			if (msg.you === null) { P.view = null; P.card = null; closeWake(); P.announce = null; P.bell = null; P.cardOpen = false; P.vote = null; P.handUp = false; }
 			break;
 		case 'public':
 			P.view = msg.view;
@@ -338,8 +345,20 @@ function receive(msg: HostMsg) {
 		case 'lobby':
 			P.lobby = msg.names;
 			P.lobbyYou = msg.you;
+			P.going = !!msg.going; P.away = msg.away ?? null;
 			lobbyVoice.setPeers(msg.peers ?? []);
+			// (its last game has been put away: nothing of it stays on the screen)
+			if (msg.away === 'none') {
+				P.view = null; P.seat = null; P.seats = []; P.card = null; closeWake(); P.announce = null; P.bell = null; P.cardOpen = false; P.vote = null; P.handUp = false; P.teller = null; P.bots = []; P.talk = [];
+				if (P.inVillage) receive({ t: 'village', m: { t: 'off' } });
+			}
 			break;
+		case 'words': {
+			const last = P.words.at(-1)?.n ?? Infinity, now = msg.words.at(-1);
+			P.words = msg.words;
+			if (now && now.n > last && now.by !== P.lobby[P.lobbyYou ?? -1]) { buzz([40]); if (document.activeElement instanceof HTMLInputElement) tell(`${now.by}: ${now.text}`); }
+			break;
+		}
 		case 'moved':
 			// A new game in a new room: follow the Storyteller (a fresh page, the same name).
 			if (inFrame) return;
@@ -407,7 +426,12 @@ function receive(msg: HostMsg) {
 			village?.receive(msg.m);
 			if (msg.m.t === 'welcome' || msg.m.t === 'off') {
 				const on = msg.m.t === 'welcome';
-				if (on !== P.inVillage) { P.inVillage = on; render(); }
+				if (on !== P.inVillage) {
+					P.inVillage = on;
+					if (on) { const k = lobbyVoice.rest(); lobbyVoice.handOver(); if (k) village?.talkOn(k); }
+					else void lobbyVoice.back(village?.hush() ?? null);
+					render();
+				}
 			}
 			return;
 	}
@@ -443,10 +467,11 @@ const esc = (x: string) => x.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&
 
 /** Leave the room for good: home, and this phone forgets it. */
 function leave() {
-	P.link?.close();
+	P.link?.send({ t: 'bye' });
+	const line = P.link;
+	if (line) setTimeout(() => line.close(), 150);
 	try { localStorage.removeItem(ROOM_KEY); } catch { /* fine */ }
-	location.hash = '';
-	reload();
+	setTimeout(() => { location.hash = ''; reload(); }, line ? 200 : 0);
 }
 
 /** A page's head: back home (or out of the room), and its name. */
@@ -483,8 +508,10 @@ function lobbyScreen(): Row[] {
 		...head('Lobby', ['Leave', leave]),
 		rubric('Room code'),
 		as({ k: 'code', text: P.code }, boxRow([P.code.split('').join(' ')], 'gold', 20)),
-		...wrap(dealing ? 'The Storyteller is dealing the characters...' : 'Waiting for the Storyteller to start.', INNER).map((l) => row(txt(l, 'dim'))),
+		...said(P.status !== 'open' ? 'The Storyteller\u2019s phone is away. You are still in the lobby: it joins again by itself.' : P.going ? 'A game is being played. You are in the lobby for the next one.' : P.away === 'game' ? 'The Storyteller has stepped out of the game for a moment: it waits for them, and the lobby stays open.' : P.away ? 'No game just now. Stay and talk: the next one begins here by itself.' : dealing ? 'The Storyteller is dealing the characters...' : 'Waiting for the Storyteller to start. Stay as long as you like: the same lobby is here for the next game too.', P.status !== 'open' ? 'gold' : 'dim'),
 		endPanel(),
+		...(P.status === 'open' && P.seats.some((s) => !s.taken) ? seatScreen() : []),
+		...lobbyTalk(),
 		// You, as the others will see you on their camera window: make your face while you wait.
 		rubric('You'),
 		as(youPictures(P.lobbyYou === null ? '' : P.lobby[P.lobbyYou], P.lobbyYou), blockRow(6, (c) => {
@@ -497,11 +524,14 @@ function lobbyScreen(): Row[] {
 		rubric('Players - ' + P.lobby.length),
 		...(P.lobby.length ? P.lobby.map((n, i) => row(txt((i === P.lobbyYou ? '> ' : '  ') + n + (i === P.lobbyYou ? ' (you)' : ''), i === P.lobbyYou ? 'gold' : undefined))) : [row(txt('Just you so far...', 'dim'))]),
 		endPanel(),
-		rubric('Voice'), ...wrap(lobbyVoice.line(), INNER).map((l) => row(txt(l, 'dim'))), buttonBlock(lobbyVoice.buttons()), endPanel(),
-		buttonBlock([btn('Change my name', () => { lobbyVoice.stop(); P.link?.close(); P.status = 'closed'; render(); })])
+		buttonBlock([btn('Change my name', () => { lobbyVoice.stop(); P.link?.close(); P.lobby = []; P.status = 'closed'; render(); }, { style: 'quiet' })])
 	];
 }
 
+/** Talking with everyone in the lobby, aloud or typed. */
+const lobbyTalk = (): Row[] => talkRowsOf({ words: P.words, voice: lobbyVoice, me: P.lobby[P.lobbyYou ?? -1] ?? '', say: P.status === 'open' ? (text) => P.link?.send({ t: 'words', text }) : null });
+/** Playing just now: the lobby is quiet for us until it is over. */
+const playing = () => P.seat !== null && !!P.view && P.view.phase !== 'setup' && P.view.phase !== 'over';
 /** Talking in the lobby until the game begins (then the village's voice takes over). */
 const lobbyVoice = new LobbyVoice(() => P.link?.peer ?? null, () => render());
 
@@ -631,6 +661,8 @@ function mainScreen(): Row[] {
 	else if (!P.showCard) rows.push(buttonBlock([btn('Show my character', () => { P.showCard = true; render(); })]), ...said('Hidden, in case someone is looking over your shoulder.', 'dim'));
 	else rows.push(as({ k: 'portrait', id: P.card.id, ground: evil ? 'evil' : 'good' }, blank()), row(txt(P.card.name, evil ? 'evil' : 'good', 'heading')), ...said(P.card.ability), ...said('You are ' + (evil ? 'evil.' : 'good.'), 'dim'), buttonBlock([btn('Hide it', () => { P.showCard = false; render(); })]));
 	rows.push(endPanel());
+	if (P.away === 'game' && !inFrame) rows.push(...said('The Storyteller has stepped out for a moment. The game waits for them, and your seat is kept.', 'gold'), endPanel());
+	if (P.view?.phase === 'over' && !inFrame) rows.push(...said('The lobby stays open: the next game begins on this same page.', 'dim'), endPanel(), ...lobbyTalk());
 	if (P.view?.phase === 'day' && P.view.nominations.length) {
 		rows.push(rubric('Today'));
 		for (const n of P.view.nominations) rows.push(...said(`${nameOf(n.nominator)} nominated ${nameOf(n.nominee)}: ${n.votes === null ? 'voting now' : n.votes + (n.votes === 1 ? ' vote' : ' votes')}`));
@@ -857,7 +889,7 @@ function menuRows(): Row[] {
 (globalThis as { __player?: unknown }).__player = { P, render: () => render() };
 
 /** Looking for the Storyteller's phone, with nothing of the game yet to show. */
-const linking = () => !!P.code && P.status !== 'closed' && P.status !== 'open' && !P.view;
+const linking = () => !!P.code && P.status !== 'closed' && P.status !== 'open' && !P.view && !P.lobby.length;
 /** Where the waiting clock's long hand stands now: a place on at each of the page's ticks. */
 const clockStep = () => Math.floor(Date.now() / 250) % CLOCK_PLACES;
 let stepDrawn = -1;
@@ -969,7 +1001,7 @@ function cleanCards(): boolean {
 
 function render() {
 	// The game has begun: the village's own voice takes over.
-	if (lobbyVoice.voice && P.view && P.view.phase !== 'setup') lobbyVoice.stop();
+	if (playing()) lobbyVoice.rest(); else if (!P.inVillage && P.link) void lobbyVoice.back();
 	const theme = themeOf(P.view?.script);
 	document.documentElement.dataset.phase = P.view?.phase === 'night' ? 'night' : 'day';
 	document.documentElement.dataset.theme = theme;

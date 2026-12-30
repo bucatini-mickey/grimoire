@@ -241,7 +241,7 @@ export function joinRoom<In = HostMsg, Out = PlayerMsg>(
 		peer.on('open', () => { if (!conn?.open) connect(); });
 		peer.on('error', (err) => {
 			const type = String((err as { type?: string }).type ?? err);
-			set('error', type === 'peer-unavailable' ? 'No game with that code. Check it with the Storyteller.' : type);
+			set('error', type === 'peer-unavailable' ? 'Nobody has that lobby open just now. Check the code, or wait here: you join by yourself when the Storyteller opens it.' : type);
 			if (closing) return;
 			if (conn?.open) { link.status = 'open'; on.status('open'); return; }
 			conn = null;
