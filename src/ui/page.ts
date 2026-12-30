@@ -294,6 +294,7 @@ const STYLES = `
 #clean.low:not(.sheet){inset:auto 0 0 0;height:var(--low);box-shadow:0 -3px 0 var(--leafB),0 -6px 0 var(--leafA),0 -10px 0 var(--board)}
 #clean.low .panel{max-height:92%}#clean.low.card .portrait .pic{width:84px;height:84px}#clean.low.card .ornament{display:none}#clean.low.card .in{gap:6px;justify-content:start}#clean.low.card .plate{font-size:34px!important;margin-bottom:4px}#clean.low.card .plate::after{display:none}#clean.low.card h2{font-size:26px}#clean.low.card p{font-size:16px}#clean.low.card .btns.names>button{min-height:42px;font-size:16px}#clean.low.card .dock{padding-top:8px;padding-bottom:8px}#clean.low.card .dock button{min-height:46px}#clean.low.card .voice{padding-top:6px;padding-bottom:6px;border-bottom-width:2px}#clean.low .top{padding-top:6px;padding-bottom:6px}#clean.low .bar button{min-height:48px}
 #clean .role{display:flex;align-items:center;gap:12px}
+#clean .cast{display:flex;align-items:flex-start;gap:12px;break-inside:avoid}#clean .cast .pic,#clean .cast .letter{flex:none;width:56px;height:56px;clip-path:var(--notch2)}#clean .cast>div{flex:1;min-width:0}#clean .cast h3{margin:0 0 2px;font:700 18px/1.2 var(--sans)}#clean .cast p{margin:0;font-size:15.5px;line-height:1.35;color:var(--dim)}#clean .cast.good h3{color:var(--good)}#clean .cast.evil h3{color:var(--bad)}#clean .cast .noted{color:var(--bright);font-weight:700;margin-top:3px}
 #clean .role .pic,#clean .role .letter{flex:none;width:56px;height:56px;clip-path:var(--notch2);font-size:26px}
 #clean .role b{display:block;font:700 24px/1.1 var(--title);color:var(--bright)}#clean .role small{display:block;font-size:16px;color:var(--dim)}
 #clean .counting{text-align:center}#clean .counting b{display:block;font:700 44px/1.05 var(--title);color:var(--bright);overflow-wrap:anywhere}#clean .counting small{font-size:16px;color:var(--dim)}
@@ -702,6 +703,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'last': return el('p', 'last', p.text);
 		case 'big': return el('p', 'bigger', p.text);
 		case 'counting': return el('div', 'counting', el('b', '', p.name), el('small', '', p.sub));
+		case 'cast': return el('div', 'cast ' + p.ground, face(p.id, p.name, p.ground), el('div', '', el('h3', '', p.name), el('p', '', p.text), ...p.notes.map((n) => el('p', 'noted', n))));
 		case 'role': return el('div', 'role', face(p.id, p.name, p.ground), el('span', '', el('b', '', p.name), p.sub && el('small', '', p.sub)));
 		case 'ornament': return pixels(p.px, 4, 'ornament');
 		case 'table': return el('div', 'spied', el('div', 'row t-dim', ...p.head.map((t) => el('span', '', t))),

@@ -127,6 +127,8 @@ export type Plain =
 	| { k: 'big'; text: string }
 	/** A character named to them: portrait, name and kind. */
 	| { k: 'role'; id: string; name: string; sub: string; ground: Ground }
+	/** A character of the script: portrait, name, what they do, and what I have noted of who claims them. */
+	| { k: 'cast'; id: string; name: string; text: string; ground: Ground; notes: string[] }
 	/** The grimoire, as the Spy sees it. */
 	| { k: 'table'; head: string[]; rows: { cells: { t: string; tone?: Tone }[]; notes: string[] }[] }
 	/** An ornament of the art editor's. */

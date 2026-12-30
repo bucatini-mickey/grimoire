@@ -2186,7 +2186,7 @@ function readingPage(): Row[] {
 		if (!of.length) continue;
 		if (team === 'minion' && twoLeaves()) rows.push(leafBreak());
 		rows.push(blank(), rubric(label));
-		for (const c of of) rows.push(row(txt(c.name, teamTone(c.team))), ...prose(c.ability, 'dim'));
+		for (const c of of) rows.push(as({ k: 'cast', id: c.id, name: c.name, text: c.ability, ground: c.team === 'minion' || c.team === 'demon' ? 'evil' : 'good', notes: [] }, row(txt(c.name, teamTone(c.team)))));
 	}
 	rows.push(endPanel(), footButtons(backWay(close)));
 	return rows;

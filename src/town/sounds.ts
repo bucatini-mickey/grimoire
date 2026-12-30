@@ -194,7 +194,7 @@ export const MOMENTS: Record<Moment, MomentDef> = {
 		}
 	},
 	steps: {
-		label: 'Your footsteps', about: 'As you walk about the town.', first: 'earth', sounds: {
+		label: 'Your footsteps', about: 'As you walk about the town: grass, earth, stone and boards each have their own.', first: 'earth', sounds: {
 			earth: r('Soft', 0.2, 0.2, 0.1, 0.3, (t) => { drum(t, 0, 85, 0.6, 0.09); hiss(t, 0, 0.09, 520, 1, 0.7, 29, 0.008); }),
 			boots: r('Boots', 0.25, 0.25, 0.25, 0.4, (t) => { wood(t, 0, 210, 0.7); drum(t, 0, 105, 0.6, 0.08); hiss(t, 0.05, 0.05, 1400, 0.9, 0.3, 37, 0.01); })
 		}
@@ -207,6 +207,36 @@ export const MOMENTS: Record<Moment, MomentDef> = {
 		}
 	}
 };
+/** What is underfoot, as far as the ear goes. */
+export type Ground = 'grass' | 'earth' | 'stone' | 'wood' | 'soft' | 'wet';
+const UNDER: Record<string, Ground> = {
+	grass: 'grass', pasture: 'grass', wheat: 'grass', leaves: 'grass', reeds: 'grass', pine: 'grass', paling: 'grass', thatch: 'grass', soil: 'earth', sand: 'earth', gravel: 'earth', clay: 'earth', tilled: 'earth',
+	wood: 'wood', teak: 'wood', carpet: 'soft', snow: 'soft', mud: 'wet', water: 'wet'
+};
+/** (anything else that is laid or hewn is stone) */
+export const groundOf = (mat: string, things: readonly string[] = []): Ground => (things.includes('plank bridge') ? 'wood' : things.includes('rug') ? 'soft' : UNDER[mat] ?? 'stone');
+export const GROUNDS: Ground[] = ['grass', 'earth', 'stone', 'wood', 'soft', 'wet'];
+/** How many ways a foot falls on each. */
+export const TREADS = 4;
+/** One footfall: heel, then sole, no two quite alike. `n`: which of them. */
+function tread(t: Tape, on: Ground, n: number, boots: boolean) {
+	const s = grit(61 + n * 17), wob = (k: number) => 1 + k * s(), seed = 70 + n * 3, late = 0.045 * wob(0.3), a = boots ? 1.25 : 1;
+	if (on === 'wood') { drum(t, 0, 118 * wob(0.12), 0.55 * a, 0.09); wood(t, 0, 205 * wob(0.12), (boots ? 0.5 : 0.22) * wob(0.2)); hiss(t, late, 0.05, 700, 1, 0.22, seed, 0.008); }
+	else if (on === 'stone') { hiss(t, 0, 0.035, 1500 * wob(0.15), 0.8, 0.5 * a, seed, 0.002); drum(t, 0, 135 * wob(0.1), 0.22 * a, 0.05); if (boots) wood(t, 0, 520 * wob(0.12), 0.3); hiss(t, late, 0.06, 2300 * wob(0.15), 1, 0.2 * wob(0.3), seed + 1, 0.01); }
+	else if (on === 'grass') { hiss(t, 0, 0.1, 1900 * wob(0.2), 1.1, 0.42, seed, 0.022); hiss(t, late, 0.09, 2900 * wob(0.2), 1.1, 0.26 * wob(0.3), seed + 1, 0.03); drum(t, 0, 72, 0.28 * a, 0.07); }
+	else if (on === 'soft') { drum(t, 0, 78 * wob(0.1), 0.42 * a, 0.08); hiss(t, 0, 0.09, 380, 1.2, 0.28, seed, 0.02); }
+	else if (on === 'wet') { hiss(t, 0, 0.07, 620 * wob(0.2), 0.6, 0.6, seed, 0.008); glide(t, late, 0.05, (u) => 260 * wob(0) + 260 * u, (u) => 0.12 * Math.sin(Math.PI * u)); drum(t, 0, 70, 0.4 * a, 0.08); }
+	else { drum(t, 0, 85 * wob(0.12), 0.6 * a, 0.09); hiss(t, 0, 0.09, 520 * wob(0.2), 1, 0.7, seed, 0.008); hiss(t, late, 0.05, 1500 * wob(0.2), 0.9, 0.18 * wob(0.4), seed + 1, 0.012); }
+}
+/** Loud enough to be there and no more, each ground at its own level. */
+const TROD: Record<Ground, number> = { grass: 0.13, earth: 0.18, stone: 0.17, wood: 0.2, soft: 0.11, wet: 0.17 };
+/** A footfall as it is heard: indoors and on stone it rings a little. */
+export function madeStep(id: string, on: Ground, n: number): [Tape, Tape] | null {
+	if (id !== 'earth' && id !== 'boots') return null;
+	const t = tape(0.24);
+	tread(t, on, n, id === 'boots');
+	return finish(room(t, on === 'stone' ? 0.3 : on === 'wood' ? 0.2 : 0.06, 0.35), TROD[on] * (id === 'boots' ? 1.3 : 1));
+}
 export const ORDER = Object.keys(MOMENTS) as Moment[];
 export const NONE = 'none';
 export const choicesOf = (m: Moment): Choice[] => [...Object.entries(MOMENTS[m].sounds).map(([id, s]) => ({ id, name: s.name })), { id: NONE, name: 'None' }];
@@ -262,10 +292,10 @@ export const heardHere = (m: Moment) => !(seated && m !== 'page') && !(night && 
 export const wantsSound = () => volume() > 0;
 
 const ready = new Map<string, AudioBuffer>();
-function bufferOf(ctx: BaseAudioContext, m: Moment, id: string): AudioBuffer | null {
-	const k = m + ':' + id, had = ready.get(k);
+function bufferOf(ctx: BaseAudioContext, m: Moment, id: string, under?: { on: Ground; n: number }): AudioBuffer | null {
+	const k = m + ':' + id + (under ? `:${under.on}:${under.n}` : ''), had = ready.get(k);
 	if (had) return had;
-	const ears = made(m, id);
+	const ears = under ? madeStep(id, under.on, under.n) : made(m, id);
 	if (!ears) return null;
 	const b = ctx.createBuffer(2, ears[0].length, RATE);
 	ears.forEach((e, i) => b.getChannelData(i).set(e));
@@ -303,5 +333,27 @@ function start(m: Moment, id: string, gain: number, times = 1, rate = 1, wait = 
 export function bell(times = 1, loud = false) { const v = volume(); if (v) start('bell', picked('bell'), v === 2 ? (loud ? 0.9 : 0.55) : loud ? 0.35 : 0.25, Math.max(1, Math.min(3, Math.floor(times)))); }
 /** The sound of this moment, if this phone has one for it. `rate` lifts or lowers it; `wait` holds it back. */
 export function sound(m: Exclude<Moment, 'bell'>, o: { rate?: number; wait?: number } = {}) { const v = volume(); if (v && heardHere(m)) start(m, picked(m), v === 2 ? 1 : 0.45, 1, o.rate, o.wait); }
+let lastTread = -1;
+/** A footstep of mine on this ground: never the same one twice running, and none quite as high or as loud as the last. */
+export function step(on: Ground) {
+	const v = volume(), id = picked('steps');
+	if (v && id !== NONE && heardHere('steps')) fall(id, on, v === 2 ? 1 : 0.45, 0);
+}
+function fall(id: string, on: Ground, gain: number, wait: number) {
+	try {
+		const ctx = audio();
+		if (ctx.state === 'suspended' && !globalThis.navigator?.userActivation?.hasBeenActive) return;
+		const n = lastTread = (lastTread + 1 + Math.floor(Math.random() * (TREADS - 1))) % TREADS, b = bufferOf(ctx, 'steps', id, { on, n });
+		if (!b) return;
+		const g = ctx.createGain(), s = ctx.createBufferSource();
+		g.gain.value = gain * (0.8 + 0.2 * Math.random());
+		s.buffer = b; s.playbackRate.value = 0.94 + 0.12 * Math.random();
+		s.connect(g); g.connect(ctx.destination);
+		s.start(ctx.currentTime + 0.01 + wait);
+	} catch { /* no sound here */ }
+}
 /** Tried on the page of sounds, as loud as it will be. */
-export function tryOut(m: Moment, id: string) { try { const ctx = audio(); for (const k of ORDER) hush(k, ctx); } catch { /* no sound here */ } const full = volume() === 2; start(m, id, m === 'bell' ? (full ? 0.9 : 0.35) : full ? 1 : 0.45); }
+export function tryOut(m: Moment, id: string) { try { const ctx = audio(); for (const k of ORDER) hush(k, ctx); } catch { /* no sound here */ } const full = volume() === 2;
+	// (a few paces over grass, a path, boards and flagstones)
+	if (m === 'steps') { if (id !== NONE) (['grass', 'grass', 'earth', 'earth', 'wood', 'wood', 'stone', 'stone'] as Ground[]).forEach((on, i) => fall(id, on, full ? 1 : 0.45, i * 0.34)); lastAt = Date.now(); return; }
+	start(m, id, m === 'bell' ? (full ? 0.9 : 0.35) : full ? 1 : 0.45); }

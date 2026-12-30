@@ -43,7 +43,7 @@ import { DYE, paceFor, slideOf, WALK } from './forms.ts';
 import type { Slide } from './forms.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
 import { hidePage, paragraph, showPage } from '../ui/page.ts';
-import { inVillage, sound } from './sounds.ts';
+import { groundOf, inVillage, sound, step as tread } from './sounds.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
 import { as, pageUp, setTownBig, setTownSlides, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, switchRow, footButtons, blank } from '../ui/ascii.ts';
 import type { Button, Row } from '../ui/ascii.ts';
@@ -1019,9 +1019,8 @@ let held: { key: string; dx: number; dy: number } | null = null;
 const KEYED = WALK;
 /** Your next step is due at the end of the last, however late this was looked at: the walk is even. */
 const inTime = () => { const now = performance.now(); steppedAt = now - steppedAt < due + 40 ? steppedAt + due : now; };
-/** A footstep, left and right a little apart. */
-let foot = false;
-const footfall = () => { foot = !foot; sound('steps', { rate: foot ? 1 : 0.92 }); };
+/** A footstep, on whatever is underfoot. */
+const footfall = () => { const p = me(), t = p && S.town ? lvl(p) : null, c = p && t ? at(t, p.x, p.y) : null; if (c) tread(groundOf(c.mat, c.things)); };
 function step(dx: number, dy: number) {
 	const p = me();
 	const t = p && S.town ? lvl(p) : null;

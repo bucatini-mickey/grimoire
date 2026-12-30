@@ -1159,7 +1159,7 @@ function menuRows(): Row[] {
 				if (usual !== undefined) rows.push(...said(`${usual || 'None'} of these ${cs.length} ${usual === 1 ? 'is' : 'are'} usually in play.`, 'dim'));
 				for (const c of cs) {
 					const heard = [who('claim', c.name) && 'Claimed: ' + who('claim', c.name), who('guess', c.name) && 'You think: ' + who('guess', c.name)].filter(Boolean);
-					rows.push(row(txt(c.name, team === 'minion' || team === 'demon' ? 'evil' : 'good', 'heading')), ...dim(c.ability), ...heard.flatMap((s) => said(s, 'gold')));
+					rows.push(as({ k: 'cast', id: c.id, name: c.name, text: c.ability, ground: team === 'minion' || team === 'demon' ? 'evil' : 'good', notes: heard as string[] }, row(txt(c.name, team === 'minion' || team === 'demon' ? 'evil' : 'good', 'heading'))));
 				}
 			}
 			if (!P.chars.length) rows.push(...dim('The script comes once the Storyteller has chosen it.'));
