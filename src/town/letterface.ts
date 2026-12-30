@@ -71,7 +71,7 @@ function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: strin
 	const { hat, dye } = onCamera(d.who.look), size = maskFor(fw);
 	if (hat && hat !== 'none') {
 		// (what they wear needs room over the head: they sit that much lower in the picture)
-		const down = Math.max(0, Math.min(5, Math.ceil((TALL_HATS.has(hat) ? 1.45 : 0.95) * size - (fy - size * 0.2))));
+		const down = Math.max(0, Math.min(5, Math.ceil((TALL_HATS.has(hat) ? 1.45 : WRAPS.has(hat) ? 1.1 : 0.95) * size - (fy - size * 0.2))));
 		f = '0'.repeat(down * SIL) + f.slice(0, (SIL - down) * SIL); fy += down;
 	}
 	const hue = hueOf(d.who), n = SIL, u = S / n, on = (x: number, y: number) => x >= 0 && x < n && y >= 0 && (y >= n || f[x + y * n] !== '0'), E = Math.ceil(u);
@@ -109,9 +109,24 @@ function drawShape(g: CanvasRenderingContext2D, S: number, d: FaceDraw, f: strin
 	const face = () => lay(g, blockFace(rig, decodeStyle(d.who.look?.style), 12), k, { ink: INK, white: LIGHT, nose: shade, tongue: TONGUE, glint: mix(hue, LIGHT, 0.4) });
 	face();
 	g.restore();
-	if (hat && hat !== 'none') wear(g, S, u, x0 + 6 * k, y0 + 7.4 * k, 7 * k, hat, d.who.dead ? mix(hue, LIGHT, 0.25) : DYE[dye].ink ?? mix(hue, LIGHT, 0.5));
+	let wide = 1;
+	if (hat && WRAPS.has(hat)) { const r = (7 * k) / u; wide = steady(cutTo.get(g.canvas), wrapFor(f, (x0 + 6 * k) / u, (y0 + 7.4 * k) / u, r) / r); cutTo.set(g.canvas, wide); }
+	if (hat && hat !== 'none') wear(g, S, u, x0 + 6 * k, y0 + 7.4 * k, wide * 7 * k, hat, d.who.dead ? mix(hue, LIGHT, 0.25) : DYE[dye].ink ?? mix(hue, LIGHT, 0.5));
 	// (what covers the face is worn open: the eyes and the mouth are how the others read them)
-	if (hat === 'coif' || hat === 'sallet' || hat === 'bascinet') { g.save(); g.translate(x0, y0); g.beginPath(); OVAL.forEach((cut, y) => { if (y > 3) g.rect(...row(y, cut + 1, 10 - 2 * cut)); }); g.fillStyle = plain; g.fill(); g.clip(); face(); g.restore(); }
+	if (hat && (WRAPS.has(hat) || hat === 'sallet' || hat === 'bascinet')) { const from = WRAPS.has(hat) ? 1 : 3; g.save(); g.translate(x0, y0); g.beginPath(); OVAL.forEach((cut, y) => { if (y > from) g.rect(...row(y, cut + 1, 10 - 2 * cut)); }); g.fillStyle = plain; g.fill(); g.clip(); face(); g.restore(); }
+}
+/** These go round the whole head, hair and all: they are cut to the head, where a hat sits on it. */
+const WRAPS = new Set<string>(['veil', 'coif', 'liripipe']);
+/** How much larger than the face it was last cut, on each picture: the outline trembles, and cloth is not to swell with it. */
+const cutTo = new WeakMap<object, number>();
+export const steady = (was: number | undefined, now: number) => (was !== undefined && Math.abs(now - was) < 0.14 ? was : now);
+/** How large such a one is to be, in the outline's squares, for the head round (x, y): never smaller than for the face alone (`least`), nor so large that loose hair makes a tent of it. */
+export function wrapFor(f: string, x: number, y: number, least: number): number {
+	const n = SIL, on = (i: number, j: number) => i >= 0 && i < n && j >= 0 && j < n && f[i + j * n] !== '0', cx = Math.max(0, Math.min(n - 1, Math.floor(x)));
+	let side = 0, top = Math.max(0, Math.min(n - 1, Math.floor(y)));
+	for (let j = Math.floor(y - least * 0.7); j <= y + least * 0.2; j++) { let a = cx, b = cx; while (on(a - 1, j)) a--; while (on(b + 1, j)) b++; if (on(cx, j)) side = Math.max(side, x - a, b + 1 - x); }
+	while (on(cx, top - 1)) top--;
+	return Math.max(least, Math.min(least * 1.5, Math.max((side + 0.3) / 1.15, (y - top + 0.3) / 1.3)));
 }
 const TALL_HATS = new Set<string>(['sugarloaf', 'hennin', 'pointed', 'antlers', 'mitre', 'candle', 'halo', 'escoffion', 'crown', 'jester', 'feather', 'horns']);
 let hatBench: CanvasRenderingContext2D | null = null;
