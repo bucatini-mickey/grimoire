@@ -88,7 +88,7 @@ test('everyone is dressed as somebody, in things there are', () => {
 		const w = WEAR[f.id];
 		assert.ok(w?.tint && w.style, f.name);
 		const l = cleanLook({ figure: 0, face: 0, ...w });
-		assert.equal(l.form ?? 'tunic', w.form, f.name); assert.equal(l.hat, w.hat, f.name); assert.equal(l.dye ?? 'own', w.dye, f.name); assert.equal(l.tint, w.tint, f.name);
+		assert.equal(l.form ?? 'tunic', w.form, f.name); assert.equal(l.hat, w.hat, f.name); assert.equal(l.dye ?? 'own', w.dye, f.name); assert.equal(l.tint, w.tint, f.name); assert.equal(l.tint2, w.tint2, f.name); assert.ok(l.tint2 && l.tint2 !== l.tint, f.name);
 		assert.equal(encodeStyle(decodeStyle(l.style)), w.style, f.name);
 	}
 	const seen = CAST.map((f) => JSON.stringify(WEAR[f.id]));

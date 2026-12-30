@@ -1138,13 +1138,13 @@ function lobbyLeaf(busy: boolean, back: () => void): Row[] {
 	openDoor();
 	const here = new Set(atDoor.values()), now = [...here].flatMap((c) => hall.people.find((x) => x.client === c) ?? []), away = hall.people.filter((x) => !here.has(x.client)), sure = ui.confirm;
 	const start = (key: 'table' | 'host', label: string, run: () => void) => btn(sure === key ? 'Sure? The game going ends' : label, () => { if (busy && sure !== key) { ui.confirm = key; render(); } else run(); }, { style: sure === key ? 'danger' : 'primary' });
-	return [navRow('Back', back), mainRubric('Your lobby'), ...prose('One lobby, with one code for good. Friends come in once and stay: games begin and end in it, and they never need a new invite.'),
+	return [navRow('Back', back), mainRubric('Standing lobby'), ...prose('One lobby, with one code for good. Friends come in once and stay: games begin and end in it, and they never need a new invite.'),
 		roomCodeRow(hall.code), ...prose(doorStatus === 'open' ? 'Open: friends can come in.' : doorStatus === 'error' ? trouble(doorDetail) : 'Opening\u2026', doorStatus === 'open' ? 'good' : doorStatus === 'error' ? 'evil' : 'dim'),
 		buttonBlock([btn('Invite friends', () => inviteTo(hall.code), { style: 'primary' })]), endPanel(),
 		rubric(`Here now - ${now.length}`), ...(now.length ? [as(roomful(now.map((x) => x.name), now.map((x) => outfits.get(x.client) ?? null), null, () => {}), row(txt(now.map((x) => x.name).join(', '))))] : prose('Nobody yet. Send them the invite; they can wait here and talk.', 'dim')),
 		...(away.length ? [...prose('Not here just now: ' + away.map((x) => x.name).join(', ') + '.', 'dim'), buttonBlock([btn('Forget those not here', () => { hall.people = now; keepHall(); render(); }, { style: 'quiet' })])] : []), endPanel(),
 		...hallTalk(),
-		rubric('Begin a game'), ...(busy ? prose('A game is going: starting another ends it.', 'dim') : []), buttonBlock([start('table', 'Party: round a table', hostTable), start('host', 'Village: online', hostNew)]),
+		rubric('Begin a game'), ...(busy ? prose('A game is going: starting another ends it.', 'dim') : []), buttonBlock([start('host', 'Village: online', hostNew), start('table', 'Round the table: in person', hostTable)]),
 		...prose('You can also practise, or read the codex, while they wait: the lobby stays open as long as this app is open on your phone.', 'dim'), endPanel(),
 		buttonBlock([btn(ui.newCode ? 'Sure? The old invite stops working' : 'A new code', () => { if (ui.newCode) newCode(); else { ui.newCode = true; render(); } }, { style: ui.newCode ? 'danger' : 'quiet' })])];
 }
@@ -1172,8 +1172,8 @@ function homeScreen(): Row[] {
 		{ t: 'the book of the Storyteller' }, { t: 'for Blood on the Clocktower,' }, { t: 'wherein the game is kept,', tone: 'dim' }, { t: 'its nights and its dead.', tone: 'dim' }
 	]);
 	const besideHead = (rows: Row[]) => (twoLeaves() ? [rows[0], headRow(), leafBreak(), ...rows.slice(1)] : rows);
-	if (ui.leaf === 'st') return besideHead(storytellerLeaf(busy, toLeaf('front')));
-	if (ui.leaf === 'lobby') return lobbyLeaf(busy, toLeaf('front'));
+	if (ui.leaf === 'st') return besideHead(storytellerLeaf(busy, toLeaf('front'), toLeaf('lobby')));
+	if (ui.leaf === 'lobby') return lobbyLeaf(busy, toLeaf('st'));
 	if (ui.leaf === 'codex') return codexRows(toLeaf('front'));
 	return codexPage(CREDITS, toLeaf('front'), 'Back');
 }
@@ -1186,14 +1186,15 @@ function frontPage(busy: boolean, toLeaf: (l: typeof ui.leaf) => () => void): Ro
 		illuminatedRow([{ t: 'The Storyteller\u2019s book for Blood on the Clocktower.' }]),
 		...resumeRows(busy),
 		...(mine.room && mine.name && !busy ? [buttonBlock([btn(`Back to room ${mine.room} as ${mine.name}`, () => go('#join=' + mine.room), { style: 'primary', width: INNER })])] : []),
-		...choiceRows('Join a game', 'With the four letters the Storyteller gives you.', () => go('#join'), 1),
-		...choiceRows('Run a game', 'You are the Storyteller: round a table, or online.', toLeaf('st'), 0),
-		...choiceRows('Your lobby', atDoor.size ? `${[...new Set(atDoor.values())].map(nameOfClient).filter(Boolean).join(', ')} ${atDoor.size === 1 ? 'is' : 'are'} here. Code ${hall.code}.` : 'Invite friends once: they stay, and talk, from game to game.', toLeaf('lobby'), 1),
-		...choiceRows('Codex', 'How to play, and what every character does.', () => { ui.leaf = 'codex'; ui.codex.page = 'index'; render(); }, 1),
-		...choiceRows('Walk the village', 'Try the online town by yourself.', () => go('#village'), 0),
+		...choiceRows('Create a lobby', atDoor.size ? hereNow() : 'Host a game: online, or round a table.', toLeaf('st'), 0),
+		...choiceRows('Join a lobby', 'With the four letters the host gives you.', () => go('#join'), 1),
+		...choiceRows('Codex', 'How to play, and what every character does.', () => { ui.leaf = 'codex'; ui.codex.page = 'index'; render(); }, 0),
+		...choiceRows('Walk the village', 'Try the online town by yourself.', () => go('#village'), 1),
 		...buttonRows([btn('Credits', toLeaf('credits'), { style: 'quiet' })])
 	];
 }
+/** Who is in the standing lobby, and its code. */
+const hereNow = () => `${[...new Set(atDoor.values())].map(nameOfClient).filter(Boolean).join(', ')} ${atDoor.size === 1 ? 'is' : 'are'} here. Code ${hall.code}.`;
 /** The room this phone was last a player in. */
 const lastRoom = () => { try { return { room: localStorage.getItem('grimoire.room') ?? '', name: localStorage.getItem('grimoire.name') ?? '' }; } catch { return { room: '', name: '' }; } };
 
@@ -1343,9 +1344,9 @@ function codexPage(p: CodexPage, back: () => void, backLabel = 'Codex'): Row[] {
 	return rows;
 }
 
-/** The Storyteller's leaf: the three ways to run a game (a game going asks before it is ended). */
-function storytellerLeaf(busy: boolean, back: () => void): Row[] {
-	const rows: Row[] = [navRow('Play', back), mainRubric('For the Storyteller'), headingGap()];
+/** Hosting: the ways to run a game, and the lobby that stays (a game going asks before it is ended). */
+function storytellerLeaf(busy: boolean, back: () => void, lobbyLeafOpen: () => void): Row[] {
+	const rows: Row[] = [navRow('Play', back), mainRubric('Host a game'), headingGap()];
 	if (busy) rows.push(...prose('A game is going: starting another ends it. (End it here, or pick it up from the first page.)', 'dim'),
 		buttonBlock([btn(ui.confirm === 'end' ? 'Sure? End it' : 'End the game going', () => { if (ui.confirm === 'end') endSaved(); else { ui.confirm = 'end'; render(); } }, { style: 'danger' })]), blank());
 	const mode = (key: typeof ui.confirm, title: string, sub: string, start: () => void) => {
@@ -1360,12 +1361,13 @@ function storytellerLeaf(busy: boolean, back: () => void): Row[] {
 		};
 		// (the question "sure?" stays a button, in the colour of danger)
 		if (sure) rows.push(buttonBlock([btn('End the game going and start?', choose, { style: 'danger', width: INNER })]), ...prose('Your current game will end. Tap again.', 'dim'), blank());
-		else rows.push(...choiceRows(title, sub, choose, ['grimoire', 'table', 'host', 'practice'].indexOf(key)), choiceGap());
+		else rows.push(...choiceRows(title, sub, choose, ['host', 'table', 'grimoire', 'practice'].indexOf(key)), choiceGap());
 	};
-	mode('grimoire', 'I. Grimoire', 'Round one table, all on this phone.', () => go('#grimoire'));
-	mode('table', 'II. Party', 'In person, with every player\u2019s phone linked.', hostTable);
-	mode('host', 'III. Village', 'Online: walk a little town and talk by voice.', hostNew);
-	mode('practice', 'IV. Practice', 'Learn to run it: a table of made-up players.', () => go('#practice'));
+	mode('host', 'I. Village', 'Online. Everyone walks a little town and talks by voice.', hostNew);
+	mode('table', 'II. Round the table', 'In person, everyone on their own device.', hostTable);
+	mode('grimoire', 'III. Just the Grimoire', 'In person, on the Storyteller\u2019s device alone.', () => go('#grimoire'));
+	mode('practice', 'IV. Practice', 'By yourself, with a table of made-up players.', () => go('#practice'));
+	rows.push(...choiceRows('V. Standing lobby', atDoor.size ? hereNow() : 'Invite friends once: they stay, and talk, from game to game.', lobbyLeafOpen, 0));
 	return rows;
 }
 
@@ -1423,7 +1425,7 @@ function hostLobbyPage(): Row[] {
 	const online = new Set([...phones.entries()].filter(([peer]) => link?.peers.get(peer)?.open).map(([, c]) => c));
 	const status = linkStatus === 'open' ? 'Open: players can join' : linkStatus === 'connecting' ? 'Opening the room...' : trouble(linkDetail);
 	const rows: Row[] = [...pageHead('Lobby'), rubric('Room code'), roomCodeRow(net.room), ...lineRows(status),
-		...prose('Players open this app, tap Join a game, and type the code and their name.', 'dim'),
+		...prose('Players open this app, tap Join a lobby, and type the code and their name.', 'dim'),
 		buttonBlock([btn('Invite link', copyInvite)]), endPanel(),
 		...hallTalk(),
 		rubric('Players - ' + list.length)];
@@ -3820,10 +3822,10 @@ function votePage(): { rows: Row[]; dock: Row[] } {
 	if (seats?.k === 'circle') seats.hand = handAt(to);
 	const rows: Row[] = [as({ k: 'nav', label: 'Small view', act: small }, row('')), rubric(`Vote on ${name(nom.nominee)}`), as(seats!, row(''))];
 	const left = v.order.slice(v.index).filter((id) => G.canVote(state, id)).length;
-	const back = btn('Back one', backVote, { style: 'quiet', disabled: v.index === 0 });
-	const phones = link && v.index < v.order.length ? [btn(sweep ? 'Stop the clock' : 'Start the clock', toggleSweep, { style: 'quiet' })] : [];
+	const back = btn('Back one', backVote, { style: 'quiet', disabled: v.index === 0 }), reset = btn('Reset', resetVote, { style: 'quiet', disabled: !begunVote() });
+	const phones = link && v.index < v.order.length ? [btn(clockWord(), toggleSweep, { style: 'quiet' })] : [];
 	if (v.index >= v.order.length) {
-		return { rows, dock: [...prose(n >= to ? `${name(nom.nominee)} goes on the block.` : n === highest && n >= needed ? 'A tie: nobody is on the block.' : 'Not enough votes.'), ...buttonRows([btn(`Record ${n} vote${n === 1 ? '' : 's'}`, recordVote, { style: 'primary' })]), ...buttonRows([back])] };
+		return { rows, dock: [...prose(n >= to ? `${name(nom.nominee)} goes on the block.` : n === highest && n >= needed ? 'A tie: nobody is on the block.' : 'Not enough votes.'), ...buttonRows([btn(`Record ${n} vote${n === 1 ? '' : 's'}`, recordVote, { style: 'primary' })]), ...buttonRows([back, reset])] };
 	}
 	const id = v.order[v.index], s = state.seats[id], hand = phoneHand(id), master = G.butlerMaster(state, id);
 	const notes = [
@@ -3831,9 +3833,9 @@ function votePage(): { rows: Row[]; dock: Row[] } {
 		!s.alive && !G.voudonVoting(state) ? 'Spends their last vote.' : '',
 		G.hasWorkingAbility(state, id, 'butler') && master !== null ? `Butler: only if ${name(master)} votes.` : ''
 	].filter(Boolean).join(' ');
-	if (sweeping()) return { rows, dock: [as({ k: 'counting', name: s.name, sub: `The hand is coming round. ${left} still to count.` }, row('')), ...(notes ? prose(notes, 'dim') : []), ...buttonRows([back, ...phones])] };
+	if (sweeping()) return { rows, dock: [as({ k: 'counting', name: s.name, sub: `The hand is coming round. ${left} still to count.` }, row('')), ...(notes ? prose(notes, 'dim') : []), ...buttonRows([back, ...phones, reset])] };
 	return { rows, dock: [as({ k: 'counting', name: s.name, sub: `Is their hand up? ${left} still to count.` }, row('')), ...(notes ? prose(notes, 'dim') : []),
-		as({ k: 'buttons', buttons: [btn('\u2191 Hand up', () => answerVote(true), { style: 'on' }), btn('\u2193 No hand', () => answerVote(false))], answers: true }, row('')), ...buttonRows([back, ...phones])] };
+		as({ k: 'buttons', buttons: [btn('\u2191 Hand up', () => answerVote(true), { style: 'on' }), btn('\u2193 No hand', () => answerVote(false))], answers: true }, row('')), ...buttonRows([back, ...phones, reset])] };
 }
 
 function voteRows(nominee: SeatId, needed: number): Row[] {
@@ -3858,7 +3860,7 @@ function voteRows(nominee: SeatId, needed: number): Row[] {
 		const butler = G.hasWorkingAbility(state, id, 'butler') && master !== null
 			? ` Butler: only if ${name(master)} votes.` : '';
 		rows.push(...prose(`${s.name}?${note}${butler}`, 'gold'));
-		rows.push(...buttonRows([...(sweeping() ? [] : [btn('Hand up', () => answerVote(true), { style: 'primary' }), btn('No', () => answerVote(false))]), ...(link ? [btn(sweep ? 'Stop the clock' : 'Start the clock', toggleSweep, { style: 'quiet' })] : [])]));
+		rows.push(...buttonRows([...(sweeping() ? [] : [btn('Hand up', () => answerVote(true), { style: 'primary' }), btn('No', () => answerVote(false))]), ...(link ? [btn(clockWord(), toggleSweep, { style: 'quiet' })] : [])]));
 	} else {
 		rows.push(...buttonRows([btn(`Record ${v.hands.length} vote${v.hands.length === 1 ? '' : 's'}`, () => {
 			if (act({ type: 'vote', voters: [...v.hands] })) {
@@ -3870,6 +3872,7 @@ function voteRows(nominee: SeatId, needed: number): Row[] {
 	}
 	rows.push(...buttonRows([
 		btn('Back', backVote, { style: 'quiet', disabled: v.index === 0 }),
+		btn('Reset', resetVote, { style: 'quiet', disabled: !begunVote() }),
 		btn('Big view', () => { ui.voteSmall = false; render(); }, { style: sweeping() ? 'quiet' : 'primary' })
 	]));
 	return rows;
@@ -3943,9 +3946,10 @@ function voteStage(): Row[] {
 	}
 	rows.push(blank(), ...cardButtons([
 		btn('Back', backVote, { style: 'quiet', disabled: v.index === 0 }),
+		btn('Reset', resetVote, { style: 'quiet', disabled: !begunVote() }),
 		btn('Small view', () => { ui.voteSmall = true; ui.voteBig = false; render(); }, { style: 'quiet' })
 	]));
-	if (link && v.index < v.order.length) rows.push(...cardButtons([btn(sweep ? 'Stop the clock' : 'Start the clock', toggleSweep, { style: sweep ? 'quiet' : 'primary' })]));
+	if (link && v.index < v.order.length) rows.push(...cardButtons([btn(clockWord(), toggleSweep, { style: sweep ? 'quiet' : 'primary' })]));
 	return rows;
 }
 
@@ -4237,6 +4241,17 @@ function startSweep(lead: number) {
 		if (hand === null) { sweep.waits = true; render(); } else answerVote(hand);
 	}, 100);
 }
+const clockWord = () => (sweep ? 'Pause the clock' : 'Start the clock');
+/** The count from the beginning: every hand counted is let go, and the clock waits to be started. */
+function resetVote() {
+	const v = flow().vote!;
+	stopSweep();
+	v.index = 0; v.hands = [];
+	skipVoteless();
+	save();
+	render();
+}
+const begunVote = () => { const v = flow().vote; return !!v && (v.hands.length > 0 || !!sweep || v.order.slice(0, v.index).some((id) => G.canVote(state, id))); };
 const toggleSweep = () => { if (sweep) stopSweep(); else startSweep(LEG_MS); render(); };
 /** Where the hand is, for a circle that shows it. */
 function handAt(need: number): { at: SeatId | null; key: string; ms: number | null; up: SeatId[]; need: number } | null {
@@ -4385,13 +4400,14 @@ function nextActions(): StActions | null {
 		const v = f.vote;
 		const needed = G.votesNeeded(state);
 		const tally = `${v.hands.length} for ${name(nom.nominee)}; ${needed} needed${day.highest ? `, more than ${day.highest}` : ''}.`;
-		if (v.index >= v.order.length) return { text: `The count: ${tally}`, buttons: [{ label: 'Record the vote', primary: true, act: recordVote }, { label: 'Full count', act: () => { ui.voteSmall = false; ui.voteBig = true; render(); } }] };
+		if (v.index >= v.order.length) return { text: `The count: ${tally}`, buttons: [{ label: 'Record the vote', primary: true, act: recordVote }, { label: 'Reset the vote', act: resetVote }, { label: 'Full count', act: () => { ui.voteSmall = false; ui.voteBig = true; render(); } }] };
 		const id = v.order[v.index];
 		const hand = phoneHand(id);
 		const now = hand === null ? '' : hand ? ' (hand UP on their phone)' : ' (hand down on their phone)';
 		return { text: `Counting ${name(id)}${now}${state.seats[id].alive || G.voudonVoting(state) ? '' : ', a ghost vote'}. ${tally}`, buttons: [
 			...(sweeping() ? [] : [{ label: 'Hand up', primary: hand === true, act: () => answerVote(true) }, { label: 'No hand', primary: hand === false, act: () => answerVote(false) }]),
-			...(link ? [{ label: sweep ? 'Stop the clock' : 'Start the clock', act: toggleSweep }] : []),
+			...(link ? [{ label: clockWord(), act: toggleSweep }] : []),
+			...(begunVote() ? [{ label: 'Reset the vote', act: resetVote }] : []),
 			{ label: 'Full count', act: () => { ui.voteSmall = false; ui.voteBig = true; render(); } }] };
 	}
 	// The bell calls the town to the round table in the great hall; nominations open once they are seated.
@@ -5365,7 +5381,7 @@ function phonesScreen(): Row[] {
 	const room = link.room;
 	const status = linkStatus === 'open' ? 'Open' : linkStatus === 'connecting' ? 'Opening...' : trouble(linkDetail);
 	rows.push(roomCodeRow(room), ...lineRows(status));
-	rows.push(...prose('Players open this app, choose Join a game, and type the code. Or scan:', 'dim'), endPanel());
+	rows.push(...prose('Players open this app, choose Join a lobby, and type the code. Or scan:', 'dim'), endPanel());
 	rows.push(row(txt(joinUrl(room).slice(0, INNER), 'gold')), ...prose(joinUrl(room).slice(INNER), 'gold'));
 	rows.push(rubric('The village'));
 	rows.push(...prose(village
@@ -5793,7 +5809,7 @@ if (!seatInFrame()) setInterval(tick, 250);
 let roomWas = room();
 addEventListener('resize', () => { if (room() !== roomWas) { roomWas = room(); if (villageGame()) render(); } });
 
-// A player's phone (#join=CODE, or "Join a game") runs the player app instead.
+// A player's phone (#join=CODE, or "Join a lobby") runs the player app instead.
 const joining = location.hash.match(/^#join(?:=([A-Za-z]{4}))?/);
 // #demo=bluffs or #demo=scarlet-woman opens a fixed demo game on the screen of that name (demo.ts).
 const demoName = location.hash.match(/^#demo=([\w-]+)/)?.[1] ?? '';

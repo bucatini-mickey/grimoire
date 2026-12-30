@@ -27,12 +27,16 @@ export interface Look {
 	dye?: Dye;
 	/** Their own colour; none is the one that comes with their seat. */
 	tint?: Tint;
+	/** The second colour of what they wear; none is all one colour. */
+	tint2?: Tint;
 	/** What they wear on their head on camera, and its colour; none is the same as on the map. */
 	camHat?: Hat;
 	camDye?: Dye;
 }
 /** What colour they are drawn in: the one they chose, or else their seat's. */
 export const colourIn = (l: Look | undefined, seat: string) => (l?.tint && TINT[l.tint].ink) || seat;
+/** The second colour of their clothes, if they have one. */
+export const secondOf = (l: Look | undefined): string | undefined => (l?.tint2 ? TINT[l.tint2].ink : undefined);
 /** What they wear on camera. */
 export const onCamera = (l?: Look): { hat: Hat; dye: Dye } => ({ hat: l?.camHat ?? l?.hat ?? HATS[0], dye: l?.camDye ?? l?.dye ?? DYES[0] });
 
@@ -55,6 +59,7 @@ export const cleanLook = (raw: unknown): Look => {
 	if (r.hat !== HATS[0] && HATS.includes(r.hat as Hat)) out.hat = r.hat;
 	if (r.dye !== DYES[0] && DYES.includes(r.dye as Dye)) out.dye = r.dye;
 	if (r.tint !== TINTS[0] && TINTS.includes(r.tint as Tint)) out.tint = r.tint;
+	if (r.tint2 !== TINTS[0] && TINTS.includes(r.tint2 as Tint)) out.tint2 = r.tint2;
 	if (HATS.includes(r.camHat as Hat)) out.camHat = r.camHat;
 	if (DYES.includes(r.camDye as Dye)) out.camDye = r.camDye;
 	return out;

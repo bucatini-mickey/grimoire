@@ -33,7 +33,7 @@ export function natural(folk: { id: string; tongue: Tongue }[], accents = true):
 		const home = `${s} ${near === 'en-US' ? 'en-US' : 'en-GB'}`, own = READERS[`${s} ${near}`] ?? READERS[far ? `${s} abroad` : home], base = READERS[far && READERS[`${s} ${near}`] && near !== 'ja' ? `${s} abroad` : near === 'ja' && s === 'f' ? `${s} ja` : home];
 		const least = (list: string[], but = '') => { const some = list.filter((x) => x !== but); return some.map((n, i) => ({ n, k: (used.get(n) ?? 0) * 100 + ((i + h) % some.length) })).sort((a, b) => a.k - b.k)[0].n; };
 		const first = least(own); used.set(first, (used.get(first) ?? 0) + 1);
-		const second = least(base, first), much = own === base ? 0.62 + (h % 4) * 0.07 : far ? 0.7 + (h % 3) * 0.06 : 0.6 + (h % 3) * 0.05;
+		const second = least(base, first), much = own === base ? 0.62 + (h % 4) * 0.07 : far ? 0.86 + (h % 3) * 0.04 : 0.6 + (h % 3) * 0.05;
 		used.set(second, (used.get(second) ?? 0) + 0.4);
 		const list = (VCTK[`${s} ${near}`] ?? VCTK[home]).split(' ').map(Number), free = [...list, ...VCTK[home].split(' ').map(Number)].filter((n) => !read.has(n));
 		const reader = free[free.length > list.length ? h % Math.max(1, list.filter((n) => !read.has(n)).length || free.length) : h % free.length] ?? list[0];

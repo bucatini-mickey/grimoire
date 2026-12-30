@@ -94,7 +94,7 @@ export function castVoices(folk: { id: string; tongue: Tongue }[], voices: Devic
 		// (the nearest pitch to their own that nobody with this voice has)
 		find: for (const apart of [0.09, 0.06, 0.03]) for (let k = 0; k < 64; k++) { const x = base + 0.05 * Math.ceil(k / 2) * (k % 2 ? 1 : -1); if (x >= 0.45 && x <= 1.9 && taken.every((q) => Math.abs(q - x) > apart)) { at = x; break find; } }
 		pitches.set(voice, [...taken, at]);
-		out.set(p.id, { voice, pitch: Math.round(at * 100) / 100, rate, ...(accents && !from.startsWith('en') ? { accent: from } : {}) });
+		out.set(p.id, { voice, pitch: Math.round(at * 100) / 100, rate, ...(accents && from !== 'en-GB' && from !== 'en-US' && !(voice && speaks(voice, from) >= 4) ? { accent: from } : {}) });
 	}
 	return out;
 }
@@ -118,24 +118,74 @@ export const spoken = (text: string) => text.normalize('NFC').replace(/\d+/g, (d
 	.replace(/\b[A-Z][A-Z]+\b/g, (w) => w.toLowerCase());
 
 /**
- * A hint of where somebody is from, in an English voice: a few common words as they would say them, spelled so that
- * the voice does. Everything else is left alone, so that they are always understood. For the ear only: never shown.
+ * Where somebody is from, in an English voice: common words as they would say them, spelled so that the voice does, and
+ * a few habits for all the rest. A word with a capital inside a sentence is a name, and is left alone: who is meant must
+ * always be understood. For the ear only: never shown.
  */
-const TH_Z = { the: 'zuh', this: 'zis', that: 'zat', "that's": 'zats', these: 'zeez', those: 'zohz', they: 'zay', them: 'zem', then: 'zen', there: 'zair', their: 'zair', than: 'zan' };
-const TH_D = { the: 'duh', this: 'dis', that: 'dat', "that's": 'dats', these: 'deez', those: 'dohz', they: 'day', them: 'dem', then: 'den', there: 'dair', their: 'dair', than: 'dan' };
-const TH_S = { think: 'sink', thing: 'sing', nothing: 'nussing', something: 'somesing', three: 'sree' }, TH_T = { think: 'tink', thing: 'ting', nothing: 'nutting', something: 'someting', three: 'tree', with: 'wit' };
-const W_V = { we: 'vee', was: 'vuz', what: 'vut', will: 'vill', want: 'vont', when: 'ven', why: 'vye', well: 'vell', were: 'vur', would: 'vood', one: 'vun', with: 'vit', wait: 'vate', word: 'vurd', watch: 'votch', wrong: 'rong' };
-const NO_H = { he: 'ee', his: 'eez', him: 'eem', have: 'av', has: 'az', had: 'ad', her: 'err', how: 'ow', here: 'ear', hand: 'and', with: 'wiz' };
-const EE = { is: 'eez', it: 'eet', "it's": 'eets', "isn't": 'eezent', if: 'eef', in: 'een', him: 'heem', his: 'heez' };
+const TH_Z = { the: 'zuh', this: 'zis', that: 'zat', "that's": 'zats', these: 'zeez', those: 'zohz', they: 'zay', them: 'zem', then: 'zen', there: 'zair', their: 'zair', than: 'zan', other: 'uzzer', others: 'uzzers', another: 'anuzzer', together: 'togezzer', rather: 'razzer', either: 'eezer', neither: 'neezer', without: 'wizout', themselves: 'zemselves' };
+const TH_D = { the: 'duh', this: 'dis', that: 'dat', "that's": 'dats', these: 'deez', those: 'dohz', they: 'day', them: 'dem', then: 'den', there: 'dair', their: 'dair', than: 'dan', other: 'udder', others: 'udders', another: 'anudder', together: 'togedder', rather: 'radder', either: 'eeder', neither: 'needer', without: 'widout', themselves: 'demselves' };
+const TH_S = { think: 'sink', thing: 'sing', things: 'sings', nothing: 'nussing', something: 'somesing', anything: 'anysing', everything: 'everysing', three: 'sree', truth: 'troos', both: 'bohss', thought: 'sawt', thank: 'sank', with: 'wiss' };
+const TH_T = { think: 'tink', thing: 'ting', things: 'tings', nothing: 'nutting', something: 'someting', anything: 'anyting', everything: 'everyting', three: 'tree', with: 'wit', truth: 'troot', both: 'boat', thought: 'tawt', thank: 'tank' };
+const W_V = { we: 'vee', was: 'vuz', what: 'vut', will: 'vill', want: 'vont', when: 'ven', why: 'vye', well: 'vell', were: 'vur', would: 'vood', one: 'vun', with: 'vit', wait: 'vate', word: 'vurd', watch: 'votch', wrong: 'rong', work: 'vurk', worked: 'vurked', walk: 'vawk', walls: 'vawlz', away: 'avay', always: 'alvays', someone: 'somevun', everyone: 'everyvun', anyone: 'anyvun', once: 'vunce', quite: 'kvite', quiet: 'kviet', question: 'kvestion', between: 'betveen', two: 'two', who: 'who', whom: 'whom', whole: 'whole' };
+const HARD = { good: 'goot', dead: 'dett', said: 'sett', and: 'unt', had: 'het', have: 'haff', of: 'off', is: 'iss', his: 'hiss', has: 'hass', killed: 'killt', believe: 'beleef', find: 'fint', hand: 'hent', leave: 'leef', would: 'voot', could: 'coot', should: 'shoult', did: 'ditt', told: 'tolt', because: 'becawss', evil: 'eefil' };
+const NO_H = { he: 'ee', his: 'eez', him: 'eem', have: 'av', has: 'az', had: 'ad', her: 'err', how: 'ow', here: 'ear', hear: 'ear', heard: 'erd', hand: 'and', with: 'weez', who: 'oo', whom: 'oom', hope: 'ope', hold: 'old', help: 'elp', house: 'ouse', hide: 'ide', happens: 'appens', hard: 'ard', hate: 'ate' };
+const EE = { is: 'eez', it: 'eet', "it's": 'eets', "isn't": 'eezent', if: 'eef', in: 'een', him: 'heem', his: 'heez', did: 'deed', will: 'weel', this: 'dees', which: 'weech', still: 'steel', kill: 'keel', killed: 'keeled', think: 'teenk', little: 'leetle', listen: 'leesen', live: 'leev', sit: 'seet', sits: 'seets' };
+const FRENCH = { this: 'zees', think: 'seenk', will: 'weel', did: 'deed', kill: 'keel', killed: 'keeled', still: 'steel', which: 'weesh', much: 'mush', just: 'zhust', one: 'wun' };
+const SLAV = { ...EE, will: 'veel', which: 'veech', with: 'vith', never: 'nyever', next: 'nyext', of: 'off', good: 'goot', have: 'hev', and: 'end', had: 'hed', that: 'det' };
+const SPANISH = { very: 'berry', vote: 'boat', voted: 'boated', never: 'neber', evil: 'eebil', have: 'hab', of: 'ob', you: 'joo', your: 'jor', yes: 'jess', yet: 'jet', speak: 'espeak', story: 'estory', still: 'esteel', stay: 'estay', stop: 'estop', step: 'estep', spoke: 'espoke', small: 'esmall', we: 'gwee', was: 'gwoz', what: 'gwat', would: 'gwood', will: 'gweel', one: 'gwun', want: 'gwont', is: 'eess', his: 'heess' };
+const ITALIAN = { and: 'anda', not: 'notta', but: 'boot', good: 'gooda', that: 'datta', he: 'ee', his: 'eez', him: 'eem', have: 'av', has: 'az', had: 'adda', how: 'ow', here: 'ear', who: 'oo', hand: 'and', trust: 'troost', must: 'moost', first: 'furst' };
+const GREEK = { she: 'see', should: 'sood', shall: 'sall', much: 'muts', which: 'wits', change: 'tsanz', changed: 'tsanzd', just: 'dzust', the: 'thuh' };
+const NORSE = { just: 'yust', is: 'iss', his: 'hiss', was: 'vass', has: 'hass', because: 'becoss', those: 'dohss', these: 'deess', go: 'goo', so: 'soo', know: 'noo', no: 'noo', nobody: 'noobody' };
+const FAR_EAST = { very: 'berry', vote: 'bote', voted: 'boted', never: 'nebber', evil: 'eebil', have: 'hab', of: 'ob', is: 'eess', was: 'wass', his: 'heess', it: 'eet', if: 'eef', in: 'een', think: 'sink' };
 const SAYS: Record<string, Record<string, string>> = {
-	fr: { ...TH_Z, ...TH_S, ...NO_H, is: 'eez', it: 'eet' }, de: { ...TH_Z, ...TH_S, ...W_V }, nl: { ...TH_D, ...TH_T, ...W_V }, sv: { ...TH_D, ...TH_T, ...W_V },
-	ru: { ...TH_Z, ...TH_S, ...W_V, ...EE }, kk: { ...TH_D, ...TH_T, ...W_V, ...EE }, cs: { ...TH_D, ...TH_T, ...W_V, ...EE }, pl: { ...TH_D, ...TH_T, ...W_V, ...EE }, hu: { ...TH_D, ...TH_S, ...W_V }, ro: { ...TH_D, ...TH_T, ...W_V, ...EE },
-	it: { ...TH_D, ...TH_T, ...EE }, es: { ...TH_D, ...TH_T, ...EE }, el: { ...EE }, ja: { ...TH_Z, ...TH_S }, ko: { ...TH_D, ...TH_S }
+	fr: { ...TH_Z, ...TH_S, ...EE, ...NO_H, ...FRENCH }, de: { ...TH_Z, ...TH_S, ...W_V, ...HARD, with: 'vit' }, nl: { ...TH_D, ...TH_T, ...W_V, ...HARD, with: 'vit' }, sv: { ...TH_D, ...TH_T, ...W_V, ...NORSE },
+	ru: { ...TH_Z, ...TH_S, ...W_V, ...SLAV, this: 'zees', that: 'zet', think: 'seenk' }, kk: { ...TH_D, ...TH_T, ...W_V, ...SLAV }, cs: { ...TH_D, ...TH_T, ...W_V, ...SLAV }, pl: { ...TH_D, ...TH_T, ...W_V, ...SLAV },
+	hu: { ...TH_D, ...TH_S, ...W_V, and: 'end', that: 'det', had: 'hed', have: 'hev', with: 'vit' }, ro: { ...TH_D, ...TH_T, ...W_V, ...EE, will: 'veel', with: 'veet', which: 'veech' },
+	it: { ...TH_D, ...TH_T, ...EE, will: 'weel', ...ITALIAN }, es: { ...TH_D, ...TH_T, ...EE, ...SPANISH }, el: { ...EE, this: 'thees', think: 'theenk', ...GREEK }, ja: { ...TH_Z, ...TH_S, ...FAR_EAST },
+	ko: { ...TH_D, ...TH_S, ...FAR_EAST, that: 'dat', find: 'pind', for: 'por', first: 'purst', from: 'prom', feel: 'peel', friend: 'prend' },
+	// (nearer home, for a device with nobody from there)
+	'en-scotland': { you: 'yoo', to: 'tay', my: 'mah', about: 'aboot', out: 'oot', now: 'noo', down: 'doon', how: 'hoo', town: 'toon', house: 'hoose', our: 'oor', cannot: 'cannay', good: 'gid', of: 'ay', with: 'wee', was: 'wiz', would: 'wid', I: 'Ah', trust: 'trust', and: 'an' },
+	'en-north': { the: 'thu', my: 'mee', nothing: 'nowt', something: 'summat', anything: 'owt', but: 'boot', up: 'oop', us: 'uz', trust: 'troost', must: 'moost', one: 'won', love: 'loov', come: 'coom', some: 'soom', he: 'ee', his: 'iz', him: 'im', have: 'av', has: 'az', had: 'ad', how: 'ow', here: 'ear', who: 'oo', and: 'an', make: 'mek', take: 'tek' },
+	'en-west': { I: 'Oi', my: 'moi', why: 'whoy', mind: 'moind', night: 'noight', tonight: 'tonoight', right: 'roight', might: 'moight', like: 'loike', side: 'zoide', see: 'zee', say: 'zay', said: 'zed', so: 'zo', he: 'ee', his: 'iz', him: 'im', have: 'av', has: 'az', had: 'ad', and: 'an', are: 'arr', you: 'yew', of: 'o' },
+	'en-south': { I: 'Ah', my: 'mah', why: 'wah', mind: 'mahnd', night: 'naht', tonight: 'tonaht', right: 'raht', might: 'maht', like: 'lahk', side: 'sahd', lie: 'lah', lied: 'lahd', lying: 'lahn', die: 'dah', died: 'dahd', get: 'git', can: 'kin', for: 'fer', and: 'an', your: 'yer', going: 'goin', nothing: 'nuthin', something: 'sumthin', anything: 'anythin', talking: 'talkin', well: 'wayull', them: 'thim', then: 'thin', of: 'uv', have: 'hev', was: 'wuz', not: 'nawt', just: 'jist', you: 'yuh', here: 'hyur' },
+	'en-IE': { the: 'duh', this: 'dis', that: 'dat', they: 'day', them: 'dem', then: 'den', there: 'dare', think: 'tink', thing: 'ting', nothing: 'nuttin', something: 'someting', three: 'tree', with: 'wit', my: 'me', I: 'Oi', night: 'noight', right: 'roight', like: 'loike', mind: 'moind', trust: 'troost', but: 'boot', and: 'an' },
+	'en-wales': { you: 'yew', to: 'tew', do: 'dew', who: 'hew', here: 'yur', hear: 'yur', year: 'yur', I: 'Oi', is: 'izz', dead: 'ded', say: 'seh', day: 'deh', they: 'theh', name: 'nehm', make: 'mehk', take: 'tehk' },
+	'en-AU': { day: 'die', today: 'todie', say: 'sigh', name: 'nime', take: 'tike', way: 'why', I: 'Oi', like: 'loike', mind: 'moind', night: 'noight', right: 'roight', said: 'sed', no: 'naoh', know: 'naoh', and: 'end', that: 'thet', have: 'hev', do: 'dew', says: 'siz', you: 'yew' },
+	'en-ZA': { I: 'Ah', and: 'end', that: 'thet', have: 'hev', had: 'hed', yes: 'yis', night: 'naht', like: 'lahk', mind: 'mahnd', right: 'raht', is: 'uz', it: 'ut', him: 'hum', his: 'huz', will: 'wull', not: 'nawt', they: 'they' }
 };
+const SCOTS_NOT: Record<string, string> = { do: 'dinnay', does: 'dizznay', did: 'didnay', is: 'izznay', was: 'wizznay', would: 'widnay', could: 'coodnay', has: 'haznay', have: 'havnay' };
+/** The habits, for words nobody wrote down above. */
+const HABITS: Record<string, [RegExp, string][]> = {
+	w: [[/^wh?(?=[aeiou])/, 'v'], [/^qu/, 'kv']], h: [[/^h(?=[aeiou])/, '']], v: [[/v/g, 'b']], f: [[/^f(?=[aeiou])/, 'p']],
+	z: [[/^th/, 'z'], [/th$/, 'ss'], [/th/g, 'zz']], d: [[/^th/, 'd'], [/th$/, 't'], [/th/g, 'd']],
+	i: [[/^([^aeiou]*)i(?=[^aeiourgh]{1,2}$)(?!n[dg]|ld|gn)/, '$1ee'], [/ing$/, 'eeng']], es: [[/^s(?=[ptkcmnlq])/, 'es']], hard: [[/([^aeiou]|ee|oo|ai|ea)d$/, '$1t'], [/ve$/, 'f']],
+	sh: [[/^ch/, 'sh'], [/ch$/, 'sh'], [/^j/, 'zh']], y: [[/^j/, 'y']], in: [[/ing$/, 'in']]
+};
+const HAS: Record<string, string> = {
+	fr: 'z i h sh', de: 'w z hard', nl: 'w d hard', sv: 'w d y', ru: 'w z i hard', kk: 'w d i hard', pl: 'w d i hard', cs: 'w d i', hu: 'w d', ro: 'w d i', it: 'd i h', es: 'd i v es', el: 'i', ja: 'z v', ko: 'd v f',
+	'en-scotland': 'in', 'en-north': 'h in', 'en-west': 'h in', 'en-south': 'in', 'en-IE': 'd in'
+};
+const habitsOf = (from: string) => (HAS[from] ?? '').split(' ').flatMap((h) => HABITS[h] ?? []);
 export function accented(text: string, from?: string): string {
-	const says = from ? SAYS[from] ?? SAYS[from.split('-')[0]] : undefined;
-	return says ? text.replace(/[A-Za-z]+(?:'[a-z]+)?/g, (w) => (Object.hasOwn(says, w.toLowerCase()) ? says[w.toLowerCase()] : w)) : text;
+	const land = !from ? '' : SAYS[from] ? from : from.split('-')[0], says = SAYS[land];
+	if (!says) return text;
+	const habits = habitsOf(land);
+	if (land === 'en-scotland') text = text.replace(/\b(do|does|did|is|was|would|could|has|have) not\b/gi, (_, v: string) => SCOTS_NOT[v.toLowerCase()]);
+	return text.replace(/[\p{L}]+(?:'[a-z]+)?/gu, (w, at: number) => {
+		if (Object.hasOwn(says, w)) return says[w];
+		const low = w.toLowerCase(), name = w !== low, opens = /(^|[.!?:]\s*)$/.test(text.slice(0, at));
+		if (name && !opens) return w;
+		if (w !== 'I' && Object.hasOwn(says, low)) return says[low];
+		return name || low.length < 4 ? w : habits.reduce((t, [a, b]) => t.replace(a, b), w);
+	});
 }
+/** Those whose own language has no "the" or "a" leave some of them out. */
+const NO_THE = new Set(['ru', 'pl', 'cs', 'kk', 'ja', 'ko']);
+export const unarticled = (text: string, from?: string): string => {
+	if (!from || !NO_THE.has(from)) return text;
+	let n = text.length;
+	return text.replace(/(^|\s)(the|a|an) (?=\p{L})/giu, (all, gap: string, the: string) => (n++ % 3 === 0 ? all : gap + (the[0] === the[0].toUpperCase() ? '\u0000' : ''))).replace(/\u0000(\p{L})/gu, (_, c: string) => c.toUpperCase());
+};
 
 export type Hear = 'none' | 'aloud' | 'all';
 /** `loud`: how loud they are to whoever listens, asked again when their turn comes and while they speak. */
@@ -173,7 +223,7 @@ export class Speaker {
 	/** A browser speaks only once it has been touched: called under a finger, with nothing to say. */
 	prime() { this.natural.prime(); const s = this.synth; if (s && !this.now) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u); } }
 	/** Begun in a natural voice, if there is one to be had: it is ready by the time its turn comes. */
-	private voiced(l: Line) { const v = this.own.get(l.who); if (this.natural.state === 'ready' && v && l.made === undefined) l.made = this.natural.make(spoken(l.text), v); }
+	private voiced(l: Line) { const v = this.own.get(l.who); if (this.natural.state === 'ready' && v && l.made === undefined) l.made = this.natural.make(spoken(unarticled(l.text, v.land)), v); }
 	say(l: Line) { this.voiced(l); this.queue.push(l); this.next(); }
 	hush() { for (const l of this.queue) this.forget(l); this.queue = []; this.now = null; const cut = this.cut; this.cut = null; cut?.(); if (this.watch) clearTimeout(this.watch); this.synth?.cancel(); }
 	/** Whoever is speaking has been left behind: they are heard no more, and the next is. */
@@ -196,7 +246,7 @@ export class Speaker {
 			return;
 		}
 		if (!s) { this.now = null; this.queue = []; return; }
-		const l = first, p: Part = this.parts.get(l.who) ?? { voice: null, pitch: 1, rate: 1 }, u = new SpeechSynthesisUtterance(accented(spoken(l.text), p.accent));
+		const l = first, p: Part = this.parts.get(l.who) ?? { voice: null, pitch: 1, rate: 1 }, u = new SpeechSynthesisUtterance(accented(spoken(unarticled(l.text, p.accent)), p.accent));
 		if (p.voice) { u.voice = p.voice as SpeechSynthesisVoice; u.lang = p.voice.lang; } else u.lang = 'en-GB';
 		// (an uneasy speaker goes a little high and quick: it is what the others hear too)
 		u.pitch = Math.min(2, p.pitch * (1 + 0.1 * l.tell)); u.rate = Math.min(2, p.rate * (1 + 0.1 * l.tell) * (this.pace > 1 ? 1.3 : 1)); u.volume = Math.max(0.15, Math.min(1, l.loud()));

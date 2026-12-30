@@ -52,3 +52,12 @@ test('the Storyteller is a spirit: no feet, and a gown that drifts', async () =>
 		assert.notDeepEqual(l, r); assert.deepEqual(m.slice(0, 16), rows.slice(0, 16));
 	}
 });
+test('TWO COLOURS: every outfit has some of both, from every side, and is the same shape as in one', async () => {
+	const { DRAWN } = await import('../src/town/drawn.ts'), { twoToned, posed } = await import('../src/town/blocky.ts');
+	for (const form of Object.keys(DRAWN) as (keyof typeof DRAWN)[]) for (const [i, way] of (['down', 'right', 'up'] as const).entries()) {
+		const one = DRAWN[form][i].join('\n'), two = twoToned(form)[i].join('\n'), count = (r: RegExp) => (two.match(r) ?? []).length;
+		assert.equal(two.replace(/[^.\n]/g, '0'), one.replace(/[^.\n]/g, '0'));
+		assert.ok(count(/[789]/g) >= (i === 2 ? 0 : 8) && count(/[016]/g) >= 40, `${form} ${way}: ${count(/[789]/g)}`);
+		assert.deepEqual(posed(form, way, 0.5, 1, true, true).map((r) => r.replace(/[^.]/g, '0')), posed(form, way, 0.5, 1, true).map((r) => r.replace(/[^.]/g, '0')));
+	}
+});

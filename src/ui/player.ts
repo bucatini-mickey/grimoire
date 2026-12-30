@@ -594,7 +594,7 @@ function joinScreen(): Row[] {
 	const known = P.code.length === 4 && !P.typing;
 	// Only a code from the link is filled in: never an old room from before.
 	return [
-		...head('Join a game', ['< Home', () => { location.hash = ''; reload(); }]),
+		...head('Join a lobby', ['< Home', () => { location.hash = ''; reload(); }]),
 		// (sent a link, there is only their name to give)
 		...(known ? [as({ k: 'code', text: P.code }, boxRow([P.code.split('').join(' ')], 'gold', 20))] : [field('code', 'Room code', P.code, (v) => { P.typing = true; P.code = v.trim().toUpperCase(); render(); }, 4, 'four letters')]),
 		field('pname', 'Your name', P.name, (v) => { P.name = v.trim(); render(); }, 14, 'tap to type'),

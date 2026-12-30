@@ -10,7 +10,7 @@ import { decodeStyle, NEUTRAL } from '../avatar/rig.ts';
 import type { Rig } from '../avatar/rig.ts';
 import { blockFace } from './blockface.ts';
 import type { Block } from './blockface.ts';
-import { onCamera, type Look } from './avatar.ts';
+import { onCamera, type Look, secondOf } from './avatar.ts';
 import { SIL } from './silhouette.ts';
 import type { FaceAt } from './silhouette.ts';
 
@@ -291,13 +291,15 @@ export function drawWalker(g: CanvasRenderingContext2D, x: number, y: number, s:
 }
 /** Which way a spirit's gown trails: behind them as they go, and to and fro where they hang still. */
 const drift = (pose: Pose) => (pose.still ? 0 : pose.stride ? (pose.way === 'left' || pose.way === 'right' ? -1 : Math.sign(pose.stride)) : Math.round(Math.sin(performance.now() / 700) * 1.2));
+/** The second colour of what they wear, and its tones; the dead and the Storyteller are all of one. */
+const twoOf = (who: Who): [string, string, string] | undefined => { const c = who.dead || who.st ? undefined : secondOf(who.look); if (!c) return undefined; const t = mix(c, DARK, 0.04); return [t, mix(t, DARK, 0.36), mix(t, LIGHT, 0.36)]; };
 /** The figure they picked (forms.ts), in a square of the map `s` wide standing on (x, y): told apart by colour and ground. */
 function drawOne(g: CanvasRenderingContext2D, x: number, y: number, s: number, who: Who, pose: Pose, form: Exclude<Form, 'glyph'>) {
 	const c = Math.round(s), X = Math.round(x - c / 2), Y = Math.round(y - c * 0.96), hue = who.dead ? '#8b9095' : who.st ? '#e8be60' : mix(who.colour, DARK, 0.04);
 	if (pose.tall) { standing(g, X, Y, c, who, pose, form, hue); return; }
 	const ground = mix(hue, DARK, 0.8);
 	if (!pose.still) { g.save(); g.globalAlpha *= 0.8; g.fillStyle = ground; g.fillRect(X, Y, c, c); g.restore(); }
-	drawBlocky(g, X, Y, c, { form, stride: pose.stride, swing: who.st ? drift(pose) : pose.swing, way: pose.way ?? 'down', ink: hue, ground, shade: mix(hue, DARK, 0.36), soft: mix(hue, '#fff7e5', 0.36), hollow: who.dead, staff: who.st, mono: MONO, hat: who.look?.hat, trim: who.dead ? hue : DYE[who.look?.dye ?? DYES[0]].ink ?? mix(hue, LIGHT, 0.5) });
+	drawBlocky(g, X, Y, c, { form, stride: pose.stride, swing: who.st ? drift(pose) : pose.swing, way: pose.way ?? 'down', ink: hue, ground, shade: mix(hue, DARK, 0.36), soft: mix(hue, '#fff7e5', 0.36), two: twoOf(who), hollow: who.dead, staff: who.st, mono: MONO, hat: who.look?.hat, trim: who.dead ? hue : DYE[who.look?.dye ?? DYES[0]].ink ?? mix(hue, LIGHT, 0.5) });
 	if (pose.talking) {
 		g.strokeStyle = '#ffd873'; g.lineWidth = Math.max(1.25, c * 0.07);
 		for (const a of [0, Math.PI]) { g.beginPath(); g.arc(x, Y + c * 0.22, c * 0.56, a - 0.5, a + 0.5); g.stroke(); }
@@ -306,7 +308,7 @@ function drawOne(g: CanvasRenderingContext2D, x: number, y: number, s: number, w
 /** The same on ground seen aslant. The dead are shades: dark, edged in what is left of their colour. */
 function standing(g: CanvasRenderingContext2D, X: number, Y: number, c: number, who: Who, pose: Pose, form: Exclude<Form, 'glyph'>, alive: string) {
 	const dead = !!who.dead, hue = dead ? mix(who.colour, '#a9afb5', 0.6) : alive;
-	const o = { form, stride: pose.stride, swing: who.st ? drift(pose) : pose.swing, way: pose.way ?? 'down', ink: dead ? mix(hue, DARK, 0.74) : hue, ground: dead ? mix(hue, LIGHT, 0.25) : mix(hue, DARK, 0.86), shade: mix(hue, DARK, dead ? 0.86 : 0.36), soft: dead ? mix(hue, DARK, 0.45) : mix(hue, LIGHT, 0.36), staff: who.st, mono: MONO, hat: who.look?.hat, trim: dead ? mix(hue, DARK, 0.5) : DYE[who.look?.dye ?? DYES[0]].ink ?? mix(hue, LIGHT, 0.5), rim: dead ? hue : DARK };
+	const o = { form, stride: pose.stride, swing: who.st ? drift(pose) : pose.swing, way: pose.way ?? 'down', ink: dead ? mix(hue, DARK, 0.74) : hue, ground: dead ? mix(hue, LIGHT, 0.25) : mix(hue, DARK, 0.86), shade: mix(hue, DARK, dead ? 0.86 : 0.36), soft: dead ? mix(hue, DARK, 0.45) : mix(hue, LIGHT, 0.36), two: twoOf(who), staff: who.st, mono: MONO, hat: who.look?.hat, trim: dead ? mix(hue, DARK, 0.5) : DYE[who.look?.dye ?? DYES[0]].ink ?? mix(hue, LIGHT, 0.5), rim: dead ? hue : DARK };
 	if (form === 'letters') { const e = Math.max(1, c / 24), all = { ...o, ink: o.rim, trim: o.rim }; for (const [i, j] of [[e, 0], [-e, 0], [0, e], [0, -e]]) drawBlocky(g, X + i, Y + j, c, all); }
 	drawBlocky(g, X, Y, c, o);
 }

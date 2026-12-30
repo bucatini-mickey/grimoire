@@ -138,15 +138,17 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	})));
 	// Each part on one line, two to a line: tap the left of a choice for the one before, the right for the next.
 	for (let i = 0; i < SHOWN_PARTS.length; i += 2) { const two = SHOWN_PARTS.slice(i, i + 2); rows.push(as({ k: 'choose', items: two.map((p) => ({ label: PART_LABEL[p], value: (BLOCK_NAMES[p] || STYLE_NAMES[p])[style[p]], step: (d) => setStyle({ ...style, [p]: (style[p] + d + STYLE_NAMES[p].length) % STYLE_NAMES[p].length }) })) }, chooserRow(two, style, setStyle))); }
-	const tint = TINTS.indexOf(look.tint ?? TINTS[0]);
-	rows.push(as({ k: 'choose', items: [{ label: other ? 'Colour' : 'Your colour', value: TINT[TINTS[tint]].name, step: (d) => set({ ...look, tint: TINTS[(tint + d + TINTS.length) % TINTS.length] }) }] }, blockRow(1, () => {})));
+	const tint = TINTS.indexOf(look.tint ?? TINTS[0]), two = TINTS.indexOf(look.tint2 ?? TINTS[0]);
+	rows.push(as({ k: 'choose', items: [{ label: other ? 'Colour' : 'Your colour', value: TINT[TINTS[tint]].name, step: (d) => set({ ...look, tint: TINTS[(tint + d + TINTS.length) % TINTS.length] }) },
+		// (a glyph is one stroke of one colour, and the letters figure too)
+		...(['glyph', 'letters'].includes(look.form ?? FORMS[0]) ? [] : [{ label: 'Second colour', value: two ? TINT[TINTS[two]].name : 'None', step: (d: number) => set({ ...look, tint2: ((n) => (n ? TINTS[n] : undefined))((two + d + TINTS.length) % TINTS.length) }) }])] }, blockRow(1, () => {})));
 	const anyStyle = () => { const st = { ...PLAIN_STYLE }; for (const p of SHOWN_PARTS) st[p] = Math.floor(Math.random() * STYLE_NAMES[p].length); return st; };
 	// (not a glyph: a surprise should be a figure that walks)
 	const anyForm = (): Form => FORMS[Math.floor(Math.random() * (FORMS.length - 1))];
 	const anyHat = (): Hat => HATS[Math.floor(Math.random() * HATS.length)];
 	const any = (n: number) => Math.floor(Math.random() * n);
 	rows.push(buttonBlock([
-		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), form: anyForm(), hat: anyHat(), dye: DYES[any(DYES.length)], tint: TINTS[any(TINTS.length)], camHat: anyHat(), camDye: DYES[any(DYES.length)] })),
+		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), form: anyForm(), hat: anyHat(), dye: DYES[any(DYES.length)], tint: TINTS[any(TINTS.length)], tint2: TINTS[1 + any(TINTS.length - 1)], camHat: anyHat(), camDye: DYES[any(DYES.length)] })),
 		btn('Plain face', () => setStyle({ ...PLAIN_STYLE }), { style: 'quiet' })
 	]));
 	// The figure on the map: a picture of each; the glyphs, only once Glyph is the one picked.

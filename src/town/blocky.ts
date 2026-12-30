@@ -2,7 +2,7 @@
  * blocky.ts - the people of the village on the map, in blocks as the portraits and buttons are: the drawings of drawn.ts
  * in each one's colour, their feet moved as they walk, and the hats of forms.ts laid on the same grid of `GRID` to a square.
  */
-import { DRAWN } from './drawn.ts';
+import { DRAWN, SECOND } from './drawn.ts';
 import { drawHat, drawLetters, type Form, type Stand } from './forms.ts';
 
 /** Blocks to a square of the map: two dots of a phone's screen each. */
@@ -49,10 +49,18 @@ export function spareRows(form: Drawn): number[] {
 	return Array.from({ length: FEET - 1 - BODY }, (_, i) => BODY + 1 + i).sort((a, b) => cost(a) - cost(b) || b - a).slice(0, SHORTER);
 }
 
+const inTwo = new Map<Drawn, string[][]>();
+/** The three views of an outfit in two colours. */
+export function twoToned(form: Drawn): string[][] {
+	let v = inTwo.get(form);
+	if (!v) inTwo.set(form, v = DRAWN[form].map((rows) => rows.map((r, y) => { const z = SECOND[form].find(([a, b]) => y >= a && y <= b); return z ? [...r].map((c) => z[2][c] ?? c).join('') : r; })));
+	return v;
+}
+
 /** Somebody as rows of drawn.ts's characters, facing right if from the side, at a point of their step; `hatted`, ready for a hat. */
-export function posed(form: Drawn, way: Stand['way'], stride = 0, swing = 0, hatted = false): string[] {
+export function posed(form: Drawn, way: Stand['way'], stride = 0, swing = 0, hatted = false, two = false): string[] {
 	const side = way === 'left' || way === 'right', view = side ? 1 : way === 'up' ? 2 : 0, apart = Math.abs(stride), on = stride > 0 ? 1 : -1;
-	let rows = DRAWN[form][view].slice();
+	let rows = (two ? twoToned(form) : DRAWN[form])[view].slice();
 	if (hatted) {
 		// (a bishop's mitre comes off for a hat)
 		if (form === 'bishop') rows.splice(0, 8, ...DRAWN.pawn[view].slice(0, 8));
@@ -62,7 +70,7 @@ export function posed(form: Drawn, way: Stand['way'], stride = 0, swing = 0, hat
 	if (apart < 0.5 && !(side && apart > 0.2)) return rows;
 	const shift = (r: string, by: number) => by > 0 ? (EMPTY.slice(0, by) + r).slice(0, GRID) : (r + EMPTY).slice(-by, GRID - by);
 	if (FOOTLESS.includes(form)) return rows.map((r, y) => y < 13 ? shift(r, side ? 1 : on) : r);
-	const over = (y: number, r: string, shade = false) => { rows[y] = [...r].map((c, x) => c === '.' ? rows[y][x] : shade && c === '0' ? '1' : c).join(''); };
+	const over = (y: number, r: string, shade = false) => { rows[y] = [...r].map((c, x) => c === '.' ? rows[y][x] : shade && c === '0' ? '1' : shade && c === '7' ? '8' : c).join(''); };
 	const feet = rows.slice(FEET, FEET + 2);
 	rows[FEET] = rows[FEET + 1] = EMPTY;
 	if (side) {
@@ -103,9 +111,9 @@ export function headOf(rows: string[]): { x: number; y: number; r: number } {
 let bench: CanvasRenderingContext2D | null = null;
 /** Somebody and all they have on, a colour to a block; null where there is nothing. */
 function blocks(o: Stand, form: Drawn, stride: number, swing: number): (string | null)[] {
-	const out: (string | null)[] = Array(WIDE * WIDE).fill(null), hat = o.hat && o.hat !== 'none' ? o.hat : null, rows = o.staff ? trailing(posed(form, o.way, 0, 0, !!hat), swing || Math.sign(stride)) : posed(form, o.way, stride, swing, !!hat);
+	const out: (string | null)[] = Array(WIDE * WIDE).fill(null), hat = o.hat && o.hat !== 'none' ? o.hat : null, rows = o.staff ? trailing(posed(form, o.way, 0, 0, !!hat), swing || Math.sign(stride)) : posed(form, o.way, stride, swing, !!hat, !!o.two);
 	const set = (x: number, y: number, c: string) => { out[(y + OVER) * WIDE + x + OVER] = c; }, at = (x: number, y: number) => rows[y]?.[x] ?? '.';
-	const ink: Record<string, string> = { 0: o.ink, 1: o.shade, 2: o.ground, 6: o.soft };
+	const ink: Record<string, string> = { 0: o.ink, 1: o.shade, 2: o.ground, 6: o.soft, 7: o.two?.[0] ?? o.ink, 8: o.two?.[1] ?? o.shade, 9: o.two?.[2] ?? o.soft };
 	for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++) {
 		const c = at(x, y); if (c === '.') continue;
 		// The dead are an outline, and their eyes.
@@ -134,7 +142,7 @@ export function drawBlocky(g: CanvasRenderingContext2D, x: number, y: number, c:
 	if (o.form === 'letters') { drawLetters(g, x, y, c, o); return; }
 	// (a foot goes three blocks at most, and lifts one: there is nothing to see between these)
 	const stride = Math.round((o.stride ?? 0) * 3) / 3, swing = Math.round(o.swing ?? 0);
-	const key = [o.form, o.way, stride, swing, o.ink, o.ground, o.shade, o.soft, o.trim, o.hat, o.hollow, o.staff, o.rim].join();
+	const key = [o.form, o.way, stride, swing, o.ink, o.ground, o.shade, o.soft, o.two, o.trim, o.hat, o.hollow, o.staff, o.rim].join();
 	let t = kept.get(key);
 	if (!t) {
 		t = document.createElement('canvas'); t.width = t.height = WIDE * LARGE;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accented, castVoices, sexOf, spoken, whose } from '../src/bots/speech.ts';
+import { accented, castVoices, sexOf, spoken, unarticled, whose } from '../src/bots/speech.ts';
 import type { DeviceVoice } from '../src/bots/speech.ts';
 import { CAST } from '../src/bots/cast.ts';
 import { gather } from '../src/bots/table.ts';
@@ -42,10 +42,10 @@ test('figures are spoken as words', () => {
 	assert.equal(spoken('On night 2 I got a 0; \u201cno\u201d.'), 'On night two I got a zero, no.');
 });
 test('an accent is a hint: a few words said another way, and the rest left alone', () => {
-	assert.equal(accented('I think that he is the Imp.', 'fr'), 'I sink zat ee eez zuh Imp.');
-	assert.equal(accented('We will see what Waj wants.', 'de'), 'vee vill see vut Waj wants.');
+	assert.equal(accented('I think that he is the Imp.', 'fr'), 'I seenk zat ee eez zuh Imp.');
+	assert.equal(accented('We will see what Waj wants.', 'de'), 'vee vill see vut Waj vants.');
 	assert.equal(accented('This is the Imp.', undefined), 'This is the Imp.');
-	assert.equal(accented('This is the Imp.', 'en-IE'), 'This is the Imp.');
+	assert.equal(accented('This is the Imp.', 'en-GB'), 'This is the Imp.');
 	// Everyone from elsewhere has one.
 	for (const c of CAST) { const from = whose(c.id)[1]; if (!from.startsWith('en')) assert.notEqual(accented('Is this the one?', from), 'Is this the one?', from); }
 });
@@ -64,4 +64,23 @@ test('for the ear: no shouting, no pictures, and other words left as they are', 
 	assert.equal(spoken('WHO ARE YOU? I AM THE Ravenkeeper.'), 'who are you? I am the Ravenkeeper.');
 	assert.equal(spoken('I trust Wile E. Not Ash.'), 'I trust Wily. Not Ash.');
 	assert.equal(spoken('Ida\u2019s story has changed \ud83d\ude00'), 'Eeda\'s story has changed ');
+});
+
+test('everyone from somewhere is heard to be, on a device with nobody from there; names are left alone', () => {
+	const line = 'I do not trust Waj. He says he is the Washerwoman, but the village would have heard of it.';
+	for (const land of new Set(CAST.map((c) => whose(c.id)[1]))) {
+		const said = accented(line, land);
+		if (land === 'en-GB' || land === 'en-US') { assert.equal(said, line, land); continue; }
+		const a = line.split(' '), changed = a.filter((w) => !said.split(' ').includes(w)).length;
+		assert.ok(changed >= 3 && /\bWaj\b/.test(said) && /\bWasherwoman\b/.test(said), `${land}: ${said}`);
+	}
+	// A device's own Irish voice needs no such help.
+	const at = (id: string, v: DeviceVoice[]) => castVoices([CAST.find((c) => c.id === id)!], v).get(id)!.accent;
+	assert.equal(at('almalexia', APPLE), undefined); assert.equal(at('almalexia', WINDOWS), 'en-IE');
+});
+test('those whose own language has no "the" leave some out, and still make sentences', () => {
+	const t = 'The Demon is one of the two. I am the Imp. A story has changed.';
+	assert.equal(unarticled(t, 'fr'), t);
+	const u = unarticled(t, 'ru'), n = (x: string) => (x.match(/\b(the|a)\b/gi) ?? []).length;
+	assert.ok(n(u) < n(t) && n(u) > 0, u); assert.match(u, /^[A-Z]/); assert.doesNotMatch(u, /[.] [a-z]|  |\u0000/);
 });

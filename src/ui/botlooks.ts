@@ -11,9 +11,9 @@ import type { Row } from './ascii.ts';
 import { figureRows } from './figure.ts';
 
 const KEY = 'grimoire.botLooks';
-try { for (const [id, l] of Object.entries(JSON.parse(localStorage.getItem(KEY) ?? '{}'))) if (folkOf(id)) restyled.set(id, dress(cleanLook(l))); } catch { /* none kept */ }
+try { for (const [id, l] of Object.entries(JSON.parse(localStorage.getItem(KEY) ?? '{}'))) if (folkOf(id)) restyled.set(id, dress(cleanLook((l as Look).tint2 === undefined ? { ...(l as Look), tint2: WEAR[id]?.tint2 } : l))); } catch { /* none kept */ }
 /** (every part said, so that what is left plain is not taken from their old look) */
-function dress(l: Look): Outfit { return { ...l, form: l.form ?? 'tunic' }; }
+function dress(l: Look): Outfit { return { ...l, form: l.form ?? 'tunic', tint2: l.tint2 ?? 'none' }; }
 function keep() { try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(restyled))); } catch { /* nowhere to keep it */ } }
 
 export const lookOf = (id: string): Look => cleanLook({ figure: 0, face: 0, ...wearOf(id) });

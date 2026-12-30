@@ -6,6 +6,25 @@
 import type { Form } from './forms.ts';
 
 const S = (t: string) => t.trim().split(/\s+/);
+/** In two colours, the second is `7`, its shade `8`, a softer one `9`: which parts of each outfit are in it, as [first row, last row, what is changed to what]. */
+export const SECOND: Record<Exclude<Form, 'letters' | 'glyph'>, [number, number, Record<string, string>][]> = {
+	// The lining and whatever is under the cloak.
+	cloak: [[8, 19, { 1: '7', 2: '8' }]], hood: [[4, 7, { 1: '7' }], [10, 19, { 1: '7', 2: '8' }]],
+	// The mantle, and the cord.
+	habit: [[7, 12, { 1: '7', 6: '7' }], [13, 19, { 6: '7' }]],
+	// Collar, belt, hem and hose.
+	tunic: [[8, 9, { 1: '7' }], [14, 15, { 1: '7' }], [18, 19, { 0: '7' }], [21, 22, { 0: '7' }]],
+	// One half of them.
+	halved: [[9, 19, { 6: '7' }]],
+	// The stole, and a band at the hem.
+	robe: [[8, 13, { 1: '8', 6: '7' }], [17, 19, { 0: '7' }]],
+	// The jack, with its studs.
+	studded: [[9, 15, { 1: '7', 6: '9' }]],
+	plates: [[9, 19, { 1: '7', 6: '9' }]],
+	// The cross.
+	surcoat: [[9, 19, { 6: '7' }]],
+	pawn: [[10, 11, { 1: '7' }], [19, 20, { 0: '7', 1: '8' }]], bishop: [[10, 11, { 1: '7' }], [19, 20, { 0: '7', 1: '8' }]]
+};
 /** [front, side, back], each a row a line from the top. */
 export const DRAWN: Record<Exclude<Form, 'letters' | 'glyph'>, string[][]> = {
 	cloak: [S(`

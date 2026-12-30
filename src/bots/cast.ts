@@ -163,123 +163,122 @@ const AWAY = ['robespierre', 'babayaga', 'iago', 'cassandra', 'quixote', 'sancho
 /** Who may be dealt a chair. */
 export const CAST: Folk[] = ALL.filter((x) => !AWAY.includes(x.id));
 /** What each of them wears in the village (town/forms.ts). */
-export interface Outfit { form: string; hat?: string; dye?: string; tint?: string; style?: string }
+export interface Outfit { form: string; hat?: string; dye?: string; tint?: string; /** The second colour of their clothes. */ tint2?: string; style?: string }
 /**
- * Each as near to the one they are named for as these figures come: figure, hat, the hat's colour, their own colour, and a face
+ * Each as near to the one they are named for as these figures come: figure, hat, the hat's colour, their own colour, the second colour of their clothes, and a face
  * (brows, eyes, nose and glasses, each by its number in avatar/rigface.ts STYLE_NAMES).
  */
-const DRESSED = `
-aguirre plates kettle own grey 1220
-joan plates none own grey 0110
-machiavelli cloak none own black 4240
-rasputin habit none own black 3120
-ladymacbeth robe crown gold green 0210
-odysseus cloak acorn bone brown 3020
-socrates robe none own white 3430
-boudica cloak none own orange 1210
-brutus robe flowers green white 1020
-holmes cloak bycocket own brown 1240
-urbain habit brim own black 1020
-sanjuro robe none own grey 1230
-andrei habit coif own black 0010
-plainview cloak brim own brown 3230
-armin surcoat bascinet own white 0220
-janos cloak acorn own blue 0110
-alice tunic flowers bone blue 0310
-mima robe flowers red pink 0310
-kenichi cloak none own tan 1020
-grace robe none own yellow 4310
-horatio halved bycocket gold blue 0040
-peter surcoat bycocket own green 1110
-ruminawi plates feather red brown 1230
-ripley studded none own green 0010
-jeanne habit veil own white 0210
-marianne robe none own red 0010
-elisabet tunic none own black 4110
-sookhee robe none own blue 0110
-clarice cloak none own blue 0110
-laura robe crown gold yellow 0310
-valerie robe flowers bone white 4110
-viktorie robe feather own violet 4210
-popelka tunic feather green teal 0110
-coraline hood none own yellow 0110
-circe robe flowers gold violet 0310
-elizabeth robe crown gold red 5140
-samwise cloak none own green 1430
-bateman halved none own grey 0210
-angel studded helmet own blue 0020
-hanshiro robe none own black 1230
-begbie halved none own red 1220
-death hood none own black 5000
-herzog cloak none own brown 1030
-vlad cloak feather gold red 0140
-orlok cloak ears bone grey 3440
-mephisto cloak horns own red 2240
-duke tunic brim bone orange 0013
-antonius surcoat coif own white 0020
-onibaba robe horns bone white 3140
-marketa cloak veil bone tan 4010
-leto robe liripipe own tan 5400
-faust habit acorn own brown 3030
-alia hood none own blue 0210
-almalexia plates crown gold yellow 0210
-vivec halved halo gold blue 4220
-dagoth robe horns own yellow 5400
-indoril plates helmet own yellow 0020
-gandalf cloak pointed own grey 3020
-galadriel robe flowers gold white 4110
-jessica habit veil own violet 0210
-irulan robe crown gold yellow 4310
-edric cloak mushroom own orange 5430
-curie robe none own black 4010
-katia studded acorn red grey 0110
-maurice studded acorn red blue 3430
-takeshi halved none own blue 0033
-ryuichi cloak none own black 0021
-nadja hood none own black 0310
-ida habit veil bone grey 4110
-jack tunic none own red 2210
-sailor studded none own yellow 1220
-lula tunic none own pink 4310
-bobbyperu cloak none own black 4210
-bronson tunic none own tan 5030
-borat halved none own grey 3430
-ash tunic none own blue 1220
-austin halved none own blue 1102
-drevil robe none own grey 4410
-viago halved none own violet 4140
-vladislav cloak none own red 1220
-deacon cloak none own black 1240
-petyr hood ears own white 5440
-stu tunic none own teal 0130
-beria cloak brim own black 4034
-malenkov halved none own white 0130
-molotov cloak brim own grey 0014
-zhukov surcoat kettle own green 1220
-svetlana robe none own red 0310
-omar studded none own green 1020
-barry hood acorn bone brown 3230
-waj tunic acorn bone yellow 0430
-faisal cloak acorn own teal 3130
-cooper halved none own black 0010
-audrey tunic none own red 2310
-leland halved none own white 1120
-bob studded none own blue 3130
-gordon halved none own grey 4120
-giant halved none own white 0020
-bugs tunic ears own grey 4100
-daffy cloak feather own black 2100
-wile tunic ears own brown 1140
-yosemite studded brim gold red 3230
-malinche robe flowers red tan 0210
-maddy halved feather gold yellow 0000
-ruben cloak bycocket own violet 0000
-simon surcoat none own blue 0000
-lucy hood flowers gold green 0000
+const DRESSED = `aguirre plates kettle own grey brown 1220
+joan plates none own grey blue 0110
+machiavelli cloak none own black red 4240
+rasputin habit none own black brown 3120
+ladymacbeth robe crown gold green red 0210
+odysseus cloak acorn bone brown red 3020
+socrates robe none own white tan 3430
+boudica cloak none own orange green 1210
+brutus robe flowers green white red 1020
+holmes cloak bycocket own brown tan 1240
+urbain habit brim own black white 1020
+sanjuro robe none own grey black 1230
+andrei habit coif own black brown 0010
+plainview cloak brim own brown black 3230
+armin surcoat bascinet own white blue 0220
+janos cloak acorn own blue black 0110
+alice tunic flowers bone blue white 0310
+mima robe flowers red pink white 0310
+kenichi cloak none own tan grey 1020
+grace robe none own yellow white 4310
+horatio halved bycocket gold blue black 0040
+peter surcoat bycocket own green red 1110
+ruminawi plates feather red brown yellow 1230
+ripley studded none own green tan 0010
+jeanne habit veil own white black 0210
+marianne robe none own red green 0010
+elisabet tunic none own black white 4110
+sookhee robe none own blue white 0110
+clarice cloak none own blue grey 0110
+laura robe crown gold yellow black 0310
+valerie robe flowers bone white pink 4110
+viktorie robe feather own violet black 4210
+popelka tunic feather green teal brown 0110
+coraline hood none own yellow blue 0110
+circe robe flowers gold violet pink 0310
+elizabeth robe crown gold red yellow 5140
+samwise cloak none own green brown 1430
+bateman halved none own grey white 0210
+angel studded helmet own blue black 0020
+hanshiro robe none own black red 1230
+begbie halved none own red blue 1220
+death hood none own black white 5000
+herzog cloak none own brown grey 1030
+vlad cloak feather gold red black 0140
+orlok cloak ears bone grey black 3440
+mephisto cloak horns own red black 2240
+duke tunic brim bone orange white 0013
+antonius surcoat coif own white red 0020
+onibaba robe horns bone white grey 3140
+marketa cloak veil bone tan white 4010
+leto robe liripipe own tan green 5400
+faust habit acorn own brown orange 3030
+alia hood none own blue orange 0210
+almalexia plates crown gold yellow blue 0210
+vivec halved halo gold blue yellow 4220
+dagoth robe horns own yellow red 5400
+indoril plates helmet own yellow violet 0020
+gandalf cloak pointed own grey white 3020
+galadriel robe flowers gold white yellow 4110
+jessica habit veil own violet black 0210
+irulan robe crown gold yellow white 4310
+edric cloak mushroom own orange grey 5430
+curie robe none own black grey 4010
+katia studded acorn red grey blue 0110
+maurice studded acorn red blue orange 3430
+takeshi halved none own blue white 0033
+ryuichi cloak none own black white 0021
+nadja hood none own black red 0310
+ida habit veil bone grey white 4110
+jack tunic none own red black 2210
+sailor studded none own yellow black 1220
+lula tunic none own pink black 4310
+bobbyperu cloak none own black tan 4210
+bronson tunic none own tan black 5030
+borat halved none own grey brown 3430
+ash tunic none own blue yellow 1220
+austin halved none own blue red 1102
+drevil robe none own grey white 4410
+viago halved none own violet white 4140
+vladislav cloak none own red black 1220
+deacon cloak none own black red 1240
+petyr hood ears own white black 5440
+stu tunic none own teal grey 0130
+beria cloak brim own black grey 4034
+malenkov halved none own white yellow 0130
+molotov cloak brim own grey black 0014
+zhukov surcoat kettle own green red 1220
+svetlana robe none own red white 0310
+omar studded none own green white 1020
+barry hood acorn bone brown black 3230
+waj tunic acorn bone yellow green 0430
+faisal cloak acorn own teal white 3130
+cooper halved none own black white 0010
+audrey tunic none own red black 2310
+leland halved none own white black 1120
+bob studded none own blue grey 3130
+gordon halved none own grey blue 4120
+giant halved none own white red 0020
+bugs tunic ears own grey white 4100
+daffy cloak feather own black orange 2100
+wile tunic ears own brown tan 1140
+yosemite studded brim gold red blue 3230
+malinche robe flowers red tan teal 0210
+maddy halved feather gold yellow red 0000
+ruben cloak bycocket own violet teal 0000
+simon surcoat none own blue orange 0000
+lucy hood flowers gold green yellow 0000
 `;
 export const WEAR: Record<string, Outfit> = {
 	iago: { form: 'halved', hat: 'feather', dye: 'red' }, cassandra: { form: 'robe', hat: 'veil', dye: 'violet' }, quixote: { form: 'plates', hat: 'brim', dye: 'gold' }, sancho: { form: 'tunic', hat: 'acorn' }, cleopatra: { form: 'robe', hat: 'crown', dye: 'gold' }, hypatia: { form: 'robe', hat: 'flowers', dye: 'green' }, falstaff: { form: 'tunic', hat: 'chaperon', dye: 'red' }, robespierre: { form: 'halved', hat: 'sugarloaf', dye: 'blue' }, babayaga: { form: 'hood', hat: 'mushroom', dye: 'red' }, reynard: { form: 'tunic', hat: 'ears', dye: 'red' }, livia: { form: 'robe', hat: 'hennin', dye: 'violet' }, candide: { form: 'tunic', hat: 'pointed', dye: 'green' }, talleyrand: { form: 'halved', hat: 'mitre', dye: 'violet' }, greta: { form: 'studded', hat: 'kettle' },
-	...Object.fromEntries(DRESSED.trim().split('\n').map((l) => { const [id, form, hat, dye, tint, [b, e, n, g]] = l.split(' '); return [id, { form, ...(hat === 'none' ? {} : { hat }), dye, tint, style: `${b}${e}${n}00${g}` }]; }))
+	...Object.fromEntries(DRESSED.trim().split('\n').map((l) => { const [id, form, hat, dye, tint, tint2, [b, e, n, g]] = l.split(' '); return [id, { form, ...(hat === 'none' ? {} : { hat }), dye, tint, tint2, style: `${b}${e}${n}00${g}` }]; }))
 };
 /** Looks somebody has given them by hand (ui/botlooks.ts), over their own. */
 export const restyled = new Map<string, Outfit>();

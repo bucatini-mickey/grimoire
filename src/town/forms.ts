@@ -170,7 +170,7 @@ export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: nu
 	g.restore();
 }
 
-export interface Stand { form: Exclude<Form, 'glyph'>; /** How far apart the feet are, by which is in front, and which is in the air (gaitOf). */ stride?: number; swing?: number; way: Way; ink: string; /** What is behind them, for eyes and gaps. */ ground: string; /** A darker tone of the ink. */ shade: string; /** A softer one: a cord, studs, half a tunic. */ soft: string; /** An edge round all of them, to stand clear of what is behind. */ rim?: string; /** Dead: outline only. */ hollow?: boolean; /** The Storyteller's staff. */ staff?: boolean; hat?: Hat; /** What the hat is drawn in. */ trim?: string; mono: string }
+export interface Stand { form: Exclude<Form, 'glyph'>; /** How far apart the feet are, by which is in front, and which is in the air (gaitOf). */ stride?: number; swing?: number; way: Way; ink: string; /** What is behind them, for eyes and gaps. */ ground: string; /** A second colour of clothes, its darker tone and its lighter; none is all in one. */ two?: [string, string, string]; /** A darker tone of the ink. */ shade: string; /** A softer one: a cord, studs, half a tunic. */ soft: string; /** An edge round all of them, to stand clear of what is behind. */ rim?: string; /** Dead: outline only. */ hollow?: boolean; /** The Storyteller's staff. */ staff?: boolean; hat?: Hat; /** What the hat is drawn in. */ trim?: string; mono: string }
 
 /** The figure made of letters, in the square `c` wide whose top left is (x, y). The others are drawn.ts, put on the map by blocky.ts. */
 export function drawLetters(g: CanvasRenderingContext2D, x: number, y: number, c: number, o: Stand) {
