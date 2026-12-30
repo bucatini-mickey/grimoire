@@ -262,17 +262,17 @@ export function settingPage(o: { set: Setting; script: string; scriptId: string;
 	const hard = who.length ? who.reduce((n, id) => n + difficulty(folkOf(id)!), 0) / who.length : 0;
 	return [
 		...prose('A game with nobody but you. The others are made up: they whisper, bluff, vote and turn on one another, each in their own way.'),
-		rubric('You are'), buttonBlock([btn('The Storyteller', () => { set.play = false; render(); }, on(!set.play)), btn('A player', () => { set.play = true; set.village = false; render(); }, on(set.play))]),
+		rubric('You are'), buttonBlock([btn('The Storyteller', () => { set.play = false; render(); }, on(!set.play)), btn('A player', () => { set.play = true; render(); }, on(set.play))]),
 		...(set.play ? [...prose('A bot tells the story, and you are dealt a character like everybody else.', 'dim'), field('own-name', 'Your name', set.name, (v) => { set.name = v.trim().slice(0, 14); render(); }, 14, 'tap to type your name'), ...o.schemes,
 			...(o.limits ? prose(o.limits, 'dim') : [])] : prose('You run the game, as at any table.', 'dim')), endPanel(),
+		rubric('Where'), buttonBlock([btn('Round a table', () => { set.village = false; render(); }, on(!set.village)), btn('In the village', () => { set.village = true; render(); }, on(set.village))]),
+		...prose(set.village ? (set.play ? 'You walk the town with them. They come up to you for a word, and you hear those you stand near.' : 'They walk the town and meet in corners. Stand near enough and you hear them.') : set.play ? 'As in Party: your own pages, and a list of what is said.' : 'As in Party: you have the grimoire, they have their phones.', 'dim'), endPanel(),
 		rubric('How many'), as({ k: 'choose', items: [{ label: set.play ? 'Players, with you' : 'Players', value: String(set.count), step: (d) => { set.count = Math.max(5, Math.min(15, set.count + d)); set.asked = set.asked.slice(0, set.count - (set.play ? 1 : 0)); render(); } }] }, blank()), endPanel(),
 		rubric('Who comes'), ...mixRows(set.mix, (m) => { set.mix = m; render(); }, prose), ...prose(who.map(pips).join(', ') + '.'), ...prose(`On the whole: ${hard.toFixed(1)} out of 10.`, 'dim'),
 		buttonBlock([btn('Choose them by name', o.cast), btn(set.asked.length ? 'Others to fill it' : 'Other company', () => { set.seed = Math.floor(Math.random() * 1e6); render(); }, { style: 'quiet' }), ...(set.asked.length ? [btn('Forget my choices', () => { set.asked = []; render(); }, { style: 'quiet' })] : [])]), endPanel(),
-		...(set.play ? [] : [rubric('Where'), buttonBlock([btn('Round a table', () => { set.village = false; render(); }, on(!set.village)), btn('In the village', () => { set.village = true; render(); }, on(set.village))]),
-			...prose(set.village ? 'They walk the town and meet in corners. Stand near enough and you hear them.' : 'As in Party: you have the grimoire, they have their phones.', 'dim'), endPanel()]),
 		rubric('The script'), buttonBlock([...known.map(([id, l]) => btn(l, () => o.choose(id), on(o.scriptId === id))), btn(known.some(([id]) => id === o.scriptId) ? 'Another script' : o.script, o.other, on(!known.some(([id]) => id === o.scriptId)))]),
 		...prose(o.scriptId === 'trouble-brewing' ? 'The one they play best, and the one to learn on.' : 'They play this one, but with less cunning than Trouble Brewing.', 'dim'), endPanel(),
-		...voiceRows(o.voices, set.village, prose, set.play),
+		...voiceRows(o.voices, set.village, prose, set.play && !set.village),
 		buttonBlock([btn(set.play && !o.fits ? 'Too many for this script' : set.play && !set.name ? 'Type your name first' : set.play ? 'Sit down' : 'Seat them', o.start, { style: 'primary', width: INNER, disabled: set.play && (!set.name || !o.fits) })])
 	];
 }

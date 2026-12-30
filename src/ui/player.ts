@@ -191,10 +191,26 @@ function setNote(seat: SeatId, f: (n: SeatNote) => SeatNote) {
  * The village's buttons for this player: their character; in the day,
  * Nominate (the Storyteller accepts it); during a vote, their hand.
  */
+/** In the town among bots: the button that opens a word with them. */
+function botWords(): Extra | null {
+	const v = P.view, n = news().length;
+	if (P.bots.length && v && v.phase !== 'over') {
+		// (whoever wants a word, or else whoever I am standing by)
+		return { label: n ? `Talk (${n})` : 'Talk', act: () => {
+			if (P.direct && P.menu === 'talk') { P.direct = false; P.menu = null; return render(); }
+			const by = village?.nearest().map((i) => v.order[i]).find((id) => P.bots.includes(id));
+			if (!n && by !== undefined) P.talkTo = by;
+			openTalk();
+		} };
+	}
+	return null;
+}
 function villageButtons(): Extra[] {
 	const out: Extra[] = [{ label: 'Notes', key: true, act: () => { const on = P.direct && !!P.menu; P.direct = !on; P.menu = on ? null : 'notebook'; P.chatNote = ''; render(); } }, { label: 'The characters', act: () => { P.direct = true; P.menu = 'chars'; render(); } }, { label: 'My character', act: () => { P.cardOpen = !P.cardOpen; render(); } }, { label: 'Menu', act: () => { P.direct = false; P.menu = P.menu ? null : 'home'; render(); } }];
 	const v = P.view, me = P.seat;
 	if (!v || me === null || v.phase !== 'day') return out;
+	if (P.teller?.ask) out.push({ label: P.teller.said ? 'One moment\u2026' : P.teller.ask, primary: true, act: () => P.link?.send({ t: 'ready', yes: !P.teller!.said }) });
+	if (P.teller?.slay) out.push({ label: 'I am the Slayer', act: () => { P.direct = false; P.menu = 'slay'; render(); } });
 	const mine = v.seats.find((s) => s.id === me);
 	const vote = P.vote;
 	if (vote?.voting) {
@@ -348,10 +364,12 @@ function receive(msg: HostMsg) {
 			if (P.waits && P.talk.some((l) => l.by === P.waits!.by && l.to === P.seat && l.n > P.waits!.after)) P.waits = null;
 			// One of them has come to me: a small buzz.
 			if (!first && P.menu !== 'talk' && P.talk.some((l) => l.n > last && l.to === P.seat)) buzz([60]);
+			village?.refresh();
 			break;
 		}
 		case 'teller':
 			P.teller = msg;
+			village?.refresh();
 			break;
 		case 'denied':
 			P.message = msg.reason;
@@ -375,6 +393,7 @@ function receive(msg: HostMsg) {
 			if (!village && P.link) {
 				const link = P.link;
 				village = villageOnPhone({ get peer() { return link.peer; }, send: (m) => link.send({ t: 'village', m }) }, villageButtons, leave);
+				village.words(botWords);
 				const LABEL: Record<string, string> = { day: 'Talk', nom: 'Nominate', speech: 'Speak' };
 				village.clock({
 					get: () => {

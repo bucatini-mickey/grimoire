@@ -296,6 +296,8 @@ const S = {
 	voiceBusy: false,
 	/** At the practice table nobody has a voice: what the voice's button does there. */
 	solo: null as null | (() => void),
+	/** A player among made-up ones: words are tapped, so that is what stands where the microphone would. */
+	words: null as null | (() => Extra | null),
 	cell: 20,
 	dirty: true,
 	stOpen: false,
@@ -508,10 +510,14 @@ function typed(p: Person, words: unknown, to: Reach) {
 	if (!text) return;
 	if (!maySay(p, S.phase, to)) return sendTo(p.id, { t: 'notice', text: 'The town is asleep.' });
 	if (!typing.ok(p.id, performance.now())) return sendTo(p.id, { t: 'notice', text: 'A moment: too many at once.' });
+	if (spread(p, text, to) === 1) sendTo(p.id, { t: 'notice', text: 'Nobody is near enough to read that.' });
+}
+/** To everyone it is for. How many those are, the speaker included. */
+function spread(p: Person, text: string, to: Reach): number {
 	refreshVisit();
 	const line: Down = { t: 'said', from: p.id, name: p.st ? 'Storyteller' : p.name, text, to }, readers = [...S.people.values()].filter((q) => reads(lvl(q), q, p, S.phase, to));
 	for (const q of readers) sendTo(q.id, line);
-	if (readers.length === 1) sendTo(p.id, { t: 'notice', text: 'Nobody is near enough to read that.' });
+	return readers.length;
 }
 
 /** Whether these two may be paired: never over a word with the Storyteller; two players only if neither is meeting someone; the Storyteller over a meeting. */
@@ -1312,6 +1318,8 @@ function tickMap(): boolean {
 /** Talk, Mute or Unmute, whichever the voice offers now (the bar's, and a night page's over it). */
 function voiceButton(): Button {
 	if (S.solo) return btn('Heard', S.solo, { style: 'primary' });
+	const words = S.words?.();
+	if (words) return btn(words.label, words.act, { style: 'primary' });
 	const v = S.voice;
 	if (v) return v.mode === 'listen' ? btn('Talk', () => act('voice-talk'), { style: 'primary' })
 		: btn(v.muted ? 'Unmute' : 'Mute', () => act('mute'), { style: v.muted ? 'on' : 'primary' });
@@ -1529,7 +1537,7 @@ function villageCells(g: Grid, ui?: Grid): boolean {
 	const notice = toastMsg && toastMsg.until > now ? toastMsg.text
 		: asker ? nameOf(asker) + ' asks for you'
 		: S.status !== 'open' ? lineSaid() : '';
-	dock(u, u.rows - DOCK_H, tools.voice, above.length ? [] : tools.context, notice ? [notice] : [when, hearing(t, p), near ? 'near: ' + near : S.voice || S.solo ? '' : 'voice off'].filter(Boolean), notice ? 6 : 5);
+	dock(u, u.rows - DOCK_H, tools.voice, above.length ? [] : tools.context, notice ? [notice] : [when, hearing(t, p), near ? 'near: ' + near : S.voice || S.solo || S.words?.() ? '' : 'voice off'].filter(Boolean), notice ? 6 : 5);
 	if (banner && banner.until > now) {
 		const w = Math.min(u.cols - 2, Math.max(banner.title.length, banner.line.length) + 4);
 		const lines = wrap(banner.line, w - 4);
@@ -1620,7 +1628,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		menuOn: S.sheet === 'menu' || S.stOpen || S.nested, camOn: S.sheet === 'cams', cameras: CAMS, key: tools.key, go: p.st && S.host && !circle ? { on: S.sheet === 'goto', act: () => act('goto') } : null, menu: () => act('menu'), camera: () => act('cams'),
 		voice: tools.voice, actions: tools.context, notice,
 		when: PHASE_NAME[S.phase] + (time && !circle ? ' ' + time : ''),
-		words: [p.st && S.phase === 'dusk' && t.council ? seatedNow(t) : hearing(t, p), near ? 'near: ' + near : S.voice || S.solo ? '' : 'voice off'].filter(Boolean),
+		words: [p.st && S.phase === 'dusk' && t.council ? seatedNow(t) : hearing(t, p), near ? 'near: ' + near : S.voice || S.solo || S.words?.() ? '' : 'voice off'].filter(Boolean),
 		story: stbar ? { text: stbar.text, buttons: stbar.buttons.filter((b) => b.label !== 'Grimoire').map((b) => btn(b.label, b.act, { style: b.primary ? 'primary' : undefined })) } : null,
 		note: banner && banner.until > now && !staging() ? { title: banner.title, line: banner.line, shut: () => { banner = null; S.dirty = true; } } : null,
 		hint: hintNow(p, now), candle: S.phase === 'night' && !p.st ? { left: 1 - Math.min(1, (now - nightAt) / CANDLE_MS), touch: () => toast(now - nightAt > CANDLE_MS * 0.8 ? 'It is burning low.' : idleWords('Candle')!) } : null,
@@ -3327,9 +3335,11 @@ export interface VillageHost {
 	/** Nobody here has a voice (the practice table): the voice's button opens what has been said instead. */
 	solo(open: () => void): void;
 	/** How well the one looking on hears this player from where they stand, 0 to 1. */
-	near(peer: string): number;
+	near(peer: string, by?: string): number;
 	/** Somebody says this (a practice player: they have no voice), over their head for those who can hear. */
 	say(peer: string, text: string, ms: number): void;
+	/** They say this to all, or to whoever is near enough: over their head on those players' own phones. */
+	speak(peer: string, text: string, to: Reach): void;
 	/** The voice, for a page laid over the village: can the player on phone `peer` be spoken to? */
 	voice(peer: string | undefined): CardVoice | null;
 	/** The script being played, which picks the town. */
@@ -3372,12 +3382,13 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 		clock: (src) => { S.clock = src; },
 		toast,
 		solo: (open) => { S.solo = open; drawChrome(); },
-		near: (peer) => { const p = me(), q = S.people.get(peer); return p && q ? loudness(lvl(p), p, q, S.phase) : 0; },
+		near: (peer, by) => { const p = by ? S.people.get(by) : me(), q = S.people.get(peer); return p && q ? loudness(lvl(p), p, q, S.phase) : 0; },
 		say: (peer, text, ms) => {
 			// (an answer takes the place of what it answers)
 			const p = S.people.get(peer);
 			for (const id of [...saying.keys()]) { const q = S.people.get(id); if (id === peer || id === p?.with || (p && q && Math.hypot(p.x - q.x, p.y - q.y) < 4)) saying.delete(id); }
 			 saying.set(peer, { text, until: performance.now() + ms }); S.dirty = true; },
+		speak: (peer, text, to) => { const p = S.people.get(peer); if (p) spread(p, cleanLine(text), to); },
 		voice: cardVoice,
 		script: (id) => changeTown(townFor(id)),
 		stop: () => {
@@ -3473,8 +3484,11 @@ export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: (
 		/** The game's clock, as this phone last heard it. */
 		clock: (src: ClockSource | null) => { S.clock = src; },
 		toast,
+		words: (f: () => Extra | null) => { S.words = f; },
 		/** The voice, for a page laid over the village: can the Storyteller be spoken to? */
 		voice: () => cardVoice(),
+		/** Those in the town, by their place round the circle, the nearest to me first. */
+		nearest: (): number[] => { const p = me(); return p ? [...S.people.values()].filter((q) => q.id !== S.me && !q.st).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)).map((q) => q.seat) : []; },
 		/** Ask the player to pick from a list. */
 		choose: (title: string, options: { id: string; label: string }[], pick: (id: string) => void) => { S.choice = { title, options, pick }; S.sheet = null; drawChrome(); }
 	};

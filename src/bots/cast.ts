@@ -153,6 +153,7 @@ const ALL: Folk[] = [
 	f('daffy', 'Daffy', 'Daffy Duck, robbed of every award there is', 'grand', [0.75, 0.1, 0.95, 1, 0.2, 0.9, 0.35], 'It is rabbit season. Ask anyone.', 'You are despicable, all of you.', 'Mine! Mine, mine, mine!'),
 	f('wile', 'Wile E', 'Wile E. Coyote, genius, with something in the post', 'curious', [0.5, 0.4, 0.9, 0.05, 0.45, 0.95, 0.7], 'Genius.', 'This time I have ordered a bigger one.', 'I am fine until I look down.'),
 	f('yosemite', 'Yosemite Sam', 'Yosemite Sam, small, loud and armed', 'blunt', [0.3, 0.3, 1, 0.9, 0.1, 1, 0.15], 'I hate that rabbit.', 'Say your prayers, varmint.', 'Step over this line. Now this one.'),
+	f('malinche', 'La Malinche', 'La Malinche, given away as a slave, then the voice between Cort\u00e9s and an empire', 'sly', [0.9, 0.35, 0.6, 0.75, 0.15, 1, 0.95], 'I will tell you what was said. Not what I left out.', 'I was given away once. I remember by whom.', 'You both trusted my words. That was all I needed.', 'Three languages, and I can keep silent in all of them.'),
 	good(f('maddy', 'Maddy', 'Maddy, a friend: full of energy, convincing on either side', 'blunt', [0.9, 0.3, 0.8, 0.9, 0.4, 0.2, 0.9], 'I can see both sides of this. I have been on both.', 'Oh, this is going to be a good one.', 'Trust me. I mean it this time.')),
 	good(f('ruben', 'Ruben', 'Ruben, a friend: calm, collected, and laying a trap', 'sly', [0.9, 0.5, 0.5, 0.45, 0.3, 0.2, 1], 'Take your time. I am in no hurry.', 'That is an interesting thing to say first.', 'I only asked to see what you would answer.')),
 	good(f('simon', 'Simon', 'Simon, a friend: says it with conviction', 'plain', [0.6, 0.8, 0.95, 0.7, 0.5, 0.3, 0.8], 'I know what I know.', 'I will stand by that all day.', 'Put my name next to it.')),
@@ -271,6 +272,7 @@ bugs tunic ears own grey 4100
 daffy cloak feather own black 2100
 wile tunic ears own brown 1140
 yosemite studded brim gold red 3230
+malinche robe flowers red tan 0210
 maddy halved feather gold yellow 0000
 ruben cloak bycocket own violet 0000
 simon surcoat none own blue 0000

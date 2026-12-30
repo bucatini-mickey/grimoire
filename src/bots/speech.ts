@@ -16,7 +16,7 @@ const set = (sex: Whose, accent: string, ids: string) => { for (const id of ids.
 set('m', 'en-GB', 'falstaff holmes horatio samwise angel gandalf leto dagoth');
 set('m', 'en-US', 'plainview bateman duke');
 set('m', 'en-IE', 'vivec'); set('m', 'en-AU', 'indoril'); set('m', 'en-ZA', 'edric');
-set('m', 'es', 'aguirre quixote sancho'); set('m', 'es-MX', 'ruminawi');
+set('m', 'es', 'aguirre quixote sancho'); set('m', 'es-MX', 'ruminawi'); set('f', 'es-MX', 'malinche');
 set('m', 'it', 'iago machiavelli brutus'); set('m', 'el', 'odysseus socrates');
 set('m', 'fr', 'robespierre reynard candide talleyrand urbain'); set('m', 'ru', 'rasputin andrei peter');
 set('m', 'de', 'armin herzog mephisto faust'); set('m', 'sv', 'death antonius'); set('m', 'hu', 'janos'); set('m', 'ro', 'vlad orlok');

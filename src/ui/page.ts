@@ -276,14 +276,13 @@ const STYLES = `
 #clean:not(.sheet) .body{padding:18px 40px 30px}
 #clean:not(.sheet) .in{max-width:none}
 /* what is written runs from one page to the next */
-#clean .in.pages{display:block;columns:2;column-gap:104px;min-height:0!important}
-#clean .in.pages>*{break-inside:avoid;margin-bottom:14px}
-#clean .in.pages>section{break-inside:auto;display:block;border-top:0;padding-top:0}
-#clean .in.pages>section.whole{break-inside:avoid}
-#clean .in.pages>section>*{break-inside:avoid;margin-bottom:12px}
-#clean .in.pages h2,#clean .in.pages .t-dim,#clean .in.pages .t-rubric{break-after:avoid}
+#clean .in.pages:not(.first){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:104px;align-items:start;min-height:0!important}
+#clean .in.pages>.side{display:flow-root;min-width:0}
+#clean .in.pages>.side>*{margin-bottom:14px}
+#clean .in.pages>section,#clean .in.pages>.side>section{display:block;border-top:0;padding-top:0}
+#clean .in.pages>section>*,#clean .in.pages>.side>section>*{margin-bottom:12px}
 #clean .in.pages .portrait{width:max-content;margin-left:auto;margin-right:auto}
-#clean .in.pages .doors{display:block}#clean .in.pages .doors>*{margin-bottom:12px;break-inside:avoid}
+#clean .in.pages .doors{display:block}#clean .in.pages .doors>*{margin-bottom:12px}
 #clean .in.pages .code{width:max-content;margin-left:auto;margin-right:auto}
 /* the first opening: its name on the left, the ways in on the right */
 #clean .in.pages.first{display:grid;grid-template-columns:1fr 1fr;column-gap:104px;align-content:start;columns:auto;min-height:100%!important}
@@ -774,9 +773,58 @@ function sheet(h: HTMLElement, rows: Row[], title: string, at: number, sign: str
 	shown = sign;
 }
 
-/** A part of the page that fits on one leaf is not broken over two. */
-function keepWhole(inner: HTMLElement, high: number) {
-	for (const s of inner.querySelectorAll<HTMLElement>(':scope>section')) s.classList.toggle('whole', s.offsetHeight < high * 0.62);
+/** What stood on each side of the opening when this page was last drawn. */
+let sides: { sign: string; left: Set<string>; right: Set<string> } | null = null;
+/**
+ * The page over both sides of the opening. It is divided evenly when it is first opened; after that everything stays
+ * on the side it was on for as long as the page is open, however much is added or taken away.
+ */
+function bothSides(inner: HTMLElement, high: number, sign: string) {
+	interface Unit { el: HTMLElement; sec: HTMLElement | null; key: string; h: number; /** The right side may begin here. */ may: boolean }
+	const left = el('div', 'side'), right = el('div', 'side'), units: Unit[] = [], count = new Map<string, number>();
+	left.append(...inner.childNodes);
+	inner.append(left, right);
+	let head = '';
+	const unit = (x: HTMLElement, sec: HTMLElement | null, may: boolean) => {
+		const said = (x.textContent ?? '').slice(0, 24);
+		if (x.matches('h2')) head = said;
+		const k = `${head}|${x.tagName}|${said}`, n = (count.get(k) ?? 0) + 1;
+		count.set(k, n);
+		units.push({ el: x, sec, key: k + n, h: 0, may });
+	};
+	for (const c of [...left.children] as HTMLElement[]) {
+		if (!c.matches('section') || !c.childElementCount) { unit(c, null, !units.at(-1)?.el.matches('h2')); continue; }
+		// (a part that fits on one side is not broken over two, nor is a heading left behind by what it heads)
+		const whole = c.offsetHeight < high * 0.62, kids = [...c.children] as HTMLElement[];
+		kids.forEach((k, i) => unit(k, c, !i || (!whole && !kids[i - 1].matches('h2,.t-dim,.t-rubric'))));
+	}
+	if (units.length < 2) return;
+	const known = sides?.sign === sign ? sides : null;
+	let at = known ? units.findIndex((u) => known.right.has(u.key)) : -1;
+	// (its first line may have changed its words: what comes with it goes with it)
+	while (at > 0 && units[at].sec && units[at - 1].sec === units[at].sec && !known!.left.has(units[at - 1].key)) at--;
+	if (at < 1) {
+		const top = left.getBoundingClientRect().top, end = left.getBoundingClientRect().height;
+		let best = Infinity;
+		units.forEach((u, i) => {
+			if (!i || !u.may) return;
+			const y = u.el.getBoundingClientRect().top - top, tall = Math.max(y, end - y);
+			if (tall < best) { best = tall; at = i; }
+		});
+	}
+	if (at > 0) {
+		const first = units[at], sec = first.sec;
+		let from: Element | null = first.el;
+		if (sec && sec.firstElementChild !== first.el) {
+			const on = sec.cloneNode(false) as HTMLElement;
+			for (let x: Element | null = first.el; x;) { const next: Element | null = x.nextElementSibling; on.append(x); x = next; }
+			right.append(on);
+			from = sec.nextElementSibling;
+		} else if (sec) from = sec;
+		while (from) { const next: Element | null = from.nextElementSibling; right.append(from); from = next; }
+	}
+	const on = (a: Unit[]) => new Set(a.map((u) => u.key));
+	sides = { sign, left: on(at > 0 ? units.slice(0, at) : units), right: on(at > 0 ? units.slice(at) : []) };
 }
 function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const at = h.querySelector('.body')?.scrollTop ?? 0, overAt = h.querySelector('.panel')?.scrollTop ?? 0;
@@ -866,7 +914,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	h.append(el('i', 'fold'), el('i', 'ribbon'));
 	scribe(inner);
 	// (a page with words enough runs over both sides of the opening)
-	if (!ring && !opts.card && pageW() >= 900 && !inner.querySelector('.told')) { inner.classList.add('pages'); if (inner.querySelector('.bookhead')) inner.classList.add('first'); keepWhole(inner, body.clientHeight); }
+	if (!ring && !opts.card && pageW() >= 900 && !inner.querySelector('.told')) { inner.classList.add('pages'); if (inner.querySelector('.bookhead')) inner.classList.add('first'); else bothSides(inner, body.clientHeight, sign); }
 	if (opts.leaf || opts.card) h.append(ivy(h.clientWidth, h.clientHeight, pageW() >= 900 && !opts.card, !opts.day));
 	// The beasts stand at the foot of a leaf with room for them.
 	if (opts.leaf && !ring && (!inner.classList.contains('pages') || inner.classList.contains('first')) && inner.offsetHeight <= body.clientHeight) {

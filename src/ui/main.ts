@@ -4687,13 +4687,15 @@ function runBots(kept: TableSave) {
 	t.onChange = () => {
 		stale ||= Date.now();
 		// In the village: over the speaker's head, and read out when the town sits together.
+		const solo = !!saved.net?.solo && villageGame();
 		for (const u of kept.log.filter((x) => x.n > shownN)) {
 			const s = t.bySeat(u.by), v = ui.practice;
-			if (s && v.speed && v.speed <= 2 && (v.hear === 'all' || (v.hear === 'aloud' && (u.open || !u.to.length))) && (!real || u.open)) {
-				const loud = u.open || !u.to.length || !village ? 1 : village.near(s.peer);
+			if (s && v.speed && v.speed <= 2 && (v.hear === 'all' || (v.hear === 'aloud' && (u.open || !u.to.length))) && (!real || u.open || solo)) {
+				const loud = u.open || !u.to.length || !village ? 1 : village.near(s.peer, own ? OWN_PEER : undefined);
 				if (loud > 0.05) theSpeaker().say({ who: s.mind.m.folk, text: u.text, tell: real ? 0 : u.tell, loud });
 			}
-			if (!village || !s || state.phase.kind !== 'day') continue;
+			if (village && real && state.phase.kind === 'day' && (u.open || u.to.length)) { const from = s?.peer ?? peerOfSeat(u.by); if (from) village.speak(from, u.text, u.open ? 'all' : 'near'); }
+			if (!village || !s || own || state.phase.kind !== 'day') continue;
 			village.say(s.peer, u.text, 1800 + u.text.length * 55);
 			if (u.open && state.day?.stage === 'nominations') village.toast(`${name(u.by)}: ${u.text}`);
 			else if (u.say.k === 'use') village.toast(`${name(u.by)}: ${u.text}`);
@@ -4781,6 +4783,7 @@ function drawOwn() {
 		words: [{ text: `${when}. ${word} Storyteller`, big: true }, { text: setup ? (missing.length ? `The bot begins once everyone is here. Still to come: ${missing.join(', ')}. The code is ${saved.net!.room}.` : 'Everyone is here.') : tellerFor || (t.paused ? 'The game is paused for everyone.' : over && state.phase.kind === 'over' ? state.phase.reason : SCHEMES[t.scheme].about) }],
 		buttons: [
 			...(!over && !setup ? [{ label: t.paused ? 'Carry on' : 'Pause the game', act: pause, main: !!t.paused }] : []),
+			...(saved.net!.solo && !over && !setup ? [{ label: saved.net!.village ? 'Play round a table instead' : 'Play in the village instead', act: () => { ownMenu = false; if (saved.net!.village) villageOff(); else villageOn(); drawOwn(); } }] : []),
 			...(setup ? [{ label: 'Copy the invite', act: copyInvite }, { label: 'Back to the players', act: () => { own?.shut(); own = null; phones.delete(OWN_PEER); undo(); ui.setup = 'players'; ui.message = ''; render(); } }] : []),
 			...(!setup ? [{ label: over ? 'See the grimoire' : ownSure ? 'You will see everyone\u2019s character. Sure?' : 'Be the Storyteller myself', act: () => { if (over || ownSure) endTelling(); else { ownSure = true; drawOwn(); } }, main: over }] : []),
 			{ label: 'The title page', act: () => { save(); go(''); } }
@@ -4839,6 +4842,7 @@ function tellerAsk(): string | null {
 	if (state.phase.kind !== 'day' || telling()?.paused) return null;
 	const nom = openNomination(), f = flow();
 	if (nom) return f.vote ? null : f.speech?.stage === 'accusation' ? 'On to the defence' : 'On to the vote';
+	if (villageGame() && ui.bellRung === state.day!.n && state.day!.stage === 'discussion') return null;
 	return state.day!.stage === 'discussion' ? 'Ready to nominate' : 'No more nominations';
 }
 
@@ -4919,7 +4923,14 @@ function tellerDay(t: Telling, now: number) {
 		if (f.speech!.stage === 'accusation') toDefence(); else startVote();
 		return;
 	}
-	if (state.day!.stage === 'discussion') { if (ready || out(f.dayTimer) || (!people.length && bots?.settled)) { openNominations(); tellerAt = now + 800; } return; }
+	if (state.day!.stage === 'discussion') {
+		if (villageGame() && ui.bellRung === state.day!.n) { openNominations(); tellerAt = now + 800; return; }
+		if (!ready && !out(f.dayTimer) && !(!people.length && bots?.settled)) return;
+		// (in the town the bell goes first, and they are given the time to walk in)
+		if (villageGame()) { ui.bellRung = state.day!.n; village!.phase('dusk'); ringBell('The bell: all walk to the great hall.', false, true); tellerAt = now + 14000; return; }
+		openNominations(); tellerAt = now + 800;
+		return;
+	}
 	const ask = state.day!.executed === null ? validAsks()[0] : undefined;
 	if (ask) { acceptNomination(ask); tellerAt = now + 600; return; }
 	// (ready or not, a moment for anyone who was about to speak)
@@ -5018,7 +5029,7 @@ function seatPractice(set: P.Setting) {
 	if (set.play) {
 		// (nobody else is to come, so there is no room to open)
 		try { localStorage.setItem('grimoire.name', set.name); } catch { /* fine */ }
-		saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: 'SOLO', solo: true, claims: {}, lobby: [], company: kept, teller: { scheme: set.scheme, who: set.name } } };
+		saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: 'SOLO', solo: true, village: set.village, claims: {}, lobby: [], company: kept, teller: { scheme: set.scheme, who: set.name } } };
 		state = G.replay([]);
 		const names = folk.map((id) => folkOf(id)!.name);
 		names.splice(Math.floor(Math.random() * (names.length + 1)), 0, set.name);
@@ -5430,7 +5441,8 @@ function draw() {
 	// (at night the grimoire lies open beside the town, if there is room: it is what the Storyteller works from)
 	if (vg && lastKind !== 'night' && state.phase.kind === 'night' && room() === 'side') ui.drawer ??= 'actions';
 	lastKind = state.phase.kind;
-	if (vg && !villageShown) { villageShown = true; village!.open(); }
+	// (where a bot tells the story the town is on the players' own pages, and not under them as well)
+	if (vg && !villageShown && !own) { villageShown = true; village!.open(); }
 	if (!vg && villageShown) { village?.close(); villageShown = false; }
 	if (ui.page === 'home') {
 		const rows = homeScreen();

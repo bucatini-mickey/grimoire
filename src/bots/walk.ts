@@ -64,6 +64,32 @@ export class Walkers {
 		this.up(a, { t: 'ask', to: b });
 		return true;
 	}
+	/** Where a real player stands, by their place round the circle. */
+	private person(place: number) { return this.people.find((q) => q.seat === place && !this.feet.has(q.id)); }
+	/** The place round the circle of a real player's phone. */
+	placeOf(id: string): number | null { const q = this.people.find((x) => x.id === id); return q && !q.st && q.seat >= 0 && !this.feet.has(id) ? q.seat : null; }
+	/** Is this bot beside the player in that place? (Nobody there, or not by day: there is no walking to them.) */
+	beside(peer: string, place: number): boolean {
+		const f = this.feet.get(peer), q = this.person(place);
+		return !!f && !!q && !(q.z ?? 0) && Math.hypot(f.x - q.x, f.y - q.y) <= 3.2;
+	}
+	/** Off to a real player, wherever they are by now. False if there is no way to them. */
+	seek(peer: string, place: number): boolean {
+		const t = this.town, f = this.feet.get(peer), q = this.person(place);
+		if (!t || !f || !q || (q.z ?? 0) || this.phase !== 'day') return false;
+		f.with = q.id;
+		if (this.beside(peer, place)) { f.route = []; return true; }
+		if (f.route.length && f.spot && Math.hypot(f.spot.x - q.x, f.spot.y - q.y) <= 2.5) return true;
+		for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0]]) {
+			const spot = { x: q.x + dx, y: q.y + dy };
+			if (!walkable(t, spot.x, spot.y)) continue;
+			const way = path(t, f, spot);
+			if (way.length) { f.route = way; f.spot = spot; return true; }
+		}
+		return false;
+	}
+	/** They have said what they came to say. */
+	leave(peer: string) { const f = this.feet.get(peer); if (f) Object.assign(f, { with: null, spot: null, route: [], rest: 3 }); }
 	together(a: string, b: string) {
 		const fa = this.feet.get(a), fb = this.feet.get(b);
 		return !!fa && !!fb && Math.hypot(fa.x - fb.x, fa.y - fb.y) <= 2;

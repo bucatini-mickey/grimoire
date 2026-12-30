@@ -264,7 +264,7 @@ export function showHud(s: HudState): Insets {
 		const go = s.actions.filter((b) => b.style === 'primary').length === 1 && !s.story?.buttons.some((b) => b.style === 'primary');
 		const row = s.actions.length ? el('div', inline ? 'acts' : 'acts over', ...s.actions.map((b, i) => button('act' + i, b, { go }))) : null;
 		if (inline && row) keys.append(row);
-		keys.append(button('voice', vb, { cls: 'key' + (v.style === 'primary' ? ' ready' : ''), icon: v.label === 'Unmute' ? 'mute' : live ? 'mic' : v.label === 'Talk' ? 'mic' : 'ear' }));
+		keys.append(button('voice', vb, { cls: 'key' + (v.style === 'primary' ? ' ready' : ''), icon: v.label === 'Unmute' ? 'mute' : live ? 'mic' : v.label.startsWith('Talk') ? 'mic' : 'ear' }));
 		const story = s.story && el('p', 'story', s.story.text), storyActs = s.story?.buttons.length ? el('div', 'acts', ...s.story.buttons.map((b, i) => button('st' + i, b, { go: s.story!.buttons.filter((x) => x.style === 'primary').length === 1 }))) : null;
 		// With room for it, everything stands on one line and the town keeps the height.
 		if (wide) { if (story) words.prepend(story); if (storyActs) words.after(storyActs); return el('div', 'foot', keys); }

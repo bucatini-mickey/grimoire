@@ -2743,7 +2743,8 @@ function ensureTerm(): Term {
 		maxFont: 22,
 		// Enough rows that a page holds a whole screen of the grimoire on a desktop too.
 		rows: 40,
-		onDraw: (t) => frame(t),
+		// (put away, the page has no size to be drawn at)
+		onDraw: (t) => { if (innerWidth) frame(t); },
 		onHover: (c) => hoverFn?.(c),
 		onKey: (k) => {
 			for (let i = order.length - 1; i >= 0; i--) {
