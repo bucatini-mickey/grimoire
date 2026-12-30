@@ -90,9 +90,9 @@ export type HostMsg =
 	/**
 	 * Who is in the room so far, in seating order; `you` is this phone's place in it; `peers`, whom it may talk with. `going`: a
 	 * game is being played that this phone has no seat in. `away`: the lobby is open while its Storyteller is elsewhere:
-	 * a game that was going waits for them (`game`), or there is none (`none`).
+	 * a game that was going waits for them (`game`), or there is none (`none`). `looks`: what each is wearing, by their place.
 	 */
-	| { t: 'lobby'; names: string[]; you: number | null; peers?: string[]; going?: boolean; away?: 'game' | 'none' }
+	| { t: 'lobby'; names: string[]; you: number | null; peers?: string[]; going?: boolean; away?: 'game' | 'none'; looks?: (object | null)[] }
 	/** What has been typed in the lobby (hall.ts): only to those who are not playing just now. */
 	| { t: 'words'; words: { n: number; by: string; text: string }[] };
 
@@ -101,7 +101,9 @@ export type PlayerMsg =
 	 * First words, with an id kept on the phone so a reconnect finds its seat again; `wake` is the id of the wake
 	 * whose pages the phone still has open.
 	 */
-	| { t: 'hello'; clientId: string; name?: string; wake?: string }
+	| { t: 'hello'; clientId: string; name?: string; wake?: string; look?: object }
+	/** I have changed what I wear, while I wait. */
+	| { t: 'look'; look: object }
 	| { t: 'claim'; seat: SeatId }
 	| { t: 'leave-seat' }
 	/** Something typed to everyone in the lobby. */

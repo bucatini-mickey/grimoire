@@ -42,8 +42,7 @@ import * as T from './timer.ts';
 import { FORMS, FOR_ALL, toTap, wants } from '../bots/tap.ts';
 import type { Draft, Tap, TalkLine } from '../bots/tap.ts';
 import { villageOnPhone } from '../town/village.ts';
-import { faceTile, figureRows, youPictures } from './figure.ts';
-import { decodeStyle } from '../avatar/rig.ts';
+import { roomful, figureRows } from './figure.ts';
 import { loadLook } from '../town/avatar.ts';
 import { tell } from './tell.ts';
 import { LobbyVoice } from '../town/lobbyvoice.ts';
@@ -113,6 +112,10 @@ const P = {
 	figure: false,
 	lobby: [] as string[],
 	lobbyYou: null as number | null,
+	/** What each in the lobby wears, by their place in it. */
+	looks: [] as (object | null)[],
+	/** The code is being typed here: it did not come with a link. */
+	typing: false,
 	/** Which of the room's games this is. */
 	game: undefined as string | undefined,
 	/** A game is on that I have no seat in; and whether the Storyteller is elsewhere just now. */
@@ -347,7 +350,7 @@ function connect(code: string) {
 		status: (s, detail) => {
 			P.status = s;
 			P.detail = detail ?? '';
-			if (s === 'open') P.link?.send({ t: 'hello', clientId: clientId(), name: P.name || undefined, wake: P.wake?.id });
+			if (s === 'open') P.link?.send({ t: 'hello', clientId: clientId(), name: P.name || undefined, wake: P.wake?.id, look: loadLook() ?? undefined });
 			village?.line(s, P.detail, () => P.link?.retry());
 			render();
 		}
@@ -434,6 +437,7 @@ function receive(msg: HostMsg) {
 		case 'lobby':
 			P.lobby = msg.names;
 			P.lobbyYou = msg.you;
+			P.looks = msg.looks ?? [];
 			P.going = !!msg.going; P.away = msg.away ?? null;
 			lobbyVoice.setPeers(msg.peers ?? []);
 			// (its last game has been put away: nothing of it stays on the screen)
@@ -581,13 +585,16 @@ function joinScreen(): Row[] {
 		P.message = '';
 		connect(v);
 	};
+	const known = P.code.length === 4 && !P.typing;
 	// Only a code from the link is filled in: never an old room from before.
 	return [
 		...head('Join a game', ['< Home', () => { location.hash = ''; reload(); }]),
-		field('code', 'Room code', P.code, (v) => { P.code = v.trim().toUpperCase(); render(); }, 4, 'four letters'),
+		// (sent a link, there is only their name to give)
+		...(known ? [as({ k: 'code', text: P.code }, boxRow([P.code.split('').join(' ')], 'gold', 20))] : [field('code', 'Room code', P.code, (v) => { P.typing = true; P.code = v.trim().toUpperCase(); render(); }, 4, 'four letters')]),
 		field('pname', 'Your name', P.name, (v) => { P.name = v.trim(); render(); }, 14, 'tap to type'),
 		...(P.message ? [row(txt(P.message, 'rubric'))] : []),
-		buttonBlock([btn('Join', tryJoin, { style: 'primary', width: INNER })])
+		buttonBlock([btn('Join', tryJoin, { style: 'primary', width: INNER })]),
+		...(known ? [buttonBlock([btn('Another code', () => { P.typing = true; P.code = ''; P.message = ''; render(); }, { style: 'quiet' })])] : [])
 	];
 }
 
@@ -596,28 +603,28 @@ function lobbyScreen(): Row[] {
 	// (alone with the bots there is nobody to meet here: the owner's page keeps the clock turning until the deal)
 	if (P.code === 'SOLO') return [];
 	const dealing = P.seats.length > 0;
-	if (P.figure) return [...head('Your face and figure', ['Done', () => { P.figure = false; render(); }]), ...figureRows(P.lobbyYou === null ? '' : P.lobby[P.lobbyYou], P.lobbyYou, () => render())];
+	if (P.figure) return [...head('Your face and figure', ['Done', () => { P.figure = false; render(); }]), ...figureRows(P.lobbyYou === null ? '' : P.lobby[P.lobbyYou], P.lobbyYou, (look) => { P.link?.send({ t: 'look', look }); render(); })];
+	const others = P.lobby.length - (P.lobbyYou === null ? 0 : 1), dress = () => { P.figure = true; render(); };
+	const mine = [btn('My look', dress), btn('My notes', openNotebook), btn('My name', () => { lobbyVoice.stop(); P.link?.close(); P.lobby = []; P.status = 'closed'; render(); })];
+	const how: [string, Tone] = P.status !== 'open' ? ['The Storyteller\u2019s phone is away. You are still here: it joins again by itself.', 'gold']
+		: P.going ? ['A game is being played. You are in the next one.', 'dim']
+		: P.away === 'game' ? ['The Storyteller has stepped out for a moment. The game waits for them.', 'dim']
+		: P.away ? ['No game just now. The next one begins here by itself.', 'dim']
+		: dealing ? ['The Storyteller is dealing the characters\u2026', 'gold'] : ['Waiting for the Storyteller to begin.', 'dim'];
 	return [
 		...head('Lobby', ['Leave', leave]),
-		rubric('Room code'),
-		as({ k: 'code', text: P.code }, boxRow([P.code.split('').join(' ')], 'gold', 20)),
-		...said(P.status !== 'open' ? 'The Storyteller\u2019s phone is away. You are still in the lobby: it joins again by itself.' : P.going ? 'A game is being played. You are in the lobby for the next one.' : P.away === 'game' ? 'The Storyteller has stepped out of the game for a moment: it waits for them, and the lobby stays open.' : P.away ? 'No game just now. Stay and talk: the next one begins here by itself.' : dealing ? 'The Storyteller is dealing the characters...' : 'Waiting for the Storyteller to start. Stay as long as you like: the same lobby is here for the next game too.', P.status !== 'open' ? 'gold' : 'dim'),
-		endPanel(),
+		// (a seat to be claimed is the one thing that waits for you: it comes first)
 		...(P.status === 'open' && P.seats.some((s) => !s.taken) ? seatScreen() : []),
+		rubric(P.lobby.length ? `Here now - ${P.lobby.length}` : 'Here now'),
+		...(P.lobby.length ? [as(roomful(P.lobby, P.looks, P.lobbyYou, dress), row(txt(P.lobby.join(', '))))] : []),
+		...said(others || P.going || P.status !== 'open' ? how[0] : `${how[0]} You are the first here.`, how[1]),
+		as({ k: 'buttons', three: true, buttons: mine }, buttonBlock(mine)),
+		endPanel(),
 		...lobbyTalk(),
-		// You, as the others will see you on their camera window: make your face while you wait.
-		rubric('You'),
-		as(youPictures(P.lobbyYou === null ? '' : P.lobby[P.lobbyYou], P.lobbyYou), blockRow(6, (c) => {
-			const k = P.lobbyYou ?? 0, [fg, bg] = personInk(k), you = P.lobbyYou === null ? '' : P.lobby[P.lobbyYou];
-			faceTile(c.g, c.x + 1, c.y, decodeStyle(loadLook()?.style), (you || 'You')[0].toUpperCase(), you || 'You', fg, bg);
-			wrap('Your face on the others’ camera windows: brows, eyes, nose, glasses.',Math.max(10, c.w - 15)).forEach((l, i) => c.g.text(c.x + 14, c.y + i, l, 3));
-		})),
-		buttonBlock([btn('Your face and outfit', () => { P.figure = true; render(); }, { style: 'primary' }), btn('My notes', openNotebook)]),
-		endPanel(),
-		rubric('Players - ' + P.lobby.length),
-		...(P.lobby.length ? P.lobby.map((n, i) => row(txt((i === P.lobbyYou ? '> ' : '  ') + n + (i === P.lobbyYou ? ' (you)' : ''), i === P.lobbyYou ? 'gold' : undefined))) : [row(txt('Just you so far...', 'dim'))]),
-		endPanel(),
-		buttonBlock([btn('Change my name', () => { lobbyVoice.stop(); P.link?.close(); P.lobby = []; P.status = 'closed'; render(); }, { style: 'quiet' })])
+		rubric('Bring a friend'),
+		as({ k: 'code', text: P.code }, boxRow([P.code.split('').join(' ')], 'gold', 20)),
+		...said('They choose Join on the first page and type this.', 'dim'),
+		endPanel()
 	];
 }
 
@@ -1125,7 +1132,9 @@ const clockStep = () => Math.floor(Date.now() / 250) % CLOCK_PLACES;
 let stepDrawn = -1;
 
 function screen(): Row[] {
-	const making = P.figure && P.view?.phase !== 'night' && P.view?.phase !== 'day', rows = making && P.code ? [] : header();
+	const making = P.figure && P.view?.phase !== 'night' && P.view?.phase !== 'day', waiting = P.code && P.status !== 'closed' && !linking() && inLobby();
+	// (whoever is in already knows whose book it is: the room itself comes first)
+	const rows = (making && P.code) || waiting ? [] : header();
 	if (!P.code || P.status === 'closed') return [...rows, ...joinScreen()];
 	// (they have seen what is said here, and come to look at themselves)
 	if (P.message && !making) rows.push(...said(P.message, 'evil'), blank());
@@ -1200,7 +1209,7 @@ function cleanCards(): boolean {
 	}
 	if (!P.view && !P.wake && !P.menu) {
 		const rows = screen(), at = rows.find((r) => r.title !== undefined)?.title ?? '';
-		showPage(rows, { place: at, day: true, team: teamOf, clock: () => null, shut: () => {}, leaf: { theme: themeOf(undefined), seed: at } });
+		showPage(rows, { place: at, day: true, team: teamOf, clock: () => null, shut: () => {}, leaf: { theme: themeOf(undefined), seed: at }, turn: at === 'Lobby' ? 'Talk' : undefined });
 		return false;
 	}
 	// (on a computer the circle stands beside the town, and what it opens opens there)

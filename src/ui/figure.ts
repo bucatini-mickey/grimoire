@@ -5,7 +5,7 @@
  * mouth, each one of four, shown live as the others will see it, their letter as its nose and their name
  * under it. For the letters camera they choose hair and a shirt (src/town/wear.ts). (The faces once picked for the voting table are gone, 16 Nov: the avatar is the face now.)
  */
-import { FIGURES, colourIn, defaultLook, filling, loadLook, onCamera, saveLook } from '../town/avatar.ts';
+import { FIGURES, cleanLook, colourIn, defaultLook, filling, loadLook, onCamera, saveLook } from '../town/avatar.ts';
 import { decodeStyle, drawRig, encodeStyle, NEUTRAL, PLAIN_STYLE, SHOWN_PARTS, STYLE_NAMES } from '../avatar/rig.ts';
 import { PART_LABEL } from '../avatar/rigface.ts';
 import type { FaceStyle } from '../avatar/rig.ts';
@@ -89,6 +89,18 @@ export function youPictures(name: string, k: number | null): Plain {
 		{ w: 320, h: 320, scale: 0.35, label: 'Your face', draw: (g) => drawFace(g, 320, { who, rig: { ...NEUTRAL, smile: 12 } }) },
 		{ w: 96, h: 96, scale: 1, label: 'You, walking', draw: stroll(who, figureOf({ look }, n)) }
 	] };
+}
+
+/** Colours to be told apart by on the dark, whichever page this is (the book's own inks are for parchment). */
+const COMPANY = ['#e8705c', '#6fa8dc', '#8fbf6a', '#b48ad6', '#e0b050', '#5cc0b0', '#e6dcc4', '#e08ab0', '#c98a50', '#7f8fe0', '#b8c850', '#a0a8b0', '#d05050', '#4f9a6a', '#d8a890'];
+/** Everyone in the room, standing about in what they wear, each over their name: you first, walking on the spot; a tap on you is `dress`. */
+export function roomful(names: readonly string[], looks: readonly (object | null)[] | undefined, you: number | null, dress: () => void): Plain {
+	const order = names.map((_, i) => i).sort((a, b) => Number(b === you) - Number(a === you));
+	return { k: 'pictures', room: true, items: order.map((i) => {
+		const mine = i === you, look = (mine ? loadLook() : looks?.[i] ? cleanLook(looks[i]) : null) ?? defaultLook(i);
+		const who = { look, colour: colourIn(look, COMPANY[i % COMPANY.length]), plated: false, letter: (names[i] || '?')[0].toUpperCase() }, glyph = figureOf({ look }, i);
+		return { w: 96, h: 96, scale: 0.75, label: mine ? `${names[i]}, you: change your look` : names[i], cap: names[i], draw: mine ? stroll(who, glyph) : (g: CanvasRenderingContext2D) => drawPerson(g, 96, who, glyph), ...(mine ? { on: true, act: dress } : {}) };
+	}) };
 }
 
 /** Which hat is being chosen: the one worn on the map, or the one worn on camera. */

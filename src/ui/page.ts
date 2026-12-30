@@ -46,6 +46,8 @@ export interface PageOptions {
 	dock?: 'side' | 'low';
 	/** A player's own page beside the town: narrow, everything on it in reach at once. */
 	rail?: boolean;
+	/** The heading its right-hand page begins with, where it has two (else they are made even). */
+	turn?: string;
 	/** A book no wider than its two pages need. */
 	snug?: boolean;
 	/** Makes a docked page the whole screen, or puts it back. */
@@ -212,6 +214,14 @@ const STYLES = `
 #clean .canvases{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
 #clean .canvases canvas{clip-path:var(--notch2);display:block}
 #clean .canvases .capped canvas{margin:0 auto}
+#clean .canvases .mate{display:flex;flex-direction:column;align-items:center;padding:8px 6px 10px}
+/* those in the room, on the town's own ground by night: their colours are made for it */
+#clean .room{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:4px;padding:8px;background:#1c1a1f;clip-path:var(--notch);align-items:stretch}
+#clean .room .mate,#clean .room .swatch{min-width:0;padding:6px 2px 8px;background:none;box-shadow:none;color:#e6dcc4;text-align:center;justify-content:flex-end}
+#clean .room .swatch{background:#38323a;box-shadow:inset 0 0 0 3px #e8be60;clip-path:var(--notch2)}
+#clean .room small{overflow-wrap:anywhere;font-size:14px;line-height:1.15}
+#clean .room .swatch small{color:#f3d27e}
+#clean .btns.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#clean .btns.three>button{padding-left:4px;padding-right:4px}
 #clean button.swatch{padding:5px 5px 9px;min-height:0}
 #clean button.capped{flex-direction:column;gap:2px;min-width:78px}
 #clean button.capped small{font-size:14px}
@@ -643,7 +653,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'buttons':
 			if (p.choices) return el('div', 'btns choices' + (p.buttons.some((b) => b.of || b.pic) ? ' faces' : ''), ...p.buttons.map((b) => make(b)));
 			if (p.answers) return el('div', 'btns', ...p.buttons.map((b) => { const e = make(b, { cls: 'answerhand' + (b.style === 'on' ? ' gold' : '') }); e.removeAttribute('aria-pressed'); return e; }));
-			return p.names && circled || !p.buttons.length ? null : buttons(p.buttons, p.names, p.both);
+			if (p.names && circled || !p.buttons.length) return null; { const b = buttons(p.buttons, p.names, p.both); if (p.three) b.classList.add('three'); return b; }
 		case 'list': return el('div', 'line', p.draw && picture(96, 96, 0.45, p.draw), el('span', '', p.text), ...p.buttons.map((b) => make(b)));
 		case 'field': return field(p);
 		case 'steps': { const d = el('div', 'steps', ...p.steps.map((s) => el('i', s))); d.setAttribute('role', 'img'); d.setAttribute('aria-label', `${p.steps.filter((s) => s === 'done').length} of ${p.steps.length} done tonight`); return d; }
@@ -699,9 +709,9 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'feet': return null;
 		case 'told': return el('section', 'told', ...p.items.flatMap((t) => [el('h2', '', t.title), ...t.big.map((b) => el('p', 'huge', b)), ...t.lines.map((l) => para(l))]));
 		case 'circle': return null;
-		case 'pictures': return el('div', 'canvases', ...p.items.map((t) => {
+		case 'pictures': return el('div', p.room ? 'canvases room' : 'canvases', ...p.items.map((t) => {
 			const c = picture(t.w, t.h, t.scale, t.draw);
-			if (!t.act) return c;
+			if (!t.act) return t.cap ? el('div', 'mate capped', c, el('small', '', t.cap)) : c;
 			const b = make({ label: '', act: t.act, aria: t.label, style: t.on ? 'on' : undefined }, { cls: 'swatch' });
 			b.append(c);
 			if (t.cap) { b.append(el('small', '', t.cap)); b.classList.add('capped'); }
@@ -885,7 +895,7 @@ let sides: { sign: string; left: Set<string>; right: Set<string> } | null = null
  * The page over both sides of the opening. It is divided evenly when it is first opened; after that everything stays
  * on the side it was on for as long as the page is open, however much is added or taken away.
  */
-function bothSides(inner: HTMLElement, high: number, sign: string) {
+function bothSides(inner: HTMLElement, high: number, sign: string, turn?: string) {
 	interface Unit { el: HTMLElement; sec: HTMLElement | null; key: string; h: number; /** The right side may begin here. */ may: boolean }
 	const left = el('div', 'side'), right = el('div', 'side'), units: Unit[] = [], count = new Map<string, number>();
 	left.append(...inner.childNodes);
@@ -906,7 +916,7 @@ function bothSides(inner: HTMLElement, high: number, sign: string) {
 	}
 	if (units.length < 2) return;
 	const known = sides?.sign === sign ? sides : null;
-	let at = known ? units.findIndex((u) => known.right.has(u.key)) : -1;
+	let at = turn ? units.findIndex((u) => u.el.matches('h2') && u.el.textContent?.trim() === turn) : known ? units.findIndex((u) => known.right.has(u.key)) : -1;
 	// (its first line may have changed its words: what comes with it goes with it)
 	while (at > 0 && units[at].sec && units[at - 1].sec === units[at].sec && !known!.left.has(units[at - 1].key)) at--;
 	if (at < 1) {
@@ -1030,7 +1040,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	h.append(el('i', 'fold'), el('i', 'ribbon'));
 	scribe(inner);
 	// (a page with words enough runs over both sides of the opening)
-	if (!ring && !opts.card && pageW() >= 900 && !inner.querySelector('.told')) { inner.classList.add('pages'); if (inner.querySelector('.bookhead')) inner.classList.add('first'); else bothSides(inner, body.clientHeight, sign); }
+	if (!ring && !opts.card && pageW() >= 900 && !inner.querySelector('.told')) { inner.classList.add('pages'); if (inner.querySelector('.bookhead')) inner.classList.add('first'); else bothSides(inner, body.clientHeight, sign, opts.turn); }
 	if (opts.leaf || opts.card) h.append(ivy(h.clientWidth, h.clientHeight, pageW() >= 900 && !opts.card, !opts.day));
 	// The beasts stand at the foot of a leaf with room for them.
 	if (opts.leaf && !ring && (!inner.classList.contains('pages') || inner.classList.contains('first')) && inner.offsetHeight <= body.clientHeight) {

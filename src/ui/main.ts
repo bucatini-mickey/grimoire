@@ -56,6 +56,8 @@ import { startPlayer } from './player.ts';
 import { Table, gather } from '../bots/table.ts';
 import type { TableSave } from '../bots/table.ts';
 import { CAST, company, difficulty, folkOf } from '../bots/cast.ts';
+import { roomful } from './figure.ts';
+import { cleanLook } from '../town/avatar.ts';
 import type { Mix } from '../bots/cast.ts';
 import { cleanTap } from '../bots/tap.ts';
 import { SCHEMES, SCHEME_KEYS, dealFor, limits, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
@@ -1033,10 +1035,13 @@ let doorStatus: LinkStatus = 'closed', doorDetail = '';
 const atDoor = new Map<string, string>();
 const doorChanged = () => { if (ui.page === 'home') render(); };
 const nameOfClient = (client: string) => hall.people.find((x) => x.client === client)?.name ?? '';
+/** What each friend wears, as their phone last said. */
+const outfits = new Map<string, object>();
+const wears = (client: string, look: unknown) => { if (look && typeof look === 'object') outfits.set(client, cleanLook(look)); };
 function sayAtDoor() {
 	if (!door) return;
-	const here = [...new Set(atDoor.values())], names = here.map(nameOfClient).filter(Boolean), away = realNet() && state.seats.length && state.phase.kind !== 'over' ? 'game' as const : 'none' as const;
-	for (const [peer, client] of atDoor) { const at = names.indexOf(nameOfClient(client)); door.send(peer, { t: 'lobby', names, you: at < 0 ? null : at, peers: [door.peer.id, ...atDoor.keys()], away }); }
+	const here = [...new Set(atDoor.values())], names = here.map(nameOfClient).filter(Boolean), away = realNet() && state.seats.length && state.phase.kind !== 'over' ? 'game' as const : 'none' as const, looks = here.filter(nameOfClient).map((c) => outfits.get(c) ?? null);
+	for (const [peer, client] of atDoor) { const at = names.indexOf(nameOfClient(client)); door.send(peer, { t: 'lobby', names, you: at < 0 ? null : at, peers: [door.peer.id, ...atDoor.keys()], away, looks }); }
 	if (lobbyVoice.voice) lobbyVoice.setPeers([...atDoor.keys()]);
 }
 function openDoor() {
@@ -1046,14 +1051,15 @@ function openDoor() {
 			if (door !== mine) return;
 			if (msg.t === 'hello') {
 				const fresh = ![...atDoor.values()].includes(msg.clientId);
-				atDoor.set(peer, msg.clientId);
+				atDoor.set(peer, msg.clientId); wears(msg.clientId, msg.look);
 				const f = came(hall, msg.clientId, msg.name ?? '', Date.now());
 				keepHall();
 				if (!f) door.send(peer, { t: 'note', text: 'Somebody in the lobby has that name already. Change yours, so everyone can tell you apart.' });
 				door.send(peer, { t: 'words', words: hall.words });
 				sayAtDoor();
 				if (fresh && f && ui.page !== 'home') tell(`${f.name} is in your lobby.`);
-			} else if (msg.t === 'words') hallWord(nameOfClient(atDoor.get(peer) ?? ''), peer, msg.text);
+			} else if (msg.t === 'look') { wears(atDoor.get(peer) ?? '', msg.look); sayAtDoor(); }
+			else if (msg.t === 'words') hallWord(nameOfClient(atDoor.get(peer) ?? ''), peer, msg.text);
 			else if (msg.t === 'bye') { gone(hall, atDoor.get(peer) ?? ''); keepHall(); atDoor.delete(peer); sayAtDoor(); }
 			doorChanged();
 		},
@@ -1115,12 +1121,12 @@ const hostNew = () => hostIn(true);
 /** The lobby's own page: invite, see who is here, talk, and begin. */
 function lobbyLeaf(busy: boolean, back: () => void): Row[] {
 	openDoor();
-	const here = new Set(atDoor.values()), now = hall.people.filter((x) => here.has(x.client)), away = hall.people.filter((x) => !here.has(x.client)), sure = ui.confirm;
+	const here = new Set(atDoor.values()), now = [...here].flatMap((c) => hall.people.find((x) => x.client === c) ?? []), away = hall.people.filter((x) => !here.has(x.client)), sure = ui.confirm;
 	const start = (key: 'table' | 'host', label: string, run: () => void) => btn(sure === key ? 'Sure? The game going ends' : label, () => { if (busy && sure !== key) { ui.confirm = key; render(); } else run(); }, { style: sure === key ? 'danger' : 'primary' });
 	return [navRow('Back', back), mainRubric('Your lobby'), ...prose('One lobby, with one code for good. Friends come in once and stay: games begin and end in it, and they never need a new invite.'),
 		roomCodeRow(hall.code), ...prose(doorStatus === 'open' ? 'Open: friends can come in.' : doorStatus === 'error' ? trouble(doorDetail) : 'Opening\u2026', doorStatus === 'open' ? 'good' : doorStatus === 'error' ? 'evil' : 'dim'),
 		buttonBlock([btn('Invite friends', () => inviteTo(hall.code), { style: 'primary' })]), endPanel(),
-		rubric(`Here now - ${now.length}`), ...prose(now.length ? now.map((x) => x.name).join(', ') + '.' : 'Nobody yet. Send them the invite; they can wait here and talk.', now.length ? undefined : 'dim'),
+		rubric(`Here now - ${now.length}`), ...(now.length ? [as(roomful(now.map((x) => x.name), now.map((x) => outfits.get(x.client) ?? null), null, () => {}), row(txt(now.map((x) => x.name).join(', '))))] : prose('Nobody yet. Send them the invite; they can wait here and talk.', 'dim')),
 		...(away.length ? [...prose('Not here just now: ' + away.map((x) => x.name).join(', ') + '.', 'dim'), buttonBlock([btn('Forget those not here', () => { hall.people = now; keepHall(); render(); }, { style: 'quiet' })])] : []), endPanel(),
 		...hallTalk(),
 		rubric('Begin a game'), ...(busy ? prose('A game is going: starting another ends it.', 'dim') : []), buttonBlock([start('table', 'Party: round a table', hostTable), start('host', 'Village: online', hostNew)]),
@@ -4470,6 +4476,8 @@ const recordingNote = (): Row[] => (rec.on && !saved.net?.solo ? prose('This gam
 const told = new Set<string>();
 const RECORDING_NOTICE = 'This game is being recorded for the group: abilities, choices, votes and deaths. Not voices, cameras or where you walk.';
 
+/** What those in the lobby wear, in the order they are named to it: by their seats, once there are any. */
+const lobbyLooks = () => state.seats.length ? state.order.map((id) => outfits.get(Object.entries(claims()).find(([, s]) => s === id)?.[0] ?? '') ?? null) : lobby().map((e) => outfits.get(e.client) ?? null);
 function welcome(peer: string) {
 	const client = phones.get(peer)!;
 	const order = state.seats.length ? state.order.map((id) => state.seats[id].name) : lobby().map((e) => e.name);
@@ -4477,8 +4485,8 @@ function welcome(peer: string) {
 	// (a phone with no seat in the game being played waits in the lobby, with the others who do)
 	if (state.seats.length && seatOfClient(client) === null) {
 		const names = [...new Set([...phones].filter(([q]) => inHall(q)).map(([, c]) => lobby().find((e) => e.client === c)?.name ?? '').filter(Boolean))], at = names.indexOf(lobby().find((e) => e.client === client)?.name ?? '');
-		sendTo(peer, { t: 'lobby', names, you: at < 0 ? null : at, peers: hallPeers(), going: !between() });
-	} else sendTo(peer, { t: 'lobby', names: order, you: mine === -1 ? null : mine, peers: hallPeers() });
+		sendTo(peer, { t: 'lobby', names, you: at < 0 ? null : at, peers: hallPeers(), going: !between(), looks: names.map((n) => outfits.get(lobby().find((e) => e.name === n)?.client ?? '') ?? null) });
+	} else sendTo(peer, { t: 'lobby', names: order, you: mine === -1 ? null : mine, peers: hallPeers(), looks: lobbyLooks() });
 	if (isReal(peer)) sendTo(peer, { t: 'words', words: inHall(peer) ? hall.words : [] });
 	const taken = new Set(Object.entries(claims()).filter(([c]) => c !== client).map(([, seat]) => seat));
 	sendTo(peer, { t: 'welcome', room: link!.room, seats: state.order.map((id) => ({ id, name: state.seats[id].name, taken: taken.has(id) })), you: seatOfClient(client), ...(saved.net?.game ? { game: saved.net.game } : {}) });
@@ -4574,6 +4582,7 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			if (inHall(peer)) hallWord(lobby().find((e) => e.client === client)?.name ?? whoPeer(peer).name, peer, msg.text);
 			break;
 		}
+		case 'look': wears(phones.get(peer) ?? '', msg.look); if (between()) { for (const p of phones.keys()) welcome(p); render(); } break;
 		case 'bye': {
 			// (in a game their seat is kept for them, should they think better of it)
 			const client = phones.get(peer);
@@ -4581,7 +4590,7 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			break;
 		}
 		case 'hello': {
-			phones.set(peer, msg.clientId);
+			phones.set(peer, msg.clientId); wears(msg.clientId, msg.look);
 			if (msg.name) joinLobby(msg.clientId, msg.name);
 			welcome(peer);
 			// Back mid-wake (the phone reloaded or lost signal): their pages again.
@@ -4987,10 +4996,6 @@ function tellerAsk(): string | null {
 	return state.day!.stage === 'discussion' ? 'Ready to nominate' : 'No more nominations';
 }
 
-/** Alone with the bots, luck does not make anyone evil twice running: was I, last time? */
-function wasEvil(now?: boolean): boolean {
-	try { if (now !== undefined) localStorage.setItem('grimoire.evil', now ? '1' : ''); return !!localStorage.getItem('grimoire.evil'); } catch { return false; }
-}
 const DEALING = 'Dealing the characters...';
 /** Alone with the bots there is nobody to wait for: the clock turns until the first night, and no lobby is seen. */
 const dealing = () => !!saved.net?.solo && !!telling() && !telling()!.paused && state.seats.length > 0 && state.phase.kind === 'setup' && ui.page === 'app';
@@ -5006,13 +5011,12 @@ function tellerTick() {
 		tellerFor = '';
 		if (state.order.some((id) => !peerOfSeat(id))) { tellerAt = now + 1200; return; }
 		if (now < tellerAt) return;
-		const me = saved.net?.solo ? state.order.find((id) => name(id) === t.who) : undefined, side = me === undefined ? undefined : t.side ?? (wasEvil() ? 'good' : undefined);
+		const me = saved.net?.solo ? state.order.find((id) => name(id) === t.who) : undefined, side = me === undefined ? undefined : t.side;
 		const draw = (mine?: { seat: SeatId; side: P.Side }) => dealFor(script(), state.seats.length, t.scheme, Math.floor(r() * 1e9), mine);
 		const deal = (side && draw({ seat: me!, side })) || draw();
 		if (!deal) { tellerFor = 'This script is too small for the bot to deal.'; t.paused = true; return; }
 		t.told = {}; t.shot = []; t.telling = null;
 		actAll([deal, { type: 'begin' }]);
-		if (me !== undefined) wasEvil(state.seats[me].alignment === 'evil');
 		tellerAt = now + 4000;
 		return;
 	}

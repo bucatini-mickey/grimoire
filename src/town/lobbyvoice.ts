@@ -97,7 +97,7 @@ export class LobbyVoice {
 
 	line(): string {
 		const v = this.voice;
-		if (!v) return 'Voice is off. Everyone in the lobby can talk here, before a game and after it.';
+		if (!v) return 'Voice is off. Talk aloud, or only listen: everyone here hears everyone.';
 		const n = this.speaking();
 		return (v.mode === 'mic' ? (v.muted ? 'Muted' : 'Talking') : 'Listening') + ` - everyone in the lobby hears everyone${n ? `; ${n} speaking` : ''}.`;
 	}

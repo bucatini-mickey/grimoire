@@ -9,7 +9,7 @@ const para = (text: string, tone?: Tone): Row[] => wrap(text, INNER).map((l, i) 
 
 export function talkRowsOf(o: { words: Word[]; voice: LobbyVoice; me: string; say: ((text: string) => void) | null }): Row[] {
 	const last = o.words.slice(-8);
-	return [rubric('Talk'), ...para(o.voice.line(), 'dim'), buttonBlock(o.voice.buttons()),
+	return [rubric('Talk'), as({ k: 'buttons', buttons: o.voice.buttons(), both: true }, buttonBlock(o.voice.buttons())), ...para(o.voice.line(), 'dim'),
 		...last.flatMap((w) => para(`${w.by === o.me ? 'You' : w.by}: ${w.text}`, w.by === o.me ? 'dim' : undefined)),
-		...(o.say ? [field('lobby-say', 'Type to everyone in the lobby', '', (v) => { if (v.trim()) o.say!(v); }, WORD_MAX, 'say something, then Enter')] : []), endPanel()];
+		...(o.say ? [field('lobby-say', 'Or type to everyone', '', (v) => { if (v.trim()) o.say!(v); }, WORD_MAX, 'say something, then Enter')] : []), endPanel()];
 }
