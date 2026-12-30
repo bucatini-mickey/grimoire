@@ -36,7 +36,7 @@ test('a man has a man\u2019s voice and a woman a woman\u2019s where the device h
 	const at = (ids: string[], v: DeviceVoice[]) => castVoices(ids.map((id) => CAST.find((c) => c.id === id)!), v);
 	for (const c of CAST.filter((x) => whose(x.id)[0])) assert.equal(sexOf(at([c.id], WINDOWS).get(c.id)!.voice!), whose(c.id)[0], c.id);
 	assert.deepEqual(['holmes', 'alia', 'almalexia'].map((id) => at([id], APPLE).get(id)!.voice!.name), ['Daniel', 'Tessa', 'Moira']);
-	assert.deepEqual(['urbain', 'svetlana', 'elisabet', 'holmes'].map((id) => at([id], APPLE).get(id)!.accent), ['fr', 'ru', 'sv', undefined]);
+	assert.deepEqual(['urbain', 'rasputin', 'elisabet', 'holmes'].map((id) => at([id], APPLE).get(id)!.accent), ['fr', 'ru', 'sv', undefined]);
 });
 test('figures are spoken as words', () => {
 	assert.equal(spoken('On night 2 I got a 0; \u201cno\u201d.'), 'On night two I got a zero, no.');

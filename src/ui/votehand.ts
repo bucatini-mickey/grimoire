@@ -146,7 +146,7 @@ const P = { face: '#17120d', line: '#c4964a', dim: '#4b3a20', red: '#ec6a53', in
 const shown = (c: string) => { const [r, g, b] = rgb(c), top = Math.max(r, g, b, 1), up = Math.max(1, 214 / top), v = [r, g, b].map((x) => Math.round(x * up)), l = (0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2]) / 255; return mix('#' + v.map((x) => x.toString(16).padStart(2, '0')).join(''), '#fff0c0', Math.max(0, (0.45 - l) * 0.9)); };
 
 interface Glass {
-	canvas: HTMLCanvasElement; hand: VoteHand; pane: Pane | null; fit: string;
+	canvas: HTMLCanvasElement; hand: VoteHand; pane: Pane | null; fit: string; /** Where its middle is, and how far it reaches. */ sits: { y: number; R: number };
 	/** The hand's leg: from one way to another, since when, for how long. */ a0: number; a1: number; at: number; ms: number;
 	/** When each lit pane was lit. */ lit: Map<number, number>; raf: number; drawn: number;
 }
@@ -218,7 +218,7 @@ export function layHand(where: string, ring: HTMLElement, cx: number, cy: number
 		if (COUNT) document.fonts?.load('40px "Grimoire Count"', '0').then(() => { const g = glasses.get(where); if (g?.pane) turn(g); }, () => {});
 		const canvas = document.createElement('canvas'), from = way(Math.max(0, hand.to)) - (hand.ms === null ? 0 : half);
 		canvas.className = 'voteglass'; canvas.setAttribute('aria-hidden', 'true');
-		w = { canvas, hand: { ...hand, key: '' }, pane: null, fit: '', a0: from, a1: from, at: now, ms: 1, lit: new Map(hand.up.map((i) => [i, now - 9000])), raf: 0, drawn: 0 };
+		w = { canvas, hand: { ...hand, key: '' }, pane: null, fit: '', sits: { y: cy, R: 0 }, a0: from, a1: from, at: now, ms: 1, lit: new Map(hand.up.map((i) => [i, now - 9000])), raf: 0, drawn: 0 };
 		glasses.set(where, w);
 	}
 	if (w.hand.key !== hand.key && hand.to >= 0) {
@@ -234,10 +234,13 @@ export function layHand(where: string, ring: HTMLElement, cx: number, cy: number
 		if (glass.fit !== fit) {
 			const { y, r } = roomFor(standing(ring), cx, cy, ring.classList.contains('roomy') ? 230 : 170), R = Math.floor(r) - 2, k = Math.min(3, Math.max(1, devicePixelRatio || 1));
 			glass.fit = fit; glass.pane = R >= 46 ? new Pane(R, seats.length, first, hand.idle) : null;
-			ring.style.setProperty('--hy', y + 'px'); ring.style.setProperty('--hub', R * 0.64 + 'px'); ring.classList.toggle('tight', R < 92);
+			glass.sits = { y, R };
 			glass.canvas.width = glass.canvas.height = Math.round(2 * R * k);
 			Object.assign(glass.canvas.style, { width: 2 * R + 'px', height: 2 * R + 'px', left: cx - R + 'px', top: y - R + 'px' });
 		}
+		// (a page made again is a new circle, though it is the same size: it is told each time)
+		const { y, R } = glass.sits;
+		ring.style.setProperty('--hy', y + 'px'); ring.style.setProperty('--hub', R * 0.64 + 'px'); ring.classList.toggle('tight', R < 92);
 		ring.classList.toggle('glazed', !!glass.pane); ring.classList.toggle('idle', !!glass.pane && !!hand.idle);
 		if (!glass.pane) { glass.canvas.remove(); return; }
 		if (glass.canvas.parentNode !== ring) ring.prepend(glass.canvas);

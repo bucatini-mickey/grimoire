@@ -47,7 +47,7 @@ import * as H from '../net/history.ts';
 import { toKeep, toRestore, type Held, type NightKept, type SentPages } from '../net/nightheld.ts';
 import * as NB from '../net/notebook.ts';
 import { announce } from '../net/announce.ts';
-import { stageAnnouncement } from '../town/scene.ts';
+import { stageAnnouncement, staging } from '../town/scene.ts';
 import { theTerm } from './ascii.ts';
 import { hostRoom, newRoomCode, trouble, withCompany } from '../net/link.ts';
 import type { HostLink, LinkStatus } from '../net/link.ts';
@@ -66,6 +66,9 @@ import { came, gone, lately as hereLately, loadHall, said as saidInHall, saveHal
 import { talkRowsOf } from './lobbytalk.ts';
 import { OWN_PEER, OwnSeat, nowhere, seatInFrame } from './ownseat.ts';
 import { Speaker } from '../bots/speech.ts';
+import { MANNER } from '../bots/manner.ts';
+import { deskbound } from './keys.ts';
+import { Natural } from '../bots/natural.ts';
 import type { Hear } from '../bots/speech.ts';
 import * as P from './practice.ts';
 import { demoGame, isDemo } from './demo.ts';
@@ -290,7 +293,6 @@ const ui = {
 	/** What the Storyteller wrote for a character the app does not model (what they learn), for that step. */
 	wakeNote: { step: '', text: '' },
 	/** Something the whole room should hear, shown large until dismissed. */
-	banner: null as Banner[] | null,
 	/** Counting hands in the small, inline view rather than full screen. */
 	voteSmall: false,
 	/** In a village game the count runs in the bar; the full count only when asked for. */
@@ -451,8 +453,6 @@ function clearPicks() {
 	ui.seatPick = -1;
 }
 
-type Banner = Announcement;
-
 /** Run a command. On refusal, show why; if it needs a decision, remember it. */
 function act(cmd: Command): boolean {
 	return actAll([cmd]);
@@ -482,12 +482,13 @@ function actAll(cmds: Command[]): boolean {
 	const was = cmds.some((c) => c.type === 'tell') && before.phase.kind === 'night' ? G.nextStep(before)?.seat : null;
 	if (was != null && saved.plans?.[was]) { delete saved.plans[was].info; if (!saved.plans[was].lean && !saved.plans[was].note) delete saved.plans[was]; }
 	state = r.state;
-	ui.banner = announce(before, r.events, r.state, seatInk);
+	const news = announce(before, r.events, r.state, seatInk);
 	// (shown to the table on this phone; linked phones are sent the same, and that is written when it is sent)
-	if (ui.banner) rec.add('out', { to: { name: 'table', seat: null, device: null }, via: 'storyteller-phone', msg: { t: 'announce', items: ui.banner } });
-	if (ui.banner) stageAnnouncement(ui.banner, (n) => theTerm()?.palette[n]);
+	if (news) rec.add('out', { to: { name: 'table', seat: null, device: null }, via: 'storyteller-phone', msg: { t: 'announce', items: news } });
+	// (whoever tells the story reads it out from this: it stays until they put it away. A bot's own player sees it on their pages.)
+	if (news && !telling()?.who) stageAnnouncement(news, (n) => theTerm()?.palette[n], { stay: !telling() });
 	ui.remote = null;
-	if (ui.banner) toPlayers({ t: 'announce', items: ui.banner });
+	if (news) toPlayers({ t: 'announce', items: news });
 	ui.message = '';
 	ui.pending = null;
 	ui.decision = null;
@@ -503,12 +504,6 @@ function actAll(cmds: Command[]): boolean {
 	save();
 	render();
 	return true;
-}
-
-function bannerRows(): Row[] {
-	const rows: Row[] = [blank()];
-	rows.push(...revealRows(ui.banner!), blank(), ...cardButtons([btn('Done', () => { ui.banner = null; render(); }, { style: 'primary' })]));
-	return rows;
 }
 
 function undo() {
@@ -3376,7 +3371,7 @@ function finishShow() {
 /** The Storyteller asks to hand the phone to this seat to read their pages again (first it asks "Hand to <name>?"). */
 function openRecall(seat: SeatId) {
 	// (not over a player's pages, or an announcement, being read)
-	if (ui.show || ui.banner) return;
+	if (ui.show || staging()) return;
 	rec.add('st', { key: 'remind-me', value: { seat, name: name(seat) } });
 	ui.inspect = null;
 	ui.recall = startRecall(seat);
@@ -4776,20 +4771,27 @@ let speaker: Speaker | null = null;
 const HEAR_KEY = 'grimoire.voices';
 try {
 	const v = JSON.parse(localStorage.getItem(HEAR_KEY) ?? 'null');
-	if (v && ['none', 'aloud', 'all'].includes(v.hear)) { ui.practice.hear = v.hear as Hear; ui.practice.accents = v.accents !== false; }
+	if (v && ['none', 'aloud', 'all'].includes(v.hear)) { ui.practice.hear = v.hear as Hear; ui.practice.accents = v.accents !== false; ui.practice.natural = v.natural ?? deskbound(); } else ui.practice.natural = deskbound();
 } catch { /* nothing kept */ }
-const theSpeaker = () => (speaker ??= new Speaker());
+const theSpeaker = () => {
+	if (!speaker) { speaker = new Speaker(); let drawn = 0; speaker.changed = () => { const s = speaker!.natural; if (s.state !== 'loading' || Date.now() - drawn > 700) { drawn = Date.now(); if (own) drawOwn(); else render(); } }; }
+	if (ui.practice.natural && ui.practice.hear !== 'none' && speaker.natural.state === 'off' && Natural.able) speaker.natural.load();
+	return speaker;
+};
 const seatVoices = () => { if (bots) theSpeaker().company(bots.sitters.map((s) => s.mind.folk), ui.practice.accents); };
 function voices(): P.Voices {
 	const v = ui.practice, s = theSpeaker();
 	return {
-		able: s.able, hear: v.hear, accents: v.accents,
+		able: s.able, hear: v.hear, accents: v.accents, natural: Natural.able ? { on: v.natural, state: s.natural.state, got: s.natural.got } : undefined,
 		set: (o) => {
 			Object.assign(v, o);
-			try { localStorage.setItem(HEAR_KEY, JSON.stringify({ hear: v.hear, accents: v.accents })); } catch { /* private mode */ }
+			if (o.natural === false) s.natural.stop();
+			if (o.natural && s.natural.state === 'failed') s.natural.load();
+			try { localStorage.setItem(HEAR_KEY, JSON.stringify({ hear: v.hear, accents: v.accents, natural: v.natural })); } catch { /* private mode */ }
+			theSpeaker();
 			s.hush(); s.prime(); seatVoices(); render();
 		},
-		sample: (seat) => { const f = bots?.bySeat(seat)?.mind.folk; if (f) { s.hush(); s.say({ who: f.id, text: f.own[0] ?? 'Good evening.', tell: 0, loud: () => 1 }); } }
+		sample: (seat) => { const f = bots?.bySeat(seat)?.mind.folk; if (f) { s.hush(); s.say({ who: f.id, text: MANNER[f.id]?.ask ?? MANNER[f.id]?.hail ?? 'Good evening. Who are you?', tell: 0, loud: () => 1 }); } }
 	};
 }
 // (a game taken up again has not been touched yet, and a browser says nothing until it is)
@@ -4825,7 +4827,7 @@ function runBots(kept: TableSave) {
 				// In the village a voice carries only as far as anyone's would, whatever is said; sitting together for the
 				// nominations, and at a word with the Storyteller, all of it is heard.
 				const all = !village || (u.open ? state.day?.stage === 'nominations' : !u.to.length), loud = () => (all || !village ? 1 : village.near(s.peer, own ? OWN_PEER : undefined));
-				if (loud() > 0.05) theSpeaker().say({ who: s.mind.m.folk, text: u.text, tell: real ? 0 : u.tell, loud });
+				if (loud() > 0.05) theSpeaker().say({ who: s.mind.m.folk, text: u.text, tell: real ? 0 : u.tell, loud, side: () => (village && !all ? village.side(s.peer, own ? OWN_PEER : undefined) : 0) });
 			}
 			if (village && real && state.phase.kind === 'day' && (u.open || u.to.length)) { const from = s?.peer ?? peerOfSeat(u.by); if (from) village.speak(from, u.text, u.open ? 'all' : 'near'); }
 			if (!village || !s || own || state.phase.kind !== 'day') continue;
@@ -4902,6 +4904,9 @@ function drawOwn() {
 	if (!own || !t) return;
 	const over = state.phase.kind === 'over', setup = state.phase.kind === 'setup', word = SCHEMES[t.scheme].name, when = state.phase.kind === 'night' ? `Night ${state.phase.n}` : state.phase.kind === 'day' ? `Day ${state.phase.n}` : over ? 'The game is over' : 'Before the game';
 	const back = () => { ownMenu = !ownMenu; ownSure = false; drawOwn(); };
+	const hv = ui.practice, nat = speaker?.natural.state, coming = hv.hear !== 'none' && hv.natural && nat === 'loading' ? ` \u00b7 natural voices ${Math.round(speaker!.natural.got * 100)}%` : '';
+	const voiceIs = hv.hear === 'none' ? 'off' : hv.natural && Natural.able && nat !== 'failed' ? 'natural' : 'simple';
+	const turnVoices = () => { const v = voices(); if (voiceIs === 'off') v.set({ hear: 'all', natural: Natural.able }); else if (voiceIs === 'natural') v.set({ natural: false }); else v.set({ hear: 'none' }); drawOwn(); };
 	const pause = () => {
 		t.paused = !t.paused;
 		const key = roomClockKey(), c = key ? timerOf(key) : null;
@@ -4912,11 +4917,12 @@ function drawOwn() {
 	};
 	const missing = setup ? state.order.filter((id) => !peerOfSeat(id)).map(name) : [];
 	own.draw({
-		said: t.paused ? 'Paused' : tellerFor || `${when} \u00b7 ${word} Storyteller`, open: ownMenu, menu: back,
+		said: (t.paused ? 'Paused' : tellerFor || `${when} \u00b7 ${word} Storyteller`) + coming, open: ownMenu, menu: back,
 		words: [{ text: `${when}. ${word} Storyteller`, big: true }, { text: setup ? (missing.length ? `The bot begins once everyone is here. Still to come: ${missing.join(', ')}. The code is ${saved.net!.room}.` : 'Everyone is here.') : tellerFor || (t.paused ? 'The game is paused for everyone.' : over && state.phase.kind === 'over' ? state.phase.reason : SCHEMES[t.scheme].about) }],
 		buttons: [
 			...(!over && !setup ? [{ label: t.paused ? 'Carry on' : 'Pause the game', act: pause, main: !!t.paused }] : []),
 			...(saved.net!.solo && !over && !setup ? [{ label: saved.net!.village ? 'Play round a table instead' : 'Play in the village instead', act: () => { ownMenu = false; if (saved.net!.village) villageOff(); else villageOn(); drawOwn(); } }] : []),
+			...(bots && !setup && theSpeaker().able ? [{ label: 'Voices: ' + voiceIs + (coming ? ', on their way' : ''), act: turnVoices }] : []),
 			...(setup ? [{ label: 'Copy the invite', act: copyInvite }, { label: 'Back to the players', act: () => { own?.shut(); own = null; phones.delete(OWN_PEER); undo(); ui.setup = 'players'; ui.message = ''; render(); } }] : []),
 			...(!setup ? [{ label: over ? 'See the grimoire' : ownSure ? 'You will see everyone\u2019s character. Sure?' : 'Be the Storyteller myself', act: () => { if (over || ownSure) endTelling(); else { ownSure = true; drawOwn(); } }, main: over }] : []),
 			{ label: 'The title page', act: () => { save(); go(''); } }
@@ -4982,8 +4988,6 @@ function tellerAsk(): string | null {
 function tellerTick() {
 	const t = telling(), now = Date.now(), r = Math.random;
 	if (!t || t.paused || !state.seats.length || !link) return;
-	// (everyone has been shown it on their own pages)
-	if (ui.banner) { ui.banner = null; render(); }
 	if (state.phase.kind === 'setup') {
 		tellerFor = '';
 		if (state.order.some((id) => !peerOfSeat(id))) { tellerAt = now + 1200; return; }
@@ -5591,9 +5595,9 @@ function draw() {
 	// In the town the page layer is empty until the drawer is pulled out.
 	const under = vg && !ui.drawer ? [] : vg ? drawerScreen() : screen();
 	const voting = state.phase.kind === 'day' && !!flow().vote && !!openNomination() && (villageGame() ? ui.voteBig : !ui.voteSmall);
-	const pages = ui.showing && ui.showing.stage !== 'pick' ? heldRows() : ui.banner ? bannerRows() : voting ? voteStage() : ui.show ? showRows() : ui.recall ? recallScreen() : ui.watching ? watchRows() : [];
+	const pages = ui.showing && ui.showing.stage !== 'pick' ? heldRows() : voting ? voteStage() : ui.show ? showRows() : ui.recall ? recallScreen() : ui.watching ? watchRows() : [];
 	// (in the town they stand beside it, where there is room: the town stays in use, and nothing is painted over it)
-	const looking = ui.watching && pages.length > 0 && !voting && !ui.banner && !ui.show && !ui.recall && !(ui.showing && ui.showing.stage !== 'pick');
+	const looking = ui.watching && pages.length > 0 && !voting && !ui.show && !ui.recall && !(ui.showing && ui.showing.stage !== 'pick');
 	const fits = vg && (looking || !pages.length) && (looking || under.length > 0) && readable(under) && readable(pages) ? room() : null, stand = ui.large ? null : fits;
 	paint(root, stand ? [] : paneled(under));
 	paint(cardRoot, stand || !pages.length ? [] : paneled(pages, CARD_COLS), CARD_COLS);
@@ -5609,7 +5613,7 @@ function draw() {
 // (page.ts). What only the painter can draw is painted as pages of the book.
 
 /** What has just happened, to be read out to the table: large, in the middle, with the one way on. */
-const toldPage = (items: Announcement[], done = () => { ui.banner = null; render(); }): { rows: Row[]; dock: Row[] } => ({
+const toldPage = (items: Announcement[], done: () => void): { rows: Row[]; dock: Row[] } => ({
 	rows: [as({ k: 'told', items: items.map((t) => ({ title: t.title, lines: t.lines, big: (t.big ?? []).map((b) => b.text) })) }, row(''))],
 	dock: buttonRows([btn('Done', done, { style: 'primary' })])
 });
@@ -5634,10 +5638,10 @@ function drawControls(under: Row[], pages: Row[], voting: boolean, stand: 'side'
 		showPage(under, { ...leafPage(seed), place: seed + (ui.casting ? ' cast ' + (ui.casting.dressing ?? '') : '') });
 		return;
 	}
-	const held = !!ui.showing && ui.showing.stage !== 'pick', told = !held && ui.banner;
+	const held = !!ui.showing && ui.showing.stage !== 'pick';
 	// (the Storyteller's own words, held up to a player: the phone is asked for back after)
 	const words = ui.showing?.stage === 'card' ? ui.showing.note : undefined;
-	const page = words ? toldPage([{ title: 'The Storyteller tells you', lines: [], big: words.split('\n').map((text) => ({ text, ink: 7 })) }], () => { ui.showing!.stage = 'back'; render(); }) : told ? toldPage(told) : voting && !held ? votePage() : null;
+	const page = words ? toldPage([{ title: 'The Storyteller tells you', lines: [], big: words.split('\n').map((text) => ({ text, ink: 7 })) }], () => { ui.showing!.stage = 'back'; render(); }) : voting && !held ? votePage() : null;
 	if (paged && !page) {
 		// (what is put in a player's hands, or seen of their screen: each turn of it is a page of its own, shown from its top)
 		const sh = ui.show, r = ui.recall, at = held ? 'held ' + ui.showing!.stage : sh ? `show ${sh.step} ${sh.turn} ${sh.page}` : r ? `recall ${r.turn} ${r.open}` : 'their screen ' + JSON.stringify([ui.shown?.seat, ui.shown && SV.shownNow(ui.shown).page]);
@@ -5797,4 +5801,4 @@ for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if 
 requestAnimationFrame(() => loaded());
 
 // For trying things from the browser's console: __grim.act({ type: 'create', names: [...] }), __grim.hostTable().
-(globalThis as {__grim?: unknown }).__grim = { practice: ui.practice, act, actAll, hostTable, hostNew, newGame, hall, atDoor: () => [...atDoor.values()], ringBell, callBack, bellOff, gamePoster, nightPoster, nightOf, rec, refreshRecords, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };
+(globalThis as {__grim?: unknown }).__grim = { practice: ui.practice, speaker: () => speaker, act, actAll, hostTable, hostNew, newGame, hall, atDoor: () => [...atDoor.values()], ringBell, callBack, bellOff, gamePoster, nightPoster, nightOf, rec, refreshRecords, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };

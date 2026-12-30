@@ -5,6 +5,8 @@
 import type { CharacterId, SeatId } from '../core/index.ts';
 import type { Clue } from './clue.ts';
 import type { Folk, Tongue } from './cast.ts';
+import { MANNER, temper } from './manner.ts';
+import type { Kind } from './manner.ts';
 import type { Say, Why } from './mind.ts';
 
 export interface Names { seat: (s: SeatId) => string; char: (c: CharacterId) => string; me: SeatId; to: SeatId | null }
@@ -88,7 +90,7 @@ const REASON: Record<Why, string[]> = {
 export function words(s: Say, f: Folk, n: Names, r: () => number): string {
 	const one = (a: string[]) => a[Math.floor(r() * a.length)];
 	const who = (x: SeatId) => (x === n.to ? 'you' : x === n.me ? 'me' : n.seat(x));
-	const line = (key: string) => { const l = L[key], own = l[f.tongue]; return one(own && (r() < 0.6 || !l['*']) ? own : l['*'] ?? own!); };
+	const line = (key: string) => { const mine = MANNER[f.id]?.[key as Kind]; if (mine && r() < 0.45) return mine; const l = L[key], own = l[f.tongue]; return one(own && (r() < 0.6 || !l['*']) ? own : l['*'] ?? own!); };
 	const reason = (w: { why: Why; by?: SeatId; role?: CharacterId }) => one(REASON[w.why]).replace('{b}', w.by === undefined ? 'someone' : w.by === n.me ? 'I' : w.by === n.to ? 'you' : n.seat(w.by)).replace('{c}', w.role ? n.char(w.role) : '?').replace('I says they are the', 'I am the').replace(/^(I am the .*) too\.$/, '$1, so they cannot be.').replace('you says they are the', 'You are the').replace(/^(You are the .*) too\.$/, '$1, so what are they?');
 	const list = (a: CharacterId[], or = 'or') => { const x = a.map((c) => `the ${n.char(c)}`); return x.length > 1 ? `${x.slice(0, -1).join(', ')} ${or} ${x.at(-1)}` : x[0] ?? ''; };
 	const fill = (t: string, m: { w?: SeatId; c?: CharacterId; x?: string }) => {
@@ -114,8 +116,9 @@ export function words(s: Say, f: Folk, n: Names, r: () => number): string {
 		case 'cover': out = fill(line('cover'), { c: s.role }); break;
 		case 'use': return use(s, n);
 	}
-	// Now and then, something only they would say.
-	return !['ask', 'clue', 'use', 'hail', 'learnt', 'whom', 'of'].includes(s.k) && f.own.length && r() < 0.09 ? `${out} ${one(f.own)}` : out;
+	// (what sort of person they are shows in what they add)
+	const more = temper(s.k, f);
+	return more.length && r() < 0.16 ? `${out} ${one(more)}` : out;
 }
 
 /** An ability used aloud, said so that the Storyteller knows what to do. */

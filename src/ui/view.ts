@@ -12,6 +12,8 @@ export function room(): 'side' | 'low' | null {
 	return innerHeight >= 620 && innerHeight > innerWidth ? 'low' : null;
 }
 export const sideWidth = () => Math.round(Math.min(620, Math.max(440, innerWidth * 0.42)));
+/** A player's own page beside the town: the circle, whoever they have picked, and the talk. */
+export const railWidth = () => Math.round(Math.min(430, Math.max(340, innerWidth * 0.29)));
 export const lowHeight = () => Math.round(innerHeight * 0.54);
 
 export function take(right: number, bottom: number) {

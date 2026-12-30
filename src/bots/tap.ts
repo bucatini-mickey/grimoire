@@ -90,4 +90,4 @@ export function cleanTap(x: unknown, seats: SeatId[], sheet: { id: CharacterId; 
 /** What may be said to all of them at once: things told, not questions. */
 export const FOR_ALL: Tap['k'][] = ['claim', 'clue', 'suspect', 'trust', 'plan'];
 /** One line of talk as a phone is sent it. */
-export interface TalkLine { n: number; day: number; by: SeatId; /** One player, or everyone. */ to: SeatId | null; text: string }
+export interface TalkLine { n: number; day: number; by: SeatId; /** One player, or everyone. */ to: SeatId | null; text: string; /** Who they said they are, in saying it; or the few they said they are one of. */ is?: CharacterId; among?: CharacterId[]; /** Something in it is worth writing down. */ tells?: boolean }

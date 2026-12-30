@@ -153,7 +153,7 @@ export interface Person {
 }
 
 /** A button a game puts in the village. */
-export interface Extra { label: string; act: () => void; primary?: boolean; /** Used so often that it stands on the bar itself. */ key?: boolean }
+export interface Extra { label: string; act: () => void; /** Its key on a computer. */ hot?: string; /** What it costs, while it waits for one more tap. */ note?: string; primary?: boolean; /** Used so often that it stands on the bar itself. */ key?: boolean }
 
 /** A clock the village shows: time left of how long, whether it runs; the Storyteller may start or pause it. */
 export interface ClockSource {
@@ -303,6 +303,8 @@ const S = {
 	greet: null as null | ((place: number) => boolean),
 	/** What a seat at the council wears of this player's own notes (player.ts), by its place. */
 	worn: null as null | ((place: number) => Worn | null),
+	/** What a tap on a seat at the council opens. */
+	seated: undefined as ((place: number) => void) | undefined,
 	cell: 20,
 	dirty: true,
 	stOpen: false,
@@ -1324,7 +1326,7 @@ function tickMap(): boolean {
 function voiceButton(): Button {
 	if (S.solo) return btn('Heard', S.solo, { style: 'primary' });
 	const words = S.words?.();
-	if (words) return btn(words.label, words.act, { style: 'primary', icon: 'talk' });
+	if (words) return btn(words.label, words.act, { style: 'primary', icon: 'talk', key: words.hot });
 	const v = S.voice;
 	if (v) return v.mode === 'listen' ? btn('Talk', () => act('voice-talk'), { style: 'primary' })
 		: btn(v.muted ? 'Unmute' : 'Mute', () => act('mute'), { style: v.muted ? 'on' : 'primary' });
@@ -1378,10 +1380,10 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 		if (mate && !mate.st && !p?.st) context.push(btn('Find ' + mate.name.slice(0, 8), () => act('find'), { style: 'primary' }));
 	}
 	const often = S.extra().find((e) => e.key);
-	const key = S.host && S.game ? btn('Grimoire', () => act('back-game')) : often ? btn(often.label, often.act) : null;
+	const key = S.host && S.game ? btn('Grimoire', () => act('back-game')) : often ? btn(often.label, often.act, { key: often.hot }) : null;
 	for (const e of S.extra()) {
 		if (e.label === 'Menu' || e.label === often?.label) continue;
-		if (e.primary) context.push(btn(e.label, e.act, { style: 'primary' })); else menu.push(btn(e.label, e.act));
+		if (e.primary) context.push(btn(e.label, e.act, { style: 'primary', note: e.note })); else menu.push(btn(e.label, e.act));
 	}
 	if (S.status === 'error' && S.retry) context.unshift(btn('Try again', () => act('retry'), { style: 'primary' }));
 	if (S.phase === 'dusk' && (!S.game || S.town?.council) && p && !p.st && S.town && gathering(S.town)) context.push(btn('My seat', () => act('seat'), { style: 'primary' }));
@@ -1392,6 +1394,9 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 	if (deskbound()) menu.push(btn('Keys', () => { S.nested = false; showKeys(); }));
 	if (FACES) menu.push(btn('Faces', () => act('faces')));
 	const order = ['Storyteller tools', 'The characters', 'My character', 'My game', 'People', 'My face'], place = (b: Button) => { const i = order.indexOf(b.label); return i < 0 ? order.length : i; };
+	// (the thing to do now is under the longest key)
+	const main = context.find((b) => b.style === 'primary');
+	if (main) main.key = 'space';
 	menu.sort((x, y) => place(x) - place(y));
 	return { voice: voiceButton(), context, menu, key };
 }
@@ -1639,7 +1644,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		hint: hintNow(p, now), candle: S.phase === 'night' && !p.st ? { left: 1 - Math.min(1, (now - nightAt) / CANDLE_MS), touch: () => toast(now - nightAt > CANDLE_MS * 0.8 ? 'It is burning low.' : idleWords('Candle')!) } : null,
 		// (at a small screen's council the seats have the room: your own face is not kept beside them)
 		faces: CAMS && S.cams.open && !(circle && viewH() < 640) ? { place, folded: S.cams.folded, tiles, fold: () => { S.cams.folded = !S.cams.folded; S.dirty = true; redraw(); }, tap: (id) => { if (id === S.me) { S.sheet = 'cams'; S.stOpen = false; drawChrome(); return; } S.named = { id, until: performance.now() + 2500 }; setTimeout(redraw, 2550); S.dirty = true; } } : null,
-		council: circle ? { hand: v && (v.voting || v.at !== null) ? { to: counting ? ring.indexOf(counting) : -1, key: handKey(v), ms: v.legMs ?? null, up: v.counted.map((s) => ring.findIndex((r) => r.seat === s)), need: Math.ceil(ring.filter((r) => !r.dead).length / 2), dyes: seats.map((q) => q.tile.who?.colour ?? '#c4964a') } : null, seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: counting?.name ?? named?.name ?? '', clock: counting ? '' : time, lines: counting ? [v!.raised.includes(counting.seat) ? 'Hand up' : 'Hand down', `for ${named?.name ?? ''}`] : named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3) } : null
+		council: circle ? { hand: v && (v.voting || v.at !== null) ? { to: counting ? ring.indexOf(counting) : -1, key: handKey(v), ms: v.legMs ?? null, up: v.counted.map((s) => ring.findIndex((r) => r.seat === s)), need: Math.ceil(ring.filter((r) => !r.dead).length / 2), dyes: seats.map((q) => q.tile.who?.colour ?? '#c4964a') } : null, seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: counting?.name ?? named?.name ?? '', clock: counting ? '' : time, lines: counting ? [v!.raised.includes(counting.seat) ? 'Hand up' : 'Hand down', `for ${named?.name ?? ''}`] : named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3), tap: S.seated } : null
 	});
 	chat.place(document.getElementById('town-ui')!, off.bottom + (document.querySelector<HTMLElement>('#town-ui .hint')?.offsetHeight ?? -10) + 10, off.right, S.phase === 'night' && !p.st);
 	// Where the town's squares are on the screen.
@@ -3026,7 +3031,9 @@ function announcePhase() {
 		: !S.town?.council && S.phase === 'circle' ? { title: 'The circle', line: 'The town gathers. Everyone sees and hears everyone.' } : BANNERS[S.phase];
 	// The Storyteller is not sent home: they go where they like.
 	const seated = S.phase === 'circle';
-	showBanner(b.title, seated ? 'Nominate, speak and vote here.' : me()?.st && S.phase === 'dusk' && S.town?.council ? 'The bell has rung: everyone is walking to their seat in the great hall.' : me()?.st && S.phase === 'night' ? 'The town sleeps behind locked doors. Walk through walls; People, then Visit, takes you to anyone.' : b.line);
+	// (in a game the dawn has just been told, with what the night did)
+	if (S.game && S.phase === 'day') banner = null;
+	else showBanner(b.title, seated ? 'Nominate, speak and vote here.' : me()?.st && S.phase === 'dusk' && S.town?.council ? 'The bell has rung: everyone is walking to their seat in the great hall.' : me()?.st && S.phase === 'night' ? 'The town sleeps behind locked doors. Walk through walls; People, then Visit, takes you to anyone.' : b.line);
 
 	S.asks = [];
 	drawChrome();
@@ -3352,6 +3359,8 @@ export interface VillageHost {
 	solo(open: () => void): void;
 	/** How well the one looking on hears this player from where they stand, 0 to 1. */
 	near(peer: string, by?: string): number;
+	/** Which side of them that one stands, -1 (left) to 1. */
+	side(peer: string, by?: string): number;
 	/** Somebody says this (a practice player: they have no voice), over their head for those who can hear. */
 	say(peer: string, text: string, ms: number): void;
 	talkOn(k: { mode: VoiceMode; muted: boolean }): void;
@@ -3400,6 +3409,7 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 		clock: (src) => { S.clock = src; },
 		toast,
 		solo: (open) => { S.solo = open; drawChrome(); },
+		side: (peer, by) => { const p = by ? S.people.get(by) : me(), q = S.people.get(peer); return p && q ? (q.x - p.x) / 7 : 0; },
 		near: (peer, by) => { const p = by ? S.people.get(by) : me(), q = S.people.get(peer); return p && q ? loudness(lvl(p), p, q, S.phase, by ? 0.25 : 1) : 0; },
 		say: (peer, text, ms) => {
 			// (an answer takes the place of what it answers)
@@ -3507,10 +3517,16 @@ export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: (
 		words: (f: () => Extra | null) => { S.words = f; },
 		greet: (f: (place: number) => boolean) => { S.greet = f; },
 		worn: (f: (place: number) => Worn | null) => { S.worn = f; },
+		/** A seat at the council is tapped. */
+		seated: (f: (place: number) => void) => { S.seated = f; },
 		/** The voice, for a page laid over the village: can the Storyteller be spoken to? */
 		voice: () => cardVoice(),
 		/** Those in the town, by their place round the circle, the nearest to me first. */
 		nearest: (within = Infinity): number[] => { const p = me(); return p ? [...S.people.values()].filter((q) => q.id !== S.me && !q.st && Math.hypot(q.x - p.x, q.y - p.y) <= within && (within === Infinity || (q.z ?? 0) === (p.z ?? 0))).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)).map((q) => q.seat) : []; },
+		/** The town sits together: the council has the screen. */
+		sitting: () => S.phase === 'circle',
+		/** Walk to whoever sits at this place round the circle. */
+		goTo: (place: number) => { const q = [...S.people.values()].find((x) => !x.st && x.seat === place); if (q) { walkTo({ x: q.x, y: q.y, z: q.z } as P); toast('On the way to ' + q.name + '.'); } },
 		/** Ask the player to pick from a list. */
 		choose: (title: string, options: { id: string; label: string }[], pick: (id: string) => void) => { S.choice = { title, options, pick }; S.sheet = null; drawChrome(); }
 	};

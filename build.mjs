@@ -122,12 +122,12 @@ function writeAppFiles() {
 	// kept copy when there is no network, or when it has not all come in a few seconds (a weak signal; the
 	// download carries on and is kept for next time); fonts kept once fetched.
 	writeFileSync('dist/sw.js', `const CACHE = 'grimoire-${Date.now()}';
-const FACES = 'grimoire-faces-1';
+const FACES = 'grimoire-faces-1', VOICES = 'grimoire-voices-1';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const PATIENCE_MS = 3500;
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
-	e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== FACES).map((k) => caches.delete(k)))));
+	e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== FACES && k !== VOICES).map((k) => caches.delete(k)))));
 	self.clients.claim();
 });
 self.addEventListener('fetch', (e) => {
@@ -139,6 +139,8 @@ self.addEventListener('fetch', (e) => {
 		return;
 	}
 	if (url.origin !== location.origin) return;
+	// (what makes the natural voices is large, and wanted by few: kept by the browser as it sees fit)
+	if (url.pathname.includes('/voice/')) return;
 	// (the face models never change under one name: kept once fetched, and kept from one version of the app to the next)
 	if (url.pathname.includes('/face/')) {
 		e.respondWith(caches.open(FACES).then((c) => c.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok) e.waitUntil(c.put(req, res.clone())); return res; }))));
@@ -226,6 +228,15 @@ function titleAlpha() {
 		return null;
 	}
 }
+
+/** Natural voices (src/voice/worker.ts): a thread of their own, fetched only by those who ask for them. */
+async function voices() {
+	mkdirSync('dist/voice', { recursive: true });
+	const from = 'node_modules/onnxruntime-web/dist/';
+	for (const f of ['ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.mjs']) copyFileSync(from + f, 'dist/voice/' + f);
+	await esbuild.build({ entryPoints: ['src/voice/worker.ts'], bundle: true, format: 'esm', target: 'es2022', minify: true, outfile: 'dist/voice/worker.js', logLevel: 'error', external: ['node:*', 'fs', 'path', 'url', 'module', 'worker_threads'] });
+}
+await voices();
 
 const options = {
 	absWorkingDir: process.cwd(),

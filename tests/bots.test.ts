@@ -10,6 +10,7 @@ import { CAST, LEVELS, WEAR } from '../src/bots/cast.ts';
 import { Mind, newMemory } from '../src/bots/mind.ts';
 import { gather, Table } from '../src/bots/table.ts';
 import { words } from '../src/bots/talk.ts';
+import { GAPS, MANNER } from '../src/bots/manner.ts';
 import { cleanLook } from '../src/town/avatar.ts';
 import type { Look } from '../src/town/avatar.ts';
 import { play } from '../tools/bots/play.ts';
@@ -55,6 +56,17 @@ test('everyone in the cast can sit at a table: short names, their own words, clo
 		assert.equal(look.hat, WEAR[c.id].hat, c.name);
 	}
 	assert.ok(CAST.length >= 15, 'enough for the biggest table');
+	// (each has a manner of their own, and every line of it says something in the game)
+	for (const c of CAST) {
+		const own = Object.entries(MANNER[c.id] ?? {});
+		assert.ok(own.length >= 2, c.name);
+		for (const [k, l] of own) {
+			const gaps = [...l.matchAll(/\{(\w)\}/g)].map((m) => m[1]), may = GAPS[k as keyof typeof GAPS];
+			assert.ok(gaps.every((g) => may.includes(g)), `${c.name} ${k}`);
+			assert.ok(!may.includes('x') || gaps.includes('x'), `${c.name} ${k} leaves out why`);
+			assert.ok(!may.includes('c') || gaps.includes('c'), `${c.name} ${k} leaves out who`);
+		}
+	}
 });
 
 test('whole games end, by the rules, with nothing left undone', () => {

@@ -17,7 +17,7 @@
 import { COLS, as, blank, btn, center, centredButtons, endPanel, hasPortrait, headingRow, letteredRow, miniature, nameLines, namePlate, namePlates, roleEntry, rubric, starRow, pad, row, txt, wrap, segWidth } from './ascii.ts';
 import { groundOf } from './backdrop.ts';
 import type { Announcement } from '../net/protocol.ts';
-import type { Button, Plain, Row, Tone } from './ascii.ts';
+import type { Button, Plain, Row, Tone, Worn } from './ascii.ts';
 import { ALL_CHARACTERS } from '../core/index.ts';
 import type { SeatId } from '../core/index.ts';
 import { bluffsOf } from '../net/views.ts';
@@ -41,6 +41,8 @@ export interface PageHandlers {
 	/** Wording for the last page: hand back, or close your eyes. */
 	ending: 'hand-back' | 'own-phone';
 	name(id: SeatId): string;
+	/** What the chooser has noted of each, on their own phone. */
+	worn?: (id: SeatId) => Worn;
 	/** Already dead when the night began (marked on the pick list). */
 	deadAtDusk(id: SeatId): boolean;
 	/**
@@ -257,6 +259,15 @@ export function nextPage(w: Wake, from: Page): Page {
 	return 'done';
 }
 
+/** What a choice about to be confirmed costs whoever makes it, if they might not mean it. */
+function dear(w: Wake, picks: SeatId[], h: PageHandlers): string {
+	const team = ALL_CHARACTERS.find((c) => c.id === w.role)?.team;
+	if (team !== 'demon') return '';
+	if (w.seat !== null && picks.includes(w.seat)) return w.role === 'imp' ? 'That is you. You will die, and a Minion becomes the Imp.' : 'That is you. You may die by it.';
+	const gone = picks.filter(h.deadAtDusk);
+	return gone.length ? `${gone.map(h.name).join(' and ')} ${gone.length > 1 ? 'are' : 'is'} already dead.` : '';
+}
+
 export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers): Row[] {
 	const rows: Row[] = [illumined(w.role)];
 	// (on the Storyteller's phone, the page-turn that gives it back says so, and asks the player to be ready)
@@ -283,13 +294,15 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 			rows.push(blank(), heading(made ? 'Your choice' : p.count === 2 ? 'Choose two' : 'Choose one'), ...para(p.prompt, 'dim'), blank());
 			// (a choice already confirmed is only shown: those chosen stay marked, nothing can be tapped to change it)
 			const seats = p.allowed.map((id) => btn(h.deadAtDusk(id) ? `${h.name(id)} †` : h.name(id), made ? () => {} : () => h.toggle(id), {
-				style: picks.includes(id) ? 'on' : undefined, disabled: made && !picks.includes(id)
+				style: picks.includes(id) ? 'on' : undefined, disabled: made && !picks.includes(id), of: h.worn?.(id)
 			}));
+			const cost = made ? '' : dear(w, picks, h);
 			rows.push(...whole({ k: 'buttons', buttons: seats, names: true }, centredButtons(seats, CARD_COLS, 2)));
+			if (cost) rows.push(blank(), as({ k: 'warn', text: cost }, line(cost, 'gold')));
 			if (made) rows.push(blank(), ...para(h.ending === 'hand-back' ? 'Confirmed. It cannot be changed here.' : 'Confirmed and sent. It cannot be changed here.', 'dim'));
 			const foot = h.recall ? footPair([btn('Back to my pages', h.recall, { style: 'primary' })])
 				: made ? onward('pick')
-				: footPair([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
+				: footPair([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), btn(cost && picks.includes(w.seat ?? -1) ? 'Yes, choose myself' : 'Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
 			// (a choice that goes straight to the hand-back: say so before it is made)
 			if (!made && live && !w.info && !w.followUp && nextPage(w, 'pick') === 'done') rows.push(blank(), ...whole({ k: 'last', text: 'Confirm only when you are ready: it cannot be changed, and the phone goes back.' }, [line('Confirm only when you are ready: it cannot', 'gold'), line('be changed, and the phone goes back.', 'dim')]));
 			rows.push(endPanel(), blank(), ...foot);

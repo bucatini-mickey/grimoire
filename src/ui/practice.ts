@@ -42,8 +42,10 @@ export interface PracticeView {
 	/** What is read out: nothing, what is said to all, or private words too; and whether with accents. */
 	hear: Hear;
 	accents: boolean;
+	/** In natural voices, made on this device (voice/worker.ts). */
+	natural: boolean;
 }
-export const freshPractice = (): PracticeView => ({ show: 'all', who: null, lines: 30, speed: 1, seen: 0, hint: false, hear: 'none', accents: true });
+export const freshPractice = (): PracticeView => ({ show: 'all', who: null, lines: 30, speed: 1, seen: 0, hint: false, hear: 'none', accents: true, natural: false });
 
 export interface Setting { count: number; mix: Mix; /** Asked by name. */ asked: string[]; village: boolean; seed: number; /** I play, and a bot tells the story. */ play: boolean; name: string; scheme: Scheme }
 export const freshSetting = (seed: number, name = ''): Setting => ({ count: 8, mix: 'mixed', asked: [], village: false, seed, play: false, name, scheme: 'fair' });
@@ -64,13 +66,15 @@ export interface Ctx {
 }
 
 /** The voices of the table (src/bots/speech.ts), as the pages see them. */
-export interface Voices { able: boolean; hear: Hear; accents: boolean; set: (v: { hear?: Hear; accents?: boolean }) => void; /** One of them says something. */ sample?: (s: SeatId) => void }
+export interface Voices { able: boolean; hear: Hear; accents: boolean; /** Natural voices, where this device can have them. */ natural?: { on: boolean; state: string; got: number }; set: (v: { hear?: Hear; accents?: boolean; natural?: boolean }) => void; /** One of them says something. */ sample?: (s: SeatId) => void }
 
 /** Whether they are heard, and how. */
 export function voiceRows(v: Voices, village: boolean, prose: Ctx['prose'], real = false): Row[] {
 	if (!v.able) return [rubric('Their voices'), ...prose('This browser has no voices to lend them.', 'dim'), endPanel()];
 	const pick = (hear: Hear, l: string) => btn(l, () => v.set({ hear }), { style: v.hear === hear ? 'on' : 'quiet' });
-	const accents = v.hear === 'none' ? [] : [buttonBlock([btn('With accents', () => v.set({ accents: true }), { style: v.accents ? 'on' : 'quiet' }), btn('Plain English', () => v.set({ accents: false }), { style: v.accents ? 'quiet' : 'on' })])];
+	const n = v.natural, how = !n || v.hear === 'none' ? [] : [buttonBlock([btn('Natural', () => v.set({ natural: true }), { style: n.on ? 'on' : 'quiet' }), btn('Simple', () => v.set({ natural: false }), { style: n.on ? 'quiet' : 'on' })]),
+		...prose(!n.on ? 'The voices this device came with.' : n.state === 'loading' ? `Fetching the natural voices (once only, about 90 MB): ${Math.round(n.got * 100)}%. The device\u2019s own voices stand in until then.` : n.state === 'failed' ? 'The natural voices could not be fetched. Tap Natural to try again.' : 'Made on this device, a different voice for everyone. Nothing said leaves it.', 'dim')];
+	const accents = v.hear === 'none' ? [] : [...how, buttonBlock([btn('With accents', () => v.set({ accents: true }), { style: v.accents ? 'on' : 'quiet' }), btn('Plain English', () => v.set({ accents: false }), { style: v.accents ? 'quiet' : 'on' })])];
 	// (in the village there is one way of hearing: whoever is near)
 	if (village) return [rubric('Their voices'), buttonBlock([pick('none', 'Silent'), btn('Those near you', () => v.set({ hear: 'all' }), { style: v.hear === 'none' ? 'quiet' : 'on' })]),
 		...prose(v.hear === 'none' ? 'You read what they say.' : 'You hear whoever is near, fainter with every step, and nobody beyond. Walk away and they fade out. At the nominations you hear everyone. Time waits for whoever you are listening to.', 'dim'), ...accents, endPanel()];

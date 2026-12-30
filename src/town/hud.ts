@@ -10,6 +10,7 @@ import { sign as drawSign, signOf as markOf } from '../ui/marks.ts';
 import { taken, viewH, viewW } from '../ui/view.ts';
 import type { Rig } from '../avatar/rig.ts';
 import { ICONS, answer, controlFaces, controlStyles } from '../ui/controls.ts';
+import { deskbound, keyName } from '../ui/keys.ts';
 import type { IconName } from '../ui/controls.ts';
 import type { Button, Worn } from '../ui/ascii.ts';
 import { notesOver, seatPlaces } from '../ui/page.ts';
@@ -46,7 +47,7 @@ export interface HudState {
 	hint?: { text: string; shut: () => void } | null;
 	/** By night at home: how much of the candle is left, 1 to 0, and what a touch does. */
 	candle?: { left: number; touch: () => void } | null;
-	council: { hand: VoteHand | null; seats: Seat[]; me: number; name: string; clock: string; lines: string[] } | null;
+	council: { hand: VoteHand | null; seats: Seat[]; me: number; name: string; clock: string; lines: string[]; /** A seat is tapped: the notes on whoever sits there. */ tap?: (seat: number) => void } | null;
 }
 /** Pixels of the screen the controls take from each side. */
 export interface Insets { top: number; bottom: number; right: number }
@@ -70,6 +71,8 @@ const STYLES = `
 #town-ui.above .foot{display:none}#town-ui .foot{position:relative}#town-ui .foot>.acts.over{position:absolute;left:0;right:0;bottom:calc(100% + 6px);padding:10px;pointer-events:none}
 #town-ui .acts{display:flex;flex-wrap:wrap;gap:8px}
 #town-ui .acts button{flex:1 1 auto}
+#town-ui kbd{display:inline-grid;place-items:center;min-width:20px;height:19px;padding:0 5px;box-sizing:border-box;margin-left:8px;font:700 12px/1 var(--sans);color:#f4e8cc;background:#2a1d15;box-shadow:inset 0 -2px 0 #100a07}#town-ui .keys .key{position:relative}#town-ui .keys .key kbd{position:absolute;right:3px;top:3px;margin:0;min-width:17px;height:17px;font-size:11px;padding:0 3px}
+#town-ui .acts{position:relative}#town-ui .foot:has(.sure){z-index:6}#town-ui .sure{position:absolute;right:0;bottom:calc(100% + 12px);width:max-content;max-width:min(20rem,86vw);padding:9px 13px;font-weight:700;font-size:15px;line-height:1.3;color:#241c17;background:#f0cf83;box-shadow:inset 0 0 0 2px #8d5a14}
 #town-ui .story{margin:0;font-weight:700;font-size:16px;line-height:1.35;color:var(--gold);max-height:7em;overflow:auto}
 #town-ui .slip{position:absolute;left:12px;right:12px;margin:0 auto;max-width:25rem;border:0;clip-path:none;z-index:3;text-align:center;--ink:#241c17;color:#241c17;background:#ece5d4;box-shadow:inset 0 0 0 3px #ece5d4,inset 0 0 0 5px #a8883f,inset 0 0 0 8px #ece5d4,inset 0 0 0 9px #a8883f,0 6px 0 rgba(16,10,6,.45);padding:18px 22px 20px;font-weight:400;font-size:16px;line-height:1.4}
 #town-ui .slip b{display:block;font:700 28px/1.15 var(--title);margin-bottom:6px}
@@ -106,7 +109,7 @@ const STYLES = `
 #town-ui .fold{flex:none;align-self:flex-start;min-height:44px;font-size:14px;padding:0 10px 4px;display:flex;align-items:center;gap:6px}
 #town-ui .council{position:absolute;left:0;right:0}
 #town-ui .council .seat{pointer-events:none}
-#town-ui .council .seat canvas{display:block;width:60px;height:60px;clip-path:var(--notch2)}
+#town-ui .council.taps .seat .dressed{pointer-events:auto;cursor:pointer}#town-ui .council .seat canvas{display:block;width:60px;height:60px;clip-path:var(--notch2)}
 #town-ui .council.roomy .seat{transform:translate(-50%,calc(var(--cam) / -2 - 4px))}
 #town-ui .council.roomy .seat canvas{width:var(--cam);height:var(--cam)}#town-ui .council.roomy .seat .badge{left:calc(50% + var(--cam) / 2 - 18px)}#town-ui .council.roomy .seat.gone .badge{left:auto;right:calc(50% + var(--cam) / 2 - 18px)}
 #town-ui .council.roomy .seat .name{font-size:17px}#town-ui .council.roomy .seat.at .frame{transform:scale(1.1)}#town-ui .council.roomy .also .pic{width:40px;height:40px}#town-ui .council.roomy .marks i{min-width:22px;height:22px;font-size:15px}
@@ -192,6 +195,7 @@ function button(key: string, b: Button, o: { cls?: string; icon?: string; go?: b
 	if (o.icon) e.append(icon(o.icon));
 	e.append(b.label);
 	if (b.style === 'on') e.setAttribute('aria-pressed', 'true');
+	if (b.key && deskbound()) { e.dataset.key = b.key; const k = el('kbd', '', keyName(b.key)); k.setAttribute('aria-hidden', 'true'); e.append(k); }
 	e.disabled = !!b.disabled;
 	e.dataset.act = key;
 	acts.set(key, b.act);
@@ -221,7 +225,7 @@ function part(name: string, sign: string, make: () => HTMLElement | null) {
 	parts.set(name, { sign, e });
 	moved = true;
 }
-const signOf = (bs: Button[]) => bs.map((b) => [b.label, b.style, b.disabled].join()).join('|');
+const signOf = (bs: Button[]) => bs.map((b) => [b.label, b.style, b.disabled, b.key, b.note].join()).join('|');
 const refresh = (name: string, bs: Button[]) => bs.forEach((b, i) => acts.set(name + i, b.act));
 
 export function hideHud() {
@@ -235,7 +239,7 @@ export const hudShown = () => !!host && !host.hidden;
 export function showHud(s: HudState): Insets {
 	const h = ensure();
 	if (h.hidden || folk!.hidden) { h.hidden = false; folk!.hidden = false; moved = true; }
-	const wide = viewW() >= 700 && !taken.right;
+	const wide = viewW() >= (taken.right ? 860 : 700);
 	h.classList.toggle('above', taken.bottom > 0);
 
 	const f = s.faces;
@@ -271,10 +275,10 @@ export function showHud(s: HudState): Insets {
 	// The voice is never red (that is for the thing to do now): gold while you are heard, a gold edge while it waits for you.
 	const vb: Button = { ...v, style: live ? 'on' : v.label === 'Unmute' ? undefined : undefined };
 	const inline = wide && s.actions.length > 0;
-	part('foot', JSON.stringify([s.key?.label, s.go?.on, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
+	part('foot', JSON.stringify([s.key?.label, vb.key, s.go?.on, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
 		const keys = el('div', 'keys');
-		keys.append(button('menu', { label: 'Menu', act: s.menu, style: s.menuOn ? 'on' : undefined }, { cls: 'key', icon: 'menu' }));
-		if (s.cameras) keys.append(button('camera', { label: 'Face', act: s.camera, style: s.camOn ? 'on' : undefined }, { cls: 'key', icon: 'camera' }));
+		keys.append(button('menu', { label: 'Menu', key: 'm', act: s.menu, style: s.menuOn ? 'on' : undefined }, { cls: 'key', icon: 'menu' }));
+		if (s.cameras) keys.append(button('camera', { label: 'Face', key: 'c', act: s.camera, style: s.camOn ? 'on' : undefined }, { cls: 'key', icon: 'camera' }));
 		if (s.key) { keys.append(button('key', s.key, { cls: 'key', icon: s.key.label === 'Notes' ? 'notes' : 'table' })); keys.classList.add('four'); }
 		if (s.go) { keys.append(button('go', { label: 'Go to', act: s.go.act, style: s.go.on ? 'on' : undefined }, { cls: 'key', icon: 'go' })); keys.classList.add('five'); }
 		const words = el('div', 'words', el('b', s.notice ? 'alert' : '', s.notice || s.when), ...(s.notice ? [] : s.words).map((w) => el('span', '', w)));
@@ -282,6 +286,8 @@ export function showHud(s: HudState): Insets {
 		keys.append(words);
 		const go = s.actions.filter((b) => b.style === 'primary').length === 1 && !s.story?.buttons.some((b) => b.style === 'primary');
 		const row = s.actions.length ? el('div', inline ? 'acts' : 'acts over', ...s.actions.map((b, i) => button('act' + i, b, { go }))) : null;
+		const note = s.actions.find((b) => b.note)?.note;
+		if (row && note) { const n = el('span', 'sure', note); n.setAttribute('role', 'status'); row.append(n); }
 		if (inline && row) keys.append(row);
 		keys.append(button('voice', vb, { cls: 'key' + (v.style === 'primary' ? ' ready' : ''), icon: v.icon === 'talk' ? 'talk' : v.label === 'Unmute' ? 'mute' : live ? 'mic' : v.label.startsWith('Talk') ? 'mic' : 'ear' }));
 		const story = s.story && el('p', 'story', s.story.text), storyActs = s.story?.buttons.length ? el('div', 'acts', ...s.story.buttons.map((b, i) => button('st' + i, b, { go: s.story!.buttons.filter((x) => x.style === 'primary').length === 1 }))) : null;
@@ -323,6 +329,7 @@ export function showHud(s: HudState): Insets {
 		// (what can be done here stands over the town, clear of the dock: neither moves for it)
 		const over = fo?.querySelector<HTMLElement>('.acts.over')?.offsetHeight ?? 0;
 		insets = { top: 0, bottom: foot + over, right: 0 };
+		document.documentElement.style.setProperty('--foot', foot + over + 'px');
 		if (fe) fe.style.marginBottom = over && f?.place === 'bottom' && !f.folded ? over + 'px' : '';
 		if (fe && f) {
 			if (f.place === 'side') { fe.style.maxHeight = viewH() - foot - 20 + 'px'; if (!f.folded) insets.right = fe.offsetWidth + 14; }
@@ -400,7 +407,7 @@ function council(h: HTMLElement, s: HudState) {
 				d.dataset.id = q.tile.id;
 				d.style.left = viewW() / 2 - W / 2 + x + 'px'; d.style.top = y + 'px';
 				d.append(el('span', 'dressed', el('span', 'frame', document.createElement('canvas'))), el('span', 'name', q.name), el('span', 'tray'));
-				d.onclick = () => { if (!e.classList.contains('n-tap')) return; for (const o of e.querySelectorAll('.seat.peek')) if (o !== d) o.classList.remove('peek'); d.classList.toggle('peek'); };
+				d.onclick = () => { if (!e.classList.contains('n-tap')) return acts.get('seat' + i)?.(); for (const o of e.querySelectorAll('.seat.peek')) if (o !== d) o.classList.remove('peek'); d.classList.toggle('peek'); };
 				if (x < W / 2) d.classList.add('west'); if (x < 110) d.classList.add('l'); else if (x > W - 110) d.classList.add('r');
 				e.append(d);
 			});
@@ -413,6 +420,8 @@ function council(h: HTMLElement, s: HudState) {
 	const e = parts.get('council')!.e!, noted = c.seats.some((q) => q.worn);
 	if (e.dataset.way !== String(noted)) { e.dataset.way = String(noted); e.classList.remove('n-below', 'n-beside', 'n-over', 'n-tap'); if (noted) e.classList.add(notesWay(e, viewH() - low, c.me)); }
 	const way = /n-(over|beside)/.test(e.className) ? 'over' : 'under';
+	e.classList.toggle('taps', !!c.tap);
+	c.seats.forEach((q, i) => acts.set('seat' + i, () => c.tap?.(q.seat)));
 	c.seats.forEach((q, i) => {
 		const d = e.querySelectorAll<HTMLElement>(':scope>.seat')[i];
 		const cls = ['seat', q.dead ? 'gone' : '', q.worn?.trust ?? '', q.worn?.known ? 'evilknown' : '', q.nominee ? 'nominee' : '', q.counted ? 'counted' : '', q.at ? 'at' : ''].filter(Boolean).join(' ') + ['talking', 'noted', 'west', 'l', 'r', 'peek'].filter((k) => d.classList.contains(k)).map((k) => ' ' + k).join('');

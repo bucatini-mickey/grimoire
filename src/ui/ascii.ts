@@ -57,6 +57,12 @@ export interface Button {
 	pic?: string;
 	/** On a list of answers: this one is true. */
 	truth?: boolean;
+	/** The key that presses it on a computer (keys.ts), shown on it. */
+	key?: string;
+	/** What it costs, said beside it while it waits for one more tap. */
+	note?: string;
+	/** The player it stands for, as my own notes dress them. */
+	of?: Worn;
 }
 
 export type Seg = Text | Button;
@@ -80,7 +86,7 @@ export interface Block {
 export type Plain =
 	| { k: 'none' }
 	| { k: 'para'; text: string; tone?: Tone }
-	| { k: 'buttons'; buttons: Button[]; names?: boolean; answers?: boolean; /** Kept together at the foot of a phone. */ both?: boolean }
+	| { k: 'buttons'; buttons: Button[]; names?: boolean; answers?: boolean; /** Things to say, two abreast, each with its key. */ choices?: boolean; /** Kept together at the foot of a phone. */ both?: boolean }
 	| { k: 'list'; text: string; tone?: Tone; buttons: Button[]; /** A picture before it, drawn 96 pixels square. */ draw?: (g: CanvasRenderingContext2D) => void }
 	| { k: 'tabs'; tabs: Tab[] }
 	| { k: 'nav'; label: string; act: () => void; right?: Button }
@@ -131,6 +137,14 @@ export type Plain =
 	| { k: 'voice'; lines: string[]; button?: Button; back?: Button }
 	/** What is read out to the table. */
 	| { k: 'told'; items: { title: string; big: string[]; lines: string[] }[] }
+	/** One player, and what I have written of them, all in reach: who they say they are, who I think they are, and what else is one tap. */
+	| { k: 'person'; name: string; sub: string; of: Worn; slots: { label: string; name: string; pic?: string; act: () => void; key?: string }[]; buttons: Button[]; side: Button[] }
+	/** The last thing said to me, by whom, above what I may answer. */
+	| { k: 'speech'; who: string; of: Worn; text: string; mine?: string; dim?: boolean; side?: Button[] }
+	/** What cannot be taken back, said beside the button that does it. */
+	| { k: 'warn'; text: string; button?: Button }
+	/** Characters named in a row, small, each with its portrait. */
+	| { k: 'few'; label: string; items: { name: string; pic: string }[] }
 	/** Pictures drawn on the spot, `scale` screen pixels to one of theirs; those with an act are chosen between. */
 	| { k: 'pictures'; items: { w: number; h: number; scale: number; draw: (g: CanvasRenderingContext2D) => void; label: string; /** Words under it. */ cap?: string; on?: boolean; act?: () => void }[] }
 	/** Things chosen by stepping back and forth through a list. */
@@ -147,6 +161,8 @@ export interface CircleSeat extends Worn {
 	tone: Tone;
 	notes: string[];
 	dead: boolean;
+	/** The one my page is about; and one who has something to say to me. */
+	picked?: boolean; wants?: boolean;
 	mark?: string;
 	look?: 'on' | 'now' | 'off' | 'target';
 }

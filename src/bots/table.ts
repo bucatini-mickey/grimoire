@@ -176,7 +176,7 @@ export class Table {
 	}
 	/** What this seat has heard: all that was said aloud, and what passed between them and one of these. */
 	heardBy(seat: SeatId, most = 80): TalkLine[] {
-		return this.save.log.filter((u) => u.open || (u.to.length && (u.by === seat || u.to[0] === seat))).slice(-most).map((u) => ({ n: u.n, day: u.day, by: u.by, to: u.open ? null : u.to[0], text: u.text }));
+		return this.save.log.filter((u) => u.open || (u.to.length && (u.by === seat || u.to[0] === seat))).slice(-most).map((u) => ({ n: u.n, day: u.day, by: u.by, to: u.open ? null : u.to[0], text: u.text, ...(['three', 'clue', 'suspect', 'trust', 'rumour', 'plan', 'accuse', 'agree', 'doubt', 'back', 'spare'].includes(u.say.k) ? { tells: true } : {}), ...(u.say.k === 'claim' || u.say.k === 'defend' || u.say.k === 'counter' || u.say.k === 'cover' ? { is: u.say.role } : u.say.k === 'three' ? { among: u.say.roles } : {}) }));
 	}
 	/** Now and then one of them goes to a real player first. */
 	private approach(s: Sitter): boolean {

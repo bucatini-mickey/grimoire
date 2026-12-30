@@ -6,6 +6,8 @@
  * in pitch. A device says neither which of its voices are men's nor how good they are, so the names it gives are read.
  */
 import type { Tongue } from './cast.ts';
+import { Natural, natural } from './natural.ts';
+import type { Voice } from '../voice/worker.ts';
 
 type Sex = 'm' | 'f';
 /** `null`: either will do. */
@@ -119,9 +121,12 @@ export function accented(text: string, from?: string): string {
 	return says ? text.replace(/[A-Za-z]+(?:'[a-z]+)?/g, (w) => (Object.hasOwn(says, w.toLowerCase()) ? says[w.toLowerCase()] : w)) : text;
 }
 
+/** For a natural voice: its stops kept, and nothing shouted letter by letter. */
+export const sayable = (text: string) => spoken(text).replace(/\b[A-Z][A-Z]+\b/g, (w) => w.toLowerCase());
+
 export type Hear = 'none' | 'aloud' | 'all';
 /** `loud`: how loud they are to whoever listens, asked again when their turn comes and while they speak. */
-interface Line { who: string; text: string; tell: number; loud: () => number }
+interface Line { who: string; text: string; tell: number; loud: () => number; /** Which side of the listener they are on, -1 to 1. */ side?: () => number; /** Being made, in a natural voice. */ made?: number }
 /** Fainter than this is out of earshot. */
 const FAINT = 0.05;
 
@@ -133,11 +138,17 @@ export class Speaker {
 	private now: Line | null = null;
 	private watch: ReturnType<typeof setTimeout> | null = null;
 	private accents = true;
+	private own = new Map<string, Voice>();
+	private cut: (() => void) | null = null;
+	/** Natural voices, once they are asked for and have come. */
+	readonly natural = new Natural(() => { if (this.natural.state === 'ready') for (const l of this.queue) this.voiced(l); this.changed(); });
+	/** Told when the natural voices have come nearer, or are there. */
+	changed: () => void = () => {};
 	/** How fast the table's time runs: they keep up with it as far as anyone can follow. */
 	pace = 1;
 	private get synth(): SpeechSynthesis | null { return typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined' ? null : speechSynthesis; }
 	/** Whether the device can speak at all. */
-	get able() { return !!this.synth; }
+	get able() { return !!this.synth || Natural.able; }
 	get busy() { return !!this.now || this.queue.length > 0; }
 	constructor() {
 		// (many browsers only find their voices a moment after they are asked)
@@ -145,20 +156,34 @@ export class Speaker {
 		this.synth?.addEventListener?.('voiceschanged', () => this.recast());
 	}
 	private recast() { this.parts = castVoices(this.folk, this.synth?.getVoices() ?? [], this.accents); }
-	company(folk: { id: string; tongue: Tongue }[], accents: boolean) { this.folk = folk.map(({ id, tongue }) => ({ id, tongue })); this.accents = accents; this.recast(); }
+	company(folk: { id: string; tongue: Tongue }[], accents: boolean) { this.folk = folk.map(({ id, tongue }) => ({ id, tongue })); this.accents = accents; this.own = natural(folk, accents); this.recast(); }
 	/** A browser speaks only once it has been touched: called under a finger, with nothing to say. */
-	prime() { const s = this.synth; if (s && !this.now) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u); } }
-	say(l: Line) { this.queue.push(l); this.next(); }
-	hush() { this.queue = []; this.now = null; if (this.watch) clearTimeout(this.watch); this.synth?.cancel(); }
+	prime() { this.natural.prime(); const s = this.synth; if (s && !this.now) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u); } }
+	/** Begun in a natural voice, if there is one to be had: it is ready by the time its turn comes. */
+	private voiced(l: Line) { const v = this.own.get(l.who); if (this.natural.state === 'ready' && v && l.made === undefined) l.made = this.natural.make(sayable(l.text), v); }
+	say(l: Line) { this.voiced(l); this.queue.push(l); this.next(); }
+	hush() { for (const l of this.queue) this.forget(l); this.queue = []; this.now = null; const cut = this.cut; this.cut = null; cut?.(); if (this.watch) clearTimeout(this.watch); this.synth?.cancel(); }
 	/** Whoever is speaking has been left behind: they are heard no more, and the next is. */
-	heed() { const l = this.now; if (!l || l.loud() > FAINT) return; if (this.watch) clearTimeout(this.watch); this.now = null; this.synth?.cancel(); this.next(); }
+	heed() { const l = this.now; if (!l || l.loud() > FAINT) return; if (this.watch) clearTimeout(this.watch); this.now = null; const cut = this.cut; this.cut = null; if (cut) cut(); else this.synth?.cancel(); this.next(); }
+	private forget(l: Line) { if (l.made !== undefined) this.natural.drop(l.made); }
 	private next() {
 		const s = this.synth;
-		if (!s) { this.queue = []; return; }
 		// (they may have walked off, or I have, before their turn came)
-		if (!this.now) while (this.queue.length && this.queue[0].loud() <= FAINT) this.queue.shift();
+		if (!this.now) while (this.queue.length && this.queue[0].loud() <= FAINT) this.forget(this.queue.shift()!);
 		if (this.now || !this.queue.length) return;
-		const l = this.now = this.queue.shift()!, p: Part = this.parts.get(l.who) ?? { voice: null, pitch: 1, rate: 1 }, u = new SpeechSynthesisUtterance(accented(spoken(l.text), p.accent));
+		const first = this.now = this.queue.shift()!;
+		if (first.made !== undefined) {
+			this.cut = this.natural.play(first.made, first.loud, first.side ?? (() => 0), (heard) => {
+				if (this.now !== first) return;
+				this.cut = null; this.now = null;
+				// (it could not be made: said by the device after all)
+				if (!heard) { first.made = undefined; this.queue.unshift(first); }
+				this.next();
+			});
+			return;
+		}
+		if (!s) { this.now = null; this.queue = []; return; }
+		const l = first, p: Part = this.parts.get(l.who) ?? { voice: null, pitch: 1, rate: 1 }, u = new SpeechSynthesisUtterance(accented(spoken(l.text), p.accent));
 		if (p.voice) { u.voice = p.voice as SpeechSynthesisVoice; u.lang = p.voice.lang; } else u.lang = 'en-GB';
 		// (an uneasy speaker goes a little high and quick: it is what the others hear too)
 		u.pitch = Math.min(2, p.pitch * (1 + 0.1 * l.tell)); u.rate = Math.min(2, p.rate * (1 + 0.1 * l.tell) * (this.pace > 1 ? 1.3 : 1)); u.volume = Math.max(0.15, Math.min(1, l.loud()));

@@ -8,8 +8,8 @@
  */
 import { HAND_STYLES, idleHand, layHand } from './votehand.ts';
 import { sign, signOf } from './marks.ts';
-import { lowHeight, sideWidth, take } from './view.ts';
-import { deskbound, showKeys } from './keys.ts';
+import { lowHeight, railWidth, sideWidth, take, taken } from './view.ts';
+import { deskbound, keyName, showKeys } from './keys.ts';
 import { pageTurned } from './onetap.ts';
 import { as, beasts, isButton, portraitOf, seatInk, theTerm } from './ascii.ts';
 import type { Button, CircleSeat, Worn, Plain, Row, Text, Tone } from './ascii.ts';
@@ -44,6 +44,10 @@ export interface PageOptions {
 	card?: boolean;
 	/** Beside the town, or under it, with the town still in use. */
 	dock?: 'side' | 'low';
+	/** A player's own page beside the town: narrow, everything on it in reach at once. */
+	rail?: boolean;
+	/** A book no wider than its two pages need. */
+	snug?: boolean;
 	/** Makes a docked page the whole screen, or puts it back. */
 	size?: () => void;
 }
@@ -326,8 +330,52 @@ const STYLES = `
 }
 #clean.open .fold,#clean.open .ribbon{display:none!important}
 #clean.open:not(.side) .dock{padding-left:max(16px,calc(50% - 20rem))!important;padding-right:max(16px,calc(50% - 20rem))!important}
+#clean .warn span{flex:1}#clean .warn button{flex:none}
+#clean .speech>button{align-self:center;white-space:nowrap}
+/* what is being said or chosen stands across the foot of the town, over its bar, as talk does in a game */
+#clean.rail{overflow:visible}#clean.side.rail:not(.sheet){width:calc(var(--side) - 14px)}
+/* (the way out of a choice is in the corner of it) */
+#clean .dock .choices:has(>[data-key="escape"]:only-child){position:absolute;right:14px;top:10px;width:auto;display:block}#clean .dock .choices>[data-key="escape"]:only-child{min-height:34px}#clean .dock .choices>[data-key="escape"]:only-child kbd{order:0}
+#clean.rail .dock{position:absolute;right:calc(100% + 24px);bottom:calc(var(--foot,80px) + 12px);width:min(62rem,calc(100vw - var(--side) - 28px));max-height:min(66vh,32rem);box-sizing:border-box;border:6px double var(--gold);background-color:var(--dock);box-shadow:0 8px 0 rgba(16,10,6,.4)}
+#clean.rail .dock>*{max-width:none}#clean.rail .dock .speech{flex-wrap:nowrap;background:none;box-shadow:none;padding:0;min-height:64px}#clean.rail .dock .speech .worn .frame .pic,#clean.rail .dock .speech .worn .frame .letter{width:60px;height:60px}
+#clean.rail .dock .speech b{font-size:21px}#clean.rail .dock .speech p{font-size:18px}
+#clean.rail .dock .choices{grid-template-columns:repeat(auto-fill,minmax(146px,1fr))}#clean.rail .dock .choices.faces{max-height:none}
+/* keys, on a computer */
+#clean kbd{flex:none;display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 4px;box-sizing:border-box;font:700 12px/1 var(--sans);color:#f4e8cc;background:#2a1d15;box-shadow:inset 0 -2px 0 #100a07;text-shadow:none}
+#clean button>kbd{margin-left:8px;vertical-align:middle}#clean .choices>button>kbd,#clean button.small>kbd{margin-left:0}#clean .choices .known{font-size:9.5px;padding:0 2px}
+#clean button.struck{transform:translateY(3px)}
+/* a player's page beside the town: all of it in reach, nothing larger than it need be */
+#clean.rail .body{padding:8px 14px 10px}#clean.rail .in{gap:8px}
+#clean.rail .rest>*{flex:none}
+#clean.rail .ring .under:not(.dim){display:none}
+#clean.rail .ring .middle b:first-child{font-size:25px}#clean.rail .ring .middle .small{font-size:13.5px;line-height:1.3}
+#clean.rail .ring .seat .name{font-size:14px;max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#clean.rail .ring.many .seat .name{font-size:12.5px;max-width:68px}
+#clean.rail .dock{padding:10px 14px 12px;gap:8px;max-height:62vh}
+#clean .seat.picked .frame{outline:3px solid #a8392c;outline-offset:2px}#clean .seat.picked .name{background:#a8392c!important;-webkit-background-clip:border-box!important;background-clip:border-box!important;color:#fff7e4!important;-webkit-text-fill-color:#fff7e4;padding:1px 6px}
+#clean .seat.near:not(.picked) .name{text-decoration:underline 2px var(--gold);text-underline-offset:3px}
+#clean .seat .bubble{position:absolute;right:2px;top:-8px;width:26px;height:20px;background:#e8be60;color:#1b1512;font:800 17px/10px var(--sans);text-align:center;clip-path:polygon(0 0,100% 0,100% 75%,45% 75%,25% 100%,25% 75%,0 75%)}
+#clean .person{display:flex;flex-direction:column;gap:7px;border-top:3px solid var(--rule);padding-top:9px}
+#clean .whom{display:flex;align-items:center;gap:10px}#clean .whom .names{flex:1;min-width:0}#clean .whom b{display:block;font:700 23px/1.1 var(--title);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#clean .whom small{font-size:13.5px;color:var(--dim)}
+#clean .worn .frame .pic{width:44px;height:44px}
+#clean button.small{min-height:38px;padding:4px 9px 7px;font-size:14px;display:flex;align-items:center;justify-content:center;gap:6px}
+#clean .person .btns{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+#clean .person .slots{gap:6px}#clean .person button.slot{flex-direction:row;gap:8px;padding:4px 8px 8px 5px;text-align:left;min-height:48px;font-size:14.5px;line-height:1.15}#clean .person button.slot .pic,#clean .person button.slot .letter{flex:none;width:38px;height:38px;font-size:20px}#clean .person button.slot span:not(.letter){flex:1;min-width:0}#clean .person button.slot small{font-size:12px;margin:0}
+#clean .few{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:14px;font-weight:700}#clean .few small{color:var(--dim);font-size:13px;font-weight:600}#clean .few span{display:flex;align-items:center;gap:5px}#clean .few .pic,#clean .few .letter{width:26px;height:26px;clip-path:var(--notch2)}
+#clean .person~label{font-size:0;gap:0}#clean .speech{flex-wrap:wrap;display:flex;gap:10px;align-items:flex-start;min-height:58px;padding:8px 10px;background:var(--field);box-shadow:inset 0 0 0 2px var(--rule)}#clean .speech>div{flex:1 1 60%;min-width:0}#clean .person~.speech .dressed,#clean .person~.speech b{display:none}#clean .speech b{font:700 17px/1.1 var(--title)}#clean .speech p{font-size:16px;line-height:1.32}#clean .speech small{display:block;font-size:12.5px;color:var(--dim)}#clean .speech.dim p{color:var(--dim);font-style:italic}
+#clean .choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(146px,1fr));gap:6px}
+#clean .choices>button{min-height:42px;display:flex;align-items:center;gap:8px;text-align:left;padding:3px 8px 7px;font-size:15px;line-height:1.15;min-width:0}
+#clean .choices>button kbd{order:-1}
+#clean .choices.faces{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}#clean .choices.faces>button .pic{width:34px;height:34px}#clean .choices.faces .worn .pic,#clean .choices.faces .worn .letter{width:30px;height:30px;font-size:16px}#clean .choices.faces .worn .also .pic{width:16px;height:16px}#clean .choices .marks,#clean .btns.pics .marks{display:none}
+#clean.rail .choices.faces{max-height:44vh;overflow:auto}
+@media (min-width:1000px) and (pointer:fine){#clean.rail .choices>button{min-height:37px;padding-bottom:6px;font-size:14.5px}}
+#clean .btns.pics .worn .frame .pic,#clean .btns.pics .worn .frame .letter{width:48px;height:48px}#clean .btns.pics .worn .also .pic{width:22px;height:22px}#clean.card .warn{position:sticky;bottom:0;z-index:2}
+#clean .btns.pics>button kbd{position:absolute;left:4px;top:4px}#clean .btns.pics>button{position:relative}
+#clean button.tick kbd,#clean button.slot kbd{margin-left:auto}
+#clean .known{white-space:nowrap}
+#clean .warn{display:flex;align-items:center;gap:12px;font-weight:700;font-size:15.5px;padding:9px 12px;color:#241c17;background:#f0cf83;box-shadow:inset 0 0 0 2px #8d5a14}
 /* On a computer a sheet over the town is a leaf at its side: the town is seen beside it. */
-@media (min-width:900px){#clean.sheet .scrim{background:rgba(10,7,5,.18)}#clean.sheet .panel{left:0;right:auto;top:0;bottom:0;width:27rem;max-width:none;max-height:none;margin:0;border:0;border-right:0;box-shadow:3px 0 0 #b49f70,6px 0 0 #efe4c6,9px 0 0 #b49f70,14px 0 0 #7a3022,24px 0 30px rgba(0,0,0,.5)}#clean.sheet:not([data-day]) .panel{box-shadow:3px 0 0 #5b564a,6px 0 0 #8d8878,9px 0 0 #5b564a,14px 0 0 #4a2219,24px 0 30px rgba(0,0,0,.5)}}
+@media (min-width:900px){#clean.sheet .scrim{background:rgba(10,7,5,.18)}#clean.sheet .panel{left:auto;right:0;top:0;bottom:0;width:max(var(--side,0px),24rem);box-sizing:border-box;max-width:none;max-height:none;margin:0;border:0;box-shadow:-3px 0 0 #b49f70,-6px 0 0 #efe4c6,-9px 0 0 #b49f70,-14px 0 0 #7a3022,-24px 0 30px rgba(0,0,0,.5)}#clean.sheet:not([data-day]) .panel{box-shadow:-3px 0 0 #5b564a,-6px 0 0 #8d8878,-9px 0 0 #5b564a,-14px 0 0 #4a2219,-24px 0 30px rgba(0,0,0,.5)}#clean.snug:not(.sheet){--w:min(calc(100vw - 64px),1120px)}#clean.snug:not(.sheet) .in.two{gap:72px}}
 
 `;
 
@@ -411,6 +459,8 @@ function make(b: Button, o: { cls?: string; go?: boolean } = {}): HTMLButtonElem
 	if (b.pic) e.append(face(b.pic, b.label, groundOf(opts.team(b.pic))));
 	if (b.label.startsWith('\u2191 ')) e.append(sign('hand', 20), ' ');
 	e.append(words(b.label.replace(/^[\u2191\u2193] /, '')));
+	if (b.of) e.prepend(dressed(b.of, b.label));
+	if (b.key && deskbound()) { e.dataset.key = b.key; e.append(cap(b.key)); }
 	if (b.aria) e.setAttribute('aria-label', b.aria);
 	if (b.style === 'on') e.setAttribute('aria-pressed', 'true');
 	e.disabled = !!b.disabled;
@@ -418,10 +468,15 @@ function make(b: Button, o: { cls?: string; go?: boolean } = {}): HTMLButtonElem
 	return e;
 }
 
+/** A key, as it is drawn on the button it presses. */
+const cap = (k: string) => { const c = el('kbd', '', keyName(k)); c.setAttribute('aria-hidden', 'true'); return c; };
+/** A player's picture as my notes dress it. */
+const dressed = (w: Worn, name: string) => el('span', ['dressed worn', w.trust ?? '', w.known ? 'evilknown' : ''].filter(Boolean).join(' '), worn(w, name), ...extras(w));
+
 function buttons(list: Button[], names = false, both = false): HTMLElement {
 	// (one red button at most: where several are offered as equals, none of them is the next step)
 	const go = list.filter((b) => b.style === 'primary').length === 1;
-	const pics = list.length > 1 && list.every((b) => b.pic);
+	const pics = list.length > 1 && list.every((b) => b.pic) || list.some((b) => b.of);
 	const even = names || (list.length > 3 && list.every((b) => b.width && b.width <= 12)) || (list.length > 5 && list.every((b) => b.label.length < 11));
 	return el('div', 'btns' + (pics ? ' pics' : even ? ' names' : both ? ' both' : ''), ...list.map((b) => make(pics ? b : { ...b, pic: undefined }, { go })));
 }
@@ -465,16 +520,16 @@ export function seatPlaces(n: number, W: number, H: number, many: boolean, me = 
 /** Room for the circle and what is done next side by side: a computer, or a phone on its side. */
 /** The page stands beside the town: it is as narrow as a phone's, whatever the screen. */
 const byTown = () => !!host?.classList.contains('side');
-const pageW = () => (byTown() ? sideWidth() : innerWidth);
+const pageW = () => (byTown() ? taken.right || sideWidth() : innerWidth);
 export const beside = () => pageW() >= 900 || flat();
 const flat = () => !byTown() && innerWidth >= 640 && innerWidth < 1100 && innerHeight < 520;
 
 /** The circle: each player where they sit, evenly spaced round an oval a little square at its shoulders. */
 function circle(p: Extract<Plain, { k: 'circle' }>, width: number, room: number): HTMLElement {
 	// (a computer has the room for faces and names half as large again)
-	const n = p.seats.length, big = pageW() >= 900 && width >= 600 && 1.8 * (Math.min(width - 120, 880) + Math.min(room, 960) - 154) >= n * 150, tight = !!p.hand && !big && room < n * 54, many = !big && (flat() || tight || n > 11 || (n > 9 && width < 370));
+	const n = p.seats.length, rail = !!opts.rail && byTown(), big = pageW() >= 900 && width >= 600 && 1.8 * (Math.min(width - 120, 880) + Math.min(room, 960) - 154) >= n * 150, tight = !!p.hand && !big && room < n * 54, many = !big && (rail ? n > 8 : flat() || tight || n > 11 || (n > 9 && width < 370));
 	const ring = el('div', 'ring' + (big ? ' big' : many ? ' many' : ''));
-	const W = Math.min(width, big ? 1000 : 700), H = big ? Math.min(room, 960) : pageW() >= 900 && !many ? Math.min(room, Math.max(480, n * 72)) : flat() ? Math.max(room, n * 30) : tight ? Math.max(300, n * 35, room) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
+	const W = Math.min(width, big ? 1000 : 700), H = rail ? Math.round(Math.max(n * 25 + (n > 8 ? 60 : 100), Math.min(room, n * 46, 460))) : big ? Math.min(room, 960) : pageW() >= 900 && !many ? Math.min(room, Math.max(480, n * 72)) : flat() ? Math.max(room, n * 30) : tight ? Math.max(300, n * 35, room) : Math.max(330, n * (many ? 40 : 54), Math.min(room, n * (many ? 46 : 60), 960));
 	ring.style.height = H + 'px';
 	ring.style.width = W + 'px'; ring.style.margin = '0 auto';
 	const { at, cy } = seatPlaces(n, W, H, many, p.me ?? -1, big);
@@ -506,7 +561,7 @@ const extras = (w: Worn) => [w.also ? el('span', 'also', face(w.also, '?', teamG
 function seat(s: CircleSeat): HTMLButtonElement {
 	const e = document.createElement('button');
 	e.type = 'button';
-	e.className = ['seat', s.dead ? 'gone' : '', s.look === 'target' ? 'suspect' : s.look ?? '', s.trust ?? '', s.known ? 'evilknown' : ''].filter(Boolean).join(' ');
+	e.className = ['seat', s.dead ? 'gone' : '', s.look === 'target' ? 'suspect' : s.look ?? '', s.trust ?? '', s.known ? 'evilknown' : '', s.picked ? 'picked' : '', s.wants ? 'wants' : ''].filter(Boolean).join(' ');
 	const tone = s.tone === 'evil' ? ' evil' : s.tone === 'dim' ? ' dim' : '';
 	const under = [el('span', 'under' + tone, breakable(s.role)), s.says ? el('span', 'under gold', '\u201c' + breakable(s.says) + '\u201d') : null, s.notes.length ? el('span', 'under dim', s.notes.join(', ')) : null];
 	const frame = worn(s, s.name), more = extras(s).filter((x): x is HTMLElement => !!x);
@@ -514,7 +569,10 @@ function seat(s: CircleSeat): HTMLButtonElement {
 	const mark = signOf(s.mark ?? (s.dead ? '\u2020' : undefined));
 	if (s.mark || mark) e.append(el('span', 'badge' + (mark ? ' ' + mark : s.look === 'target' || s.look === 'now' ? ' red' : ''), mark ? sign(mark) : s.mark!));
 	e.append(el('span', 'name', s.name), ...under.filter((x): x is HTMLElement => !!x));
-	e.setAttribute('aria-label', [s.name, s.known ? 'known: ' + s.known : '', s.role, s.dead ? 'dead' : '', s.says ? 'claims ' + s.says : '', ...s.notes].filter(Boolean).join(', '));
+	e.dataset.seat = String(s.id);
+	if (s.says) e.title = `${s.name} says they are the ${s.says}`;
+	if (s.wants) e.append(el('span', 'bubble', '\u2026'));
+	e.setAttribute('aria-label', [s.name, s.wants ? 'wants a word' : '', s.known ? 'known: ' + s.known : '', s.role, s.dead ? 'dead' : '', s.says ? 'claims ' + s.says : '', ...s.notes].filter(Boolean).join(', '));
 	if (s.look === 'on' || s.look === 'target') e.setAttribute('aria-pressed', 'true');
 	return e;
 }
@@ -583,6 +641,7 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 		case 'chips': return el('div', 'chips', ...p.items.map((t) => { const b = make({ label: '', act: t.act, style: t.on ? 'on' : undefined, aria: t.hex }); b.style.background = t.hex; return b; }));
 		case 'para': return p.text.trim() ? para(p.text, p.tone) : null;
 		case 'buttons':
+			if (p.choices) return el('div', 'btns choices' + (p.buttons.some((b) => b.of || b.pic) ? ' faces' : ''), ...p.buttons.map((b) => make(b)));
 			if (p.answers) return el('div', 'btns', ...p.buttons.map((b) => { const e = make(b, { cls: 'answerhand' + (b.style === 'on' ? ' gold' : '') }); e.removeAttribute('aria-pressed'); return e; }));
 			return p.names && circled || !p.buttons.length ? null : buttons(p.buttons, p.names, p.both);
 		case 'list': return el('div', 'line', p.draw && picture(96, 96, 0.45, p.draw), el('span', '', p.text), ...p.buttons.map((b) => make(b)));
@@ -603,6 +662,18 @@ function piece(r: Row, circled: boolean): HTMLElement | null {
 			if (p.on !== undefined) { b.removeAttribute('aria-pressed'); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(p.on)); }
 			return b;
 		}
+		case 'person': {
+			const slot = (t: (typeof p.slots)[number]) => {
+				const b = make({ label: '', act: t.act, aria: `${t.label}: ${t.name}`, key: t.key }, { cls: 'slot' });
+				b.prepend(t.pic ? face(t.pic, t.name, teamGround(t.pic)) : el('span', 'letter', '?'), el('span', '', el('small', '', t.label), t.name));
+				return b;
+			};
+			return el('div', 'person', el('div', 'whom', dressed(p.of, p.name), el('span', 'names', el('b', '', p.name), p.sub ? el('small', '', p.sub) : null), ...p.side.map((b) => make(b, { cls: 'small' }))),
+				p.slots.length ? el('div', 'slots', ...p.slots.map(slot)) : null, p.buttons.length ? el('div', 'btns ones', ...p.buttons.map((b) => make(b, { cls: 'small' }))) : null);
+		}
+		case 'speech': { const s = el('div', 'speech' + (p.dim ? ' dim' : ''), dressed(p.of, p.who), el('div', '', p.mine ? el('small', '', p.mine) : null, el('b', '', p.who), el('p', '', p.text)), ...(p.side ?? []).map((b) => make(b, { cls: 'small' }))); s.setAttribute('role', 'status'); return s; }
+		case 'warn': { const e = el('div', 'warn', el('span', '', p.text), p.button && make(p.button)); e.setAttribute('role', 'status'); return e; }
+		case 'few': return el('div', 'few', el('small', '', p.label), ...p.items.map((t) => el('span', '', face(t.pic, t.name, teamGround(t.pic)), t.name)));
 		case 'slots': return el('div', 'slots', ...p.items.map((t) => {
 			const b = make({ label: '', act: t.act, aria: `${t.label}: ${t.name}` }, { cls: 'slot' });
 			b.append(t.pic ? face(t.pic, t.name, teamGround(t.pic)) : el('span', 'letter', '?'), el('span', '', el('small', '', t.label), t.name));
@@ -861,6 +932,10 @@ function bothSides(inner: HTMLElement, high: number, sign: string) {
 	const on = (a: Unit[]) => new Set(a.map((u) => u.key));
 	sides = { sign, left: on(at > 0 ? units.slice(0, at) : units), right: on(at > 0 ? units.slice(at) : []) };
 }
+/** The width of the book's edge, which the town is not drawn under. */
+const BOARD = 14;
+/** Room kept under the circle for whoever is picked, so that it does not change its size as they are. */
+const RAIL_REST = 246;
 function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const at = h.querySelector('.body')?.scrollTop ?? 0, overAt = h.querySelector('.panel')?.scrollTop ?? 0;
 	const held = document.activeElement instanceof HTMLButtonElement && h.contains(document.activeElement) ? document.activeElement : null;
@@ -880,7 +955,11 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const stand = opts.sheet || (opts.dock === 'low' && ring) ? null : opts.dock ?? null;
 	h.classList.toggle('side', stand === 'side');
 	h.classList.toggle('low', stand === 'low');
-	take(stand === 'side' ? sideWidth() : 0, stand === 'low' ? lowHeight() : 0);
+	h.classList.toggle('rail', !!opts.rail && stand === 'side');
+	h.classList.toggle('snug', !!opts.snug);
+	// (a sheet of the town's own lies on the page that stands beside it: the town does not move for it)
+	const below = opts.sheet && opts.owner === 'village' ? asked.get('book')?.o : undefined;
+	take(stand === 'side' ? (opts.rail ? railWidth() + BOARD : sideWidth()) : below?.dock === 'side' ? (below.rail ? railWidth() + BOARD : sideWidth()) : 0, stand === 'low' ? lowHeight() : 0);
 	document.getElementById('app')?.toggleAttribute('inert', !stand);
 	h.textContent = '';
 	if (opts.sheet) { sheet(h, rows, title ?? '', overAt, sign); return; }
@@ -888,7 +967,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 	const voice = opts.card ? find('voice') : undefined;
 	if (voice) h.append(piece(rows.find((r) => r.plain === voice)!, false)!);
 	const top = el('header', 'top');
-	if (back) { const b = make({ ...back, label: '', aria: back.label }, { cls: 'square back' }); b.append(icon('back')); top.append(b); }
+	if (back) { const b = make({ ...back, label: '', aria: back.label }, { cls: 'square back' }); b.append(icon('back')); if (deskbound()) b.dataset.key = 'escape'; top.append(b); }
 	top.append(el('h1', 'title', list?.text ?? title ?? ''));
 	for (const b of [...(list?.buttons ?? []), ...(nav?.right ? [nav.right] : [])]) top.append(make(b));
 	if (list && deskbound()) top.append(make({ label: '?', aria: 'Keys', act: showKeys, style: 'quiet' }, { cls: 'square' }));
@@ -917,7 +996,7 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 		// (what is done to the circle itself comes after what is done next)
 		const tools = rest.firstElementChild;
 		if (tools?.matches('.btns')) rest.insertBefore(tools, rest.querySelector('section:has(.past)'));
-		if (!dock.length && !beside()) nextStep(rest, fixed);
+		if (!dock.length && !beside() && !opts.rail) nextStep(rest, fixed);
 	}
 	if (fixed.childElementCount) h.append(fixed);
 	if (tabs) h.append(el('nav', 'bar', ...tabs.tabs.map((t) => {
@@ -927,9 +1006,9 @@ function build(h: HTMLElement, rows: Row[], dock: Row[]) {
 		return b;
 	})));
 	if (ring) {
-		if (!dock.length && left.length) inner.classList.add('two');
+		if (!dock.length && left.length && !opts.rail) inner.classList.add('two');
 		const wide = beside(), w = !inner.classList.contains('two') || !wide ? inner.clientWidth : flat() ? inner.clientWidth - 20 * 16 - 32 : (inner.clientWidth - 104) / 2;
-		const room = wide || dock.length ? body.clientHeight - 36 : body.clientHeight - 20;
+		const room = opts.rail ? body.clientHeight - 22 - Math.max(RAIL_REST, ([...rest.children] as HTMLElement[]).reduce((k, e) => k + e.offsetHeight + 10, 0)) : wide || dock.length ? body.clientHeight - 36 : body.clientHeight - 20;
 		inner.prepend(circle(ring, w, room));
 	}
 	const over = rows.filter((r) => r.over);

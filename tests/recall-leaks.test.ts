@@ -136,7 +136,7 @@ test('both places that open it (a seat\'s panel, beside Skip in the night panel)
 	const sets = code.split('\n').filter((l) => /ui\.recall = (?!null)/.test(l));
 	assert.equal(sets.length, 2, sets.join('\n'));
 	assert.ok(sets.some((l) => /startRecall\(seat\)/.test(l)) && sets.some((l) => /startRecall\(d\.recall\.seat\)/.test(l)));
-	assert.match(bodyOf(code, 'openRecall'), /if \(ui\.show \|\| ui\.banner\) return/, 'never over pages being read or an announcement');
+	assert.match(bodyOf(code, 'openRecall'), /if \(ui\.show \|\| staging\(\)\) return/, 'never over pages being read or an announcement');
 });
 
 // ---- Back never reveals another seat's page --------------------------------------------------------

@@ -24,7 +24,9 @@
 		"typescript": "5.9"
 	},
 	"dependencies": {
+		"onnxruntime-web": "^1.31.1",
 		"peerjs": "^1.5.4",
+		"phonemizer": "^1.2.1",
 		"qrcode-generator": "^1.4.4"
 	}
 }
