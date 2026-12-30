@@ -92,7 +92,9 @@ import { openSheet, scriptOfLink, seatsOfLink, sheetFileName, sheetHtml, sheetLi
 import { seatAngle } from './pov.ts';
 import { forgetName, keepName, keepTable, otherNames, readNames } from './names.ts';
 import { loaded, reload, waiting } from './loading.ts';
-import { audio, bell } from '../town/voice.ts';
+import { audio } from '../town/voice.ts';
+import { bell, sound as hearing, wantsSound } from '../town/sounds.ts';
+import { hearButtons, heardView, soundRows } from './soundpage.ts';
 import type { Recall } from './recallflow.ts';
 import type { Page } from './wakepages.ts';
 
@@ -115,9 +117,18 @@ interface Settings {
 	countByHand?: boolean;
 	/** Keep, for each player, what they are shown at night, for them to read back on their phone. */
 	infoLog?: boolean;
+	/** The clocks for nominations were made shorter: this phone has been moved on to them. */
+	shorter?: boolean;
 }
 
-const DEFAULT_SETTINGS: Settings = { dayMs: 5 * 60_000, nominationsMs: 3 * 60_000, accusationMs: 45_000, defenceMs: 45_000 };
+const DEFAULT_SETTINGS: Settings = { dayMs: 5 * 60_000, nominationsMs: 20_000, accusationMs: 20_000, defenceMs: 20_000, shorter: true };
+/** What they were before: a phone that never changed them is moved on to the new ones, once. */
+const WERE = { nominationsMs: 3 * 60_000, accusationMs: 45_000, defenceMs: 45_000 };
+function settle(kept: Partial<Settings> | undefined): Settings {
+	const s: Settings = { ...DEFAULT_SETTINGS, ...kept, shorter: true };
+	if (kept && !kept.shorter) for (const k of ['nominationsMs', 'accusationMs', 'defenceMs'] as const) if (kept[k] === WERE[k]) s[k] = DEFAULT_SETTINGS[k];
+	return s;
+}
 
 interface Speech {
 	stage: 'accusation' | 'defence' | 'vote';
@@ -204,7 +215,7 @@ function load(): Saved {
 		if (raw) {
 			const s = JSON.parse(raw) as Saved;
 			G.replay(s.events); // throws if the log is unreadable
-			const settings = { ...DEFAULT_SETTINGS, ...s.settings };
+			const settings = settle(s.settings);
 			return { events: s.events, marks: s.marks ?? [], settings, flow: { ...freshFlow(settings), ...s.flow }, net: s.net, log: s.log, history: H.reviveHistory(s.history), notebooks: s.notebooks, bluffNotes: s.bluffNotes, night: s.night, desk: s.desk, plans: s.plans };
 		}
 	} catch {
@@ -394,6 +405,7 @@ const ui = {
 	reading: false,
 	/** The records page (what is kept of games, to download) is open. */
 	records: false,
+	sounds: false,
 	/** Showing the shareable setup page (settings). */
 	sharing: false,
 	shareCircle: true,
@@ -2364,8 +2376,9 @@ function recordsPage(): Row[] {
 	const close = () => { ui.records = false; ui.confirmDelete = ''; render(); };
 	const rows: Row[] = [...keptHead('Sound and recording', 'Back', close)];
 	rows.push(rubric('The bell'));
-	rows.push(...prose('Ring it to call everyone back: three tolls and a long buzz on this phone and every linked phone, kept on their screens until they have heard it or you dismiss it. Each player can mute the toll on their own phone.', 'dim'));
+	rows.push(...prose('Ring it to call everyone back: three tolls and a long buzz on this phone and every linked phone, kept on their screens until they have heard it or you dismiss it. Each player can choose their own bell, or none.', 'dim'));
 	rows.push(...buttonRows([ui.bellCall ? btn('Dismiss the bell', bellOff, { style: 'on' }) : btn('Call everyone back', callBack, { style: 'primary' }), btn('Ring once', () => ringBell('The Storyteller rang the bell.', false), { style: 'quiet' })]));
+	rows.push(...buttonRows([btn('Choose the bell and other sounds \u203a', () => { ui.sounds = true; render(); })]));
 	rows.push(blank(), rubric('When time is up'), ...soundSwitches());
 	rows.push(blank(), rubric('Recording'));
 	rows.push(...prose('Every game is written down on this phone: the roles, each night’s abilities and what players were shown, nominations, votes, deaths and executions, your own choices as Storyteller, and who sat where. Nothing of the village (walking, voices, cameras), and nothing is sent anywhere. Download a file to keep or share it; it holds secrets (who is what), so keep it to yourselves.', 'dim'));
@@ -2527,6 +2540,10 @@ function clockRows(): Row[] {
 }
 
 /** The clocks as a page of setting the table. */
+function soundsPage(): Row[] {
+	const close = () => { ui.sounds = false; if (location.hash === '#sounds') setAddress(location.pathname + location.search); render(); };
+	return [...keptHead('Sounds', 'Back', close), ...soundRows((t, ink) => prose(t, ink), render), footButtons(backWay(close), btn('Done \u203a', close, { style: 'primary' }))];
+}
 function clocksPage(): Row[] {
 	const close = () => { ui.clocks = false; render(); };
 	return [...keptHead('The clocks', 'Back', close), ...clockRows(), endPanel(), footButtons(backWay(close), btn('Done \u203a', close, { style: 'primary' }))];
@@ -3841,7 +3858,7 @@ function voteRows(nominee: SeatId, needed: number): Row[] {
 	} else {
 		rows.push(...buttonRows([btn(`Record ${v.hands.length} vote${v.hands.length === 1 ? '' : 's'}`, () => {
 			if (act({ type: 'vote', voters: [...v.hands] })) {
-				flow().nomTimer = T.start(flow().nomTimer, Date.now());
+				nominateAgain();
 				save();
 				render();
 			}
@@ -3867,10 +3884,12 @@ function answerVote(up: boolean) {
 	render();
 }
 
+/** The time to put somebody up, whole again after each vote. */
+function nominateAgain() { flow().nomTimer = T.start(T.newTimer(flow().nomTimer.durationMs), Date.now()); }
 function recordVote() {
 	const v = flow().vote!;
 	if (act({ type: 'vote', voters: [...v.hands] })) {
-		flow().nomTimer = T.start(flow().nomTimer, Date.now());
+		nominateAgain();
 		save();
 		render();
 	}
@@ -4186,7 +4205,7 @@ function toDefence() {
 function openNominations() {
 	const f = flow();
 	f.dayTimer = T.pause(f.dayTimer, Date.now());
-	if (act({ type: 'open-nominations' })) { flow().nomTimer = T.start(flow().nomTimer, Date.now()); save(); render(); }
+	if (act({ type: 'open-nominations' })) { nominateAgain(); save(); render(); }
 }
 
 /** The hand on this voter's phone, if they have one linked: true up, false down, null no phone. */
@@ -4535,11 +4554,17 @@ function roomClock(): ClockView | null {
 
 let talkersWere = '';
 /** Send every phone the circle, the clock and its own card, when they change. */
+let heardLast: V.PublicView | null = null, heardVote: VoteView | null = null;
 function updatePhones() {
-	if (!link) return;
 	const view = V.publicView(state);
+	// (with a seat of one's own, it is that seat's page that is heard)
+	if (!own) heardView(heardLast?.order.length === view.order.length ? heardLast : null, view);
+	heardLast = view;
+	if (!link) return;
 	const clock = roomClock();
 	const vote = voteView();
+	if (!own && vote && vote.nominee !== heardVote?.nominee) hearing('nominate'); else if (!own && vote?.voting && heardVote?.voting && vote.at !== heardVote.at) hearing('tick');
+	heardVote = vote;
 	// A game beginning or ending changes who is in the lobby: everyone in it is told whom they can talk with now.
 	const talkers = `${between()} ${hallPeers().join()}`;
 	if (talkers !== talkersWere) { talkersWere = talkers; for (const peer of phones.keys()) if (isReal(peer)) welcome(peer); }
@@ -5361,6 +5386,7 @@ function phonesScreen(): Row[] {
 // ---- assembling the screen ----------------------------------------------------------------------
 
 function screen(): Row[] {
+	if (ui.sounds) return soundsPage();
 	if (ui.setting) return practicePage();
 	const telling = tellingStep();
 	if (telling) return tellPage(telling.kind, telling.to);
@@ -5479,6 +5505,7 @@ function drawerScreen(): Row[] {
 	if (ui.reading) return readingPage();
 	if (ui.sharing) return sharePage();
 	if (ui.summary) return summaryPage();
+	if (ui.sounds) return soundsPage();
 	if (ui.records) return recordsPage();
 	if (ui.clocks) return clocksPage();
 	const ask = whichStep();
@@ -5682,7 +5709,7 @@ function drawControls(under: Row[], pages: Row[], voting: boolean, stand: 'side'
 
 /** The bell at a clock's end (silently nothing where a page may not make a sound). */
 function toll(times = 1) {
-	try { bell(times); } catch { /* no sound here */ }
+	if (!own) bell(times);
 }
 /**
  * Ring the bell: one toll here, and on every player's phone (which may keep its own quiet). `hold` is a call to meet,
@@ -5690,7 +5717,7 @@ function toll(times = 1) {
  */
 function ringBell(text: string, hold: boolean, call = false) {
 	const id = Date.now();
-	try { bell(call ? 3 : 1, 330, call ? 0.9 : 0.5); } catch { /* no sound here */ }
+	if (!own) bell(call ? 3 : 1, call);
 	try { navigator.vibrate?.(call ? [400, 150, 400, 150, 700] : [250]); } catch { /* not supported */ }
 	rec.add('st', { key: 'bell', value: { text, hold, call } });
 	toPlayers({ t: 'bell', id, text, hold, ...(call ? { times: 3, loud: true } : {}) });
@@ -5789,9 +5816,11 @@ if (framed) {
 	if (saved.net) startHosting(saved.net.room);
 	if (!realNet() && hall.people.length) openDoor();
 	forwardOldRoom();
-} else if (location.hash === '#practice' || location.hash === '#looks') {
+} else if (location.hash === '#practice' || location.hash === '#looks' || location.hash === '#sounds') {
 	// (#looks: straight to the made-up players and what they wear)
 	if (location.hash === '#looks') ui.casting = P.freshCasting();
+	// (#sounds: straight to choosing the sounds)
+	if (location.hash === '#sounds') ui.sounds = true;
 	ui.setting = P.freshSetting(Date.now() % 1e6, ownName());
 	render();
 	if (hall.people.length) openDoor();
@@ -5807,6 +5836,7 @@ if (framed) {
 // A different page in the address (typed, a link, back or forward): open that page afresh.
 window.addEventListener('hashchange', () => { if (!ownBack()) reload(); });
 if (!framed) wireBack();
+hearButtons();
 // (a page brought back as it was left, by the browser's back button, is not still loading)
 window.addEventListener('pageshow', (e) => { if (e.persisted) loaded(); });
 // A phone lets a page make a sound only once it has been touched: wake the sound on each tap, for the bell later.
@@ -5819,7 +5849,7 @@ function openCover() {
 }
 // The cover opens to a key as well as a tap.
 window.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !document.querySelector('dialog[open]') && ui.page === 'home' && !ui.coverOpen) { e.preventDefault(); openCover(); } });
-for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if (saved.settings.bell) try { audio(); } catch { /* no sound here */ } }, true);
+for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if (wantsSound()) try { audio(); } catch { /* no sound here */ } }, true);
 // The loading clock comes off once the first page is drawn: this frame is asked for after the page's own.
 requestAnimationFrame(() => unveil());
 

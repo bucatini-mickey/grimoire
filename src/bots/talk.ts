@@ -45,6 +45,7 @@ const L: Record<string, Lines> = {
 	hail: { '*': ['A quiet word?', 'Have you a moment?'], grand: ['You may walk with me.'], sly: ['Come away from the others a little.'], blunt: ['You. Talk.'], homely: ['Sit down, sit down.'], dark: ['Closer. The walls listen.'], gentle: ['Would you sit with me a moment?'], curious: ['Can I ask you something?'] },
 	bye: { '*': ['We should not be seen talking too long.', 'Let us speak again later.', 'That is all I have for now.'], grand: ['You may go.'], sly: ['We never spoke, of course.'], blunt: ['Good. Done.'], homely: ['Well, I must get on.'], dark: ['Go. Trust no one.'], gentle: ['Thank you for telling me.'], curious: ['I must go and look at something.'] },
 	dodge: { '*': ['I would rather not say yet.', 'Not today. Ask me tomorrow.'], grand: ['That is not a question one puts to me.'], sly: ['Who I am? Useful. Leave it there.'], blunt: ['None of your business.'], homely: ['Oh, nobody much.'], dark: ['If I tell you, I may not see the morning.'], gentle: ['Please do not ask me that yet.'], curious: ['I am not sure I am supposed to say.'] },
+	aside: { '*': ['Not here. Find us a room with a door.', 'Too many ears. Somewhere private first.'], grand: ['Not before these people. Find us a room.'], sly: ['Ask me again behind a locked door.'], blunt: ['Not here. Inside.'], homely: ['Not out here, dear. Come indoors.'], dark: ['The walls I trust. These people I do not. Come inside.'] },
 	ask: { '*': ['Who are you?', 'What is your character?', 'Will you tell me who you are?'], grand: ['Declare yourself.'], sly: ['And who are you, if it is no trouble?'], blunt: ['What are you? Quickly.'], homely: ['And who might you be, then?'], dark: ['What did they make of you, in the dark?'], gentle: ['You need not say, but who are you?'], curious: ['What are you? What does it do?'] },
 	claim: { '*': ['I am the {c}.', 'You may as well know: I am the {c}.'], grand: ['Know that I am the {c}.'], sly: ['Between ourselves, I am the {c}.', 'I trust you, so: the {c}.'], blunt: ['{c}. That is me.'], homely: ['Me? I am only the {c}.'], dark: ['They made me the {c}.'], gentle: ['I am the {c}. That is all.'], curious: ['I am the {c}! Is that a good one?'] },
 	claimOpen: { '*': ['Everyone: I am the {c}.', 'I will say it openly. I am the {c}.'], grand: ['Let it be written: I am the {c}.'], sly: ['I had hoped to keep this quiet, but I am the {c}.'], blunt: ['I am the {c}. Deal with it.'], homely: ['I may as well say, I am the {c}.'], dark: ['Hear me. I am the {c}.'], gentle: ['Forgive me. I should have said: I am the {c}.'], curious: ['I am the {c}, everybody. Was I meant to say?'] },
@@ -101,7 +102,7 @@ export function words(s: Say, f: Folk, n: Names, r: () => number): string {
 	};
 	let out: string;
 	switch (s.k) {
-		case 'hail': case 'bye': case 'dodge': case 'ask': case 'nothing': case 'calm': case 'learnt': case 'whom': case 'thanks': out = line(s.k); break;
+		case 'hail': case 'bye': case 'dodge': case 'aside': case 'ask': case 'nothing': case 'calm': case 'learnt': case 'whom': case 'thanks': out = line(s.k); break;
 		case 'of': out = fill(line('of'), { w: s.who }); break;
 		case 'unsure': out = s.who === undefined ? line('unsure') : fill(line('unsureOf'), { w: s.who }); break;
 		case 'claim': out = fill(line(s.was ? 'changed' : n.to === null ? 'claimOpen' : 'claim'), { c: s.role }); break;

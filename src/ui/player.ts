@@ -47,7 +47,9 @@ import { loadLook } from '../town/avatar.ts';
 import { tell } from './tell.ts';
 import { LobbyVoice } from '../town/lobbyvoice.ts';
 import { talkRowsOf } from './lobbytalk.ts';
-import { audio, bell } from '../town/voice.ts';
+import { audio } from '../town/voice.ts';
+import { bell, inVillage, sound, wantsSound } from '../town/sounds.ts';
+import { heardView, soundRows } from './soundpage.ts';
 import type { Extra } from '../town/village.ts';
 
 const CLIENT_KEY = 'grimoire.client';
@@ -71,7 +73,7 @@ function clientId(): string {
 	}
 }
 
-type Menu = null | 'home' | 'talk' | 'slay' | 'nominate' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'leave';
+type Menu = null | 'home' | 'talk' | 'slay' | 'nominate' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'sounds' | 'leave';
 
 const P = {
 	code: '',
@@ -187,7 +189,7 @@ function learn(w: Wake) {
 	try { localStorage.setItem(knownKey(), JSON.stringify(list)); } catch { /* private mode: kept until the page closes */ }
 }
 function notes(): Notebook {
-	try { return cleanNotebook(JSON.parse(localStorage.getItem(notesKey()) ?? '{}'), null, P.seat, null); } catch { return {}; }
+	try { return cleanNotebook(JSON.parse(localStorage.getItem(notesKey()) ?? '{}'), null, null, null); } catch { return {}; }
 }
 /** The player's own page: loose thoughts about nobody in particular. It stays on this phone; not even the Storyteller sees it. */
 const pageKey = () => 'grimoire.page.' + bookOf();
@@ -235,7 +237,7 @@ const notesOn = () => {
 };
 const notesSwitch = (): Row => buttonBlock([btn(notesOn() ? 'Hide my notes on the table' : 'Show my notes on the table', () => { const to = notesOn() ? 'no' : 'yes'; try { localStorage.setItem(NOTES_ON, to); } catch { /* until it closes */ } village?.refresh(); render(); }, { style: 'quiet' })]);
 /** What each seat of the village's council wears of my notes, by its place round the circle. */
-const wornAt = (place: number): Worn | null => { const id = P.view?.order[place]; return id === undefined || !notesOn() ? null : wornBy(id === P.seat ? undefined : notes()[id], id); };
+const wornAt = (place: number): Worn | null => { const id = P.view?.order[place]; return id === undefined || !notesOn() ? null : wornBy(notes()[id], id); };
 /** The notebook's two ways of being looked at. */
 const noteTabs = (at: 'notebook' | 'circle') => tabStrip([{ label: 'List', on: at === 'notebook', act: () => { P.menu = 'notebook'; render(); } }, { label: 'Round the table', on: at === 'circle', act: () => { P.menu = 'circle'; render(); } }], CARD_COLS);
 const noteNav = () => navRow(!P.direct ? 'Menu' : inLobby() ? 'Lobby' : village ? 'Town' : 'Close', () => { P.menu = P.direct ? null : 'home'; P.direct = false; P.chatNote = ''; render(); });
@@ -300,7 +302,7 @@ function villageButtons(): Extra[] {
 	const mine = v.seats.find((s) => s.id === me);
 	const vote = P.vote;
 	if (vote?.voting) {
-		if (ballot() === 'open') out.unshift({ ...handWords(), primary: !P.handUp, act: turnHand });
+		if (ballot() === 'open') out.unshift({ ...handWords(), primary: !P.handUp, down: P.handUp, act: turnHand });
 	} else if (mayNominate()) {
 		out.unshift({
 			label: 'Nominate', primary: true,
@@ -324,7 +326,7 @@ const lastVote = () => { const v = P.view, mine = v?.seats.find((s) => s.id === 
 const handWords = (): { label: string; note?: string } => (P.handUp ? { label: 'Lower hand' } : P.sure === 'hand' ? { label: 'Yes, use it', note: 'You are dead: this is your last vote of the game.' } : { label: 'Raise hand' });
 const turnHand = () => {
 	if (!P.handUp && lastVote() && P.sure !== 'hand') { P.sure = 'hand'; if (village) village.refresh(); else render(); return; }
-	P.sure = null; P.handUp = !P.handUp; P.link?.send({ t: 'hand', up: P.handUp }); if (village) village.refresh(); else render(); };
+	P.sure = null; P.handUp = !P.handUp; sound('hand', { rate: P.handUp ? 1.12 : 0.88 }); P.link?.send({ t: 'hand', up: P.handUp }); if (village) village.refresh(); else render(); };
 
 /** Mode 2: the village, once the Storyteller turns it on. */
 let village: ReturnType<typeof villageOnPhone> | null = null;
@@ -334,12 +336,8 @@ let cardRoot: HTMLElement;
 
 const nameOf = (id: SeatId) => P.view?.seats.find((s) => s.id === id)?.name ?? P.seats.find((s) => s.id === id)?.name ?? '?';
 const buzz = (pattern: number[]) => { try { navigator.vibrate?.(pattern); } catch { /* no buzzer */ } };
-/** This phone's own say on the bell: on unless its owner turned it off here. (The phone's volume and silent switch still rule.) */
-const BELL_KEY = 'grimoire.bell-sound';
-const bellOn = () => { try { return localStorage.getItem(BELL_KEY) !== 'off'; } catch { return true; } };
-const setBellOn = (on: boolean) => { try { localStorage.setItem(BELL_KEY, on ? 'on' : 'off'); } catch { /* kept for this visit only */ } render(); };
 // A phone lets a page make a sound only once it has been touched: wake the sound on each tap, for the bell later.
-for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if (bellOn()) try { audio(); } catch { /* no sound here */ } }, true);
+for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if (wantsSound()) try { audio(); } catch { /* no sound here */ } }, true);
 
 function connect(code: string) {
 	P.code = code.toUpperCase().trim();
@@ -378,6 +376,7 @@ function receive(msg: HostMsg) {
 			if (msg.you === null) { P.view = null; P.card = null; closeWake(); unstage(); P.latest = ''; P.pick = null; P.cardOpen = false; P.vote = null; P.handUp = false; }
 			break;
 		case 'public':
+			heardView(P.view, msg.view);
 			P.view = msg.view;
 			village?.refresh();
 			P.clock = msg.clock ? { ...msg.clock, at: Date.now() } : null;
@@ -426,7 +425,7 @@ function receive(msg: HostMsg) {
 			break;
 		case 'bell':
 			// One toll, if this phone's owner has not muted it, and a buzz. A phone on silent is silent: the page only asks the phone to play.
-			if (msg.sound !== false && bellOn()) try { bell(Math.max(1, Math.min(3, msg.times ?? 1)), 330, msg.loud ? 0.9 : 0.5); } catch { /* no sound here */ }
+			if (msg.sound !== false) bell(msg.times ?? 1, msg.loud);
 			// (a clock run out buzzes whatever the sound; a call back buzzes long)
 			if (msg.buzz !== false) buzz(msg.loud ? [400, 150, 400, 150, 700] : msg.hold ? [250] : [200, 100, 200, 100, 300]);
 			if (msg.hold) { unstage(); P.bell = msg.id; stage({ kind: 'word', words: 'The bell', line: msg.text, hold: Infinity, done: () => { P.bell = null; } }); }
@@ -475,7 +474,7 @@ function receive(msg: HostMsg) {
 			if (first) { P.talkSeen = P.talk.at(-1)?.n ?? 0; P.talkTo ??= P.bots[0] ?? null; }
 			if (P.waits && P.talk.some((l) => l.by === P.waits!.by && l.to === P.seat && l.n > P.waits!.after)) P.waits = null;
 			// One of them has come to me: a small buzz.
-			if (!first && P.menu !== 'talk' && P.talk.some((l) => l.n > last && l.to === P.seat)) buzz([60]);
+			if (!first && P.menu !== 'talk' && P.talk.some((l) => l.n > last && l.to === P.seat)) { buzz([60]); sound('word'); }
 			village?.refresh();
 			break;
 		}
@@ -494,6 +493,8 @@ function receive(msg: HostMsg) {
 			if (msg.vote?.voting && !P.vote?.voting && !village) { P.menu = null; P.direct = false; P.cardOpen = false; if (P.bell) unstage(); }
 			// (the hand is coming to you next)
 			if (msg.vote?.voting && msg.vote.at === P.seat && P.vote?.at !== P.seat && ballot() !== 'none') buzz([80]);
+			if (msg.vote && msg.vote.nominee !== P.vote?.nominee) sound('nominate');
+			else if (msg.vote?.voting && P.vote?.voting && msg.vote.at !== P.vote.at) sound('tick', { rate: msg.vote.at === P.seat ? 1.25 : 1 });
 			P.vote = msg.vote;
 			if (P.sure === 'hand' && ballot() !== 'open') P.sure = null;
 			village?.refresh();
@@ -506,7 +507,7 @@ function receive(msg: HostMsg) {
 			if (!village && P.link) {
 				const link = P.link;
 				village = villageOnPhone({ get peer() { return link.peer; }, send: (m) => link.send({ t: 'village', m }) }, villageButtons, leave);
-				village.words(botWords); village.quiet(alone); village.worn(wornAt); village.seated((place) => { const id = P.view?.order[place]; if (id !== undefined && id !== P.seat) openNote(id, 'desk'); });
+				village.words(botWords); village.quiet(alone); village.worn(wornAt); village.seated((place) => { const id = P.view?.order[place]; if (id !== undefined) openNote(id, 'desk'); });
 				village.greet((place) => { const id = P.view?.order[place]; return id !== undefined && P.view?.phase === 'day' && P.clock?.label === 'day' && talkTo(id); });
 				const LABEL: Record<string, string> = { day: 'Talk', nom: 'Nominate', speech: 'Speak' };
 				village.clock({
@@ -523,6 +524,7 @@ function receive(msg: HostMsg) {
 				const on = msg.m.t === 'welcome';
 				if (on !== P.inVillage) {
 					P.inVillage = on;
+					inVillage(on);
 					if (on) { const k = lobbyVoice.rest(); lobbyVoice.handOver(); if (k) village?.talkOn(k); }
 					else void lobbyVoice.back(village?.hush() ?? null);
 					render();
@@ -677,7 +679,7 @@ function ring(noting = false): Row[] {
 				dead: !(s?.alive ?? true), ...(vote?.counted.includes(id) || (vote && vote.at !== null && vote.raised.includes(id) && vote.order.indexOf(id) >= vote.order.indexOf(vote.at)) ? { mark: '\u2191' } : {}), look: vote ? (id === vote.at ? 'now' as const : vote.counted.includes(id) ? 'on' as const : undefined) : id === P.seat ? 'now' as const : m?.marks?.includes('suspect') ? 'on' as const : undefined
 			};
 		}),
-		tap: (id) => { if (id === P.seat) return; if (desk() && !noting) pickOne(id === P.pick ? null : id); else openNote(id, 'circle'); }
+		tap: (id) => { if (desk() && !noting) pickOne(id === P.pick ? null : id); else openNote(id, 'circle'); }
 	};
 	return [...frameTop('The town').map((r) => as({ k: 'none' }, { ...r, title: undefined })), { plain: circle, ...blockRow(h, (c) => {
 		const cx = c.x + Math.floor(c.w / 2), cy = c.y + Math.floor(h / 2);
@@ -760,7 +762,7 @@ const mainDock = (): Row => {
 function handDock(): Row[] {
 	const how = ballot(), vote = P.vote!;
 	const said_ = how === 'none' ? 'You have no vote to give.' : how === 'taken' ? `Your vote is in: hand ${P.seat !== null && vote.counted.includes(P.seat) ? 'up' : 'down'}.` : P.handUp ? 'Your hand is up.' : handWords().note ?? 'Your hand is down.';
-	return [...said(said_, how === 'open' ? 'gold' : 'dim'), ...(how === 'open' ? [buttonBlock([btn(P.handUp ? 'Lower my hand' : P.sure === 'hand' ? 'Yes, use my last vote' : 'Raise my hand', turnHand, { style: P.handUp ? undefined : 'primary', width: INNER })])] : [mainDock()])];
+	return [...said(said_, how === 'open' ? 'gold' : 'dim'), ...(how === 'open' ? [buttonBlock([btn(P.handUp ? 'Lower my hand' : P.sure === 'hand' ? 'Yes, use my last vote' : 'Raise my hand', turnHand, { style: P.handUp ? 'on' : 'primary', key: 'space', width: INNER })])] : [mainDock()])];
 }
 const openMenu = () => { P.direct = false; P.menu = 'home'; render(); };
 
@@ -789,7 +791,7 @@ const TEAM: Record<string, string> = { townsfolk: 'Townsfolk', outsider: 'Outsid
 /** Ask the Storyteller for a word (perhaps about one player). They decide what, if anything, to tell you. */
 function askForChat(about?: SeatId) {
 	P.link?.send({ t: 'chat', about });
-	P.chatNote = 'Asked. Nothing is told to you until the Storyteller speaks with you' + (village ? ' (or open People and ask them for a private word)' : '') + '.';
+	P.chatNote = 'Asked. Nothing is told to you until the Storyteller speaks with you' + (village ? ' (or open People and ask them to meet you)' : '') + '.';
 	render();
 }
 
@@ -803,6 +805,9 @@ function notebookRows(): Row[] {
 	const page = () => rows.push(writingRow('page', 'Your own page: only you can read it', ownPage(), keepPage, MAX_PAGE, 'Suspicions, plans, who said what...'), blank());
 	if (inLobby()) return page(), [...rows, ...said('Kept on this phone as you write. Once the game begins there is a note for each player too.', 'dim')];
 	rows.push(noteTabs('notebook'), ...said('Tap a player to write on them. The Storyteller can read these; only what the night told you is filled in.', 'dim'), ...bluffRow());
+	// (first my own line: who I am telling them I am)
+	const own = P.seat === null ? undefined : mine[P.seat];
+	if (P.seat !== null && v?.order.includes(P.seat)) rows.push(as({ k: 'entry', label: 'You', sub: own?.claim ? 'telling them: ' + own.claim + (own.lines?.length ? ', ' + lineText(own.lines.at(-1)!) : '') : 'Who you tell them you are', of: wornBy(own, P.seat), act: () => openNote(P.seat!, 'notebook') }, buttonBlock([btn('You tell them: ' + (own?.claim ?? 'nothing yet'), () => openNote(P.seat!, 'notebook'))], CARD_INNER)));
 	for (const id of v?.order ?? []) {
 		if (id === P.seat) continue;
 		const n = mine[id] ?? {};
@@ -831,6 +836,22 @@ function notebookRows(): Row[] {
 	return rows;
 }
 
+/** Is this one near enough to hear me, and who else is? */
+function reach(id: SeatId): { near: boolean; others: number[] } { const at = P.view?.order.indexOf(id) ?? -1, all = village?.earshot() ?? []; return { near: all.includes(at), others: all.filter((i) => i !== at) }; }
+/** On my way to a word with them: it opens when we are face to face. */
+let heading: { id: SeatId; until: number } | null = null;
+function headFor(id: SeatId) { heading = { id, until: Date.now() + 60000 }; if (!desk()) { P.menu = null; P.direct = false; } render(); }
+let heardWas = '';
+setInterval(() => {
+	if (!village || P.view?.phase !== 'day') { heading = null; return; }
+	if (heading && Date.now() > heading.until) heading = null;
+	if (heading && reach(heading.id).near) { const { id } = heading; heading = null; if (!desk()) talkTo(id); else render(); return; }
+	// (who can hear changes as people come and go)
+	const to = desk() ? P.pick : P.menu === 'talk' ? P.talkTo : null;
+	if (to === null || !P.bots.includes(to)) return;
+	const r = reach(to), now = `${to} ${r.near} ${r.others} ${village.meeting(P.view.order.indexOf(to))}`;
+	if (now !== heardWas) { heardWas = now; render(); }
+}, 400);
 /** What may be said next, or what the sentence begun still wants: each with its key. */
 function talkChoices(to: SeatId | null): Row[] {
 	const all = to === null, d = P.draft, v = P.view;
@@ -840,6 +861,9 @@ function talkChoices(to: SeatId | null): Row[] {
 		else {
 			P.draft = null;
 			P.link?.send({ t: 'tap', to, say: toTap(next) });
+			// (who I last said I am is kept in my own note)
+			const me = P.seat, as_ = next.k === 'claim' ? P.chars.find((c) => c.id === next.role)?.name : undefined;
+			if (me !== null && as_ && notes()[me]?.claim !== as_) setNote(me, (x) => ({ ...x, claim: as_ }));
 			if (to !== null) {
 				const w = P.waits = { by: to, after: P.talk.at(-1)?.n ?? 0, until: Date.now() + 6000 };
 				setTimeout(() => { if (P.waits === w) { P.waits = null; render(); } }, 6100);
@@ -848,11 +872,22 @@ function talkChoices(to: SeatId | null): Row[] {
 		render();
 	};
 	if (v?.phase !== 'day') return said(v?.phase === 'night' ? 'The town is asleep. You can talk to them by day.' : 'You can talk to them once the day begins.', 'dim');
+	const far = to === null || !village ? null : reach(to);
+	if (far && to !== null && !far.near) {
+		return [...said(`${nameOf(to)} is too far off to hear you. A word in private is had face to face: go to them, or ask them to come to you.`, 'dim'), choices([
+			btn('Go to ' + nameOf(to), () => { headFor(to); village?.goTo(v.order.indexOf(to)); }, { style: 'primary', key: 'g' }),
+			village!.meeting(v.order.indexOf(to)) ? btn('They are on their way', () => {}, { disabled: true }) : btn('Ask them to come', () => { headFor(to); village?.askOver(v.order.indexOf(to)); })])];
+	}
 	if (!d) {
 		const start = (k: Tap['k'], label: string) => btn(label, set({ k, players: [], characters: [], role: undefined, value: undefined, yes: undefined, none: undefined }));
 		const ask: [Tap['k'], string][] = [['ask', 'Who are you?'], ['learnt', 'Any clues?'], ['whom', 'Any suspects?'], ['of', 'What of\u2026']];
 		const tell: [Tap['k'], string][] = [['claim', 'I am\u2026'], ['clue', 'I learnt\u2026'], ['suspect', 'I suspect\u2026'], ['trust', 'I trust\u2026'], ['plan', 'Vote against\u2026'], ['rumour', 'Somebody said\u2026']];
-		return [choices([...(all ? [] : ask), ...tell.filter(([k]) => !all || FOR_ALL.includes(k))].map(([k, l]) => start(k, l)))];
+		const rows = [choices([...(all ? [] : ask), ...tell.filter(([k]) => !all || FOR_ALL.includes(k))].map(([k, l]) => start(k, l)))];
+		if (!far || to === null) return rows;
+		const at = v.order.indexOf(to), hear = far.others.map((i) => (i < 0 ? 'the Storyteller' : nameOf(v.order[i]))), many = hear.length > 3 ? `${hear.slice(0, 2).join(', ')} and ${hear.length - 2} more` : hear.join(' and ');
+		if (village!.sitting()) return [...said('Everyone at the table can hear this.', 'evil'), ...rows];
+		return [...said(hear.length ? `${many} can hear you both. For a private word, go into a room together and lock the door.` : `Only ${nameOf(to)} can hear you.`, hear.length ? 'evil' : 'good'), ...rows,
+			choices([village!.meeting(at) ? btn('That is all, thank you', () => { village?.partWays(); render(); }, { style: 'quiet', key: 'y' }) : btn('Come with me', () => { village?.askOver(at); setTimeout(render, 1200); }, { style: hear.length ? 'on' : 'quiet', key: 'y' })])];
 	}
 	const w = wants(d)!, out: Row[] = said(w.label, 'gold'), of: Button[] = [];
 	if (w.k === 'player') of.push(...(v.order ?? []).filter((id) => !d.players.includes(id) && (d.k === 'clue' || id !== P.seat) && (id !== to || d.k === 'clue' || d.k === 'trust' || d.k === 'suspect')).map((id) => btn(id === P.seat ? 'Me' : nameOf(id), set({ players: [...d.players, id] }), { of: dress(id) })));
@@ -931,7 +966,7 @@ const choices = (list: Button[]): Row => {
 	const keys = LIST_KEYS.filter((k) => !list.some((b) => b.key === k));
 	return as({ k: 'buttons', choices: true, buttons: list.map((b) => (b.key || b.disabled ? b : { ...b, key: keys.shift() })) }, buttonBlock(list, CARD_INNER));
 };
-const dress = (id: SeatId) => wornBy(id === P.seat ? undefined : notes()[id], id);
+const dress = (id: SeatId) => wornBy(notes()[id], id);
 /** Pick a player on the circle: their notes, and a word with them. */
 function pickOne(id: SeatId | null) {
 	P.pick = id; P.draft = null; P.menu = null; P.direct = false;
@@ -944,7 +979,9 @@ function pickOne(id: SeatId | null) {
 /** Who they say they are, or who I think they are: one tap. */
 function whoGrid(id: SeatId, key: 'claim' | 'guess', then: Menu): Button[] {
 	const mine = notes(), now = mine[id]?.[key], others = Object.entries(mine).filter(([s]) => Number(s) !== id);
-	return ['townsfolk', 'outsider', 'traveller', 'minion', 'demon'].flatMap((team) => P.chars.filter((c) => c.team === team)).map((c) => {
+	// (for myself, what is safe to say comes first)
+	const safe = id === P.seat ? bluffs() : [], first = (name: string) => Number(safe.includes(name));
+	return ['townsfolk', 'outsider', 'traveller', 'minion', 'demon'].flatMap((team) => P.chars.filter((c) => c.team === team)).sort((a, b) => first(b.name) - first(a.name)).map((c) => {
 		// (two of one character is worth seeing)
 		const by = others.filter(([, o]) => o.claim === c.name).map(([s]) => nameOf(Number(s))).join(', ');
 		return btn(c.name + (by ? ` (${by})` : ''), () => { P.menu = then; setNote(id, (x) => { const { [key]: was, ...rest } = x; return was === c.name ? rest : { ...rest, [key]: c.name }; }); }, { pic: c.id, style: now === c.name ? 'on' : undefined });
@@ -964,15 +1001,27 @@ function acrossRows(): Row[] {
 	const m = P.menu, shut = () => { P.menu = null; render(); };
 	if ((m === 'claim' || m === 'guess') && P.noteSeat !== null) {
 		const id = P.noteSeat, then = P.noteFrom === 'desk' ? null : 'note' as const;
-		return [...said(m === 'claim' ? `${nameOf(id)} says they are the\u2026` : `You think ${nameOf(id)} is the\u2026`, 'gold'), choices(whoGrid(id, m, then)), choices([btn('Not now', () => { P.menu = then; render(); }, { style: 'quiet', key: 'escape' })])];
+		return [...said(id === P.seat ? 'You tell them you are the\u2026' : m === 'claim' ? `${nameOf(id)} says they are the\u2026` : `You think ${nameOf(id)} is the\u2026`, 'gold'), choices(whoGrid(id, m, then)), choices([btn('Not now', () => { P.menu = then; render(); }, { style: 'quiet', key: 'escape' })])];
 	}
 	if (m === 'nominate' || m === 'slay') return whomRows(m, shut);
 	const to = m === 'talk' && P.talkTo === null ? null : P.pick;
 	if (P.view?.phase !== 'day' || (to === null ? m !== 'talk' : !P.bots.includes(to))) return [];
 	return [speechRow(to, [...(P.draft || P.bots.length < 2 ? [] : [to === null ? btn('Only one', () => { P.menu = null; P.talkTo = P.pick; render(); }) : btn('Tell everyone', () => { P.talkTo = null; P.menu = 'talk'; render(); })]), ...(P.draft ? [] : [btn('Close', () => pickOne(null), { style: 'quiet', key: 'escape' })])]), ...talkChoices(to), ...(to === null && !P.draft ? heardRows(4, true) : [])];
 }
+/** Me, picked: who I am telling the others I am, so that I keep to it. */
+function selfRows(id: SeatId): Row[] {
+	const n = notes()[id] ?? {};
+	return [as({
+		k: 'person', name: 'You', sub: P.card && P.showCard ? 'the ' + P.card.name : '', of: wornBy(n, id),
+		slots: [{ label: 'You tell them', name: n.claim ?? '?', pic: charNamed(n.claim), act: () => { P.noteSeat = id; P.noteFrom = 'desk'; P.draft = null; P.menu = P.menu === 'claim' ? null : 'claim'; render(); }, key: 'r' }],
+		buttons: [btn('More', () => openNote(id, 'desk'))], side: []
+	}, row(txt('You'))),
+	...(n.lines ?? []).slice(-2).flatMap((l) => said(lineText(l), 'dim')),
+	...((n.lines?.length ?? 0) < MAX_LINES ? [field('line-' + id + '-new', 'Note', '', (val) => setNote(id, (x) => writeLine(x, null, val, stampNow())), MAX_TEXT, 'What you have told them\u2026')] : [])];
+}
 /** Whoever is picked: who they say they are, who I think they are, and the rest of what is noted, a tap each. */
 function personRows(id: SeatId): Row[] {
+	if (id === P.seat) return selfRows(id);
 	const v = P.view!, n = notes()[id] ?? {}, s = v.seats.find((x) => x.id === id), w = wornBy(n, id), others = v.order.filter((x) => x !== P.seat), at = others.indexOf(id);
 	const open = (m: 'claim' | 'guess') => () => { P.noteSeat = id; P.noteFrom = 'desk'; P.draft = null; P.menu = P.menu === m ? null : m; render(); };
 	const has = (m: 'trust' | 'suspect') => !!n.marks?.includes(m), step = (d: number) => () => pickOne(others[(at + d + others.length) % others.length]);
@@ -1029,6 +1078,13 @@ function menuRows(): Row[] {
 			const id = P.noteSeat;
 			if (id === null || !v) break;
 			const n = notes()[id] ?? {};
+			if (id === P.seat) return [P.noteFrom === 'desk' ? navRow('Back', () => { P.menu = null; render(); }) : back(P.noteFrom === 'circle' ? 'The circle' : 'The notebook', P.noteFrom), rubric('You', CARD_COLS),
+				...said('Who you are telling the others you are, to keep your story straight. Only you see this.', 'dim'), ...bluffRow(),
+				as({ k: 'slots', items: [{ label: 'You tell them', name: n.claim ?? 'nothing yet', pic: charNamed(n.claim), act: go('claim') }] }, buttonBlock([btn('You tell them: ' + (n.claim ?? 'nothing yet'), go('claim'))], CARD_INNER)), blank(),
+				...(!n.claim && P.chars.length ? [choices(whoGrid(id, 'claim', 'note'))] : []),
+				row(txt('What you have told them (empty a line to remove it)', 'dim')),
+				...(n.lines ?? []).map((l, i) => field('line-' + id + '-' + i, l.when || 'Note', l.text, (val) => setNote(id, (x) => writeLine(x, i, val)), MAX_TEXT, 'tap to write')),
+				...((n.lines?.length ?? 0) < MAX_LINES ? [field('line-' + id + '-new', 'Add', '', (val) => setNote(id, (x) => writeLine(x, null, val, stampNow())), MAX_TEXT, 'told Agnes 1 as the Empath...')] : [])];
 			const rows: Row[] = [P.noteFrom === 'desk' ? navRow('Back', () => { P.menu = null; render(); }) : back(P.noteFrom === 'circle' ? 'The circle' : 'The notebook', P.noteFrom), rubric(nameOf(id), CARD_COLS)];
 			rows.push(as({ k: 'slots', items: [
 				{ label: 'They claim', name: n.claim ?? 'nothing yet', pic: charNamed(n.claim), act: go('claim') }, { label: 'You think', name: n.guess ?? 'not sure', pic: charNamed(n.guess), act: go('guess') }
@@ -1054,8 +1110,8 @@ function menuRows(): Row[] {
 			const id = P.noteSeat, key = P.menu;
 			if (id === null) break;
 			const n = notes()[id] ?? {};
-			const rows: Row[] = [P.noteFrom === 'desk' ? navRow('Back', () => { P.menu = null; render(); }) : back(nameOf(id), 'note'), rubric(nameOf(id), CARD_COLS),
-				tabStrip([{ label: 'They claim', on: key === 'claim', act: go('claim') }, { label: 'You think', on: key === 'guess', act: go('guess') }], CARD_COLS)];
+			const rows: Row[] = [P.noteFrom === 'desk' ? navRow('Back', () => { P.menu = null; render(); }) : back(id === P.seat ? 'You' : nameOf(id), 'note'), rubric(id === P.seat ? 'You tell them' : nameOf(id), CARD_COLS),
+				...(id === P.seat ? [] : [tabStrip([{ label: 'They claim', on: key === 'claim', act: go('claim') }, { label: 'You think', on: key === 'guess', act: go('guess') }], CARD_COLS)])];
 			// (who else has said they are this: two of one character is worth seeing)
 			const others = Object.entries(notes()).filter(([s]) => Number(s) !== id), claimed = (name: string) => others.filter(([, o]) => o.claim === name).map(([s]) => nameOf(Number(s))).join(', ');
 			for (const [team, label] of Object.entries(TEAM)) {
@@ -1099,6 +1155,8 @@ function menuRows(): Row[] {
 				footButtons(btn('\u2039 Stay', go('home'), { style: 'quiet' }), btn('Leave', leave, { style: 'danger' }))];
 		case 'me':
 			return characterRows(P.card, btn('Back', go('home'), { style: 'primary' }));
+		case 'sounds':
+			return [back('Menu', 'home'), rubric('Sounds', CARD_COLS), ...soundRows((t, ink) => said(t, ink), render, CARD_INNER), footButtons(btn('\u2039 Menu', go('home'), { style: 'quiet' }))];
 		case 'log': {
 			const rows: Row[] = [back('Menu', 'home'), rubric('What you have been told', CARD_COLS)];
 			if (!P.log?.length) rows.push(row(txt('Nothing yet.', 'dim')));
@@ -1114,7 +1172,7 @@ function menuRows(): Row[] {
 	entry('\u2663', 'The characters', 'This script\u2019s characters and what they do', 'chars');
 	entry('\u2666', 'My character', 'Its picture and your ability', 'me');
 	if (P.log) entry('\u00a7', 'What I have been told', 'What the Storyteller showed you at night', 'log');
-	rows.push(entryRow('♪', bellOn() ? 'Bell sound: on' : 'Bell sound: off', 'Tolls once when the Storyteller rings it. Your phone’s volume and silent switch still decide.', () => setBellOn(!bellOn())));
+	entry('♪', 'Sounds', 'The bell, nightfall, footsteps and the rest: choose each, or none', 'sounds');
 	if (v?.script) rows.push(entryRow('\u25a0', 'Save my notes', 'The circle and script as a web page', saveNotes));
 	if (Object.keys(notes()).length || ownPage()) entry('x', 'Clear my notes', 'Start a clean notebook', 'wipe');
 	rows.push(endPanel(), ...(inFrame ? [] : [blank(), entryRow('\u25c4', 'Leave the game', 'Go back to the title page', go('leave'), 'danger')]),

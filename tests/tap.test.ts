@@ -89,3 +89,32 @@ test('nobody answers at night, and one of them goes to a real player now and the
 	t.link.send(t.sitters[0].peer, { t: 'public', view: { ...t.sitters[0].mind.view!, phase: 'night', n: 2 }, clock: null }); run(200);
 	assert.equal(t.tap(0, 5, { k: 'ask' }), false);
 });
+
+/** The same table in a village: who stands where is settled here, by who would catch what. */
+function town(seed: number, hears: (bot: number, by: number) => boolean, alongside: number[] = []) {
+	const x = table(seed), peer = (seat: number) => x.t.sitters.find((s) => s.mind.me === seat)!.peer, seatOf = (p: string) => x.t.sitters.find((s) => s.peer === p)!.mind.me;
+	(x.t as unknown as { walkers: unknown }).walkers = {
+		hears: (p: string, by: number) => hears(seatOf(p), by), about: (by: number) => x.t.sitters.filter((s) => hears(s.mind.me, by)).map((s) => s.peer), hearers: (p: string) => alongside.filter((s) => s !== seatOf(p)).map(peer),
+		beside: (p: string, by: number) => hears(seatOf(p), by), seek: () => true, meets: () => false, leave() {}, pair: () => false, part() {}, spoke() {}, tick() {}, together: () => false
+	};
+	return x;
+}
+test('in the village nobody is spoken to from afar', () => {
+	const { t } = town(3, () => false), n = t.save.log.length;
+	assert.equal(t.tap(0, 5, { k: 'ask' }), false);
+	assert.equal(t.save.log.length, n, 'nothing was said');
+});
+test('in the village whoever stands by hears it too, and the evil will not speak of it before them', () => {
+	const { t, run } = town(3, () => true, [5, 6]);
+	assert.ok(t.tap(3, 6, { k: 'ask' }));
+	assert.deepEqual(t.save.log.at(-1)!.to, [6, 5], 'the one beside them heard it');
+	run(4000);
+	const said = t.save.log.filter((u) => u.by === 6 && u.to[0] === 3).map((u) => u.say.k);
+	assert.ok(said.includes('aside'), 'not here: ' + said); assert.ok(!said.some((k) => ['bluffs', 'cover', 'frame'].includes(k)));
+});
+test('in a room by themselves they speak freely', () => {
+	const { t, run } = town(3, (bot) => bot === 6);
+	assert.ok(t.tap(3, 6, { k: 'ask' })); run(6000);
+	const said = t.save.log.filter((u) => u.by === 6 && u.to[0] === 3);
+	assert.ok(said.some((u) => u.say.k === 'bluffs' || u.say.k === 'cover')); assert.ok(said.every((u) => u.to.length === 1));
+});

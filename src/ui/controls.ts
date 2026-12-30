@@ -124,7 +124,7 @@ ${(Object.keys(GROUNDS) as Ground[]).map((g) => { const [a, b, c] = GROUNDS[g].m
 .gc .seat .under.dim{color:var(--dim)}
 .gc .seat .badge{position:absolute;top:-7px;left:calc(50% + 14px);min-width:22px;height:22px;padding:0 4px;display:grid;place-items:center;font-size:13px;font-weight:800;line-height:1;background:#e8be60;color:#1b1512;clip-path:var(--notch2)}
 .gc .seat .badge.red{background:#a8392c;color:#fff7e4}
-.gc .seat .badge.hand{background:#e8be60;color:#1b1512;width:30px;height:32px;padding:0;top:-12px}.gc .seat .badge.skull{background:#1b1512;color:#d8d2c4;width:24px;height:24px;padding:0;left:auto;right:calc(50% + 12px)}
+.gc .seat .badge.hand{background:#e8be60;color:#1b1512;width:30px;height:32px;padding:0;top:-12px}.gc .seat .badge.cross{background:none;clip-path:none;color:#fff7e4;width:30px;height:36px;padding:0;top:-12px;left:auto;right:calc(50% + 10px)}.gc .seat .badge.cross svg{width:28px;height:34px}
 .gc .sign{flex:none;vertical-align:-3px}
 .gc .seat.suspect .frame{--line:#e0644f}.gc .seat.trust .frame{--line:#6f9fd0}.gc .seat.on .frame{--line:#e8be60}
 .gc .seat.gone .frame{filter:grayscale(1);opacity:.6}

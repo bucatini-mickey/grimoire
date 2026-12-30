@@ -28,10 +28,8 @@ export interface Walker extends PZ {
 	id?: string;
 	/** The Storyteller: hears and is heard at night, in the room they visit. */
 	st?: boolean;
-	/** Paired with this person: two players meeting (a marker shows each the way; their voices carry as usual), or a private word with the Storyteller (`secret`). */
+	/** Paired with this person: two of them meeting (a marker shows each the way). Their voices carry as anyone's do: only walls and a locked door make a word private. */
 	with?: string | null;
-	/** A private word with the Storyteller: the two hear only each other, wherever they are. */
-	secret?: boolean;
 	/** The Storyteller's All ears: they hear, and are heard by, everyone. */
 	ears?: boolean;
 	/** The Storyteller, at night: the one player they are visiting (see visitedBy). */
@@ -356,6 +354,8 @@ export function path(t: Town, a: P, b: P, ghost = false): P[] {
 /** Voices carry this far in the open, fading from full at 2 m to nothing. */
 /** How far a voice carries, in steps (round corners, through open doors). */
 export const HEARING = 14;
+/** This near and nothing between: near enough to be talking, and to catch every word. */
+export const TALKING = 0.62;
 
 /**
  * How many steps sound takes from a cell to every other within earshot: round
@@ -433,12 +433,10 @@ export function perceives(t: Town, viewer: Walker, other: Walker, phase: Phase):
  * through open doors, fading with the steps it takes; walls, windows and a
  * locked door stop it, so a house you lock is private. Whoever stands at the
  * market cross is heard by the whole town. The Storyteller with All ears on
- * hears and is heard by everyone; a private word is the Storyteller and one
- * player, nobody else.
+ * hears and is heard by everyone. Nobody has a private line to anybody, the
+ * Storyteller included: a private word is had by going where nobody else is.
  */
 export function loudness(t: Town, a: Walker, b: Walker, phase: Phase, cross = 1): number {
-	// A private word with the Storyteller: the two hear each other wherever they are, and nobody else hears them.
-	if (a.secret || b.secret) return a.with === b.id && b.with === a.id ? 1 : 0;
 	if (phase === 'circle') return 1;
 	// Night: the town sleeps; only the Storyteller talks, to the one player they visit. A housemate hears nothing.
 	if (phase === 'night') return visits(t, a, b) || visits(t, b, a) ? 1 : 0;

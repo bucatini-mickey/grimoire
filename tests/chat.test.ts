@@ -12,9 +12,9 @@ test('a line to those near is read by whoever would hear it, and by nobody else'
 	assert.ok(reads(town, b, a, 'day', 'near'));
 	assert.ok(!reads(town, far, a, 'day', 'near'));
 	assert.ok(reads(town, a, a, 'day', 'near'), 'your own is always yours');
-	const secret = { ...a, secret: true, with: 's' };
-	assert.ok(!reads(town, b, secret, 'day', 'near'), 'a private word stays private');
-	assert.ok(reads(town, who('s', 45, { st: true, secret: true, with: 'a' }), secret, 'day', 'near'));
+	const meeting = { ...a, with: 's' }, st = who('s', 45, { st: true, with: 'a' });
+	assert.ok(reads(town, b, meeting, 'day', 'near'), 'whoever is beside you reads it, whomever it is meant for');
+	assert.ok(!reads(town, st, meeting, 'day', 'near'), 'and the Storyteller only from near by');
 });
 test('a line to everyone goes to everyone, but not from a player at night', () => {
 	const a = who('a', 25), far = who('c', 45), st = who('s', 45, { st: true });

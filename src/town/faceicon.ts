@@ -9,7 +9,7 @@ import { FACES, FIGURES, defaultLook } from './avatar.ts';
 import type { Look } from './avatar.ts';
 
 /** How far (in cells) a name banner reaches, and where it starts to fade. */
-export const NEAR_MAX = 5, NEAR_FULL = 2;
+export const NEAR_MAX = 7, NEAR_FULL = 3;
 
 export const FACE_DEAD = '\u2020', FACE_ST = '\u263C';
 

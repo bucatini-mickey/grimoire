@@ -1,68 +1,30 @@
-/**
- * bell.test.ts - the bell: one short strike by default, everything in it silent by the end of its tail,
- * and nothing that repeats or drones on (it is asked for once and plays once).
- */
+/** bell.test.ts - the sounds: each is made, dies away by its end, is never clipped, and none marks a waking. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { CAST, choicesOf, made, MOMENTS, NONE, ORDER, picked, RATE, volume, inVillage } from '../src/town/sounds.ts';
 
-/** Just enough of the web audio API to see what a bell sets going and when it all ends. */
-function fakeAudio() {
-	const made = { oscillators: [] as { hz: number; start: number; stop: number }[], noises: 0, loops: 0, ends: [] as number[] };
-	const param = (initial = 0) => ({ value: initial, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} });
-	const node = (extra: object = {}) => {
-		const n: Record<string, unknown> = { connect: (to: unknown) => to, ...extra };
-		return n;
-	};
-	const ctx = {
-		currentTime: 10, sampleRate: 8000, state: 'running', destination: node(),
-		createGain: () => node({ gain: param(1) }),
-		createDynamicsCompressor: () => node(),
-		createBiquadFilter: () => node({ frequency: param(), Q: param(), type: '' }),
-		createOscillator: () => {
-			const rec = { hz: 0, start: 0, stop: 0 };
-			made.oscillators.push(rec);
-			return node({
-				frequency: { set value(v: number) { rec.hz = v; }, get value() { return rec.hz; } },
-				start: (t: number) => { rec.start = t; }, stop: (t: number) => { rec.stop = t; made.ends.push(t); }
-			});
-		},
-		createBuffer: (_c: number, len: number) => ({ getChannelData: () => new Float32Array(len) }),
-		createBufferSource: () => { made.noises++; const s: Record<string, unknown> = node({ start() {}, set loop(v: boolean) { if (v) made.loops++; } }); return s; },
-		resume: () => Promise.resolve()
-	};
-	(globalThis as Record<string, unknown>).AudioContext = function () { return ctx; };
-	return made;
-}
-
-// (the page keeps one audio context, so one stand-in serves every test, emptied between them)
-const audioMade = fakeAudio();
-function fresh() {
-	audioMade.oscillators.length = 0; audioMade.ends.length = 0; audioMade.noises = 0; audioMade.loops = 0;
-	return audioMade;
-}
-
-test('BELL: one strike by default, silent within its tail, and it never loops', async () => {
-	const made = fresh();
-	const { bell, BELL_TAIL, BELL_PARTIALS } = await import('../src/town/voice.ts');
-	bell();
-	assert.equal(made.noises, 1, 'one clapper knock: one strike');
-	assert.equal(made.loops, 0, 'nothing loops');
-	assert.ok(made.oscillators.length >= BELL_PARTIALS.length, 'a bell is many partials, not a single note');
-	for (const o of made.oscillators) assert.ok(o.stop - 10 <= BELL_TAIL, `every partial ends within ${BELL_TAIL}s (${o.stop - 10})`);
-	const lowest = Math.min(...made.oscillators.map((o) => o.hz)), highest = Math.max(...made.oscillators.map((o) => o.hz));
-	assert.ok(lowest < 330 && highest > 330 * 3, `partials span the strike note (${lowest} to ${highest})`);
+test('SOUNDS: every one is made, heard at once, unclipped, and silent by its end', () => {
+	for (const m of ORDER) for (const { id } of choicesOf(m)) {
+		if (id === NONE) { assert.equal(made(m, id), null); continue; }
+		const ears = made(m, id)!, what = `${m} ${id}`;
+		for (const e of ears) {
+			let top = 0, early = 0, late = 0;
+			e.forEach((v, i) => { assert.ok(Number.isFinite(v), what); const a = Math.abs(v); if (a > top) top = a; if (i < RATE * 0.35 && a > early) early = a; if (i > e.length - RATE * 0.01 && a > late) late = a; });
+			assert.ok(top > 0.1 && top <= 0.95, `${what} peaks at ${top}`);
+			assert.ok(early > top * 0.1, `${what} begins at once`);
+			assert.ok(late < 0.02, `${what} ends in silence (${late})`);
+		}
+	}
 });
-
-test('BELL: the low partials ring longest, the high ones are gone first', async () => {
-	const { BELL_PARTIALS } = await import('../src/town/voice.ts');
-	const byRatio = [...BELL_PARTIALS].sort((a, b) => a.ratio - b.ratio);
-	assert.ok(byRatio[0].ring >= byRatio[byRatio.length - 1].ring * 3, 'the hum outlasts the top partial');
-	for (const p of BELL_PARTIALS) assert.ok(p.ring > 0 && p.amp > 0 && p.amp <= 1);
+test('BELL: many partials, the hum outlasting the clang; a stroke rings on for seconds', () => {
+	assert.ok(CAST.length >= 10);
+	assert.ok(CAST[0][2] >= CAST.at(-1)![2] * 10, 'the lowest rings longest');
+	const e = made('bell', 'church')![0], loud = (at: number) => { let s = 0; for (let i = 0; i < RATE / 5; i++) s += e[Math.floor(at * RATE) + i] ** 2; return Math.sqrt(s / (RATE / 5)); };
+	assert.ok(loud(2) > loud(0) * 0.08, 'still ringing after two seconds');
+	assert.ok(loud(0) > loud(1) && loud(1) > loud(3), 'and dying away');
 });
-
-test('BELL: asked for several, it is a few separate strikes, never more than three', async () => {
-	const made = fresh();
-	const { bell } = await import('../src/town/voice.ts');
-	bell(9);
-	assert.equal(made.noises, 3, 'three knocks at most');
+test('SOUNDS: each moment begins with one of its own; quiet round a table, heard in the village; nothing for a waking', () => {
+	for (const m of ORDER) assert.ok(choicesOf(m).some((c) => c.id === picked(m)), m);
+	assert.equal(volume(), 0); inVillage(true); assert.equal(volume(), 1); inVillage(false);
+	assert.ok(!ORDER.some((m) => /wake|woken|your turn/i.test(m + MOMENTS[m].label + MOMENTS[m].about.replace('When the town wakes.', ''))));
 });

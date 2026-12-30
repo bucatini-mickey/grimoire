@@ -15,7 +15,7 @@ const KEYS: [string, string][] = [
 	['R and F', 'Note who they say they are, and who you think they are'],
 	['Z and X', 'Trust them, or suspect them'],
 	['N', 'Your notes, or put them away'],
-	['Space', 'The red button: nominate, raise your hand, go on'],
+	['Space', 'The red button: nominate, raise your hand or lower it, go on'],
 	['Esc', 'Close what is open'],
 	['?', 'This list']
 ];

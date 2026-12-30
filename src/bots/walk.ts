@@ -2,7 +2,7 @@
  * walk.ts - the bots' feet: where each stands in the village, where they are going, and who is near enough to hear.
  * They walk by the same messages a player's phone sends, a step at a time, along the ways a player could take.
  */
-import { makeWorld, path, walkable, loudness, atSpeakingPlace, inMeeting } from '../town/map.ts';
+import { makeWorld, path, walkable, loudness, atSpeakingPlace, inMeeting, TALKING } from '../town/map.ts';
 import type { Phase, Town, P } from '../town/map.ts';
 import { parseBlueprint } from '../town/blueprint.ts';
 import type { VillageDown, VillageUp } from '../town/village.ts';
@@ -71,8 +71,17 @@ export class Walkers {
 	/** Is this bot beside the player in that place? (Nobody there, or not by day: there is no walking to them.) */
 	beside(peer: string, place: number): boolean {
 		const f = this.feet.get(peer), q = this.person(place);
-		return !!f && !!q && !(q.z ?? 0) && Math.hypot(f.x - q.x, f.y - q.y) <= 3.2;
+		return !!f && !!q && !(q.z ?? 0) && Math.hypot(f.x - q.x, f.y - q.y) <= 3.2 && this.hears(peer, place);
 	}
+	/** Would this bot catch what the player in that place says, from where they both stand? */
+	hears(peer: string, place: number): boolean {
+		const t = this.town, f = this.feet.get(peer), q = this.person(place);
+		return !!t && !!f && !!q && loudness(t, { x: f.x, y: f.y }, { x: q.x, y: q.y, z: q.z }, this.phase) > TALKING;
+	}
+	/** Every bot that would. */
+	about(place: number): string[] { return [...this.feet.keys()].filter((id) => this.hears(id, place)); }
+	/** Has the player in that place agreed to meet this bot, and not called it off? */
+	meets(peer: string, place: number): boolean { return this.person(place)?.with === peer; }
 	/** Off to a real player, wherever they are by now. False if there is no way to them. */
 	seek(peer: string, place: number): boolean {
 		const t = this.town, f = this.feet.get(peer), q = this.person(place);
@@ -89,7 +98,7 @@ export class Walkers {
 		return false;
 	}
 	/** They have said what they came to say. */
-	leave(peer: string) { const f = this.feet.get(peer); if (f) Object.assign(f, { with: null, spot: null, route: [], rest: 3 }); }
+	leave(peer: string) { const f = this.feet.get(peer); if (f?.with && this.people.some((q) => q.id === f.with && q.with === peer)) this.up(peer, { t: 'end' }); if (f) Object.assign(f, { with: null, spot: null, route: [], rest: 3 }); }
 	together(a: string, b: string) {
 		const fa = this.feet.get(a), fb = this.feet.get(b);
 		return !!fa && !!fb && Math.hypot(fa.x - fb.x, fa.y - fb.y) <= 2;
@@ -98,7 +107,7 @@ export class Walkers {
 	hearers(peer: string): string[] {
 		const t = this.town, f = this.feet.get(peer);
 		if (!t || !f) return [];
-		return [...this.feet].filter(([id, q]) => id !== peer && loudness(t, { ...q, with: null }, { ...f, with: null }, this.phase) > 0.62).map(([id]) => id);
+		return [...this.feet].filter(([id, q]) => id !== peer && loudness(t, { ...q, with: null }, { ...f, with: null }, this.phase) > TALKING).map(([id]) => id);
 	}
 	part(a: string, b: string) {
 		const fa = this.feet.get(a), fb = this.feet.get(b);
@@ -113,7 +122,7 @@ export class Walkers {
 		const t = this.town;
 		if (!t || this.phase === 'circle' || this.phase === 'night') return;
 		// The Storyteller taking someone aside: they stop where they are.
-		const held = new Set(this.people.filter((q) => q.secret).map((q) => q.id));
+		const held = new Set(this.people.filter((q) => q.st && q.with).map((q) => q.with));
 		for (const [id, f] of this.feet) {
 			if (now < f.next || held.has(id)) continue;
 			f.next = now + STEP * (0.9 + 0.2 * this.r());

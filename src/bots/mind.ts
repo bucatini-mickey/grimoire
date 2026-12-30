@@ -28,7 +28,7 @@ import type { Folk, Level } from './cast.ts';
 export type Why = 'clue' | 'double' | 'changed' | 'quiet' | 'voice' | 'gut' | 'votes' | 'alive';
 /** What is said, before it is put into words. */
 export type Say =
-	| { k: 'hail' } | { k: 'bye' } | { k: 'dodge' }
+	| { k: 'hail' } | { k: 'bye' } | { k: 'dodge' } | { k: 'aside' }
 	| { k: 'ask' }
 	| { k: 'claim'; role: CharacterId; was?: CharacterId }
 	| { k: 'three'; roles: CharacterId[] }
@@ -512,8 +512,11 @@ export class Mind {
 		return a.say.k === 'three' && had ? this.say({ k: 'dodge' }, to) : a;
 	}
 	/** What I say back to something said to me: a line or two. */
-	reply(from: SeatId, s: Say): { say: Say; lie: boolean }[] {
+	/** `open`: others are near enough to hear what is said. */
+	reply(from: SeatId, s: Say, open = false): { say: Say; lie: boolean }[] {
 		if (!this.card) return [];
+		// (two of the evil keep their secrets for a room with a door)
+		if (open && this.evil && this.m.mates.includes(from) && ['ask', 'learnt', 'whom', 'of'].includes(s.k)) return [this.say({ k: 'aside' }, from)];
 		const n = this.note(from), me = this.me, thanks = () => this.say({ k: 'thanks' }, from);
 		const mates = (x: SeatId) => this.evil && (this.m.mates.includes(x) || x === this.m.demon);
 		if (this.evil && this.m.mates.includes(from)) {

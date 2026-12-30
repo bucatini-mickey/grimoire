@@ -534,14 +534,16 @@ export function paintFolk(folks: Walker[], marks: Marker[], /** A square of grou
 	const u = Math.max(1, Math.round(k)), fs = Math.max(12, Math.min(15, cell.w * 0.56)) * k * MANNER.name;
 	g.textBaseline = 'middle'; g.textAlign = 'center';
 	// (in a crowd only the nearest few, those who speak, and whoever was asked for; and none so close to another that they read as one)
-	const few = new Set([...folks].filter((q) => !q.me && q.near > 0).sort((a, b) => b.near - a.near).slice(0, 4)), air = 3 * u;
+	const few = new Set([...folks].filter((q) => !q.me && q.near > 0).sort((a, b) => b.near - a.near).slice(0, 6)), air = 3 * u;
 	const hits = (r: number[]) => taken.some((b) => r[0] - air < b[0] + b[2] && r[0] + r[2] + air > b[0] && r[1] < b[1] + b[3] && r[1] + r[3] > b[1]);
 	for (const q of [...folks].sort((a, b) => Number(b.named) - Number(a.named) || Number(b.talking) - Number(a.talking) || b.near - a.near)) {
 		if (q.me && !q.named || !q.named && (q.near <= 0 || !few.has(q) && !q.talking)) continue;
 		g.font = `700 ${q.named ? fs * 1.15 : fs}px "Grimoire Sans",Recursive,system-ui,sans-serif`;
-		const text = q.name + (q.named && q.who.dead ? ' (dead)' : ''), w = g.measureText(text).width + 10 * u, h = (q.named ? fs * 1.15 : fs) + 7 * u, mid = q.y * k;
+		const text = q.name + (q.who.dead ? q.named ? ' (dead)' : ' \u2020' : ''), w = g.measureText(text).width + 10 * u, h = (q.named ? fs * 1.15 : fs) + 7 * u, mid = q.y * k;
 		const x = Math.max(2, Math.min(folk.width - w - 2, q.x * k - w / 2)), over = mid + deep * 0.3 - tall - h - u - (q.who.look?.hat && q.who.look.hat !== 'none' ? tall * 0.1 : 0);
-		const at = [over, mid + deep / 2 + 3 * u, over - h * 0.9].map((y) => [x, y, w, h]).find((r) => !hits(r)) ?? (q.named ? [x, over, w, h] : null);
+		const at = [over, mid + deep / 2 + 3 * u, over - h * 0.9].map((y) => [x, y, w, h]).find((r) => !hits(r)) ?? (q.named ? [x, over, w, h]
+			// (somebody right beside you is always named: beside them, or higher up, where there is room)
+			: q.near > 0.6 ? [[q.x * k + s * 0.55, mid - h / 2, w, h], [q.x * k - s * 0.55 - w, mid - h / 2, w, h], [x, over - h * 1.9, w, h], [x, mid + deep / 2 + 4 * u + h, w, h]].find((r) => r[0] > 0 && r[0] + w < folk!.width && !hits(r)) ?? null : null);
 		if (!at) continue;
 		taken.push(at as [number, number, number, number]);
 		g.globalAlpha = q.named ? 1 : 0.7 + 0.3 * q.near;
@@ -553,7 +555,7 @@ export function paintFolk(folks: Walker[], marks: Marker[], /** A square of grou
 		if (!quiet) R(at[0] + 2 * u, at[1] + h - 2 * u, w - 4 * u, 2 * u, q.who.colour);
 		// (a colour's second wearer has a rule of their second colour, as under their picture)
 		if (q.who.plated && !q.who.st) R(at[0] + 2 * u, at[1] + h - 2 * u, w - 4 * u, 2 * u, trimOf(q.who.colour));
-		g.fillStyle = q.named ? '#241c17' : q.who.dead ? '#b9b2a4' : quiet ? mix(q.who.colour, '#fff7e5', 0.55) : '#fff7e5';
+		g.fillStyle = q.named ? '#241c17' : q.who.dead ? '#e4ddcf' : quiet ? mix(q.who.colour, '#fff7e5', 0.55) : '#fff7e5';
 		g.fillText(text, at[0] + w / 2, at[1] + h / 2);
 		g.globalAlpha = 1;
 	}

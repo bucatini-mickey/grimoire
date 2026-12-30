@@ -123,7 +123,7 @@ export class Table {
 	/** What they are about to say to a real player, each in its time. */
 	private replies: { at: number; run: () => void }[] = [];
 	/** In the village: one of them on the way to a real player, or standing with them. */
-	private calls: { s: Sitter; to: SeatId; say: { say: Say; lie: boolean }[]; since: number; until: number }[] = [];
+	private calls: { s: Sitter; to: SeatId; say: { say: Say; lie: boolean }[]; since: number; until: number; /** Asked over: they stay with the player wherever they go, until it is called off. */ stays?: boolean; met?: boolean }[] = [];
 	private place(seat: SeatId) { return this.sitters[0]?.mind.view?.order.indexOf(seat) ?? -1; }
 	/** Off to them with something to say. */
 	private callOn(s: Sitter, to: SeatId, say: { say: Say; lie: boolean }[]): boolean {
@@ -137,39 +137,49 @@ export class Table {
 	private calling() {
 		for (const c of [...this.calls]) {
 			const near = this.walkers?.beside(c.s.peer, this.place(c.to)), over = () => { this.calls = this.calls.filter((q) => q !== c); this.walkers?.leave(c.s.peer); };
-			if (!c.say.length) { if (this.now > c.until) over(); continue; }
+			if (c.stays) { const with_ = !!this.walkers?.meets(c.s.peer, this.place(c.to)); if (c.met && !with_) { over(); continue; } c.met ||= with_; }
+			if (!c.say.length) { if (this.now > c.until) over(); else if (c.stays && !near) this.walkers?.seek(c.s.peer, this.place(c.to)); continue; }
 			if (this.now < c.until) continue;
 			// (a player who will not be caught up with is left alone; an answer they asked for is called after them)
 			if (!near && (this.now - c.since > 40000 || !this.walkers?.seek(c.s.peer, this.place(c.to)))) { over(); continue; }
 			if (!near) continue;
-			this.say(c.s, c.say.shift()!, c.to);
-			c.until = this.now + (c.say.length ? 1700 : 9000);
+			// (what only the evil may hear waits until nobody else can)
+			const also = this.about(c.s);
+			if (this.hushed(c.s, c.say[0].say, also)) { if (this.now - c.since > 60000) over(); continue; }
+			this.say(c.s, c.say.shift()!, c.to, also);
+			c.until = this.now + (c.say.length ? 1700 : c.stays ? 90000 : 9000);
 		}
 	}
 	/** Those with a real phone, or none at all. */
 	private get people(): SeatId[] { return this.sitters[0]?.mind.view?.order.filter((id) => !this.bySeat(id)) ?? []; }
+	/** The others in earshot of this one: a word is private only where there are none. */
+	private about(s: Sitter): Sitter[] { const at = this.walkers?.hearers(s.peer) ?? []; return this.sitters.filter((q) => q !== s && at.includes(q.peer)); }
+	private hushed(s: Sitter, say: Say, also: Sitter[]) { return ['bluffs', 'cover', 'frame'].includes(say.k) && also.some((q) => !s.mind.m.mates.includes(q.mind.me)); }
 	/** A real player says something, to one of them or to all. False when nobody is awake to hear it. */
 	tap(by: SeatId, to: SeatId | null, t: Tap): boolean {
 		const one = to === null ? null : this.bySeat(to), first = this.sitters[0]?.mind;
 		if (this.stage === 'none' || !first || (to !== null && !one)) return false;
-		const day = first.view?.n ?? 1, friend = !!one && one.mind.evil && one.mind.m.mates.includes(by);
+		// (in the village they must be near enough to hear it, and so may others be)
+		if (one && this.walkers && !this.walkers.hears(one.peer, this.place(by))) return false;
+		const near = one && this.walkers ? this.walkers.about(this.place(by)) : [], also = this.sitters.filter((s) => s !== one && near.includes(s.peer)), open = !!one && also.some((s) => !one.mind.m.mates.includes(s.mind.me));
+		const day = first.view?.n ?? 1, friend = !!one && one.mind.evil && one.mind.m.mates.includes(by) && !open;
 		let say: Say;
 		if (t.k === 'clue') { const f = FORMS[t.role]; say = { k: 'clue', clue: { role: t.role, night: f.once ? 1 : day, kind: t.none ? 'none' : f.kind, players: t.players, characters: t.characters, ...(t.value === undefined ? {} : { value: t.value }), ...(t.yes === undefined ? {} : { yes: t.yes }), seen: first.seen() } }; }
 		// (between friends in evil, who I am is what I will say I am, and whom I suspect is whom we blame)
 		else if (friend && t.k === 'claim') say = { k: 'cover', role: t.role };
 		else if (friend && (t.k === 'suspect' || t.k === 'plan')) say = { k: 'frame', who: t.who };
 		else say = t.k === 'suspect' ? { k: 'suspect', who: t.who, why: 'gut' } : t;
-		const u: Utter = { n: ++this.save.n, day, by, to: to === null ? [] : [to], open: to === null, say, lie: false, tell: 0.42, text: tapText(t, (q) => (q === to ? 'you' : this.name(q)), (c) => this.char(c), by, day) };
+		const u: Utter = { n: ++this.save.n, day, by, to: to === null ? [] : [to, ...also.map((s) => s.mind.me)], open: to === null, say, lie: false, tell: 0.42, text: tapText(t, (q) => (q === to ? 'you' : this.name(q)), (c) => this.char(c), by, day) };
 		this.save.log.push(u);
-		for (const s of one ? [one] : this.sitters) s.mind.hear(u);
+		for (const s of one ? [one, ...also] : this.sitters) s.mind.hear(u);
 		if (one) {
-			const said = one.mind.reply(by, say);
+			const said = one.mind.reply(by, say, open);
 			if (this.walkers && said.length) {
 				for (const p of this.pairs.filter((q) => q.a === one || q.b === one)) this.end(p);
 				if (this.callOn(one, by, said)) { this.onChange(); return true; }
 			}
 			let at = this.now + 900 + this.r() * 900;
-			for (const x of said) { this.replies.push({ at, run: () => this.say(one, x, by) }); at += 1500; }
+			for (const x of said) { this.replies.push({ at, run: () => this.say(one, x, by, this.about(one)) }); at += 1500; }
 		}
 		this.onChange();
 		return true;
@@ -235,7 +245,7 @@ export class Table {
 					if (seat !== undefined && !this.bySeat(seat) && this.stage === 'talk') {
 						for (const p of this.pairs.filter((q) => q.a === s || q.b === s)) this.end(p);
 						const x = m.open(seat);
-						if (this.callOn(s, seat, x ? [x] : [])) this.calls.at(-1)!.until = x ? 0 : this.now + 25000;
+						if (this.callOn(s, seat, x ? [x] : [])) { const c = this.calls.find((q) => q.s === s)!; c.stays = true; if (!x) c.until = this.now + 90000; }
 					}
 				}
 				if (msg.m.t === 'off') { this.walkers = null; this.calls = []; }
@@ -371,7 +381,7 @@ export class Table {
 		if (this.nomAsked && this.now - this.nomAsked.at > 40000) this.nomAsked = null;
 		if (v?.vote || this.nomAsked || this.now < this.nomAt) return;
 		this.nomAt = this.now + 1800 + this.r() * 1500;
-		const wait = Math.min(1, (this.now - this.quiet) / 30000);
+		const wait = Math.min(1, (this.now - this.quiet) / 14000);
 		for (const s of [...this.sitters].sort(() => this.r() - 0.5)) {
 			const who = s.mind.nominate(wait);
 			if (who === null) continue;

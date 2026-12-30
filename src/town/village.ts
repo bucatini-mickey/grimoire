@@ -43,6 +43,7 @@ import { DYE, paceFor, slideOf, WALK } from './forms.ts';
 import type { Slide } from './forms.ts';
 import type { Marker, Seat, Tile, Walker } from './hud.ts';
 import { hidePage, paragraph, showPage } from '../ui/page.ts';
+import { inVillage, sound } from './sounds.ts';
 import { faceOf, figureOf, bannerStrength, bannerStep } from './faceicon.ts';
 import { as, pageUp, setTownBig, setTownSlides, personInk, letterPlate, seatInk as seatInkOf, texturaPixels, setHover, INNER, onMap, btn, buttonBlock, buttonRows, drawButton, endPanel, field, isButton, listRow, paint, quant, redraw, shade, theTerm, theOverlay, setMapColours, MAP_AT, MAP_ROOM, paneled, setPalette, navRow, rubric, row, segWidth, setExtra, txt, wrap, center, entryRow, switchRow, footButtons, blank } from '../ui/ascii.ts';
 import type { Button, Row } from '../ui/ascii.ts';
@@ -55,7 +56,7 @@ import { hostRoom, joinRoom, newRoomCode } from '../net/link.ts';
 import type { LinkStatus } from '../net/link.ts';
 import type { Peer } from 'peerjs';
 import { parseBlueprint } from './blueprint.ts';
-import { at, atSpeakingPlace, canWorkDoor, DOOR_REACH, doorLeaves, doorStepIn, doorsOf, inMeeting, isAir, lodgings, loudness, makeWorld, path, perceives, roomsAt, sameRoom, stairGoes, visitedBy, canSee, visibleCells, walkable } from './map.ts';
+import { at, atSpeakingPlace, canWorkDoor, DOOR_REACH, doorLeaves, doorStepIn, doorsOf, inMeeting, isAir, lodgings, loudness, TALKING, makeWorld, path, perceives, roomsAt, sameRoom, stairGoes, visitedBy, canSee, visibleCells, walkable } from './map.ts';
 import type { P, Phase, Town } from './map.ts';
 import { Brush } from '../term/brush.ts';
 import { ahead as layAhead } from '../term/ground.ts';
@@ -139,11 +140,10 @@ export interface Person {
 	st?: boolean;
 	/** The Storyteller's All ears: hears, and is heard by, everyone. */
 	ears?: boolean;
-	/** Paired with: meeting another player, or (`secret`) in a private word with the Storyteller. */
+	/** Whom they are meeting: each is shown the way to the other. */
 	with?: string | null;
 	/** The Storyteller, at night: the player being visited (only that player is ever sent it). */
 	visiting?: string | null;
-	secret?: boolean;
 	/** The figure they made; none: one of their own by their colour. */
 	look?: Look;
 	/** How everyone sees them while their camera is on (they choose): their drawn face, letters, or video. */
@@ -153,7 +153,7 @@ export interface Person {
 }
 
 /** A button a game puts in the village. */
-export interface Extra { label: string; act: () => void; /** Its key on a computer. */ hot?: string; /** What it costs, while it waits for one more tap. */ note?: string; primary?: boolean; /** Used so often that it stands on the bar itself. */ key?: boolean }
+export interface Extra { label: string; act: () => void; /** Its key on a computer. */ hot?: string; /** Done already, and pressed again to undo it: it stands where it stood, on the same key. */ down?: boolean; /** What it costs, while it waits for one more tap. */ note?: string; primary?: boolean; /** Used so often that it stands on the bar itself. */ key?: boolean }
 
 /** A clock the village shows: time left of how long, whether it runs; the Storyteller may start or pause it. */
 export interface ClockSource {
@@ -381,7 +381,7 @@ const whoOf = (q: Person) => ({ look: q.look ?? defaultLook(q.ink), colour: q.st
 const tokenOf = (q: Person) => { const f = figureOf({ ...q, dead: false }, q.ink); return canDraw(f) ? f : PLAIN_FIGURE; };
 const markOf = (q: Person): [number, number] => (q.st ? [6, 0] : personInk(q.ink));
 const glyphOf = (q: Person) => (q.st ? '✦' : q.name[0]?.toUpperCase() ?? '?');
-const privateAllowed = (from: Person) => S.phase === 'day' || S.phase === 'dusk' || (!!from.st && S.phase === 'night');
+const mayMeet = () => S.phase === 'day' || S.phase === 'dusk';
 
 // ---- the host -----------------------------------------------------------------------------
 
@@ -460,22 +460,21 @@ function onUp(from: string, msg: Up) {
 	else if (msg.t === 'ask') {
 		const q = S.people.get(msg.to);
 		if (!q || q.id === from) return;
-		if (!privateAllowed(p)) return sendTo(from, { t: 'notice', text: 'Private words wait for the day.' });
+		if (!mayMeet()) return sendTo(from, { t: 'notice', text: 'Meetings wait for the day.' });
 		if (!mayPair(p, q)) return sendTo(from, { t: 'notice', text: p.with ? 'Call off your meeting first.' : `${q.name} cannot just now.` });
 		sendTo(q.id, { t: 'asked', from });
 		sendTo(from, { t: 'notice', text: `Asked ${q.name}…` });
 	} else if (msg.t === 'reply') {
 		const q = S.people.get(msg.to);
 		if (!q) return;
-		if (msg.yes && mayPair(p, q) && privateAllowed(q)) {
+		if (msg.yes && mayPair(q, p) && mayMeet()) {
 			// (a word with the Storyteller comes before a meeting)
 			if (p.with) endPrivate(p);
 			if (q.with) endPrivate(q);
 			p.with = q.id;
 			q.with = p.id;
-			p.secret = q.secret = !!(p.st || q.st);
-			sendTo(q.id, { t: 'notice', text: p.secret ? `${p.name} agreed. Only you two can hear each other.` : `${p.name} agreed. The gold marker shows the way.` });
-			sendTo(p.id, { t: 'notice', text: p.secret ? `Talking privately with ${q.name}.` : `Meeting ${q.name}. The gold marker shows the way.` });
+			sendTo(q.id, { t: 'notice', text: `${p.st ? 'The Storyteller' : p.name} agreed. The gold marker shows the way.` });
+			sendTo(p.id, { t: 'notice', text: `Meeting ${q.st ? 'the Storyteller' : q.name}. The gold marker shows the way.` });
 		} else if (!msg.yes) sendTo(q.id, { t: 'notice', text: `${p.name} would rather not.` });
 	} else if (msg.t === 'end') endPrivate(p);
 	else if (msg.t === 'cam') {
@@ -528,18 +527,16 @@ function spread(p: Person, text: string, to: Reach): number {
 	return readers.length;
 }
 
-/** Whether these two may be paired: never over a word with the Storyteller; two players only if neither is meeting someone; the Storyteller over a meeting. */
-const mayPair = (p: Person, q: Person) => !p.secret && !q.secret && (!!p.st || !!q.st || (!p.with && !q.with));
+/** Whether `p` may ask `q` to meet: neither is with the Storyteller, and `p` is not meeting somebody already. (`q` may leave a meeting for this one: that is for them to say.) */
+const withSt = (p: Person) => !!p.with && (!!p.st || !!S.people.get(p.with)?.st);
+const mayPair = (p: Person, q: Person) => !withSt(p) && !withSt(q) && (!!p.st || !!q.st || !p.with);
 
 function endPrivate(p: Person) {
 	const q = p.with ? S.people.get(p.with) : null;
-	const secret = p.secret;
 	p.with = null;
-	p.secret = false;
 	if (q) {
 		q.with = null;
-		q.secret = false;
-		sendTo(q.id, { t: 'notice', text: secret ? `${p.name} ended the private word.` : `${p.name} called off the meeting.` });
+		sendTo(q.id, { t: 'notice', text: `${p.st ? 'The Storyteller' : p.name} called off the meeting.` });
 	}
 }
 
@@ -579,7 +576,7 @@ function openVillage(key?: string) {
 				// The same phone again (it lost signal, or reloaded): give it back its walker.
 				const back = S.gone.get(msg.clientId);
 				if (!p && back) {
-					p = { ...back, id: peerId, with: null, secret: false };
+					p = { ...back, id: peerId, with: null };
 					S.gone.delete(msg.clientId);
 					S.people.set(peerId, p);
 				}
@@ -718,7 +715,7 @@ function setPhase(phase: Phase) {
 	const t = S.town!;
 	const was = S.phase;
 	S.phase = phase;
-	if (phase === 'circle' || phase === 'night') for (const p of S.people.values()) if (p.with && !(phase === 'night' && p.st)) endPrivate(p);
+	if (phase === 'circle' || phase === 'night') for (const p of S.people.values()) if (p.with) endPrivate(p);
 	if (was === 'night' && phase !== 'night') {
 		for (const c of S.nightLocks) t.locked.delete(c);
 		S.nightLocks.clear();
@@ -905,6 +902,7 @@ function onDown(msg: Down) {
 	} else if (msg.t === 'asked') {
 		if (!S.asks.includes(msg.from)) S.asks.push(msg.from);
 		try { navigator.vibrate?.(200); } catch { /* not supported */ }
+		sound('word');
 		drawChrome();
 	} else if (msg.t === 'go') walkTo({ x: msg.x, y: msg.y });
 	else if (msg.t === 'notice') toast(msg.text);
@@ -1021,6 +1019,9 @@ let held: { key: string; dx: number; dy: number } | null = null;
 const KEYED = WALK;
 /** Your next step is due at the end of the last, however late this was looked at: the walk is even. */
 const inTime = () => { const now = performance.now(); steppedAt = now - steppedAt < due + 40 ? steppedAt + due : now; };
+/** A footstep, left and right a little apart. */
+let foot = false;
+const footfall = () => { foot = !foot; sound('steps', { rate: foot ? 1 : 0.92 }); };
 function step(dx: number, dy: number) {
 	const p = me();
 	const t = p && S.town ? lvl(p) : null;
@@ -1037,6 +1038,7 @@ function step(dx: number, dy: number) {
 	p.x = nx; p.y = ny;
 	climb(p);
 	sendPos(p);
+	footfall();
 	S.dirty = true;
 }
 
@@ -1108,6 +1110,7 @@ setInterval(() => {
 	p.x = next.x; p.y = next.y;
 	climb(p);
 	sendPos(p);
+	footfall();
 	S.dirty = true;
 	drawChromeIfChanged();
 }, 16);
@@ -1371,20 +1374,20 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 	const own = S.extra().find((e) => e.label === 'Menu');
 	if (own) menu.push(btn('My game', own.act));
 	const asker = S.asks.map((id) => S.people.get(id)).find(Boolean);
-	if (asker) context.push(btn((asker.st || p?.st ? 'Talk' : 'Meet') + (asker.st || p?.st ? ' to ' : ' ') + (asker.st ? 'the Storyteller' : asker.name), () => act('accept'), { style: 'primary' }), btn('Not now', () => act('decline')));
+	if (asker) context.push(btn('Meet ' + (asker.st ? 'the Storyteller' : asker.name), () => act('accept'), { style: 'primary' }), btn('Not now', () => act('decline')));
 	else {
 		// Beside a door: Lock or Unlock comes first.
 		const door = doorBeside();
 		if (door !== null) context.push(btn(S.town!.locked.has(door) ? 'Unlock' : 'Lock', () => act('door'), { style: 'primary' }));
-		if (p?.with) context.push(btn(p.secret ? 'End' : 'Call off', () => act('end')));
+		if (p?.with) context.push(btn('Call off', () => act('end')));
 		const mate = p?.with ? S.people.get(p.with) : null;
-		if (mate && !mate.st && !p?.st) context.push(btn('Find ' + mate.name.slice(0, 8), () => act('find'), { style: 'primary' }));
+		if (mate && p && (Math.hypot(mate.x - p.x, mate.y - p.y) > 4 || (mate.z ?? 0) !== (p.z ?? 0))) context.push(btn('Find ' + (mate.st ? 'them' : mate.name.slice(0, 8)), () => act('find'), { style: 'primary' }));
 	}
 	const often = S.extra().find((e) => e.key);
 	const key = S.host && S.game ? btn('Grimoire', () => act('back-game')) : often ? btn(often.label, often.act, { key: often.hot }) : null;
 	for (const e of S.extra()) {
 		if (e.label === 'Menu' || e.label === often?.label) continue;
-		if (e.primary) context.push(btn(e.label, e.act, { style: 'primary', note: e.note })); else menu.push(btn(e.label, e.act));
+		if (e.primary || e.down) context.push(btn(e.label, e.act, { style: e.down ? 'on' : 'primary', note: e.note, key: e.down ? 'space' : undefined })); else menu.push(btn(e.label, e.act));
 	}
 	if (S.status === 'error' && S.retry) context.unshift(btn('Try again', () => act('retry'), { style: 'primary' }));
 	if (S.phase === 'dusk' && (!S.game || S.town?.council) && p && !p.st && S.town && gathering(S.town)) context.push(btn('My seat', () => act('seat'), { style: 'primary' }));
@@ -1397,7 +1400,7 @@ function toolButtons(): { voice: Button; context: Button[]; menu: Button[]; key:
 	const order = ['Storyteller tools', 'The characters', 'My character', 'My game', 'People', 'My face'], place = (b: Button) => { const i = order.indexOf(b.label); return i < 0 ? order.length : i; };
 	// (the thing to do now is under the longest key)
 	const main = context.find((b) => b.style === 'primary');
-	if (main) main.key = 'space';
+	if (main && !context.some((b) => b.key === 'space')) main.key = 'space';
 	menu.sort((x, y) => place(x) - place(y));
 	return { voice: voiceButton(), context, menu, key };
 }
@@ -1440,8 +1443,7 @@ function dock(u: Grid, y: number, voice: Button, actions: Button[], said: string
 
 /** Where you stand, as the dock says it: who can hear you, in a few words. */
 function hearing(t: Town, p: Person): string {
-	return p.secret ? 'private: ' + nameOf(p.with)
-		: S.phase === 'night' ? (p.st ? 'room hears you' : 'at home')
+	return S.phase === 'night' ? (p.st ? 'room hears you' : 'at home')
 		: inMeeting(t, p, S.phase) ? 'ring hears you'
 		: atSpeakingPlace(t, p) ? 'town hears you'
 		: p.z ? 'level ' + p.z + ' only'
@@ -1680,8 +1682,8 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		striding = paintFolk(people.map((q): Walker => {
 			const d = shownAt.get(q.id) ?? q, me = q.id === S.me;
 			return {
-				id: q.id, name: q.st ? 'Storyteller' : q.name, x: me ? X(on.x) : X(d.x) + dx, y: me ? Y(on.y) : Y(d.y) + dy, who: whoOf(q), me, talking: talking(q) > 0.15, mate: p.with === q.id && !q.st, named: S.named?.id === q.id,
-				near: me ? 0 : bannerStrength(Math.hypot(d.x - mine.x, d.y - mine.y)), glyph: tokenOf(q), cx: q.x, cy: q.y, sx: d.x, sy: d.y
+				id: q.id, name: q.st ? 'Storyteller' : q.name, x: me ? X(on.x) : X(d.x) + dx, y: me ? Y(on.y) : Y(d.y) + dy, who: whoOf(q), me, talking: talking(q) > 0.15, mate: p.with === q.id, named: S.named?.id === q.id,
+				near: me || !canSee(lvl(p), p, q) ? 0 : bannerStrength(Math.hypot(d.x - mine.x, d.y - mine.y)), glyph: tokenOf(q), cx: q.x, cy: q.y, sx: d.x, sy: d.y
 			};
 		}), edge, { w: cw * CW, d: lh }, at, undefined,
 			S.sign && S.sign.until > at && (!S.sign.from || S.sign.from === p.x + ',' + p.y) || saying.size ? (c, k) => {
@@ -1814,14 +1816,14 @@ setHover((c) => {
 /** A faint name over anyone near you, fading with distance (the tapped or hovered one gets the full banner). */
 function closeNames(g: Grid, mapY: number, mapH: number, x0: number, y0: number, people: Person[], p: Person) {
 	for (const q of people) {
-		if (q.id === S.me || S.named?.id === q.id || (q.z ?? 0) !== (p.z ?? 0)) continue;
+		if (q.id === S.me || S.named?.id === q.id || (q.z ?? 0) !== (p.z ?? 0) || !canSee(lvl(p), p, q)) continue;
 		const d = shownAt.get(q.id) ?? q;
 		const step = bannerStep(bannerStrength(Math.hypot(d.x - p.x, d.y - p.y)));
 		if (step < 0) continue;
 		const sy = Math.round(d.y) - y0;
 		const row = sy > 0 ? sy - 1 : sy + 1;
 		if (row < 0 || row >= mapH) continue;
-		const text = q.st ? 'Storyteller' : q.name;
+		const text = q.st ? 'Storyteller' : q.name + (q.dead ? ' \u2020' : '');
 		const [fg, bg] = markOf(q);
 		// Their colour on a plate of its darkest shade, so the map does not show through the name.
 		const ink = shade(bg || fg, step + 2), plate = shade(bg || fg, 0);
@@ -2219,7 +2221,7 @@ function mapCells(g: Grid, mapY: number, mapH: number, p: Person, t: Town, now: 
 		}
 		// On the screen and on your floor: a gold ring round the one you are meeting.
 		const mate = p.with ? S.people.get(p.with) : null;
-		if (!folkAt && mate && !mate.st && (mate.z ?? 0) === (p.z ?? 0)) {
+		if (!folkAt && mate && (mate.z ?? 0) === (p.z ?? 0)) {
 			const d = shownAt.get(mate.id) ?? mate;
 			const sx = (Math.round(d.x) - x0) * CW, sy = Math.round(d.y) - y0;
 			if (sy >= 0 && sy < mapH) { g.set(sx - 1, mapY + sy, '(', 6, 0); g.set(sx + CW, mapY + sy, ')', 6, 0); }
@@ -2652,7 +2654,7 @@ function camWindow(g: Grid, area: { x: number; y: number; w: number; h: number }
 		// The mouth opens with the voice this phone hears from them: in step with the sound, nothing sent.
 		return { ...base, kind: 'avatar' as const, cells: drawRig(withVoice(rig, talking(q)), w, h, style) };
 	});
-	const title = S.phase === 'circle' ? 'The circle' : S.phase === 'night' ? 'Night' : p.with ? 'Private' : 'Near you';
+	const title = S.phase === 'circle' ? 'The circle' : S.phase === 'night' ? 'Night' : 'Near you';
 	drawCamWindow(g, L, {
 		title, tiles, more: pick.more, folded: S.cams.folded,
 		onMove: () => { S.cams.place = nextPlace(S.cams.place); store.set('grimoire.camsPlace', S.cams.place); S.dirty = true; redraw(); },
@@ -2915,18 +2917,17 @@ function sheetRows(): Row[] {
 	}
 	if (S.sheet === 'people') {
 		const others = (p ? seen(p) : []).filter((q) => q.id !== S.me).sort((a, b) => Number(!!b.st) - Number(!!a.st) || a.name.localeCompare(b.name));
-		const allowed = p && privateAllowed(p);
+		const allowed = p && mayMeet();
 		const rows: Row[] = [rubric('People')];
 		rows.push(...prose(!allowed ? 'Not until the day.'
-			: p.secret ? 'You are talking privately.'
-			: p.with ? 'You are meeting ' + nameOf(p.with) + '. Call it off to ask another; the Storyteller you may always ask.'
-			: p.st ? 'Ask a player for a private word: only you two will hear, wherever you are.'
-			: 'Ask to meet someone: a marker shows you each the way, and what you say carries as usual, so find somewhere quiet. With the Storyteller it is a private word, wherever you are.', 'dim'));
+			: p.with ? 'You are meeting ' + nameOf(p.with) + '. The gold marker shows the way. What you say carries as usual: for a private word, go into a room together and lock the door.'
+			: p.st ? 'Ask a player to meet you: a marker shows you each the way. Anyone near will hear, so for a private word go into a room and lock the door.'
+			: 'Ask to meet someone: a marker shows you each the way. Anyone near will hear you, the Storyteller\u2019s words too, so for a private word go into a room together and lock the door.', 'dim'));
 		for (const q of others) {
 			const bs: Button[] = [];
 			if (p?.st && !q.st) bs.push(btn('Visit', () => act('visit', q.id), { width: 9 }));
-			if (allowed && p && !p.secret && !q.secret && (p.st || q.st || !p.with)) bs.push(btn('Ask', () => act('ask', q.id), { width: 7 }));
-			const r = listRow((q.st ? 'Storyteller' : q.name) + (q.dead ? ' (dead)' : '') + (q.secret ? ' (talking)' : ''), q.dead ? 'dim' : undefined, bs);
+			if (allowed && p && !withSt(p) && !(q.with && (q.st || S.people.get(q.with)?.st)) && (p.st || q.st || !p.with)) bs.push(btn('Ask', () => act('ask', q.id), { width: 7 }));
+			const r = listRow((q.st ? 'Storyteller' : q.name) + (q.dead ? ' (dead)' : '') + (q.with ? ' (meeting)' : ''), q.dead ? 'dim' : undefined, bs);
 			if (r.plain?.k === 'list') r.plain.draw = (g) => drawPerson(g, 96, whoOf(q), tokenOf(q));
 			rows.push(r);
 		}
@@ -3237,7 +3238,7 @@ function act(a: string, id = '') {
 		case 'end': up({ t: 'end' }); break;
 		case 'door': {
 			const d = doorBeside();
-			if (d !== null) workDoor(d);
+			if (d !== null) { workDoor(d); sound('door'); }
 			break;
 		}
 		case 'choice': { const c = S.choice; S.choice = null; c?.pick(id); drawChrome(); break; }
@@ -3377,6 +3378,7 @@ export interface VillageHost {
 /** The Storyteller's side, on the grimoire's own room. */
 export function villageForGame(wire: HostWire, onBack: () => void): VillageHost {
 	gameRoot();
+	inVillage(true);
 	S.game = true;
 	S.host = true;
 	S.onBack = onBack;
@@ -3424,6 +3426,7 @@ export function villageForGame(wire: HostWire, onBack: () => void): VillageHost 
 		stop: () => {
 			for (const id of S.welcomed) wire.send(id, { t: 'off' });
 			S.welcomed.clear();
+			inVillage(false);
 			hideVillage();
 		}
 	};
@@ -3472,7 +3475,7 @@ function syncSeats(list: GameSeat[]) {
 		if (!q) {
 			const back = S.gone.get(`seat:${e.seat}`);
 			if (back) {
-				q = { ...back, id: e.peer, with: null, secret: false };
+				q = { ...back, id: e.peer, with: null };
 				S.gone.delete(`seat:${e.seat}`);
 				S.people.set(e.peer, q);
 			} else {
@@ -3500,6 +3503,7 @@ function syncSeats(list: GameSeat[]) {
 /** A player's side, on the grimoire's room. `extra` adds buttons to their bar. */
 export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: () => void) {
 	gameRoot();
+	inVillage(true);
 	S.leave = leave ?? null;
 	S.game = true;
 	S.playerWire = wire;
@@ -3528,6 +3532,13 @@ export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: (
 		voice: () => cardVoice(),
 		/** Those in the town, by their place round the circle, the nearest to me first. */
 		nearest: (within = Infinity): number[] => { const p = me(); return p ? [...S.people.values()].filter((q) => q.id !== S.me && !q.st && Math.hypot(q.x - p.x, q.y - p.y) <= within && (within === Infinity || (q.z ?? 0) === (p.z ?? 0))).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)).map((q) => q.seat) : []; },
+		/** Who would catch what I say from here, by their place round the circle, the Storyteller as -1. */
+		earshot: (): number[] => { const p = me(); return p && S.town ? [...S.people.values()].filter((q) => q.id !== S.me && loudness(lvl(q), q, p, S.phase) > TALKING).map((q) => (q.st ? -1 : q.seat)) : []; },
+		/** Ask whoever sits at this place to come to me (a meeting: they are shown the way). */
+		askOver: (place: number) => { const p = me(), q = [...S.people.values()].find((x) => !x.st && x.seat === place); if (!p || !q || p.with === q.id) return; if (p.with) up({ t: 'end' }); up({ t: 'ask', to: q.id }); },
+		partWays: () => { if (me()?.with) up({ t: 'end' }); },
+		/** Am I meeting them? */
+		meeting: (place: number): boolean => { const w = me()?.with; return !!w && S.people.get(w)?.seat === place; },
 		/** The town sits together: the council has the screen. */
 		sitting: () => S.phase === 'circle',
 		/** Walk to whoever sits at this place round the circle. */
