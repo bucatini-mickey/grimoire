@@ -10,7 +10,7 @@ import type { Tongue } from './cast.ts';
 type Sex = 'm' | 'f';
 /** `null`: either will do. */
 type Whose = Sex | null;
-/** Voice and accent. Accents are languages: a German voice reading English has a German accent. */
+/** Voice and accent: where they are from. The voice itself is always an English one (a German voice reads English as if it were German); see `accented`. */
 const WHOSE: Record<string, [Whose, string]> = {};
 const set = (sex: Whose, accent: string, ids: string) => { for (const id of ids.split(' ')) WHOSE[id] = [sex, accent]; };
 set('m', 'en-GB', 'falstaff holmes horatio samwise angel gandalf leto dagoth');
@@ -34,7 +34,7 @@ set('f', 'en-GB', 'maddy'); set(null, 'en-GB', 'ruben simon lucy');
 export const whose = (id: string): [Whose, string] => WHOSE[id] ?? ['m', 'en-GB'];
 
 /** Where the device has nobody from there: the nearest to it. */
-const NEAR: Record<string, string[]> = { kk: ['ru'], pl: ['cs', 'sk'], ro: ['it'], cs: ['sk', 'pl'], hu: ['cs'], nl: ['de'], sv: ['nb', 'no', 'da', 'de'], 'es-MX': ['es-US', 'es-419', 'es'], es: ['es-ES', 'es-US'], el: ['it'], 'en-scotland': ['en-GB'], 'en-IE': ['en-GB'], 'en-ZA': ['en-AU', 'en-GB'] };
+const NEAR: Record<string, string[]> = { 'en-scotland': ['en-GB'], 'en-IE': ['en-GB'], 'en-ZA': ['en-AU', 'en-GB'], 'es-MX': ['en-US'] };
 /** Pitch and pace. */
 const MANNER: Record<Tongue, [number, number]> = {
 	plain: [1, 1], grand: [0.93, 0.9], sly: [1.04, 0.95], blunt: [0.95, 1.1], homely: [1.06, 1], dark: [0.84, 0.86], gentle: [1.08, 0.88], curious: [1.13, 1.08]
@@ -59,14 +59,16 @@ export function sexOf(v: DeviceVoice): Sex | null {
 }
 /** How well a voice answers an accent, 0 to 4. */
 function speaks(v: DeviceVoice, accent: string): number {
-	const l = tag(v.lang), is = (a: string) => l === tag(a) || l.startsWith(tag(a) + '-') || (a === 'en-scotland' && /fiona|scot/i.test(v.name + l));
+	const l = tag(v.lang);
+	if (!/^en\b/.test(l)) return -9;
+	const is = (a: string) => l === tag(a) || l.startsWith(tag(a) + '-') || (a === 'en-scotland' && /fiona|scot/i.test(v.name + l));
 	if (is(accent)) return 4;
 	if ((NEAR[accent] ?? []).some(is)) return 3;
-	return l.startsWith('en-gb') ? 2 : l.startsWith('en') ? 1.6 : -9;
+	return l.startsWith('en-gb') ? 2 : 1.6;
 }
 
-export interface Part { voice: DeviceVoice | null; pitch: number; rate: number }
-/** Voices for a whole table, no two alike. Without accents everyone reads in some kind of English. */
+export interface Part { voice: DeviceVoice | null; pitch: number; rate: number; /** How they say things (`accented`), if they are from elsewhere. */ accent?: string }
+/** Voices for a whole table, no two alike, all of them English ones. */
 export function castVoices(folk: { id: string; tongue: Tongue }[], voices: DeviceVoice[], accents = true): Map<string, Part> {
 	const have = voices.filter((v) => !TOYS.test(v.name)), used = new Map<DeviceVoice, number>(), pitches = new Map<DeviceVoice | null, number[]>(), out = new Map<string, Part>();
 	const good = (v: DeviceVoice) => (/natural|premium|neural/i.test(v.name) ? 0.8 : /enhanced|siri/i.test(v.name) ? 0.6 : /eloquence/i.test(v.voiceURI ?? '') || /^(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i.test(v.name) || /espeak/i.test(v.name + v.voiceURI) ? -0.9 : 0) + (v.localService === false ? -0.5 : 0);
@@ -88,14 +90,34 @@ export function castVoices(folk: { id: string; tongue: Tongue }[], voices: Devic
 		// (the nearest pitch to their own that nobody with this voice has)
 		find: for (const apart of [0.09, 0.06, 0.03]) for (let k = 0; k < 64; k++) { const x = base + 0.05 * Math.ceil(k / 2) * (k % 2 ? 1 : -1); if (x >= 0.45 && x <= 1.9 && taken.every((q) => Math.abs(q - x) > apart)) { at = x; break find; } }
 		pitches.set(voice, [...taken, at]);
-		out.set(p.id, { voice, pitch: Math.round(at * 100) / 100, rate });
+		out.set(p.id, { voice, pitch: Math.round(at * 100) / 100, rate, ...(accents && !from.startsWith('en') ? { accent: from } : {}) });
 	}
 	return out;
 }
 
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
-/** For the ear: figures in words, or a French voice says them in French. */
+/** For the ear: figures in words, and no marks a voice might read out. */
 export const spoken = (text: string) => text.replace(/\d+/g, (d) => (d === '0' ? 'zero' : NUMBERS[Number(d)] ?? d)).replace(/[\u2018\u2019]/g, '\'').replace(/["\u201c\u201d]/g, '').replace(/\u2026/g, ', ').replace(/\s*;\s*/g, ', ');
+
+/**
+ * A hint of where somebody is from, in an English voice: a few common words as they would say them, spelled so that
+ * the voice does. Everything else is left alone, so that they are always understood. For the ear only: never shown.
+ */
+const TH_Z = { the: 'zuh', this: 'zis', that: 'zat', "that's": 'zats', these: 'zeez', those: 'zohz', they: 'zay', them: 'zem', then: 'zen', there: 'zair', their: 'zair', than: 'zan' };
+const TH_D = { the: 'duh', this: 'dis', that: 'dat', "that's": 'dats', these: 'deez', those: 'dohz', they: 'day', them: 'dem', then: 'den', there: 'dair', their: 'dair', than: 'dan' };
+const TH_S = { think: 'sink', thing: 'sing', nothing: 'nussing', something: 'somesing', three: 'sree' }, TH_T = { think: 'tink', thing: 'ting', nothing: 'nutting', something: 'someting', three: 'tree', with: 'wit' };
+const W_V = { we: 'vee', was: 'vuz', what: 'vut', will: 'vill', want: 'vont', when: 'ven', why: 'vye', well: 'vell', were: 'vur', would: 'vood', one: 'vun', with: 'vit', wait: 'vate', word: 'vurd', watch: 'votch', wrong: 'rong' };
+const NO_H = { he: 'ee', his: 'eez', him: 'eem', have: 'av', has: 'az', had: 'ad', her: 'err', how: 'ow', here: 'ear', hand: 'and', with: 'wiz' };
+const EE = { is: 'eez', it: 'eet', "it's": 'eets', "isn't": 'eezent', if: 'eef', in: 'een', him: 'heem', his: 'heez' };
+const SAYS: Record<string, Record<string, string>> = {
+	fr: { ...TH_Z, ...TH_S, ...NO_H, is: 'eez', it: 'eet' }, de: { ...TH_Z, ...TH_S, ...W_V }, nl: { ...TH_D, ...TH_T, ...W_V }, sv: { ...TH_D, ...TH_T, ...W_V },
+	ru: { ...TH_Z, ...TH_S, ...W_V, ...EE }, kk: { ...TH_D, ...TH_T, ...W_V, ...EE }, cs: { ...TH_D, ...TH_T, ...W_V, ...EE }, pl: { ...TH_D, ...TH_T, ...W_V, ...EE }, hu: { ...TH_D, ...TH_S, ...W_V }, ro: { ...TH_D, ...TH_T, ...W_V, ...EE },
+	it: { ...TH_D, ...TH_T, ...EE }, es: { ...TH_D, ...TH_T, ...EE }, el: { ...EE }, ja: { ...TH_Z, ...TH_S }, ko: { ...TH_D, ...TH_S }
+};
+export function accented(text: string, from?: string): string {
+	const says = from ? SAYS[from] ?? SAYS[from.split('-')[0]] : undefined;
+	return says ? text.replace(/[A-Za-z]+(?:'[a-z]+)?/g, (w) => (Object.hasOwn(says, w.toLowerCase()) ? says[w.toLowerCase()] : w)) : text;
+}
 
 export type Hear = 'none' | 'aloud' | 'all';
 interface Line { who: string; text: string; tell: number; loud: number }
@@ -129,7 +151,7 @@ export class Speaker {
 		const s = this.synth;
 		if (!s) { this.queue = []; return; }
 		if (this.now || !this.queue.length) return;
-		const l = this.now = this.queue.shift()!, p = this.parts.get(l.who) ?? { voice: null, pitch: 1, rate: 1 }, u = new SpeechSynthesisUtterance(spoken(l.text));
+		const l = this.now = this.queue.shift()!, p: Part = this.parts.get(l.who) ?? { voice: null, pitch: 1, rate: 1 }, u = new SpeechSynthesisUtterance(accented(spoken(l.text), p.accent));
 		if (p.voice) { u.voice = p.voice as SpeechSynthesisVoice; u.lang = p.voice.lang; } else u.lang = 'en-GB';
 		// (an uneasy speaker goes a little high and quick: it is what the others hear too)
 		u.pitch = Math.min(2, p.pitch * (1 + 0.1 * l.tell)); u.rate = Math.min(2, p.rate * (1 + 0.1 * l.tell) * (this.pace > 1 ? 1.3 : 1)); u.volume = Math.max(0.15, Math.min(1, l.loud));
