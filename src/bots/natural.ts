@@ -11,7 +11,9 @@ import { whose } from './speech.ts';
 const READERS: Record<string, string[]> = {
 	'm en-GB': ['bm_george', 'bm_fable', 'bm_lewis', 'bm_daniel'], 'f en-GB': ['bf_emma', 'bf_isabella', 'bf_alice', 'bf_lily'],
 	'm en-US': ['am_michael', 'am_fenrir', 'am_puck', 'am_onyx', 'am_echo', 'am_eric', 'am_liam', 'am_adam'], 'f en-US': ['af_heart', 'af_bella', 'af_aoede', 'af_kore', 'af_sarah', 'af_nova', 'af_jessica', 'af_river'],
-	'm es': ['em_alex'], 'f es': ['ef_dora'], 'm it': ['im_nicola'], 'f it': ['if_sara'], 'f fr': ['ff_siwis'], 'm ja': ['jm_kumo'], 'f ja': ['jf_alpha', 'jf_gongitsune', 'jf_nezumi', 'jf_tebukuro']
+	'm es': ['em_alex'], 'f es': ['ef_dora'], 'm it': ['im_nicola'], 'f it': ['if_sara'], 'f fr': ['ff_siwis'], 'm ja': ['jm_kumo'], 'f ja': ['jf_alpha', 'jf_gongitsune', 'jf_nezumi', 'jf_tebukuro'],
+	// (where there is no reader from there: those whose English is not the first thing they spoke)
+	'm abroad': ['im_nicola', 'pm_alex', 'em_alex'], 'f abroad': ['if_sara', 'pf_dora', 'ef_dora', 'ff_siwis']
 };
 /** Piper's hundred readers (the VCTK corpus), by who they are. */
 const VCTK: Record<string, string> = {
@@ -27,22 +29,22 @@ const hash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.char
 export function natural(folk: { id: string; tongue: Tongue }[], accents = true): Map<string, Voice> {
 	const out = new Map<string, Voice>(), used = new Map<string, number>(), read = new Set<number>();
 	for (const p of folk) {
-		const [sex, from] = whose(p.id), h = hash(p.id), s = sex ?? (h % 2 ? 'f' : 'm'), land = accents ? from.split('-MX')[0] : 'en-GB', us = land === 'en-US';
-		const home = `${s} ${us ? 'en-US' : 'en-GB'}`, own = READERS[`${s} ${land}`] ?? READERS[home], base = READERS[home];
+		const [sex, from] = whose(p.id), h = hash(p.id), s = sex ?? (h % 2 ? 'f' : 'm'), land = accents ? from : 'en-GB', near = land === 'es-MX' ? 'es' : land === 'en-south' ? 'en-US' : land, far = !land.startsWith('en');
+		const home = `${s} ${near === 'en-US' ? 'en-US' : 'en-GB'}`, own = READERS[`${s} ${near}`] ?? READERS[far ? `${s} abroad` : home], base = READERS[far && READERS[`${s} ${near}`] && near !== 'ja' ? `${s} abroad` : near === 'ja' && s === 'f' ? `${s} ja` : home];
 		const least = (list: string[], but = '') => { const some = list.filter((x) => x !== but); return some.map((n, i) => ({ n, k: (used.get(n) ?? 0) * 100 + ((i + h) % some.length) })).sort((a, b) => a.k - b.k)[0].n; };
 		const first = least(own); used.set(first, (used.get(first) ?? 0) + 1);
-		const second = least(base, first), much = own === base ? 0.62 + (h % 4) * 0.07 : 0.6 + (h % 3) * 0.05;
+		const second = least(base, first), much = own === base ? 0.62 + (h % 4) * 0.07 : far ? 0.7 + (h % 3) * 0.06 : 0.6 + (h % 3) * 0.05;
 		used.set(second, (used.get(second) ?? 0) + 0.4);
-		const list = (VCTK[`${s} ${land}`] ?? VCTK[home]).split(' ').map(Number), free = [...list, ...VCTK[home].split(' ').map(Number)].filter((n) => !read.has(n));
+		const list = (VCTK[`${s} ${near}`] ?? VCTK[home]).split(' ').map(Number), free = [...list, ...VCTK[home].split(' ').map(Number)].filter((n) => !read.has(n));
 		const reader = free[free.length > list.length ? h % Math.max(1, list.filter((n) => !read.has(n)).length || free.length) : h % free.length] ?? list[0];
 		read.add(reader);
-		out.set(p.id, { mix: [[first, much], [second, Math.round((1 - much) * 100) / 100]], reader, speed: PACE[p.tongue] * (0.98 + (h % 5) * 0.012), us });
+		out.set(p.id, { mix: [[first, much], [second, Math.round((1 - much) * 100) / 100]], reader, speed: PACE[p.tongue] * (0.98 + (h % 5) * 0.012), land });
 	}
 	return out;
 }
 
 export type State = 'off' | 'loading' | 'ready' | 'failed';
-const ENGINE = 'grimoire.voiceEngine';
+const ENGINE = 'grimoire.voiceEngine2';
 type Out = { parts: { pcm: Float32Array; rate: number }[]; whole: boolean; wake: (() => void) | null };
 
 export class Natural {

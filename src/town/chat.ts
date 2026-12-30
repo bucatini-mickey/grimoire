@@ -44,7 +44,7 @@ export const CHAT_STYLES = `
 #town-ui .chat p b{color:var(--hue)}#town-ui .chat p small{font-size:13px;color:var(--dim)}
 #town-ui .chat .box{pointer-events:auto;width:min(26rem,100%);box-sizing:border-box;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--dock) var(--paper);background-size:192px;box-shadow:inset 0 0 0 3px var(--gold)}
 #town-ui .chat .lines{display:flex;flex-direction:column;gap:5px;max-height:min(30vh,13rem);overflow-y:auto;color:var(--bright)}
-#town-ui .chat .to{display:flex;gap:6px}#town-ui .chat .to button{flex:1;min-height:44px;font-size:14px;padding:0 8px 4px}#town-ui .chat .to .shut{flex:none;width:44px}
+#town-ui .chat .to{display:flex;gap:6px}#town-ui .chat .to button{flex:1;min-height:44px;font-size:14px;padding:0 8px 4px}#town-ui .chat .to .shut{flex:none;padding:0 12px 4px}
 #town-ui .chat form{display:flex;gap:6px;margin:0}
 #town-ui .chat input{flex:1;min-width:0;min-height:48px;box-sizing:border-box;padding:0 10px;font:400 16px/1.3 var(--sans);color:var(--bright);background:var(--field);border:3px solid var(--edge);border-radius:0}
 #town-ui .chat input:focus-visible{outline:3px solid var(--gold);outline-offset:0}
@@ -64,6 +64,8 @@ export class ChatBox {
 	private to: Reach = 'near';
 	private field!: HTMLInputElement;
 	private night = false;
+	/** Nobody here reads what is typed (all of them are made up): what is said shows and fades, and there is no box. */
+	private quiet = false;
 	private at = '';
 	private send: (text: string, to: Reach) => boolean;
 	private icon: () => Node;
@@ -79,6 +81,8 @@ export class ChatBox {
 		// (over the keyboard of a phone, wherever it puts the page)
 		visualViewport?.addEventListener('resize', () => this.lift());
 		visualViewport?.addEventListener('scroll', () => this.lift());
+		// (a tap on the town puts it away, unless there is something half written in it)
+		addEventListener('pointerdown', (ev) => { if (this.open && !this.field.value && !this.e?.contains(ev.target as Node)) this.shut(); }, true);
 		this.draw();
 	}
 	private low = 0;
@@ -110,14 +114,14 @@ export class ChatBox {
 			b.onclick = () => this.show();
 			const peek = el('div', 'peek', ...this.fresh.map((f) => this.said(f.line)));
 			peek.setAttribute('role', 'status');
-			e.replaceChildren(peek, b);
+			e.replaceChildren(peek, ...(this.quiet ? [] : [b]));
 			return;
 		}
 		const focused = document.activeElement === this.field, list = el('div', 'lines', ...this.lines.map((l) => this.said(l)));
 		list.setAttribute('role', 'log');
 		const to: Reach = this.night ? 'near' : this.to, pick = (r: Reach) => () => { this.to = r; this.draw(); this.field.focus(); };
-		const x = this.tap('\u00d7', () => this.shut(), false, 'shut');
-		x.setAttribute('aria-label', 'Close'); x.removeAttribute('aria-pressed');
+		const x = this.tap('Close', () => this.shut(), false, 'shut');
+		x.removeAttribute('aria-pressed');
 		const all = this.tap('Everyone', pick('all'), to === 'all');
 		all.disabled = this.night;
 		this.field.placeholder = to === 'all' ? 'The whole town reads this' : 'Only those in earshot read this';
@@ -147,13 +151,15 @@ export class ChatBox {
 		this.draw();
 	}
 	private fade() { const n = this.fresh.length; this.fresh = this.fresh.filter((f) => f.until > performance.now()); if (this.fresh.length !== n) this.draw(); }
+	/** Everything lately said to everyone, or in earshot. */
+	get heard() { return this.lines; }
 	/** Another game, or another village: nothing said in the last one is kept. */
 	clear() { this.lines = []; this.fresh = []; this.unread = 0; this.open = false; if (this.e) { this.field.value = ''; this.draw(); } }
 	/** Stand over what is at the foot of the town. */
-	place(host: HTMLElement, low: number, right: number, night: boolean) {
+	place(host: HTMLElement, low: number, right: number, night: boolean, quiet = false) {
 		if (!this.e) this.build(host);
 		this.low = low;
-		if (night !== this.night) { this.night = night; this.draw(); }
+		if (night !== this.night || quiet !== this.quiet) { this.night = night; this.quiet = quiet; if (quiet) this.open = false; this.draw(); }
 		this.e!.style.right = right + 10 + 'px';
 		this.lift();
 	}

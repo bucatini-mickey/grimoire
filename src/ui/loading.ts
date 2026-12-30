@@ -12,10 +12,12 @@ export function loaded(): void {
 }
 
 /** Lay the veil over the page; a tap on it after a long wait tries again. */
-export function waiting(): void {
+export function waiting(words = 'One moment...'): void {
 	const v = veil();
 	if (!v) return;
 	v.dataset.since = String(Date.now());
+	const p = v.querySelector('p');
+	if (p) p.textContent = words;
 	v.className = 'over';
 }
 

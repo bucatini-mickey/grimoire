@@ -47,7 +47,8 @@ export interface PracticeView {
 }
 export const freshPractice = (): PracticeView => ({ show: 'all', who: null, lines: 30, speed: 1, seen: 0, hint: false, hear: 'none', accents: true, natural: false });
 
-export interface Setting { count: number; mix: Mix; /** Asked by name. */ asked: string[]; village: boolean; seed: number; /** I play, and a bot tells the story. */ play: boolean; name: string; scheme: Scheme }
+export interface Setting { count: number; mix: Mix; /** Asked by name. */ asked: string[]; village: boolean; seed: number; /** I play, and a bot tells the story. */ play: boolean; name: string; scheme: Scheme; /** The side I would be dealt; left out, luck decides. */ side?: Side }
+export type Side = 'good' | 'evil';
 export const freshSetting = (seed: number, name = ''): Setting => ({ count: 8, mix: 'mixed', asked: [], village: false, seed, play: false, name, scheme: 'fair' });
 
 export interface Ctx {
@@ -271,13 +272,15 @@ export function settingPage(o: { set: Setting; script: string; scriptId: string;
 	return [
 		...prose('A game with nobody but you. The others are made up: they whisper, bluff, vote and turn on one another, each in their own way.'),
 		rubric('You are'), buttonBlock([btn('The Storyteller', () => { set.play = false; render(); }, on(!set.play)), btn('A player', () => { set.play = true; render(); }, on(set.play))]),
-		...(set.play ? [...prose('A bot tells the story, and you are dealt a character like everybody else.', 'dim'), field('own-name', 'Your name', set.name, (v) => { set.name = v.trim().slice(0, 14); render(); }, 14, 'tap to type your name'), ...o.schemes,
+		...(set.play ? [...prose('A bot tells the story, and you are dealt a character like everybody else.', 'dim'), field('own-name', 'Your name', set.name, (v) => { set.name = v.trim().slice(0, 14); render(); }, 14, 'tap to type your name'),
+			...prose('Which side would you be on?', 'dim'), buttonBlock([btn('Let luck decide', () => { set.side = undefined; render(); }, on(!set.side)), btn('Good', () => { set.side = 'good'; render(); }, on(set.side === 'good')), btn('Evil', () => { set.side = 'evil'; render(); }, on(set.side === 'evil'))]),
+			...prose(set.side ? 'The character is still a surprise.' : 'About one game in five you are evil, and never twice running.', 'dim'), ...o.schemes,
 			...(o.limits ? prose(o.limits, 'dim') : [])] : prose('You run the game, as at any table.', 'dim')), endPanel(),
 		rubric('Where'), buttonBlock([btn('Round a table', () => { set.village = false; render(); }, on(!set.village)), btn('In the village', () => { set.village = true; render(); }, on(set.village))]),
 		...prose(set.village ? (set.play ? 'You walk the town with them. They come up to you for a word, and you hear those you stand near.' : 'They walk the town and meet in corners. Stand near enough and you hear them.') : set.play ? 'As in Party: your own pages, and a list of what is said.' : 'As in Party: you have the grimoire, they have their phones.', 'dim'), endPanel(),
 		rubric('How many'), as({ k: 'choose', items: [{ label: set.play ? 'Players, with you' : 'Players', value: String(set.count), step: (d) => { set.count = Math.max(5, Math.min(15, set.count + d)); set.asked = set.asked.slice(0, set.count - (set.play ? 1 : 0)); render(); } }] }, blank()), endPanel(),
 		rubric('Who comes'), ...mixRows(set.mix, (m) => { set.mix = m; render(); }, prose), ...prose(who.map(pips).join(', ') + '.'), ...prose(`On the whole: ${hard.toFixed(1)} out of 10.`, 'dim'),
-		buttonBlock([btn('Choose them by name', o.cast), btn(set.asked.length ? 'Randomise the rest' : 'Randomise', () => { set.seed = Math.floor(Math.random() * 1e6); render(); }, { style: 'quiet' }), ...(set.asked.length ? [btn('Forget my choices', () => { set.asked = []; render(); }, { style: 'quiet' })] : [])]), endPanel(),
+		buttonBlock([btn('Choose them by name', o.cast), btn('Change how they look', o.cast), btn(set.asked.length ? 'Randomise the rest' : 'Randomise', () => { set.seed = Math.floor(Math.random() * 1e6); render(); }, { style: 'quiet' }), ...(set.asked.length ? [btn('Forget my choices', () => { set.asked = []; render(); }, { style: 'quiet' })] : [])]), endPanel(),
 		rubric('The script'), buttonBlock([...known.map(([id, l]) => btn(l, () => o.choose(id), on(o.scriptId === id))), btn(known.some(([id]) => id === o.scriptId) ? 'Another script' : o.script, o.other, on(!known.some(([id]) => id === o.scriptId)))]),
 		...prose(o.scriptId === 'trouble-brewing' ? 'The one they play best, and the one to learn on.' : 'They play this one, but with less cunning than Trouble Brewing.', 'dim'), endPanel(),
 		...voiceRows(o.voices, set.village, prose, set.play && !set.village),

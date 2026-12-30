@@ -42,8 +42,8 @@ const MUDDLES = new Set(['drunk', 'recluse', 'spy', 'poisoner', 'scarlet-woman',
 /** How many deals it looks at, to take the most muddled of them. */
 const LOOKS: Record<Scheme, number> = { gentle: 1, fair: 1, sly: 2, devious: 3 };
 
-/** A deal it can run (null: this script has too few characters for so many without the ones it cannot). */
-export function dealFor(sc: Script, players: number, scheme: Scheme, seed: number): Extract<Command, { type: 'assign' }> | null {
+/** A deal it can run (null: this script has too few characters for so many without the ones it cannot). `mine`: a seat that is to be on this side. */
+export function dealFor(sc: Script, players: number, scheme: Scheme, seed: number, mine?: { seat: SeatId; side: 'good' | 'evil' }): Extract<Command, { type: 'assign' }> | null {
 	const from = dealable(sc), r = G.rng(seed ^ 0x5eed);
 	const fits = (d: Extract<Command, { type: 'assign' }>) => d.characters.length === players && d.characters.every(Boolean);
 	let best: { d: Extract<Command, { type: 'assign' }>; worth: number } | null = null, seen = 0;
@@ -51,6 +51,7 @@ export function dealFor(sc: Script, players: number, scheme: Scheme, seed: numbe
 		let d: Extract<Command, { type: 'assign' }>;
 		try { d = G.randomDeal(from, players, seed + k * 101); } catch { continue; }
 		if (!fits(d)) continue;
+		if (mine && G.teamAlignment(G.charDef(sc, d.characters[mine.seat]).team) !== mine.side) continue;
 		// (a big table can leave too few to bluff: those it does not deal are bluffs as good as any)
 		if (d.bluffs.length < 3) d = { ...d, bluffs: [...d.bluffs, ...sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && c.id !== 'drunk' && !d.characters.includes(c.id) && !d.bluffs.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id)].slice(0, 3) };
 		// (a kind one leaves the Drunk out as often as not)

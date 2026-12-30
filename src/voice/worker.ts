@@ -7,8 +7,9 @@
  */
 import * as ort from 'onnxruntime-web/wasm';
 import { phonemize } from 'phonemizer';
+import { accentOf, forKokoro, forPiper, said, signs } from './accent.ts';
 
-export interface Voice { /** Kokoro's voices and how much of each. */ mix: [string, number][]; /** Piper's reader. */ reader: number; speed: number; us: boolean }
+export interface Voice { /** Kokoro's voices and how much of each. */ mix: [string, number][]; /** Piper's reader. */ reader: number; speed: number; /** Where they are from: how they say their words (accent.ts). */ land: string }
 export type ToVoice = { t: 'load'; engine?: 'kokoro' | 'piper'; wasm: string } | { t: 'say'; id: number; text: string; voice: Voice } | { t: 'drop'; id: number };
 export type FromVoice = { t: 'progress'; got: number; of: number } | { t: 'ready'; engine: 'kokoro' | 'piper'; pace: number } | { t: 'part'; id: number; pcm: Float32Array; rate: number; last: boolean } | { t: 'fail'; why: string };
 
@@ -33,11 +34,11 @@ async function kept(url: string, told = false): Promise<ArrayBuffer> {
 const ids = (a: number[]) => new ort.Tensor('int64', BigInt64Array.from(a, BigInt), [1, a.length]);
 const STOPS = /([.!?;:,\u2026]+)\s*/;
 /** How it is said, sign by sign, its stops kept: they are what gives a sentence its tune. */
-async function sounds(text: string, us: boolean): Promise<string> {
+async function sounds(text: string, land: string): Promise<string> {
 	const bits = text.split(STOPS), out: string[] = [];
 	for (let i = 0; i < bits.length; i += 2) {
 		const words = bits[i].trim();
-		if (words) out.push((await phonemize(words, us ? 'en-us' : 'en-gb')).join(' ').trim());
+		if (words) out.push(said((await phonemize(words, accentOf(land).from)).join(' ').replace(/r/g, '\u0279').trim(), land));
 		if (bits[i + 1]) out[Math.max(0, out.length - 1)] = (out.at(-1) ?? '') + (bits[i + 1][0] === '.' && bits[i + 1].length > 1 ? '\u2026' : bits[i + 1][0]);
 	}
 	return out.join(' ');
@@ -51,7 +52,7 @@ async function kokoro(): Promise<Engine> {
 	return {
 		name: 'kokoro', rate: 24000,
 		async say(text, v) {
-			const said = (await sounds(text, v.us)).replace(/r/g, '\u0279').replace(/x/g, 'k').replace(/\u02b2/g, 'j').replace(/\u026c/g, 'l');
+			const said = forKokoro(await sounds(text, v.land), v.land);
 			const t = [...said].map((c) => vocab[c]).filter((x) => x !== undefined).slice(0, 508), at = Math.min(t.length, 509) * 256, mixed = new Float32Array(256);
 			for (const [name, much] of v.mix) { const s = await style(name); for (let i = 0; i < 256; i++) mixed[i] += s[at + i] * much; }
 			const o = await run.run({ input_ids: ids([0, ...t, 0]), style: new ort.Tensor('float32', mixed, [1, 256]), speed: new ort.Tensor('float32', [v.speed], [1]) });
@@ -65,7 +66,7 @@ async function piper(): Promise<Engine> {
 	return {
 		name: 'piper', rate: 22050,
 		async say(text, v) {
-			const t = [1]; for (const c of (await sounds(text, false)).normalize('NFD')) if (map[c]) t.push(0, ...map[c]);
+			const t = [1]; for (const c of signs(forPiper(await sounds(text, v.land)), map)) t.push(0, ...map[c]);
 			t.push(0, 2);
 			const o = await run.run({ input: ids(t), input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(t.length)]), [1]), scales: new ort.Tensor('float32', [0.333, 1.06 / v.speed, 0.5], [3]), sid: new ort.Tensor('int64', BigInt64Array.from([BigInt(v.reader)]), [1]) });
 			return Object.values(o)[0].data as Float32Array;
@@ -102,9 +103,9 @@ async function work() {
 	}
 	busy = false;
 }
-const TRY: Voice = { mix: [['bf_emma', 1]], reader: 0, speed: 1, us: false };
-/** Seconds it takes to make a second of speech. */
-async function timed(e: Engine): Promise<number> { await e.say('Good evening.', TRY); const t = performance.now(), a = await e.say('The night is long, and nobody in the town is sleeping.', TRY); return (performance.now() - t) / 1000 / (a.length / e.rate); }
+const TRY: Voice = { mix: [['bf_emma', 1]], reader: 0, speed: 1, land: 'en-GB' };
+/** Seconds it takes to make a second of speech, at its best (it is often timed while a game is being laid out). */
+async function timed(e: Engine): Promise<number> { await e.say('Good evening.', TRY); let best = Infinity; for (let k = 0; k < 3 && best > 0.6; k++) { const t = performance.now(), a = await e.say('The night is long, and nobody in the town is sleeping.', TRY); best = Math.min(best, (performance.now() - t) / 1000 / (a.length / e.rate)); } return best; }
 
 self.onmessage = async ({ data: m }: MessageEvent<ToVoice>) => {
 	if (m.t === 'drop') { const i = waiting.findIndex((w) => w.id === m.id); if (i >= 0) waiting.splice(i, 1); else dropped.add(m.id); return; }

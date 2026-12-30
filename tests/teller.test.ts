@@ -103,3 +103,11 @@ test('a look given by hand is the one they wear, and can be taken back', () => {
 	restyled.delete('vivec');
 	assert.equal(wearOf('vivec'), was);
 });
+
+test('asked for a side, a player is dealt it at any seat, and is otherwise dealt as luck has it', () => {
+	const sc = G.getScript(TB), side = (c: string) => G.teamAlignment(G.charDef(sc, c).team);
+	for (const n of [5, 8, 12, 15]) for (let i = 0; i < 12; i++) for (const want of ['good', 'evil'] as const) for (const k of ['fair', 'devious'] as const) {
+		const d = dealFor(sc, n, k, i * 991 + n, { seat: i % n, side: want });
+		assert.ok(d); assert.equal(side(d.characters[i % n]), want);
+	}
+});

@@ -502,7 +502,7 @@ function receive(msg: HostMsg) {
 			if (!village && P.link) {
 				const link = P.link;
 				village = villageOnPhone({ get peer() { return link.peer; }, send: (m) => link.send({ t: 'village', m }) }, villageButtons, leave);
-				village.words(botWords); village.worn(wornAt); village.seated((place) => { const id = P.view?.order[place]; if (id !== undefined && id !== P.seat) openNote(id, 'desk'); });
+				village.words(botWords); village.quiet(alone); village.worn(wornAt); village.seated((place) => { const id = P.view?.order[place]; if (id !== undefined && id !== P.seat) openNote(id, 'desk'); });
 				village.greet((place) => { const id = P.view?.order[place]; return id !== undefined && P.view?.phase === 'day' && P.clock?.label === 'day' && talkTo(id); });
 				const LABEL: Record<string, string> = { day: 'Talk', nom: 'Nominate', speech: 'Speak' };
 				village.clock({
@@ -593,6 +593,8 @@ function joinScreen(): Row[] {
 
 /** Waiting in the room: the code, everyone so far (you marked), and what happens next. */
 function lobbyScreen(): Row[] {
+	// (alone with the bots there is nobody to meet here: the owner's page keeps the clock turning until the deal)
+	if (P.code === 'SOLO') return [];
 	const dealing = P.seats.length > 0;
 	if (P.figure) return [...head('Your face and figure', ['Done', () => { P.figure = false; render(); }]), ...figureRows(P.lobbyYou === null ? '' : P.lobby[P.lobbyYou], P.lobbyYou, () => render())];
 	return [
@@ -882,6 +884,15 @@ function jot(l: TalkLine): Button[] {
 	if ((n.lines?.length ?? 0) >= MAX_LINES || n.lines?.some((x) => x.text === text.trim())) return [];
 	return [btn('Note it', () => setNote(l.by, (x) => writeLine(x, null, text, stampNow())), { key: 'enter' })];
 }
+/** Everyone else at this table is made up. */
+const alone = () => P.bots.length > 0 && !!P.view && P.view.order.every((id) => id === P.seat || P.bots.includes(id));
+/** What was lately said aloud, by anyone in earshot: it stands with the talk, and needs no box of its own. */
+function heardRows(most: number, brief = false): Row[] {
+	const lines = (village?.heard() ?? []).filter((l) => !l.mine).slice(-most).reverse();
+	// (across the foot of the town there is room for a line each; the last is in the speech above)
+	if (brief) return lines.filter((l) => l.text !== P.talk.at(-1)?.text).slice(0, most - 1).flatMap((l) => said(`${l.name}: ${l.text}`, 'dim'));
+	return lines.length ? [...said('Lately overheard', 'dim'), as({ k: 'said', lines: lines.map((l) => ({ who: l.name, to: '', text: l.text, open: false, lie: false, evil: false, day: P.view?.n ?? 1, tap: () => {} })) }, blank())] : [];
+}
 /** Talking to the made-up players, on a page of its own: whom to, the last words, and a sentence begun with one tap. */
 function talkRows(): Row[] {
 	const close = () => { P.menu = null; P.direct = false; P.draft = null; render(); };
@@ -892,6 +903,7 @@ function talkRows(): Row[] {
 	rows.push(speechRow(to, []), ...talkChoices(to), endPanel());
 	const lines = P.talk.filter((l) => (all ? l.to === null : l.to !== null && (l.by === to || l.to === to))).slice(-24, -1).reverse();
 	if (!d && lines.length) rows.push(...said('Before that', 'dim'), as({ k: 'said', lines: lines.map((l) => ({ who: l.by === P.seat ? 'You' : nameOf(l.by), to: '', text: l.text, open: l.by === P.seat, lie: false, evil: false, day: l.day, tap: () => {} })) }, blank()));
+	if (!d && all) rows.push(...heardRows(20));
 	return rows;
 }
 
@@ -950,7 +962,7 @@ function acrossRows(): Row[] {
 	if (m === 'nominate' || m === 'slay') return whomRows(m, shut);
 	const to = m === 'talk' && P.talkTo === null ? null : P.pick;
 	if (P.view?.phase !== 'day' || (to === null ? m !== 'talk' : !P.bots.includes(to))) return [];
-	return [speechRow(to, [...(P.draft || P.bots.length < 2 ? [] : [to === null ? btn('Only one', () => { P.menu = null; P.talkTo = P.pick; render(); }) : btn('Tell everyone', () => { P.talkTo = null; P.menu = 'talk'; render(); })]), ...(P.draft ? [] : [btn('Close', () => pickOne(null), { style: 'quiet', key: 'escape' })])]), ...talkChoices(to)];
+	return [speechRow(to, [...(P.draft || P.bots.length < 2 ? [] : [to === null ? btn('Only one', () => { P.menu = null; P.talkTo = P.pick; render(); }) : btn('Tell everyone', () => { P.talkTo = null; P.menu = 'talk'; render(); })]), ...(P.draft ? [] : [btn('Close', () => pickOne(null), { style: 'quiet', key: 'escape' })])]), ...talkChoices(to), ...(to === null && !P.draft ? heardRows(4, true) : [])];
 }
 /** Whoever is picked: who they say they are, who I think they are, and the rest of what is noted, a tap each. */
 function personRows(id: SeatId): Row[] {

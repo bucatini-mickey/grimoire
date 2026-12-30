@@ -32,11 +32,13 @@ set('m', 'en-US', 'jack sailor bobbyperu ash drevil'); set('f', 'en-US', 'lula')
 set('m', 'en-scotland', 'begbie'); set('m', 'de', 'viago petyr'); set('m', 'ro', 'vladislav deacon'); set('m', 'en-AU', 'stu');
 set('m', 'ru', 'beria malenkov molotov zhukov'); set('f', 'ru', 'svetlana'); set('m', 'en-GB', 'omar barry waj faisal');
 set('m', 'en-US', 'cooper leland bob gordon giant bugs daffy wile yosemite'); set('f', 'en-US', 'audrey');
-set('f', 'en-GB', 'maddy'); set(null, 'en-GB', 'ruben simon lucy');
+set('f', 'fr', 'maddy'); set('m', 'en-wales', 'ruben'); set(null, 'en-GB', 'simon'); set('f', 'en-GB', 'lucy');
+// (which English: Four Lions is Sheffield’s, as is the film’s Zhukov near enough; Samwise is from the west, and these Americans the south)
+set('m', 'en-north', 'omar barry waj faisal zhukov'); set('m', 'en-west', 'samwise'); set('m', 'en-south', 'sailor bobbyperu yosemite'); set('f', 'en-south', 'lula clarice');
 export const whose = (id: string): [Whose, string] => WHOSE[id] ?? ['m', 'en-GB'];
 
 /** Where the device has nobody from there: the nearest to it. */
-const NEAR: Record<string, string[]> = { 'en-scotland': ['en-GB'], 'en-IE': ['en-GB'], 'en-ZA': ['en-AU', 'en-GB'], 'es-MX': ['en-US'] };
+const NEAR: Record<string, string[]> = { 'en-scotland': ['en-GB'], 'en-IE': ['en-GB'], 'en-ZA': ['en-AU', 'en-GB'], 'es-MX': ['en-US'], 'en-wales': ['en-GB'], 'en-north': ['en-GB'], 'en-west': ['en-GB'], 'en-south': ['en-US'] };
 /** Pitch and pace. */
 const MANNER: Record<Tongue, [number, number]> = {
 	plain: [1, 1], grand: [0.93, 0.9], sly: [1.04, 0.95], blunt: [0.95, 1.1], homely: [1.06, 1], dark: [0.84, 0.86], gentle: [1.08, 0.88], curious: [1.13, 1.08]

@@ -158,6 +158,8 @@ interface Flow {
 interface Telling {
 	scheme: Scheme;
 	who: string | null;
+	/** The side the owner asked to be dealt (alone with the bots). */
+	side?: P.Side;
 	paused?: boolean;
 	/** What each player has been told so far, by seat. */
 	told?: Record<number, Info[]>;
@@ -531,7 +533,7 @@ function undo() {
 
 function newGame() {
 	// (a practice table is laid afresh, with new company)
-	if (saved.net?.practice) { endSaved(); return go('#practice'); }
+	if (saved.net?.practice || saved.net?.solo) { endSaved(); return go('#practice'); }
 	rec.add('sys', { ev: 'new-game' });
 	void rec.close();
 	told.clear();
@@ -4924,7 +4926,7 @@ function drawOwn() {
 			...(saved.net!.solo && !over && !setup ? [{ label: saved.net!.village ? 'Play round a table instead' : 'Play in the village instead', act: () => { ownMenu = false; if (saved.net!.village) villageOff(); else villageOn(); drawOwn(); } }] : []),
 			...(bots && !setup && theSpeaker().able ? [{ label: 'Voices: ' + voiceIs + (coming ? ', on their way' : ''), act: turnVoices }] : []),
 			...(setup ? [{ label: 'Copy the invite', act: copyInvite }, { label: 'Back to the players', act: () => { own?.shut(); own = null; phones.delete(OWN_PEER); undo(); ui.setup = 'players'; ui.message = ''; render(); } }] : []),
-			...(!setup ? [{ label: over ? 'See the grimoire' : ownSure ? 'You will see everyone\u2019s character. Sure?' : 'Be the Storyteller myself', act: () => { if (over || ownSure) endTelling(); else { ownSure = true; drawOwn(); } }, main: over }] : []),
+			...(!setup ? [...(over && saved.net!.solo ? [{ label: 'Play again', act: () => { own?.shut(); own = null; newGame(); }, main: true }] : []), { label: over ? 'See the grimoire' : ownSure ? 'You will see everyone\u2019s character. Sure?' : 'Be the Storyteller myself', act: () => { if (over || ownSure) endTelling(); else { ownSure = true; drawOwn(); } }, main: over && !saved.net!.solo }] : []),
 			{ label: 'The title page', act: () => { save(); go(''); } }
 		]
 	});
@@ -4985,6 +4987,18 @@ function tellerAsk(): string | null {
 	return state.day!.stage === 'discussion' ? 'Ready to nominate' : 'No more nominations';
 }
 
+/** Alone with the bots, luck does not make anyone evil twice running: was I, last time? */
+function wasEvil(now?: boolean): boolean {
+	try { if (now !== undefined) localStorage.setItem('grimoire.evil', now ? '1' : ''); return !!localStorage.getItem('grimoire.evil'); } catch { return false; }
+}
+const DEALING = 'Dealing the characters...';
+/** Alone with the bots there is nobody to wait for: the clock turns until the first night, and no lobby is seen. */
+const dealing = () => !!saved.net?.solo && !!telling() && !telling()!.paused && state.seats.length > 0 && state.phase.kind === 'setup' && ui.page === 'app';
+function unveil() {
+	const since = Date.now(), look = () => { if (dealing() && Date.now() - since < 10000) return void setTimeout(look, 60); setTimeout(loaded, 350); };
+	if (dealing()) { waiting(DEALING); look(); } else loaded();
+}
+
 function tellerTick() {
 	const t = telling(), now = Date.now(), r = Math.random;
 	if (!t || t.paused || !state.seats.length || !link) return;
@@ -4992,10 +5006,13 @@ function tellerTick() {
 		tellerFor = '';
 		if (state.order.some((id) => !peerOfSeat(id))) { tellerAt = now + 1200; return; }
 		if (now < tellerAt) return;
-		const deal = dealFor(script(), state.seats.length, t.scheme, Math.floor(r() * 1e9));
+		const me = saved.net?.solo ? state.order.find((id) => name(id) === t.who) : undefined, side = me === undefined ? undefined : t.side ?? (wasEvil() ? 'good' : undefined);
+		const draw = (mine?: { seat: SeatId; side: P.Side }) => dealFor(script(), state.seats.length, t.scheme, Math.floor(r() * 1e9), mine);
+		const deal = (side && draw({ seat: me!, side })) || draw();
 		if (!deal) { tellerFor = 'This script is too small for the bot to deal.'; t.paused = true; return; }
 		t.told = {}; t.shot = []; t.telling = null;
 		actAll([deal, { type: 'begin' }]);
+		if (me !== undefined) wasEvil(state.seats[me].alignment === 'evil');
 		tellerAt = now + 4000;
 		return;
 	}
@@ -5166,12 +5183,12 @@ function seatPractice(set: P.Setting) {
 	if (set.play) {
 		// (nobody else is to come, so there is no room to open)
 		try { localStorage.setItem('grimoire.name', set.name); } catch { /* fine */ }
-		saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: 'SOLO', solo: true, village: set.village, claims: {}, lobby: [], company: kept, teller: { scheme: set.scheme, who: set.name } } };
+		saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: 'SOLO', solo: true, village: set.village, claims: {}, lobby: [], company: kept, teller: { scheme: set.scheme, who: set.name, side: set.side } } };
 		state = G.replay([]);
 		const names = folk.map((id) => folkOf(id)!.name);
 		names.splice(Math.floor(Math.random() * (names.length + 1)), 0, set.name);
 		if (!act({ type: 'create', names, scriptId })) return;
-		save(); waiting(); go('#grimoire');
+		save(); waiting(DEALING); go('#grimoire');
 		return;
 	}
 	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: 'PRACTICE', claims: {}, village: set.village, lobby: kept.bots.map((b) => ({ client: b.client, name: folkOf(b.mem.folk)!.name })), practice: kept } };
@@ -5768,7 +5785,9 @@ if (framed) {
 	if (saved.net) startHosting(saved.net.room);
 	if (!realNet() && hall.people.length) openDoor();
 	forwardOldRoom();
-} else if (location.hash === '#practice') {
+} else if (location.hash === '#practice' || location.hash === '#looks') {
+	// (#looks: straight to the made-up players and what they wear)
+	if (location.hash === '#looks') ui.casting = P.freshCasting();
 	ui.setting = P.freshSetting(Date.now() % 1e6, ownName());
 	render();
 	if (hall.people.length) openDoor();
@@ -5798,7 +5817,7 @@ function openCover() {
 window.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !document.querySelector('dialog[open]') && ui.page === 'home' && !ui.coverOpen) { e.preventDefault(); openCover(); } });
 for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if (saved.settings.bell) try { audio(); } catch { /* no sound here */ } }, true);
 // The loading clock comes off once the first page is drawn: this frame is asked for after the page's own.
-requestAnimationFrame(() => loaded());
+requestAnimationFrame(() => unveil());
 
 // For trying things from the browser's console: __grim.act({ type: 'create', names: [...] }), __grim.hostTable().
 (globalThis as {__grim?: unknown }).__grim = { practice: ui.practice, speaker: () => speaker, act, actAll, hostTable, hostNew, newGame, hall, atDoor: () => [...atDoor.values()], ringBell, callBack, bellOff, gamePoster, nightPoster, nightOf, rec, refreshRecords, wakePhone, peerOfSeat, state: () => state, ui, saved: () => saved, render, G };

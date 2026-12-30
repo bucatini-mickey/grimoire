@@ -303,6 +303,7 @@ const S = {
 	greet: null as null | ((place: number) => boolean),
 	/** What a seat at the council wears of this player's own notes (player.ts), by its place. */
 	worn: null as null | ((place: number) => Worn | null),
+	quiet: undefined as (() => boolean) | undefined,
 	/** What a tap on a seat at the council opens. */
 	seated: undefined as ((place: number) => void) | undefined,
 	cell: 20,
@@ -1646,7 +1647,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		faces: CAMS && S.cams.open && !(circle && viewH() < 640) ? { place, folded: S.cams.folded, tiles, fold: () => { S.cams.folded = !S.cams.folded; S.dirty = true; redraw(); }, tap: (id) => { if (id === S.me) { S.sheet = 'cams'; S.stOpen = false; drawChrome(); return; } S.named = { id, until: performance.now() + 2500 }; setTimeout(redraw, 2550); S.dirty = true; } } : null,
 		council: circle ? { hand: v && (v.voting || v.at !== null) ? { to: counting ? ring.indexOf(counting) : -1, key: handKey(v), ms: v.legMs ?? null, up: v.counted.map((s) => ring.findIndex((r) => r.seat === s)), need: Math.ceil(ring.filter((r) => !r.dead).length / 2), dyes: seats.map((q) => q.tile.who?.colour ?? '#c4964a') } : null, seats, me: p.st ? -1 : ring.findIndex((r) => r.seat === p.seat), name: counting?.name ?? named?.name ?? '', clock: counting ? '' : time, lines: counting ? [v!.raised.includes(counting.seat) ? 'Hand up' : 'Hand down', `for ${named?.name ?? ''}`] : named && S.caption.length > 1 ? S.caption.slice(1, 3) : S.caption.slice(0, 3), tap: S.seated } : null
 	});
-	chat.place(document.getElementById('town-ui')!, off.bottom + (document.querySelector<HTMLElement>('#town-ui .hint')?.offsetHeight ?? -10) + 10, off.right, S.phase === 'night' && !p.st);
+	chat.place(document.getElementById('town-ui')!, off.bottom + (document.querySelector<HTMLElement>('#town-ui .hint')?.offsetHeight ?? -10) + 10, off.right, S.phase === 'night' && !p.st, !!S.quiet?.());
 	// Where the town's squares are on the screen.
 	const box = theTerm()!.pre.getBoundingClientRect(), b = { left: box.left - slid.x, top: box.top - slid.y }, cw = box.width / g.cols, lh = box.height / g.rows;
 	if (circle) {
@@ -3515,6 +3516,10 @@ export function villageOnPhone(wire: PlayerWire, extra: () => Extra[], leave?: (
 		toast,
 		talkOn: (k: { mode: VoiceMode; muted: boolean }) => void voiceFrom(k), hush: voiceAway,
 		words: (f: () => Extra | null) => { S.words = f; },
+		/** Is everybody else here made up? Then there is nobody to type to. */
+		quiet: (f: () => boolean) => { S.quiet = f; },
+		/** What was lately said in earshot. */
+		heard: () => chat.heard,
 		greet: (f: (place: number) => boolean) => { S.greet = f; },
 		worn: (f: (place: number) => Worn | null) => { S.worn = f; },
 		/** A seat at the council is tapped. */
