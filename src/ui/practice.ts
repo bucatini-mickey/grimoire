@@ -9,11 +9,18 @@
  */
 import * as G from '../core/index.ts';
 import type { Command, GameState, SeatId } from '../core/index.ts';
-import { as, blank, btn, buttonBlock, buttonRows, endPanel, INNER, rubric } from './ascii.ts';
+import { as, blank, btn, buttonBlock, buttonRows, endPanel, field, INNER, navRow, rubric } from './ascii.ts';
 import type { Row, Tone } from './ascii.ts';
 import { Table } from '../bots/table.ts';
-import { LEVELS } from '../bots/cast.ts';
-import type { Level } from '../bots/cast.ts';
+import { NEUTRAL } from '../avatar/rig.ts';
+import { cleanLook, colourIn } from '../town/avatar.ts';
+import { figureOf } from '../town/faceicon.ts';
+import { drawFace, drawPerson } from '../town/letterface.ts';
+import { testShape } from '../town/silhouette.ts';
+import { CAST, WEAR, MIXES, TIERS, company, difficulty, folkOf, tierOf } from '../bots/cast.ts';
+import type { Folk, Mix, Tier } from '../bots/cast.ts';
+import { rng } from '../core/index.ts';
+import type { Scheme } from '../teller/teller.ts';
 import type { Utter } from '../bots/mind.ts';
 import type { Hear } from '../bots/speech.ts';
 import { clueText } from '../bots/talk.ts';
@@ -37,8 +44,8 @@ export interface PracticeView {
 }
 export const freshPractice = (): PracticeView => ({ show: 'all', who: null, lines: 30, speed: 1, seen: 0, hint: false, hear: 'none', accents: true });
 
-export interface Setting { count: number; level: Level; village: boolean; seed: number }
-export const freshSetting = (seed: number): Setting => ({ count: 8, level: 'regular', village: false, seed });
+export interface Setting { count: number; mix: Mix; /** Asked by name. */ asked: string[]; village: boolean; seed: number; /** I play, and a bot tells the story. */ play: boolean; name: string; scheme: Scheme }
+export const freshSetting = (seed: number, name = ''): Setting => ({ count: 8, mix: 'mixed', asked: [], village: false, seed, play: false, name, scheme: 'fair' });
 
 export interface Ctx {
 	state: () => GameState;
@@ -204,21 +211,66 @@ export function mindPage(c: Ctx, id: SeatId): Row[] {
 	return rows;
 }
 
+/** Whoever is at the table, by how hard they are to play against. */
+const pips = (id: string) => { const f = folkOf(id)!; return `${f.name} \u00b7 ${difficulty(f)}`; };
+/** Their face and their figure, as the village has them. */
+function personRow(f: Folk): Row {
+	const look = cleanLook({ figure: 0, face: 0, ...WEAR[f.id] }), who = { look, colour: colourIn(look, '#c8a040'), plated: false, letter: f.name[0] }, t = testShape(3, 0);
+	return as({ k: 'pictures', items: [
+		{ w: 320, h: 320, scale: 0.3, label: `${f.name}\u2019s face`, draw: (g) => drawFace(g, 320, { who, rig: { ...NEUTRAL, smile: 12 }, frame: t.f, at: t.at }) },
+		{ w: 96, h: 96, scale: 1, label: `${f.name} in the village`, draw: (g) => drawPerson(g, 96, who, figureOf({ look }, 0)) }
+	] }, blank());
+}
+const LEAST: [string, (f: Folk) => string][] = [
+	['lies', (f) => (f.guile >= 0.75 ? 'lies well' : f.guile <= 0.25 ? 'cannot lie' : '')], ['wits', (f) => (f.wits >= 0.85 ? 'sharp' : f.wits <= 0.35 ? 'easily confused' : '')],
+	['trust', (f) => (f.trusting >= 0.7 ? 'believes anyone' : f.trusting <= 0.2 ? 'trusts nobody' : '')], ['bold', (f) => (f.bold >= 0.85 ? 'speaks up' : f.bold <= 0.25 ? 'hangs back' : '')],
+	['grudge', (f) => (f.grudge >= 0.8 ? 'holds a grudge' : '')], ['loyal', (f) => (f.loyal <= 0.2 ? 'loyal to nobody' : f.loyal >= 0.95 ? 'loyal to the end' : '')]
+];
+export interface Casting { tier: Tier | 'all'; query: string; last: string }
+export const freshCasting = (): Casting => ({ tier: 'all', query: '', last: '' });
+/** Choosing them by name: whoever is asked stands at the top; the rest by difficulty, or by a search. */
+export function castPage(o: { view: Casting; picked: string[]; most: number; mayDrop: boolean; not: string[]; set: (next: string[]) => void; done: () => void; back: string; prose: Ctx['prose']; render: () => void }): Row[] {
+	const { view: v, picked, prose, render } = o, full = picked.length >= o.most, q = plain(v.query);
+	const toggle = (id: string) => () => { v.last = id; if (picked.includes(id)) { if (o.mayDrop) o.set(picked.filter((x) => x !== id)); } else if (!full) o.set([...picked, id]); render(); };
+	const last = v.last ? folkOf(v.last) : undefined, not = new Set(o.not.map((n) => n.toLowerCase()));
+	const list = CAST.filter((f) => !not.has(f.name.toLowerCase()) && (v.tier === 'all' || tierOf(f) === v.tier) && (!q || plain(`${f.name} ${f.who}`).includes(q))).sort((a, b) => difficulty(a) - difficulty(b) || a.name.localeCompare(b.name));
+	const at = last ? list.indexOf(last) : -1, block = (some: Folk[]) => (some.length ? [buttonBlock(some.map((f) => btn(pips(f.id), toggle(f.id), { style: picked.includes(f.id) ? 'on' : 'quiet' })))] : []);
+	const aboutLast = last ? [personRow(last), ...prose(`${last.name}: ${last.who.startsWith(last.name) ? last.who.slice(last.name.length).replace(/^,? /, '') : last.who}.`, 'gold'), ...prose([TIERS[tierOf(last)].name, ...LEAST.map(([, f]) => f(last)).filter(Boolean)].join(', ') + '.', 'dim')] : [];
+	return [navRow(o.back, o.done), rubric('Who comes'), ...prose(`${picked.length} chosen${o.most < 15 ? ` of ${o.most}` : ''}. The number is how hard they are to play against, out of 10.`, 'dim'),
+		...(picked.length ? [buttonBlock(picked.map((id) => btn(pips(id), toggle(id), { style: 'on' })))] : []),
+		...(last && !list.includes(last) ? aboutLast : []), endPanel(),
+		rubric('Everyone'), buttonBlock((['all', 'easy', 'middling', 'hard'] as const).map((t) => btn(t === 'all' ? 'All' : TIERS[t].name, () => { v.tier = t; render(); }, { style: v.tier === t ? 'on' : 'quiet' }))),
+		field('cast-search', 'Search', v.query, (x) => { v.query = x.trim(); render(); }, 30, 'a name, a film, a book', (x) => { v.query = x.trim(); render(); }),
+		...(full ? prose('The table is full. Tap a chosen one to send them home.', 'dim') : []),
+		// (what is said of the last one tapped stands under them, where they were tapped)
+		...(list.length ? [block(list.slice(0, at + 1)), ...(at >= 0 ? aboutLast : []), block(list.slice(at + 1))].flat() : prose('Nobody by that name.', 'dim')), endPanel(),
+		buttonBlock([btn('Done', o.done, { style: 'primary', width: INNER })])];
+}
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const mixRows = (now: Mix, pick: (m: Mix) => void, prose: Ctx['prose']): Row[] => [buttonBlock((Object.keys(MIXES) as Mix[]).map((m) => btn(MIXES[m].name, () => pick(m), { style: m === now ? 'on' : 'quiet' }))), ...prose(MIXES[now].about, 'dim')];
+
+/** Who sits at the practice table: those asked by name, and others to fill it. */
+export const comers = (s: Setting): string[] => company(s.count - (s.play ? 1 : 0), s.mix, rng(s.seed), s.asked, s.play ? [s.name] : []);
+
 /** Setting the practice table. */
-export function settingPage(o: { set: Setting; script: string; scriptId: string; names: string[]; choose: (id: string) => void; other: () => void; prose: Ctx['prose']; render: () => void; start: () => void; voices: Voices }): Row[] {
-	const { set, prose, render } = o, levels = Object.keys(LEVELS) as Level[];
+export function settingPage(o: { set: Setting; script: string; scriptId: string; choose: (id: string) => void; other: () => void; prose: Ctx['prose']; render: () => void; start: () => void; cast: () => void; voices: Voices; schemes: Row[]; limits: string; fits: boolean }): Row[] {
+	const { set, prose, render } = o, who = comers(set);
 	const on = (yes: boolean) => ({ style: yes ? 'on' as const : 'quiet' as const });
 	const known = [['trouble-brewing', 'Trouble Brewing'], ['bad-moon-rising', 'Bad Moon Rising'], ['sects-and-violets', 'Sects & Violets']];
+	const hard = who.length ? who.reduce((n, id) => n + difficulty(folkOf(id)!), 0) / who.length : 0;
 	return [
-		...prose('Run a game by yourself. The players are made up: they whisper, bluff, vote and turn on one another, each in their own way. You are the Storyteller, as at any table.'),
-		rubric('How many'), as({ k: 'choose', items: [{ label: 'Players', value: String(set.count), step: (d) => { set.count = Math.max(5, Math.min(15, set.count + d)); render(); } }] }, blank()), endPanel(),
-		rubric('How good'), buttonBlock(levels.map((l) => btn(LEVELS[l].name, () => { set.level = l; render(); }, on(set.level === l)))), ...prose(LEVELS[set.level].about, 'dim'), endPanel(),
-		rubric('Where'), buttonBlock([btn('Round a table', () => { set.village = false; render(); }, on(!set.village)), btn('In the village', () => { set.village = true; render(); }, on(set.village))]),
-		...prose(set.village ? 'They walk the town and meet in corners. Stand near enough and you hear them.' : 'As in Party: you have the grimoire, they have their phones.', 'dim'), endPanel(),
+		...prose('A game with nobody but you. The others are made up: they whisper, bluff, vote and turn on one another, each in their own way.'),
+		rubric('You are'), buttonBlock([btn('The Storyteller', () => { set.play = false; render(); }, on(!set.play)), btn('A player', () => { set.play = true; set.village = false; render(); }, on(set.play))]),
+		...(set.play ? [...prose('A bot tells the story, and you are dealt a character like everybody else.', 'dim'), field('own-name', 'Your name', set.name, (v) => { set.name = v.trim().slice(0, 14); render(); }, 14, 'tap to type your name'), ...o.schemes,
+			...(o.limits ? prose(o.limits, 'dim') : [])] : prose('You run the game, as at any table.', 'dim')), endPanel(),
+		rubric('How many'), as({ k: 'choose', items: [{ label: set.play ? 'Players, with you' : 'Players', value: String(set.count), step: (d) => { set.count = Math.max(5, Math.min(15, set.count + d)); set.asked = set.asked.slice(0, set.count - (set.play ? 1 : 0)); render(); } }] }, blank()), endPanel(),
+		rubric('Who comes'), ...mixRows(set.mix, (m) => { set.mix = m; render(); }, prose), ...prose(who.map(pips).join(', ') + '.'), ...prose(`On the whole: ${hard.toFixed(1)} out of 10.`, 'dim'),
+		buttonBlock([btn('Choose them by name', o.cast), btn(set.asked.length ? 'Others to fill it' : 'Other company', () => { set.seed = Math.floor(Math.random() * 1e6); render(); }, { style: 'quiet' }), ...(set.asked.length ? [btn('Forget my choices', () => { set.asked = []; render(); }, { style: 'quiet' })] : [])]), endPanel(),
+		...(set.play ? [] : [rubric('Where'), buttonBlock([btn('Round a table', () => { set.village = false; render(); }, on(!set.village)), btn('In the village', () => { set.village = true; render(); }, on(set.village))]),
+			...prose(set.village ? 'They walk the town and meet in corners. Stand near enough and you hear them.' : 'As in Party: you have the grimoire, they have their phones.', 'dim'), endPanel()]),
 		rubric('The script'), buttonBlock([...known.map(([id, l]) => btn(l, () => o.choose(id), on(o.scriptId === id))), btn(known.some(([id]) => id === o.scriptId) ? 'Another script' : o.script, o.other, on(!known.some(([id]) => id === o.scriptId)))]),
 		...prose(o.scriptId === 'trouble-brewing' ? 'The one they play best, and the one to learn on.' : 'They play this one, but with less cunning than Trouble Brewing.', 'dim'), endPanel(),
-		...voiceRows(o.voices, set.village, prose),
-		rubric('Who comes'), ...prose(o.names.join(', ') + '.'), buttonBlock([btn('Other company', () => { set.seed = Math.floor(Math.random() * 1e6); render(); }, { style: 'quiet' })]), endPanel(),
-		buttonBlock([btn('Seat them', o.start, { style: 'primary', width: INNER })])
+		...voiceRows(o.voices, set.village, prose, set.play),
+		buttonBlock([btn(set.play && !o.fits ? 'Too many for this script' : set.play && !set.name ? 'Type your name first' : set.play ? 'Sit down' : 'Seat them', o.start, { style: 'primary', width: INNER, disabled: set.play && (!set.name || !o.fits) })])
 	];
 }

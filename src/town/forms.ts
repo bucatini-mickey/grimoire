@@ -87,6 +87,13 @@ export const HAT_NAME: Record<Hat, string> = {
 export const DYES = ['own', 'bone', 'gold', 'red', 'green', 'blue', 'violet'] as const;
 export type Dye = typeof DYES[number];
 export const DYE: Record<Dye, { name: string; ink?: string }> = { own: { name: 'Your own' }, bone: { name: 'Bone', ink: '#f3e8d0' }, gold: { name: 'Gold', ink: '#f0c04c' }, red: { name: 'Red', ink: '#e2604c' }, green: { name: 'Green', ink: '#86bf5c' }, blue: { name: 'Blue', ink: '#7fb0ea' }, violet: { name: 'Violet', ink: '#c18cf0' } };
+/** What colour they are themselves, face and clothes: the first is the one that comes with their seat. */
+export const TINTS = ['seat', 'white', 'grey', 'black', 'brown', 'tan', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'violet', 'pink'] as const;
+export type Tint = typeof TINTS[number];
+export const TINT: Record<Tint, { name: string; ink?: string }> = {
+	seat: { name: 'Your seat\u2019s' }, white: { name: 'White', ink: '#ece4d2' }, grey: { name: 'Grey', ink: '#a3a6aa' }, black: { name: 'Black', ink: '#6c6673' }, brown: { name: 'Brown', ink: '#a8744a' }, tan: { name: 'Tan', ink: '#dcae80' },
+	red: { name: 'Red', ink: '#d4563f' }, orange: { name: 'Orange', ink: '#e28e40' }, yellow: { name: 'Yellow', ink: '#e8c650' }, green: { name: 'Green', ink: '#82b05a' }, teal: { name: 'Teal', ink: '#52aaa2' }, blue: { name: 'Blue', ink: '#6f9ede' }, violet: { name: 'Violet', ink: '#aa86da' }, pink: { name: 'Pink', ink: '#e696b6' }
+};
 /** A hat on a head at (x, y) of radius `r`; from the side, facing right. `gap` is what shows through it; `tight` when there are only blocks to draw it in. */
 export function drawHat(g: CanvasRenderingContext2D, x: number, y: number, r: number, hat: Hat, way: Way, ink: string, gap?: string, tight = false) {
 	const side = way === 'left' || way === 'right';

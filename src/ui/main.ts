@@ -55,9 +55,12 @@ import type { Announcement, ClockView, HostMsg, PlayerMsg, VoteView } from '../n
 import { startPlayer } from './player.ts';
 import { Table, gather } from '../bots/table.ts';
 import type { TableSave } from '../bots/table.ts';
-import { CAST, LEVELS as BOT_LEVELS, folkOf } from '../bots/cast.ts';
-import type { Level } from '../bots/cast.ts';
+import { CAST, company, difficulty, folkOf } from '../bots/cast.ts';
+import type { Mix } from '../bots/cast.ts';
 import { cleanTap } from '../bots/tap.ts';
+import { SCHEMES, SCHEME_KEYS, dealFor, limits, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
+import type { Scheme } from '../teller/teller.ts';
+import { OWN_PEER, OwnSeat, nowhere, seatInFrame } from './ownseat.ts';
 import { Speaker } from '../bots/speech.ts';
 import type { Hear } from '../bots/speech.ts';
 import * as P from './practice.ts';
@@ -144,6 +147,18 @@ interface Flow {
 	draft: Draft | null;
 }
 
+/** The Storyteller bot (teller/teller.ts): how much it schemes, and what it has in hand. */
+interface Telling {
+	scheme: Scheme;
+	who: string | null;
+	paused?: boolean;
+	/** What each player has been told so far, by seat. */
+	told?: Record<number, Info[]>;
+	/** What is on somebody's pages now, to be written down once they have read it. */
+	telling?: { step: string; info: Info } | null;
+	/** Who has shot as the Slayer. */
+	shot?: SeatId[];
+}
 interface Saved {
 	events: GameEvent[];
 	/** Event count before each command, so undo removes one whole command. */
@@ -151,7 +166,7 @@ interface Saved {
 	flow: Flow;
 	settings: Settings;
 	/** Hosting players' phones: the room code and each phone's seat, kept so a reload re-opens the room. */
-	net?: { room: string; claims: Record<string, SeatId>; village?: boolean; lobby?: { client: string; name: string }[]; /** The practice table: made-up players (src/bots), and no real room. */ practice?: TableSave; /** Made-up players among real ones, in Party. */ company?: TableSave };
+	net?: { room: string; claims: Record<string, SeatId>; village?: boolean; lobby?: { client: string; name: string }[]; /** The practice table: made-up players (src/bots), and no real room. */ practice?: TableSave; /** Made-up players among real ones, in Party. */ company?: TableSave; /** A bot tells the story, and whoever holds this phone plays under this name (null: they only look after it). */ teller?: Telling; /** Nobody else is to come: no room is opened. */ solo?: boolean };
 	/** What each player's phone has been shown at night (views.ts logEntry), by seat. */
 	log?: Record<number, V.LogEntry[]>;
 	/** What each seat was shown on this phone at night, page by page, to show again (net/history.ts). Storyteller-side only; never sent to a phone. */
@@ -215,7 +230,7 @@ const rec = createRecording({
 	notebooks: () => saved.notebooks ?? null,
 	events: () => saved.events,
 	room: () => saved.net?.room,
-	idle: () => !!saved.net?.practice
+	idle: () => !!(saved.net?.practice || saved.net?.solo)
 });
 void rec.start();
 // (what is waiting goes into storage when the page is put away)
@@ -389,6 +404,9 @@ const ui = {
 	scriptDetail: '',
 	scriptQuery: '',
 	scriptSize: 'any' as 'any' | 'full' | 'teensy',
+	/** Bots to be added by the way: what sort; and the page for choosing them by name, while it is open. */
+	botMix: 'mixed' as Mix,
+	casting: null as P.Casting | null,
 	scriptLevel: 'any' as 'any' | G.LibraryEntry['level'],
 	/** The script finder: how many are coming (null: as many as are down to play), how much they have played, and all it found. */
 	find: { players: null as number | null, table: 'new' as G.Table, more: false },
@@ -446,7 +464,7 @@ function actAll(cmds: Command[]): boolean {
 		return false;
 	}
 	// A table set (however it was named): kept for next time.
-	for (const c of cmds) if (c.type === 'create' && !demoOnly && !saved.net?.practice) { keepTable(namesStore, c.names.filter((n) => !isBot(n))); seatCompanyAt(c.names); ui.names = c.names.join('\n'); }
+	for (const c of cmds) if (c.type === 'create' && !demoOnly && !saved.net?.practice && !saved.net?.solo) { keepTable(namesStore, c.names.filter((n) => !isBot(n))); seatCompanyAt(c.names); ui.names = c.names.join('\n'); }
 	saved.marks.push(saved.events.length);
 	saved.events.push(...r.events);
 	const before = state;
@@ -947,7 +965,7 @@ function gameSummary(): string {
 
 /** Throw away the saved game (and its room, unless a new room is about to take its phones). */
 function endSaved(keepLine = false) {
-	if (!keepLine) { link?.close(); link = null; bots = null; speaker?.hush(); }
+	if (!keepLine) { link?.close(); link = null; bots = null; own = null; speaker?.hush(); }
 	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings) };
 	state = G.replay([]);
 	save();
@@ -1653,6 +1671,7 @@ function playersPage(): Row[] {
 	const toScript = () => { ui.setup = 'script'; ui.seatPick = -1; render(); };
 	const rows: Row[] = [...keptHead('The players', 'The script', toScript)];
 	const names = ui.names.split('\n').map((x) => x.trim()).filter(Boolean);
+	if (ui.casting && saved.net) return botsPage(names, (next) => { ui.names = next.join('\n'); keepTable(namesStore, next); render(); });
 	// (once someone is seated the circle says it itself, and the room is wanted for the names)
 	if (!names.length) rows.push(...prose('Name the players clockwise, starting from the one on your left. 5 to 15 players.', 'dim'));
 	const keep = (next: string[]) => { ui.names = next.join('\n'); keepTable(namesStore, next); ui.clearAsk = false; render(); };
@@ -1660,10 +1679,12 @@ function playersPage(): Row[] {
 	const n = names.length;
 	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); keep([...names, ...add]); }, 14, 'tap to type a name'));
 		rows.push(...namesAgain(names, (nm) => keep([...names, nm]), names.length > 1 ? [btn(ui.clearAsk ? 'Sure? Clear all' : 'Clear the table', () => { if (ui.clearAsk) keep([]); else { ui.clearAsk = true; render(); } }, { style: ui.clearAsk ? 'danger' : 'quiet' })] : []));
-	rows.push(...messageRows(), ...recordingNote(), endPanel(), ...botRows(names, keep), clocksEntry(), soundEntry());
+	rows.push(...messageRows(), ...recordingNote(), endPanel(), ...botRows(names, keep), ...tellerChoice(names), clocksEntry(), soundEntry());
+	const small = !!saved.net?.teller && !botCanDeal(n);
+	if (small) rows.push(...prose(`The bot cannot deal this script to ${n}: too few of its characters are ones it can run. Choose another script, or fewer players.`, 'evil'));
 	rows.push(onward(n < 5 ? `Need ${5 - n} more` : n > 15 ? 'Too many (15 at most)' : 'Next: the characters', () => {
 		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; render(); }
-	}, n < 5 || n > 15, toScript));
+	}, n < 5 || n > 15 || small, toScript));
 	return rows;
 }
 
@@ -1853,6 +1874,7 @@ function joiningRows(): Row[] {
  * `back` is the way off the first page: to the names, or the village's lobby.
  */
 function draftScreen(back: [string, () => void]): Row[] {
+	if (telling()) return tellerLobby(back);
 	if (ui.setup === 'seats') return draftSeats();
 	if (ui.setup === 'fabled') return fabledPage();
 	return draftCharacters(back);
@@ -4335,7 +4357,7 @@ function setLobby(next: ReturnType<typeof lobby>) {
 }
 
 /** What every mode says of the record, on the page where the players are named: the game is written down. */
-const recordingNote = (): Row[] => (rec.on ? prose('This game is being recorded for the group: abilities, choices, votes and deaths (Settings, Sound and recording).', 'dim') : []);
+const recordingNote = (): Row[] => (rec.on && !saved.net?.solo ? prose('This game is being recorded for the group: abilities, choices, votes and deaths (Settings, Sound and recording).', 'dim') : []);
 
 /** Phones that have been told the game is recorded, this game. */
 const told = new Set<string>();
@@ -4350,10 +4372,11 @@ function welcome(peer: string) {
 	const taken = new Set(Object.entries(claims()).filter(([c]) => c !== client).map(([, seat]) => seat));
 	sendTo(peer, { t: 'welcome', room: link!.room, seats: state.order.map((id) => ({ id, name: state.seats[id].name, taken: taken.has(id) })), you: seatOfClient(client) });
 	// Everyone is told, once, that the game is being written down.
-	if (rec.on && !told.has(client)) { told.add(client); sendTo(peer, { t: 'note', text: RECORDING_NOTICE }); }
+	if (rec.on && !saved.net?.solo && !told.has(client)) { told.add(client); sendTo(peer, { t: 'note', text: RECORDING_NOTICE }); }
 	lastSent.delete(peer);
 	sheetSent.delete(peer);
 	logSent.delete(peer);
+	tellerSaid.delete(peer);
 	updatePhones();
 	sayTalk(peer);
 }
@@ -4402,7 +4425,7 @@ function updatePhones() {
 		if (seat === null) continue;
 		// The script's sheet when it changes; this player's own log when it grows (or is turned on or off).
 		if (sheetSent.get(peer) !== state.scriptId) { sheetSent.set(peer, state.scriptId); sendTo(peer, { t: 'script', chars: V.scriptSheet(state) }); }
-		const log = saved.settings.infoLog ? saved.log?.[seat] ?? [] : null;
+		const log = saved.settings.infoLog || telling() ? saved.log?.[seat] ?? [] : null;
 		const logKey = JSON.stringify(log);
 		if (logSent.get(peer) !== logKey) { logSent.set(peer, logKey); sendTo(peer, { t: 'log', entries: log }); }
 		const card = state.seats[seat] ? V.cardFor(state, seat) : null;
@@ -4429,6 +4452,7 @@ function recordIn(peer: string, msg: PlayerMsg) {
 function fromPhone(peer: string, msg: PlayerMsg) {
 	if (msg.t === 'hello') phones.set(peer, msg.clientId);
 	recordIn(peer, msg);
+	if (telling() && tellerHears(peer, msg)) return;
 	switch (msg.t) {
 		case 'hello': {
 			phones.set(peer, msg.clientId);
@@ -4577,7 +4601,7 @@ function startHosting(room = saved.net?.room ?? newRoomCode()) {
 	link?.close();
 	if (saved.net.practice) return startPractice(saved.net.practice);
 	const mine = () => !!link && link.real === me;
-	const me: HostLink = hostRoom(room, {
+	const me: HostLink = saved.net.solo ? nowhere(room) : hostRoom(room, {
 		message: (peer, msg) => { if (mine()) fromPhone(peer, msg); },
 		joined: () => { if (mine()) render(); },
 		left: (peer) => { if (!mine()) return; phones.delete(peer); lastSent.delete(peer); render(); },
@@ -4598,9 +4622,10 @@ function startHosting(room = saved.net?.room ?? newRoomCode()) {
 			render();
 		}
 	});
-	link = withCompany(me, () => (practising() ? null : bots?.link ?? null));
-	linkStatus = 'connecting';
+	link = withCompany(me, () => [practising() ? null : bots?.link ?? null, own?.link ?? null]);
+	linkStatus = saved.net.solo ? 'open' : 'connecting';
 	joinCompany();
+	if (telling() && state.seats.length) takeOwnSeat();
 	if (saved.net?.village) villageOn();
 	render();
 }
@@ -4699,17 +4724,239 @@ function runBots(kept: TableSave) {
 	}, 100);
 }
 
+// ---- a bot tells the story --------------------------------------------------------------------------
+//
+// It works this very page: what it does is done as the Storyteller's own taps would do it, and written down the same.
+
+const telling = () => (demoOnly ? null : saved.net?.teller ?? null);
+let own: OwnSeat | null = null, ownMenu = false, ownSure = false;
+let tellerTimer: ReturnType<typeof setInterval> | null = null, tellerAt = 0, wokenAt = 0, tellerFor = '', tellerStuck = 0, tellerSaw = 0, tellerKey = '', tellerKeyAt = 0;
+/** What the player woken for this step has done on their pages (`null`: closed them). */
+let tellerHeard: { step: string; picks: SeatId[] | null; told?: boolean } | null = null;
+const tellerReady = new Set<SeatId>(), tellerSaid = new Map<string, string>();
+const playedByBot = (id: SeatId) => !!bots?.bySeat(id);
+/** Real players with their pages open. */
+const tellerPeople = () => state.order.filter((id) => !playedByBot(id) && peerOfSeat(id));
+
+/** The owner's own seat (if they play), and the bar over everything. */
+function takeOwnSeat() {
+	const t = telling();
+	if (!t || own || !link || !saved.net) return;
+	const mySeat = state.order.find((id) => name(id) === t.who);
+	if (mySeat !== undefined) saved.net.claims['own-' + link.room] = mySeat;
+	const mine: OwnSeat = own = new OwnSeat(link.room, t.who, (m) => { if (own === mine) fromPhone(OWN_PEER, m); });
+	ownMenu = ownSure = false;
+	if (tellerTimer) clearInterval(tellerTimer);
+	tellerTimer = setInterval(() => { if (own === mine) { tellerTick(); drawOwn(); } }, 200);
+	drawOwn();
+}
+/** The Storyteller is a person again: the grimoire is theirs. */
+function endTelling() {
+	own?.shut(); own = null;
+	phones.delete(OWN_PEER);
+	if (tellerTimer) clearInterval(tellerTimer);
+	for (const [peer] of phones) sendTo(peer, { t: 'teller', ask: null, said: false, ready: 0, of: 0, slay: false });
+	if (saved.net) { delete saved.net.teller; delete saved.net.claims['own-' + saved.net.room]; }
+	ui.remote = null; ui.tab = 'grimoire';
+	save();
+	render();
+}
+function drawOwn() {
+	const t = telling();
+	if (!own || !t) return;
+	const over = state.phase.kind === 'over', setup = state.phase.kind === 'setup', word = SCHEMES[t.scheme].name, when = state.phase.kind === 'night' ? `Night ${state.phase.n}` : state.phase.kind === 'day' ? `Day ${state.phase.n}` : over ? 'The game is over' : 'Before the game';
+	const back = () => { ownMenu = !ownMenu; ownSure = false; drawOwn(); };
+	const pause = () => {
+		t.paused = !t.paused;
+		const key = roomClockKey(), c = key ? timerOf(key) : null;
+		if (key && c) setTimer(key, t.paused ? T.pause(c, Date.now()) : T.start(c, Date.now()));
+		if (t.paused) { stopSweep(); ui.practice.speed = 0; } else { ui.practice.speed = 1; tellerStuck = 0; }
+		ownMenu = !t.paused ? false : ownMenu;
+		save(); render(); drawOwn();
+	};
+	const missing = setup ? state.order.filter((id) => !peerOfSeat(id)).map(name) : [];
+	own.draw({
+		said: t.paused ? 'Paused' : tellerFor || `${when} \u00b7 ${word} Storyteller`, open: ownMenu, menu: back,
+		words: [{ text: `${when}. ${word} Storyteller`, big: true }, { text: setup ? (missing.length ? `The bot begins once everyone is here. Still to come: ${missing.join(', ')}. The code is ${saved.net!.room}.` : 'Everyone is here.') : tellerFor || (t.paused ? 'The game is paused for everyone.' : over && state.phase.kind === 'over' ? state.phase.reason : SCHEMES[t.scheme].about) }],
+		buttons: [
+			...(!over && !setup ? [{ label: t.paused ? 'Carry on' : 'Pause the game', act: pause, main: !!t.paused }] : []),
+			...(setup ? [{ label: 'Copy the invite', act: copyInvite }, { label: 'Back to the players', act: () => { own?.shut(); own = null; phones.delete(OWN_PEER); undo(); ui.setup = 'players'; ui.message = ''; render(); } }] : []),
+			...(!setup ? [{ label: over ? 'See the grimoire' : ownSure ? 'You will see everyone\u2019s character. Sure?' : 'Be the Storyteller myself', act: () => { if (over || ownSure) endTelling(); else { ownSure = true; drawOwn(); } }, main: over }] : []),
+			{ label: 'The title page', act: () => { save(); go(''); } }
+		]
+	});
+}
+
+/** What a phone says that is for the bot. True: it has been dealt with. */
+function tellerHears(peer: string, msg: PlayerMsg): boolean {
+	const by = seatOfPeer(peer);
+	if (msg.t === 'ready') { if (by !== null) { if (msg.yes) tellerReady.add(by); else tellerReady.delete(by); sayTeller(); } return true; }
+	if (msg.t === 'slay') { if (by !== null && maySlay(by) && state.seats[msg.target]) shoot(by, msg.target); return true; }
+	if (msg.t !== 'answer' && msg.t !== 'done') return false;
+	if (msg.t === 'done' && ui.shown && msg.wakeId === ui.shown.wakeId && by === ui.shown.seat) pagesClosed();
+	const step = state.phase.kind === 'night' ? G.nextStep(state) : null;
+	if (!step || !ui.remote || ui.remote.wakeId !== msg.wakeId || wakeIdOf(step) !== msg.wakeId || by !== ui.remote.seat) return true;
+	const t = telling()!, told = t.telling?.step === step.id && !ui.remote.wake.pick;
+	if (msg.t === 'answer' && !ui.remote.wake.pick) return true;
+	const before = tellerHeard?.step === step.id ? tellerHeard.picks : null;
+	tellerHeard = { step: step.id, picks: msg.t === 'answer' ? [...msg.picks] : before, told: msg.t === 'done' && (told || t.telling?.step === step.id) };
+	ui.remote = null;
+	tellerAt = Date.now() + 500;
+	return true;
+}
+const maySlay = (id: SeatId) => state.phase.kind === 'day' && !openNomination() && !!state.seats[id]?.alive && script().characters.some((c) => c.id === 'slayer') && !telling()?.shot?.includes(id);
+/** Somebody says they are the Slayer, and shoots: true or not, everyone hears the same. */
+function shoot(by: SeatId, target: SeatId) {
+	const t = telling()!, cmd = botRule(state, { type: 'slay', by, target }, t.scheme, Math.random);
+	(t.shot ??= []).push(by);
+	if (!cmd) return;
+	const lived = state.seats[target].alive;
+	if (!act(cmd)) return;
+	const died = lived && !state.seats[target].alive;
+	if (!died) toPlayers({ t: 'announce', items: [{ title: 'A shot is fired', lines: [`${name(by)} claims to be the Slayer, and chooses ${name(target)}.`, 'Nothing happens.'] }] });
+	tellerAt = Date.now() + 2500;
+}
+
+/** Do this, or if it cannot be done, pass on; and if nothing can, say so and stop. */
+function tellerDoes(cmd: Command) {
+	const t = telling()!, done = botRule(state, cmd, t.scheme, Math.random);
+	if (done && act(done)) { tellerStuck = 0; return; }
+	ui.decision = ui.pending = null; ui.message = '';
+	if (state.phase.kind === 'night' && G.nextStep(state) && act({ type: 'skip', reason: 'The bot could not rule on this' })) return;
+	if (++tellerStuck > 4) { t.paused = true; tellerFor = 'The bot is stuck. Be the Storyteller to go on.'; save(); }
+}
+
+/** Told to each player: what the bot waits for them to say. */
+function sayTeller() {
+	const ask = tellerAsk(), people = tellerPeople(), ready = people.filter((id) => tellerReady.has(id)).length;
+	for (const id of people) {
+		const peer = peerOfSeat(id)!, m: HostMsg = { t: 'teller', ask, said: tellerReady.has(id), ready, of: people.length, slay: maySlay(id) }, now = JSON.stringify(m);
+		if (tellerSaid.get(peer) !== now) { tellerSaid.set(peer, now); sendTo(peer, m); }
+	}
+}
+function tellerAsk(): string | null {
+	if (state.phase.kind !== 'day' || telling()?.paused) return null;
+	const nom = openNomination(), f = flow();
+	if (nom) return f.vote ? null : f.speech?.stage === 'accusation' ? 'On to the defence' : 'On to the vote';
+	return state.day!.stage === 'discussion' ? 'Ready to nominate' : 'No more nominations';
+}
+
+function tellerTick() {
+	const t = telling(), now = Date.now(), r = Math.random;
+	if (!t || t.paused || !state.seats.length || !link) return;
+	// (everyone has been shown it on their own pages)
+	if (ui.banner) { ui.banner = null; render(); }
+	if (state.phase.kind === 'setup') {
+		tellerFor = '';
+		if (state.order.some((id) => !peerOfSeat(id))) { tellerAt = now + 1200; return; }
+		if (now < tellerAt) return;
+		const deal = dealFor(script(), state.seats.length, t.scheme, Math.floor(r() * 1e9));
+		if (!deal) { tellerFor = 'This script is too small for the bot to deal.'; t.paused = true; return; }
+		t.told = {}; t.shot = []; t.telling = null;
+		actAll([deal, { type: 'begin' }]);
+		tellerAt = now + 4000;
+		return;
+	}
+	const key = `${state.phase.kind} ${state.day?.stage} ${state.day?.nominations.length} ${flow().speech?.stage} ${G.nextStep(state)?.id}`;
+	if (key !== tellerKey) { tellerKey = key; tellerKeyAt = now; tellerReady.clear(); }
+	if (now - lastTeller > 400) { lastTeller = now; sayTeller(); }
+	if (state.phase.kind === 'over' || now < tellerAt) return;
+	if (state.phase.kind === 'night') return tellerNight(t, now, r);
+	tellerFor = '';
+	tellerDay(t, now);
+}
+let lastTeller = 0;
+/** Between one and the next: long enough that nobody can tell by it who was woken, where there is anyone to tell. */
+const nightPause = (r: () => number) => (saved.net?.solo ? 250 + r() * 500 : 900 + r() * 1400);
+
+function tellerNight(t: Telling, now: number, r: () => number) {
+	const step = G.nextStep(state);
+	if (step && ui.remote) {
+		const s = ui.remote.seat, gone = !peerOfSeat(s);
+		if (playedByBot(s)) { if (now - wokenAt > (saved.net?.solo ? 500 : 2600)) { bots!.skip(); wokenAt = now; } }
+		// (never who: it is night, and the bar is in full view)
+		tellerFor = gone && now - wokenAt > 9000 ? 'Somebody\u2019s phone has gone. Waiting for it.' : '';
+		return;
+	}
+	tellerFor = '';
+	const h = step && tellerHeard?.step === step.id ? tellerHeard : null;
+	if (step && h?.told && t.telling?.step === step.id) {
+		const info = t.telling.info;
+		((t.told ??= {})[step.seat!] ??= []).push(info);
+		t.telling = null; tellerHeard = null;
+		if (!act(botTells(state, info))) tellerDoes({ type: 'skip', reason: 'The bot could not tell them' });
+		tellerAt = now + nightPause(r);
+		return;
+	}
+	const next = turn(state, h ? h.picks : undefined, step?.seat != null ? t.told?.[step.seat] ?? [] : [], t.scheme, r, (k, seat) => playerPicks(k, state, seat));
+	if (next.do === 'act') { tellerDoes(next.cmd); tellerHeard = null; tellerAt = now + nightPause(r); return; }
+	const phone = peerOfSeat(next.seat);
+	if (!phone) { tellerFor = 'Somebody\u2019s phone has gone. Waiting for it.'; tellerAt = now + 1000; return; }
+	ui.picks = h?.picks ? [...h.picks] : [];
+	ui.draftInfo = next.info; ui.draftOverride = true;
+	t.telling = next.info ? { step: step!.id, info: next.info } : null;
+	wokenAt = now;
+	wakePhone(step!, phone, !!next.info);
+}
+
+function tellerDay(t: Telling, now: number) {
+	// One of the bots says it is the Slayer, and shoots.
+	const log = bots?.save.log ?? [];
+	for (const u of log) if (u.n > tellerSaw) { const old = !tellerSaw; tellerSaw = u.n; if (!old && u.open && u.say.k === 'use' && u.say.role === 'slayer' && u.say.who !== undefined && maySlay(u.by) && playedByBot(u.by)) return shoot(u.by, u.say.who); }
+	const f = flow(), nom = openNomination(), people = tellerPeople(), since = now - tellerKeyAt;
+	const ready = people.length > 0 && people.every((id) => tellerReady.has(id)), out = (c: T.Timer | null | undefined) => !!c && T.remaining(c, now) <= 0;
+	if (nom && f.vote) {
+		if (f.vote.index >= f.vote.order.length) { if (since > 1000) { recordVote(); tellerAt = now + 2200; } }
+		else if (!sweep) startSweep(LEG_MS);
+		else if (sweep.waits) answerVote(false);
+		return;
+	}
+	if (nom) {
+		// (a bot has said its piece already; a person is given the time)
+		const speaks = f.speech!.stage === 'accusation' ? nom.nominator : nom.nominee;
+		if (!ready && !out(f.speech!.timer) && !(playedByBot(speaks) && since > 7000)) return;
+		if (f.speech!.stage === 'accusation') toDefence(); else startVote();
+		return;
+	}
+	if (state.day!.stage === 'discussion') { if (ready || out(f.dayTimer) || (!people.length && bots?.settled)) { openNominations(); tellerAt = now + 800; } return; }
+	const ask = state.day!.executed === null ? validAsks()[0] : undefined;
+	if (ask) { acceptNomination(ask); tellerAt = now + 600; return; }
+	// (ready or not, a moment for anyone who was about to speak)
+	if (state.day!.executed !== null || out(f.nomTimer) || (ready && since > 5000) || (!people.length && bots?.settled)) { tellerDoes({ type: 'end-day' }); tellerAt = now + 5000; }
+}
+
+/** Can it deal the chosen script to so many? (Asked at every drawing of the page, so the last answer is kept.) */
+let dealt = { key: '', ok: true };
+function botCanDeal(n: number): boolean {
+	const sc = chosenScript(), key = `${sc?.characters.map((c) => c.id).join()} ${n}`;
+	if (sc && n >= 5 && n <= 15 && dealt.key !== key) dealt = { key, ok: !!dealFor(sc, n, 'fair', 1) };
+	return n < 5 || n > 15 || dealt.ok;
+}
+/** On the players' page: who tells the story. */
+function tellerChoice(names: string[]): Row[] {
+	const net = saved.net;
+	if (!net || net.practice || net.village) return [];
+	const t = net.teller, people = names.filter((n) => !isBot(n)), limit = limits(chosenScript() ?? G.getScript('trouble-brewing'));
+	const set = (x: Telling | undefined) => () => { if (x) net.teller = x; else delete net.teller; save(); render(); };
+	if (t && t.who !== null && !people.includes(t.who)) t.who = null;
+	return [rubric('Who tells the story?'), buttonBlock([btn('I do', set(undefined), { style: t ? 'quiet' : 'on' }), btn('A bot', set(t ?? { scheme: 'fair', who: people[0] ?? null }), { style: t ? 'on' : 'quiet' })]),
+		...(!t ? [] : [...schemeRows(t.scheme, (scheme) => { t.scheme = scheme; save(); render(); }), ...prose('Which of you has this phone?', 'dim'), buttonBlock([...people.map((n) => btn(n, () => { t.who = n; save(); render(); }, { style: t.who === n ? 'on' as const : 'quiet' as const })), btn('None of us', () => { t.who = null; save(); render(); }, { style: t.who === null ? 'on' : 'quiet' })]),
+			...prose('Everyone else needs a phone of their own.' + (limit ? ' ' + limit : ''), 'dim')]), endPanel()];
+}
+const schemeRows = (now: Scheme, pick: (s: Scheme) => void): Row[] => [...prose('How much it schemes:', 'dim'), buttonBlock(SCHEME_KEYS.map((k) => btn(SCHEMES[k].name, () => pick(k), { style: k === now ? 'on' : 'quiet' }))), ...prose(SCHEMES[now].about, 'dim')];
+/** The seats are named, and the bot waits for their phones (the bar over the page says for whom). */
+function tellerLobby(back: [string, () => void]): Row[] { return [navRow(...back), rubric('The bot is about to deal'), ...prose('It begins once everyone\u2019s phone is here.'), endPanel()]; }
+
 // ---- made-up players among real ones ----------------------------------------------------------------
 
 const isBot = (n: string) => !!saved.net?.company?.bots.some((b) => folkOf(b.mem.folk)?.name === n);
 /** One more of them at the table being named; the names already there are left alone. */
-function addBot(names: string[]): string | null {
+function addBot(names: string[], id?: string): string | null {
 	const net = saved.net;
 	if (!net) return null;
-	const free = CAST.filter((c) => !names.some((n) => n.toLowerCase() === c.name.toLowerCase()));
-	const who = free[Math.floor(Math.random() * free.length)];
+	const who = folkOf(id ?? company(1, ui.botMix, Math.random, [], names)[0]);
 	if (!who) return null;
-	const kept = (net.company ??= gather(0, 'regular', Date.now() % 1e6));
+	const kept = (net.company ??= gather(0, 'own', Date.now() % 1e6));
 	kept.bots = [...kept.bots.filter((b) => b.mem.folk !== who.id), ...gather(1, kept.level, kept.seed, [who.id]).bots];
 	save();
 	return who.name;
@@ -4717,6 +4964,7 @@ function addBot(names: string[]): string | null {
 /** The table is set with these names: those of them that are made up begin with nothing in mind. */
 function seatCompanyAt(names: string[]) {
 	const net = saved.net, was = net?.company;
+	if (net?.teller && !was) setTimeout(joinCompany);
 	if (!net || !was) return;
 	const folk = was.bots.map((b) => b.mem.folk).filter((id) => names.includes(folkOf(id)?.name ?? ''));
 	if (bots) for (const s of bots.sitters) { phones.delete(s.peer); delete net.claims[s.client]; }
@@ -4728,6 +4976,7 @@ function seatCompanyAt(names: string[]) {
 function joinCompany() {
 	const net = saved.net;
 	if (net?.company?.bots.length && !net.practice && state.seats.length && link) runBots(net.company);
+	if (telling() && state.seats.length && link && !own) takeOwnSeat();
 }
 /** To each phone, who here is made up and what it has heard of them. */
 function sayTalk(only?: string) {
@@ -4743,14 +4992,38 @@ function sayTalk(only?: string) {
 function botRows(names: string[], keep: (next: string[]) => void): Row[] {
 	const net = saved.net, here = names.filter(isBot);
 	if (!net || net.practice || net.village) return [];
-	const kept = net.company, add = btn(here.length ? 'Add another bot' : 'Add a bot', () => { const n = addBot(names); if (n) keep([...names, n]); }, { style: 'quiet', disabled: names.length >= 15 });
-	return [rubric('Short of players?'), ...prose(here.length ? `${here.join(', ')}: made up. They vote, bluff and use their abilities, and players talk to them by tapping on their phones.` : 'A bot can take an empty seat. It votes, bluffs and uses its ability, and players talk to it by tapping on their phones.', 'dim'), buttonBlock([add]),
-		...(here.length && kept ? [...prose('How well they play:', 'dim'), buttonBlock((Object.keys(BOT_LEVELS) as Level[]).map((l) => btn(BOT_LEVELS[l].name, () => { kept.level = l; save(); render(); }, { style: kept.level === l ? 'on' : 'quiet' })))] : []), endPanel()];
+	const folk = here.map((n) => CAST.find((c) => c.name === n)).filter((f) => !!f);
+	return [rubric('Short of players?'), ...prose(here.length ? `${folk.map((f) => `${f.name} (${difficulty(f)})`).join(', ')}: made up, and how hard each is to play against out of 10. They vote, bluff and use their abilities, and players talk to them by tapping on their phones.` : 'A bot can take an empty seat. It votes, bluffs and uses its ability, and players talk to it by tapping on their phones.', 'dim'),
+		...P.mixRows(ui.botMix, (m) => { ui.botMix = m; render(); }, prose),
+		buttonBlock([btn(here.length ? 'Add another bot' : 'Add a bot', () => { const n = addBot(names); if (n) keep([...names, n]); }, { style: 'quiet', disabled: names.length >= 15 }), btn('Choose bots by name', () => { ui.casting = P.freshCasting(); render(); }, { style: 'quiet' })]), endPanel(),
+		...(here.length ? P.voiceRows(voices(), false, prose, true) : [])];
+}
+/** Choosing them by name, for a table of real people. */
+function botsPage(names: string[], keep: (next: string[]) => void): Row[] {
+	const picked = names.filter(isBot).map((n) => CAST.find((c) => c.name === n)?.id).filter((x): x is string => !!x), people = names.filter((n) => !isBot(n));
+	return P.castPage({ view: ui.casting!, picked, most: 15 - people.length, mayDrop: true, not: people, prose, render, back: 'The players', done: () => { ui.casting = null; render(); },
+		set: (next) => {
+			const gone = picked.filter((id) => !next.includes(id)).map((id) => folkOf(id)!.name), come = next.filter((id) => !picked.includes(id));
+			for (const id of come) addBot(names, id);
+			keep([...names.filter((n) => !gone.includes(n)), ...come.map((id) => folkOf(id)!.name)]);
+		} });
 }
 
+const ownName = () => { try { return localStorage.getItem('grimoire.name') ?? ''; } catch { return ''; } };
 /** Seat the made-up players and go to the grimoire (or the village) to deal. */
 function seatPractice(set: P.Setting) {
-	const kept = gather(set.count, set.level, set.seed), scriptId = chosenId();
+	const folk = P.comers(set), kept = gather(folk.length, 'own', set.seed, folk), scriptId = chosenId();
+	if (set.play) {
+		// (nobody else is to come, so there is no room to open)
+		try { localStorage.setItem('grimoire.name', set.name); } catch { /* fine */ }
+		saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: 'SOLO', solo: true, claims: {}, lobby: [], company: kept, teller: { scheme: set.scheme, who: set.name } } };
+		state = G.replay([]);
+		const names = folk.map((id) => folkOf(id)!.name);
+		names.splice(Math.floor(Math.random() * (names.length + 1)), 0, set.name);
+		if (!act({ type: 'create', names, scriptId })) return;
+		save(); waiting(); go('#grimoire');
+		return;
+	}
 	saved = { events: [], marks: [], settings: saved.settings, flow: freshFlow(saved.settings), net: { room: 'PRACTICE', claims: {}, village: set.village, lobby: kept.bots.map((b) => ({ client: b.client, name: folkOf(b.mem.folk)!.name })), practice: kept } };
 	state = G.replay([]);
 	if (!act({ type: 'create', names: lobby().map((e) => e.name), scriptId })) return;
@@ -4764,9 +5037,11 @@ function practicePage(): Row[] {
 	const set = ui.setting!;
 	if (ui.customOpen) return customPage();
 	if (ui.scriptsOpen) { const close = () => { ui.scriptsOpen = false; render(); }; return scriptPage(close, 'Back to practice', ['Practice', close]); }
+	if (ui.casting) return P.castPage({ view: ui.casting, picked: set.asked, most: set.count - (set.play ? 1 : 0), mayDrop: true, not: set.play ? [set.name] : [], prose, render, back: 'Practice', set: (next) => { set.asked = next; }, done: () => { ui.casting = null; render(); } });
 	return [...pageHead('Practice'), ...messageRows(), ...P.settingPage({
 		set, prose, render, script: chosenScript()?.name ?? 'Your script', scriptId: ui.scriptId,
-		names: gather(set.count, set.level, set.seed).bots.map((b) => folkOf(b.mem.folk)!.name),
+		cast: () => { ui.casting = P.freshCasting(); render(); }, limits: limits(chosenScript() ?? G.getScript('trouble-brewing')), fits: botCanDeal(set.count),
+		schemes: schemeRows(set.scheme, (x) => { set.scheme = x; render(); }),
 		choose: (id) => { ui.scriptId = id; keepChoice(); render(); },
 		other: () => { ui.scriptsOpen = true; render(); },
 		start: () => { if (!chosenScript()) { ui.message = 'Choose a script with characters first.'; return render(); } if (ui.practice.hear !== 'none') theSpeaker().prime(); seatPractice(set); },
@@ -4928,7 +5203,7 @@ function screen(): Row[] {
 	if (ask) return whichPage(ask);
 	if (ui.plan) return planPage();
 	if (ui.visit && visitors(state).some((x) => x.seat === ui.visit!.seat)) return visitPage();
-	if (saved.net?.practice && !state.seats.length) { ui.setting = P.freshSetting(Date.now() % 1e6); return practicePage(); }
+	if (saved.net?.practice && !state.seats.length) { ui.setting = P.freshSetting(Date.now() % 1e6, ownName()); return practicePage(); }
 	if (saved.net?.village && state.phase.kind === 'setup') {
 		return state.seats.length ? draftScreen(['Lobby', () => { undo(); ui.message = ''; }]) : hostLobbyPage();
 	}
@@ -5296,7 +5571,8 @@ const dynamicText = (d: Record<string, string>): string | null => {
 	return t ? T.clock(T.remaining(t, Date.now())) : null;
 };
 setDynamic(dynamicText);
-setInterval(tick, 250);
+// (a player's pages in a frame beside this very game keep no clocks of their own)
+if (!seatInFrame()) setInterval(tick, 250);
 // (turned on its side, or made narrower: a page beside the town may have to stand elsewhere)
 let roomWas = room();
 addEventListener('resize', () => { if (room() !== roomWas) { roomWas = room(); if (villageGame()) render(); } });
@@ -5310,7 +5586,10 @@ const demo = isDemo(demoName) ? demoName : null;
 const villageDemo = location.hash.match(/^#village(?:=([A-Za-z]{4}))?(?::(\w+))?(?::(st|player))?/);
 // A script sent as a link (#sheet=<script>): its sheet, and nothing of any game.
 const shared = location.hash.startsWith('#sheet=') ? scriptOf(scriptOfLink(location.hash)) : null;
-if (shared) {
+const framed = seatInFrame();
+if (framed) {
+	startPlayer(root, cardRoot, framed.room);
+} else if (shared) {
 	showSheet(shared, portraitOf, seatsOfLink(location.hash), () => go(''));
 } else if (villageDemo) {
 	startVillage(root, (villageDemo[1] ?? '').toUpperCase(), villageDemo[2], villageDemo[3]);
@@ -5334,7 +5613,7 @@ if (shared) {
 	if (saved.net) startHosting(saved.net.room);
 	forwardOldRoom();
 } else if (location.hash === '#practice') {
-	ui.setting = P.freshSetting(Date.now() % 1e6);
+	ui.setting = P.freshSetting(Date.now() % 1e6, ownName());
 	render();
 } else {
 	ui.page = 'home';
@@ -5345,7 +5624,7 @@ if (shared) {
 
 // A different page in the address (typed, a link, back or forward): open that page afresh.
 window.addEventListener('hashchange', () => { if (!ownBack()) reload(); });
-wireBack();
+if (!framed) wireBack();
 // (a page brought back as it was left, by the browser's back button, is not still loading)
 window.addEventListener('pageshow', (e) => { if (e.persisted) loaded(); });
 // A phone lets a page make a sound only once it has been touched: wake the sound on each tap, for the bell later.

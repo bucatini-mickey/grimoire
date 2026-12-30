@@ -80,6 +80,11 @@ export type HostMsg =
 	| { t: 'log'; entries: LogEntry[] | null }
 	/** The made-up players at this table (none: an empty list), and what this seat has heard of them (bots/table.ts). */
 	| { t: 'talk'; bots: SeatId[]; lines: TalkLine[] }
+	/**
+	 * A bot is telling the story (teller/teller.ts): what it is waiting to be told it may do (`ask`: null, nothing), who has
+	 * said so of how many, and whether this player may claim to be the Slayer just now.
+	 */
+	| { t: 'teller'; ask: string | null; said: boolean; ready: number; of: number; slay: boolean }
 	/** The Storyteller began a new game in a new room: follow them there. */
 	| { t: 'moved'; room: string }
 	/** Who is in the room so far, in seating order; `you` is this phone's place in it. */
@@ -115,4 +120,7 @@ export type PlayerMsg =
 	| { t: 'chat'; about?: SeatId }
 	/** Something said to a made-up player, or to all of them (bots/tap.ts). */
 	| { t: 'tap'; to: SeatId | null; say: Tap }
+	/** To the Storyteller bot: go on; and, I am the Slayer and I choose them. */
+	| { t: 'ready'; yes: boolean }
+	| { t: 'slay'; target: SeatId }
 	| { t: 'village'; m: VillageUp };

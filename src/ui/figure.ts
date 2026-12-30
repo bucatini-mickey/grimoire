@@ -5,7 +5,7 @@
  * mouth, each one of four, shown live as the others will see it, their letter as its nose and their name
  * under it. For the letters camera they choose hair and a shirt (src/town/wear.ts). (The faces once picked for the voting table are gone, 16 Nov: the avatar is the face now.)
  */
-import { FIGURES, defaultLook, filling, loadLook, onCamera, saveLook } from '../town/avatar.ts';
+import { FIGURES, colourIn, defaultLook, filling, loadLook, onCamera, saveLook } from '../town/avatar.ts';
 import { decodeStyle, drawRig, encodeStyle, NEUTRAL, PLAIN_STYLE, SHOWN_PARTS, STYLE_NAMES } from '../avatar/rig.ts';
 import { PART_LABEL } from '../avatar/rigface.ts';
 import type { FaceStyle } from '../avatar/rig.ts';
@@ -13,7 +13,7 @@ import type { Look } from '../town/avatar.ts';
 import { canDraw } from './glyphs.ts';
 import { letterFigure } from '../town/faces.ts';
 import { BLOCK_NAMES } from '../town/blockface.ts';
-import { DYE, DYES, FANCY, FORMS, FORM_NAME, HATS, HAT_NAME, WALK, WORN } from '../town/forms.ts';
+import { DYE, DYES, TINT, TINTS, FANCY, FORMS, FORM_NAME, HATS, HAT_NAME, WALK, WORN } from '../town/forms.ts';
 import type { Dye, Form, Hat, Way } from '../town/forms.ts';
 import { testShape } from '../town/silhouette.ts';
 import { HAIR, SHIRTS } from '../town/wear.ts';
@@ -84,7 +84,7 @@ const stroll = (who: Parameters<typeof drawPerson>[2], glyph: string) => (g: Can
 /** You as the others will see you: your face, and your figure taking a walk. For a page of real controls. */
 export function youPictures(name: string, k: number | null): Plain {
 	const n = k ?? 0, look = loadLook() ?? defaultLook(n), [fg, bg] = personInk(n);
-	const who = { look, colour: theTerm()?.palette[bg || fg] ?? '#c8a040', plated: bg > 0, letter: (name || 'You')[0].toUpperCase() };
+	const who = { look, colour: colourIn(look, theTerm()?.palette[bg || fg] ?? '#c8a040'), plated: bg > 0, letter: (name || 'You')[0].toUpperCase() };
 	return { k: 'pictures', items: [
 		{ w: 320, h: 320, scale: 0.35, label: 'Your face', draw: (g) => drawFace(g, 320, { who, rig: { ...NEUTRAL, smile: 12 } }) },
 		{ w: 96, h: 96, scale: 1, label: 'You, walking', draw: stroll(who, figureOf({ look }, n)) }
@@ -109,7 +109,7 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	const rows: Row[] = [rubric('You')];
 	// The face as the camera window shows it; beside it, you as the
 	// letters camera shows you (the same face, on an outline); then your figure.
-	const colour = theTerm()?.palette[ink] ?? '#c8a040', who = (l: Look) => ({ look: l, colour, plated: bg > 0, letter: (name || 'You')[0].toUpperCase() });
+	const colour = theTerm()?.palette[ink] ?? '#c8a040', who = (l: Look) => ({ look: l, colour: colourIn(l, colour), plated: bg > 0, letter: (name || 'You')[0].toUpperCase() });
 	const token = (l: Look) => (g: CanvasRenderingContext2D) => drawPerson(g, 96, who(l), figureOf({ look: l }, n));
 	rows.push(as({ k: 'pictures', items: [
 		{ w: 320, h: 320, scale: 0.5, label: 'Your face', draw: (g) => drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 } }) },
@@ -122,17 +122,19 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 		if (room < 12) return;
 		c.g.text(tx, c.y, 'Walking as', 3);
 		c.g.setWide(tx + 11, c.y, filling(FIGURES[look.figure]), ink, shade(ink, 0));
-		wrap(k === null ? 'Your colour comes with your seat.' : 'Your colour stays: it is how they know you.', room).forEach((l, i) => c.g.text(tx, c.y + 2 + i, l, 3));
+		wrap(k === null ? 'Your colour comes with your seat.' : 'Your name keeps your seat\u2019s colour.', room).forEach((l, i) => c.g.text(tx, c.y + 2 + i, l, 3));
 	})));
 	// Each part on one line, two to a line: tap the left of a choice for the one before, the right for the next.
 	for (let i = 0; i < SHOWN_PARTS.length; i += 2) { const two = SHOWN_PARTS.slice(i, i + 2); rows.push(as({ k: 'choose', items: two.map((p) => ({ label: PART_LABEL[p], value: (BLOCK_NAMES[p] || STYLE_NAMES[p])[style[p]], step: (d) => setStyle({ ...style, [p]: (style[p] + d + STYLE_NAMES[p].length) % STYLE_NAMES[p].length }) })) }, chooserRow(two, style, setStyle))); }
+	const tint = TINTS.indexOf(look.tint ?? TINTS[0]);
+	rows.push(as({ k: 'choose', items: [{ label: 'Your colour', value: TINT[TINTS[tint]].name, step: (d) => set({ ...look, tint: TINTS[(tint + d + TINTS.length) % TINTS.length] }) }] }, blockRow(1, () => {})));
 	const anyStyle = () => { const st = { ...PLAIN_STYLE }; for (const p of SHOWN_PARTS) st[p] = Math.floor(Math.random() * STYLE_NAMES[p].length); return st; };
 	// (not a glyph: a surprise should be a figure that walks)
 	const anyForm = (): Form => FORMS[Math.floor(Math.random() * (FORMS.length - 1))];
 	const anyHat = (): Hat => HATS[Math.floor(Math.random() * HATS.length)];
 	const any = (n: number) => Math.floor(Math.random() * n);
 	rows.push(buttonBlock([
-		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), form: anyForm(), hat: anyHat(), dye: DYES[any(DYES.length)], camHat: anyHat(), camDye: DYES[any(DYES.length)] })),
+		btn('Surprise me', () => set({ ...look, figure: anyOf(FIGURES), style: encodeStyle(anyStyle()), hair: any(HAIR.length), shirt: any(SHIRTS.length), form: anyForm(), hat: anyHat(), dye: DYES[any(DYES.length)], tint: TINTS[any(TINTS.length)], camHat: anyHat(), camDye: DYES[any(DYES.length)] })),
 		btn('Plain face', () => setStyle({ ...PLAIN_STYLE }), { style: 'quiet' })
 	]));
 	// The figure on the map: a picture of each; the glyphs, only once Glyph is the one picked.

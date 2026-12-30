@@ -1,0 +1,76 @@
+/** The Storyteller bot: it deals what it can run, never says what the rules forbid, and the more it schemes the worse it goes for good. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as G from '../src/core/index.ts';
+import { SCHEME_KEYS, answer, dealFor, leftOut, rule } from '../src/teller/teller.ts';
+import { cleanLook } from '../src/town/avatar.ts';
+import { decodeStyle, encodeStyle } from '../src/avatar/rig.ts';
+import { CAST, MIXES, WEAR, company, difficulty, folkOf } from '../src/bots/cast.ts';
+import type { Mix } from '../src/bots/cast.ts';
+import { play } from '../tools/bots/play.ts';
+
+const TB = 'trouble-brewing';
+const table = (characters: string[]) => {
+	const r = G.performAll(G.emptyState(), [{ type: 'create', names: characters.map((_, i) => 'P' + i), scriptId: TB }, { type: 'assign', characters, bluffs: ['ravenkeeper', 'slayer', 'librarian'], redHerring: 0, allowNonstandard: true }, { type: 'begin' }]);
+	assert.ok(r.ok, r.ok ? '' : r.error);
+	return r.state;
+};
+
+test('it deals every size of table, and never anyone who must talk to a Storyteller', () => {
+	for (const id of [TB, 'bad-moon-rising', 'sects-and-violets']) for (let n = 5; n <= (id === 'sects-and-violets' ? 12 : 15); n++) for (const k of SCHEME_KEYS) {
+		const d = dealFor(G.getScript(id), n, k, n * 7);
+		assert.ok(d, `${id} ${n} ${k}`);
+		const out = new Set(leftOut(G.getScript(id)));
+		for (const c of d.characters) assert.ok(!out.has(G.getScript(id).characters.find((x) => x.id === c)!.name), c);
+	}
+	assert.ok(leftOut(G.getScript('sects-and-violets')).includes('Savant'));
+});
+
+test('sober and healthy, they are told the truth, however much it schemes', () => {
+	const s = table(['washerwoman', 'empath', 'chef', 'monk', 'poisoner', 'soldier', 'imp']);
+	for (const k of SCHEME_KEYS) for (let i = 0; i < 25; i++) for (const [role, to] of [['empath', 1], ['chef', 2], ['washerwoman', 0]] as const) {
+		const info = answer(s, role, to, [], [], k, G.rng(i))!;
+		assert.ok(info);
+		const v = G.advise(s, role, to, [], {}), all = v.only ? [v.only] : G.LEANS.flatMap((l) => v.by[l]);
+		assert.ok(all.some((c) => c.truthful && JSON.stringify(c.info) === JSON.stringify(info)), `${k} ${role}`);
+	}
+});
+
+test('what it is free to decide goes as it schemes', () => {
+	// The Imp kills the Mayor on the second night: whose death is it?
+	let s = table(['mayor', 'empath', 'chef', 'monk', 'poisoner', 'soldier', 'imp']);
+	const go = (c: G.Command) => { const r = G.perform(s, c); assert.ok(r.ok, r.ok ? '' : r.error); s = r.state; };
+	while (G.nextStep(s)) go({ type: 'skip', reason: 'x' });
+	go({ type: 'end-night' }); go({ type: 'end-day' });
+	while (G.nextStep(s)!.kind !== 'imp') go({ type: 'skip', reason: 'x' });
+	const died = (k: 'gentle' | 'devious', seed: number) => { const c = rule(s, { type: 'choose', target: 0 }, k, G.rng(seed))!, r = G.perform(s, c); assert.ok(r.ok); assert.notEqual(r.state.phase.kind, 'over'); return r.state.seats.find((x) => !x.alive); };
+	for (let i = 0; i < 12; i++) { assert.equal(died('gentle', i)?.character, 'poisoner'); assert.notEqual(died('devious', i)?.alignment, 'evil'); }
+});
+
+test('a table is as hard as it is asked to be, and nobody comes twice', () => {
+	const mean = (m: Mix) => { let n = 0; for (let i = 0; i < 40; i++) { const ids = company(8, m, G.rng(i + 1)); assert.equal(new Set(ids).size, 8); n += ids.reduce((a, id) => a + difficulty(folkOf(id)!), 0) / 8; } return n / 40; };
+	const [e, m, h] = (Object.keys(MIXES) as Mix[]).map(mean);
+	assert.ok(e + 1 < m && m + 1 < h, `${e} ${m} ${h}`);
+	assert.deepEqual(company(3, 'easy', G.rng(1), ['maddy', 'ruben']).slice(0, 2), ['maddy', 'ruben']);
+	assert.ok(!company(CAST.length, 'mixed', G.rng(1), [], ['lucy']).includes('lucy'));
+});
+
+for (const scheme of SCHEME_KEYS) test(`whole games told by a ${scheme} one come to an end`, () => {
+	for (let i = 0; i < 6; i++) {
+		const g = play({ players: 6 + i, level: 'regular', seed: 300 + i, script: [TB, TB, 'sects-and-violets'][i % 3], scheme });
+		assert.ok(g.winner, 'unfinished');
+		assert.deepEqual(g.problems, []);
+	}
+});
+
+test('everyone is dressed as somebody, in things there are', () => {
+	for (const f of CAST) {
+		const w = WEAR[f.id];
+		assert.ok(w?.tint && w.style, f.name);
+		const l = cleanLook({ figure: 0, face: 0, ...w });
+		assert.equal(l.form ?? 'tunic', w.form, f.name); assert.equal(l.hat, w.hat, f.name); assert.equal(l.dye ?? 'own', w.dye, f.name); assert.equal(l.tint, w.tint, f.name);
+		assert.equal(encodeStyle(decodeStyle(l.style)), w.style, f.name);
+	}
+	const seen = CAST.map((f) => JSON.stringify(WEAR[f.id]));
+	assert.ok(new Set(seen).size > CAST.length * 0.9, 'too many alike');
+});

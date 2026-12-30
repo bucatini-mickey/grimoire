@@ -4,6 +4,7 @@
  *
  *   node tools/bots/play.ts [games] [players] [level] [script]      win rates and what the games were like
  *   node tools/bots/play.ts one [players] [level] [seed] [script]   one game, told in full
+ *   (with --teller=gentle|fair|sly|devious, the Storyteller bot rules instead: teller/teller.ts)
  *
  * The Storyteller here sends exactly what the real page sends (ui/main.ts): the same views, the same messages.
  */
@@ -13,11 +14,13 @@ import * as V from '../../src/net/views.ts';
 import type { HostMsg, PlayerMsg, VoteView } from '../../src/net/protocol.ts';
 import { Table, gather } from '../../src/bots/table.ts';
 import type { Level } from '../../src/bots/cast.ts';
+import { answer, dealFor, rule, turn } from '../../src/teller/teller.ts';
+import type { Scheme } from '../../src/teller/teller.ts';
 
 export interface Game { state: GameState; table: Table; winner: 'good' | 'evil' | null; days: number; executed: number; problems: string[]; ms: number }
 
-export function play(o: { players: number; level: Level; seed: number; script?: string; tell?: (line: string) => void; folk?: string[] }): Game {
-	const { players, level, seed, script = 'trouble-brewing', tell } = o, r = G.rng(seed + 77), problems: string[] = [];
+export function play(o: { players: number; level: Level; seed: number; script?: string; tell?: (line: string) => void; folk?: string[]; scheme?: Scheme }): Game {
+	const { players, level, seed, script = 'trouble-brewing', tell, scheme } = o, told_: Record<number, Info[]> = {}, r = G.rng(seed + 77), problems: string[] = [];
 	let st = G.emptyState();
 	const act = (c: Command) => { const x = G.perform(st, c); if (x.ok) { st = x.state; push(); } else problems.push(`${c.type}: ${x.error}`); return x; };
 	const answers: { peer: string; m: PlayerMsg }[] = [];
@@ -39,7 +42,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 	const report = () => { if (!tell) return; const L = table.save.log; for (; told < L.length; told++) { const u = L[told]; tell(`  ${st.seats[u.by].name}${u.open ? '' : u.to.length ? ` > ${u.to.map((x) => st.seats[x].name).join(', ')}` : ' > (Storyteller)'}${u.lie ? ' *' : ''}: ${u.text}`); } };
 
 	act({ type: 'create', names: table.sitters.map((s) => s.mind.folk.name), scriptId: script });
-	const deal = G.randomDeal(G.getScript(script), players, seed);
+	const deal = scheme ? dealFor(G.getScript(script), players, scheme, seed)! : G.randomDeal(G.getScript(script), players, seed);
 	act(deal);
 	table.sitters.forEach((s, i) => { send(i, { t: 'welcome', room: 'X', seats: [], you: i }); send(i, { t: 'script', chars: V.scriptSheet(st) }); });
 	act({ type: 'begin' });
@@ -51,8 +54,9 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			const step = G.nextStep(st);
 			if (!step || st.phase.kind !== 'night') break;
 			const action = G.stepAction(step.kind);
-			const best = (chosen: SeatId[]): Info | null => { const v = G.advise(st, step.kind, step.seat!, chosen), c = (v.only ?? v.by.neutral[0] ?? v.by.good[0] ?? v.by.evil[0])?.info ?? G.infoCandidates(st, step.kind, step.seat!, chosen)[0]?.info; return c ?? null; };
+			const best = (chosen: SeatId[]): Info | null => { if (scheme) return answer(st, step.kind, step.seat!, chosen, told_[step.seat!] ?? [], scheme, r); const v = G.advise(st, step.kind, step.seat!, chosen), c = (v.only ?? v.by.neutral[0] ?? v.by.good[0] ?? v.by.evil[0])?.info ?? G.infoCandidates(st, step.kind, step.seat!, chosen)[0]?.info; return c ?? null; };
 			if (step.seat === null) { if (!act(action === 'acknowledge' ? { type: 'acknowledge' } : { type: 'skip', reason: 'nobody' }).ok) { act({ type: 'skip', reason: 'x' }); } continue; }
+			if (scheme && !G.wakesPlayer(step.kind)) { const t = turn(st, undefined, [], scheme, r, () => 0); if (t.do === 'act') { if (!act(t.cmd).ok) act({ type: 'skip', reason: 'x' }); continue; } }
 			const seat = step.seat, need = V.playerPicks(step.kind, st, seat);
 			const wake = V.wakeFor(st, step, action === 'tell' && !need ? best([]) : null);
 			answers.length = 0;
@@ -74,12 +78,14 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			if (!info) { act({ type: 'skip', reason: 'nothing to tell' }); continue; }
 			if (need) { send(seat, { t: 'wake', wake: V.wakeFor(st, step, info), send: `${k}b` }); run(() => answers.some((x) => seatOf(x.peer) === seat && x.m.t === 'done'), 20000); }
 			if (tell) tell(`  [${st.seats[seat].name} (${step.kind}) is told ${JSON.stringify(info)}]`);
+			(told_[seat] ??= []).push(info);
 			if (!act({ type: 'tell', info }).ok) { problems.pop(); act({ type: 'tell', info, override: true }); }
 		}
 		if (st.phase.kind === 'night') act({ type: 'end-night' });
 	};
 	/** A command that may bring a question back to the Storyteller: answered plainly. */
 	const answerable = (cmd: Command, kind: string) => {
+		if (scheme) { const c = rule(st, cmd, scheme, r); if (c) { act(c); return; } problems.push(`${kind} ${cmd.type}: the bot could not rule`); act({ type: 'skip', reason: 'x' }); return; }
 		const some = st.seats.filter((s) => s.alive), minion = some.find((s) => s.alignment === 'evil' && s.character !== 'imp');
 		const tries: object[] = [{}, { mayorRedirect: null }, { newDemon: minion?.id }, { drunk: 'targets' in cmd ? cmd.targets?.[0] : undefined }, { executionSurvives: false }, { regurgitate: null }, { exorcised: 'acts' }, { gamblerRight: true }, { gamblerRight: false }, { teaLady: false }, { poisonNeighbour: some[0]?.id }, { evilTwin: some.find((s) => s.alignment === 'good')?.id }];
 		let last = '';
@@ -125,7 +131,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 		}
 		if (st.phase.kind === 'day') {
 			const block = st.day!.block;
-			const x = G.perform(st, { type: 'end-day' });
+			const x = G.perform(st, (scheme && rule(st, { type: 'end-day' }, scheme, r)) || { type: 'end-day' });
 			if (x.ok) { st = x.state; push(); } else act({ type: 'end-day', executionSurvives: false });
 			if (block !== null) executed++;
 			tell?.(block === null ? '  [nobody is executed]' : `  [${st.seats[block].name} is executed]`);
@@ -138,12 +144,12 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 }
 
 if (process.argv[1]?.endsWith('bots/play.ts')) {
-	const [a = '40', b = '9', c = 'regular', d, e] = process.argv.slice(2);
+	const args = process.argv.slice(2), scheme = args.find((x) => x.startsWith('--teller='))?.slice(9) as Scheme | undefined, [a = '40', b = '9', c = 'regular', d, e] = args.filter((x) => !x.startsWith('--'));
 	if (a === 'one') { const g = play({ players: +b, level: c as Level, seed: +(d ?? 1), script: e, tell: (l) => console.log(l) }); console.log(g.problems); for (const s of g.table.sitters) console.log(s.mind.folk.name, s.mind.tiers().map((t) => `${t.name}: ${t.seats.map((x) => g.table.name(x)).join(', ')}`).join(' | ')); }
 	else {
 		const N = +a, T = performance.now(), wins = { good: 0, evil: 0, none: 0 }, bad = new Map<string, number>();
 		let days = 0, ex = 0, ms = 0, log = 0, lies = 0;
-		for (let s = 1; s <= N; s++) { const g = play({ players: +b, level: c as Level, seed: s, script: d }); wins[g.winner ?? 'none']++; days += g.days; ex += g.executed; ms += g.ms; log += g.table.save.log.length; lies += g.table.save.log.filter((u) => u.lie).length; for (const p of g.problems) bad.set(p.replace(/[A-Z][a-z]+( [A-Z][a-z]+)*/g, 'X'), (bad.get(p.replace(/[A-Z][a-z]+( [A-Z][a-z]+)*/g, 'X')) ?? 0) + 1); }
+		for (let s = 1; s <= N; s++) { const g = play({ players: +b, level: c as Level, seed: s, script: d, scheme }); wins[g.winner ?? 'none']++; days += g.days; ex += g.executed; ms += g.ms; log += g.table.save.log.length; lies += g.table.save.log.filter((u) => u.lie).length; for (const p of g.problems) bad.set(p.replace(/[A-Z][a-z]+( [A-Z][a-z]+)*/g, 'X'), (bad.get(p.replace(/[A-Z][a-z]+( [A-Z][a-z]+)*/g, 'X')) ?? 0) + 1); }
 		console.log(`${b} players, ${c}: good ${(100 * wins.good / N).toFixed(0)}%, evil ${(100 * wins.evil / N).toFixed(0)}%, unfinished ${wins.none}; ${(days / N).toFixed(1)} days, ${(ex / N).toFixed(1)} executions, ${(ms / N / 60000).toFixed(0)} min at the table, ${(log / N).toFixed(0)} lines (${(lies / N).toFixed(0)} lies); ${((performance.now() - T) / N).toFixed(0)} ms each`);
 		console.log([...bad].sort((x, y) => y[1] - x[1]).slice(0, 12));
 	}

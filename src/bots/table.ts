@@ -20,7 +20,7 @@ import type { HostMsg, PlayerMsg } from '../net/protocol.ts';
 import type { HostLink } from '../net/link.ts';
 import type { Wake } from '../net/views.ts';
 import type { Look } from '../town/avatar.ts';
-import { CAST, folkOf, WEAR } from './cast.ts';
+import { CAST, folkOf, levelOf, WEAR } from './cast.ts';
 import type { Level } from './cast.ts';
 import { Mind, newMemory } from './mind.ts';
 import type { Memory, Say, Utter } from './mind.ts';
@@ -31,13 +31,14 @@ import type { Tap, TalkLine } from './tap.ts';
 
 export interface Seat { client: string; mem: Memory }
 /** The whole table as it is put away with the saved game. */
-export interface TableSave { level: Level; seed: number; bots: Seat[]; log: Utter[]; n: number }
+export interface TableSave { level: Level | 'own'; seed: number; bots: Seat[]; log: Utter[]; n: number }
 
 /** Who comes to the table: a mixed company, never two of the same. */
-export function gather(count: number, level: Level, seed: number, folk?: string[]): TableSave {
+/** `level`: how well they all play, or each as they do (`own`). */
+export function gather(count: number, level: Level | 'own', seed: number, folk?: string[]): TableSave {
 	const r = rng(seed), pool = CAST.map((c) => c.id).filter((id) => !folk?.includes(id)).sort(() => r() - 0.5);
 	const names = [...(folk ?? []), ...pool].slice(0, count);
-	return { level, seed, bots: names.map((id) => ({ client: `bot-${id}-${seed.toString(36)}`, mem: newMemory(id, folkOf(id)?.level ?? level) })), log: [], n: 0 };
+	return { level, seed, bots: names.map((id) => ({ client: `bot-${id}-${seed.toString(36)}`, mem: newMemory(id, level === 'own' ? levelOf(folkOf(id)!) : folkOf(id)?.level ?? level) })), log: [], n: 0 };
 }
 
 interface Sitter { client: string; peer: string; mind: Mind; wake: { w: Wake; send: string; at: number; /** What is left to do on their pages, in turn, each after its own wait. */ left: { ms: number; run: () => void }[] } | null; handAt: number; hand: boolean; quietUntil: number }

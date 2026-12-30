@@ -144,14 +144,14 @@ export function hostRoom<In = PlayerMsg, Out = HostMsg>(
 }
 
 /** A room with made-up players in it as well (bots/table.ts): to the rest of the app they are phones like the others. */
-export function withCompany(real: HostLink, company: () => HostLink | null): HostLink {
+export function withCompany(real: HostLink, company: () => (HostLink | null)[]): HostLink {
 	return {
 		real, room: real.room,
 		get peer() { return real.peer; }, get status() { return real.status; },
-		get peers() { const c = company(); return c ? new Map([...real.peers, ...c.peers]) : real.peers; },
-		send: (id, m) => { const c = company(); return c?.peers.has(id) ? c.send(id, m) : real.send(id, m); },
+		get peers() { return new Map([...real.peers, ...company().flatMap((c) => (c ? [...c.peers] : []))]); },
+		send: (id, m) => (company().find((c) => c?.peers.has(id)) ?? real).send(id, m),
 		retry: () => real.retry(),
-		close: () => { company()?.close(); real.close(); }
+		close: () => { for (const c of company()) c?.close(); real.close(); }
 	};
 }
 

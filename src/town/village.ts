@@ -27,7 +27,7 @@ import { taken, viewH, viewW } from '../ui/view.ts';
 import { deskbound, showKeys } from '../ui/keys.ts';
 import { tell } from '../ui/tell.ts';
 import { setAddress } from '../ui/back.ts';
-import { PLAIN_FIGURE, defaultLook, cleanLook, filling, loadLook, onCamera } from './avatar.ts';
+import { PLAIN_FIGURE, colourIn, defaultLook, cleanLook, filling, loadLook, onCamera } from './avatar.ts';
 import { HatCam, hatOn } from './hatcam.ts';
 import { seatAngle } from '../ui/pov.ts';
 import { canDraw } from '../ui/glyphs.ts';
@@ -366,7 +366,7 @@ const nameOf = (id: string | null | undefined) => (id && S.people.get(id)?.name)
 
 /** Someone as letterface.ts draws them, in the colour they have everywhere else. */
 const colourOf = (k: number) => theTerm()?.palette[seatInkOf(k)] ?? INKS[((k % INKS.length) + INKS.length) % INKS.length];
-const whoOf = (q: Person) => ({ look: q.look ?? defaultLook(q.ink), colour: q.st ? ST_INK : colourOf(q.ink), dead: q.dead, st: q.st, plated: !q.st && personInk(q.ink)[1] > 0, letter: q.st ? '' : (q.name[0] ?? '').toUpperCase() });
+const whoOf = (q: Person) => ({ look: q.look ?? defaultLook(q.ink), colour: q.st ? ST_INK : colourIn(q.look, colourOf(q.ink)), dead: q.dead, st: q.st, plated: !q.st && personInk(q.ink)[1] > 0, letter: q.st ? '' : (q.name[0] ?? '').toUpperCase() });
 /** The glyph who walks for them (the dead keep theirs, hollow), where this phone can draw it. */
 const tokenOf = (q: Person) => { const f = figureOf({ ...q, dead: false }, q.ink); return canDraw(f) ? f : PLAIN_FIGURE; };
 const markOf = (q: Person): [number, number] => (q.st ? [6, 0] : personInk(q.ink));
@@ -1580,7 +1580,7 @@ const ringNow = () => (S.ring.length ? S.ring : [...S.people.values()].filter((q
 /** Someone at the council with no face of their own to show just now. */
 function restTile(r: RingSeat): Tile {
 	const q = [...S.people.values()].find((x) => !x.st && x.seat === r.seat), ink = q?.ink ?? r.seat;
-	return { id: q?.id ?? 'seat' + r.seat, name: r.name, who: { look: q?.look ?? defaultLook(ink), colour: colourOf(ink), dead: r.dead, plated: personInk(ink)[1] > 0, letter: (r.name[0] ?? '').toUpperCase() }, talking: !!q && talking(q) > 0.15, near: 1, kind: 'letters', frame: still(r.seat).f, at: still(r.seat).at, rig: NEUTRAL };
+	return { id: q?.id ?? 'seat' + r.seat, name: r.name, who: { look: q?.look ?? defaultLook(ink), colour: colourIn(q?.look, colourOf(ink)), dead: r.dead, plated: personInk(ink)[1] > 0, letter: (r.name[0] ?? '').toUpperCase() }, talking: !!q && talking(q) > 0.15, near: 1, kind: 'letters', frame: still(r.seat).f, at: still(r.seat).at, rig: NEUTRAL };
 }
 /** An outline at rest, for someone with no camera: one of a few, by their seat. */
 const stills = new Map<number, ReturnType<typeof testShape>>();

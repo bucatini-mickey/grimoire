@@ -19,8 +19,9 @@ import type { Row, Tone } from './ascii.ts';
 import { stageAnnouncement, unstage } from '../town/scene.ts';
 import { theTerm } from './ascii.ts';
 import { joinRoom, trouble } from '../net/link.ts';
+import { lineToOwner, seatInFrame } from './ownseat.ts';
 import type { LinkStatus, PlayerLink } from '../net/link.ts';
-import type { Announcement, ClockView, HostMsg, VoteView } from '../net/protocol.ts';
+import type { Announcement, ClockView, HostMsg, PlayerMsg, VoteView } from '../net/protocol.ts';
 import { MARKS, MARK_LABEL, MARK_SIGN, MAX_LINES, MAX_TEXT, cleanNotebook, hasNote, lineText, toggleMark, writeLine } from '../net/notebook.ts';
 import type { Notebook, SeatNote } from '../net/notebook.ts';
 import type { CharacterCard, LogEntry, PublicView, SheetEntry, Wake } from '../net/views.ts';
@@ -48,7 +49,10 @@ const ROOM_KEY = 'grimoire.room';
 const NAME_KEY = 'grimoire.name';
 const savedName = () => { try { return localStorage.getItem(NAME_KEY) ?? localStorage.getItem('grimoire.villageName') ?? ''; } catch { return ''; } };
 
+/** Played from the Storyteller bot's own phone (ownseat.ts): in a frame, and no phone of its own. */
+const inFrame = seatInFrame();
 function clientId(): string {
+	if (inFrame) return 'own-' + inFrame.room;
 	try {
 		let id = localStorage.getItem(CLIENT_KEY);
 		if (!id) {
@@ -61,7 +65,7 @@ function clientId(): string {
 	}
 }
 
-type Menu = null | 'home' | 'talk' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'leave';
+type Menu = null | 'home' | 'talk' | 'slay' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'leave';
 
 const P = {
 	code: '',
@@ -115,6 +119,8 @@ const P = {
 	talkSeen: 0,
 	/** Whom I am talking to (null: all of them), the sentence I am making, and whose answer I wait for. */
 	talkTo: null as SeatId | null,
+	/** A bot tells the story: what it waits to hear from us. */
+	teller: null as Extract<HostMsg, { t: 'teller' }> | null,
 	draft: null as Draft | null,
 	waits: null as null | { by: SeatId; after: number; until: number }
 };
@@ -229,9 +235,9 @@ for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if 
 
 function connect(code: string) {
 	P.code = code.toUpperCase().trim();
-	try { localStorage.setItem(ROOM_KEY, P.code); } catch { /* fine */ }
+	if (!inFrame) try { localStorage.setItem(ROOM_KEY, P.code); } catch { /* fine */ }
 	P.link?.close();
-	P.link = joinRoom(P.code, {
+	P.link = (inFrame ? (_: string, on: { message: (m: HostMsg) => void; status: (s: LinkStatus, detail?: string) => void }) => lineToOwner(on) : joinRoom<HostMsg, PlayerMsg>)(P.code, {
 		message: receive,
 		status: (s, detail) => {
 			P.status = s;
@@ -320,6 +326,7 @@ function receive(msg: HostMsg) {
 			break;
 		case 'moved':
 			// A new game in a new room: follow the Storyteller (a fresh page, the same name).
+			if (inFrame) return;
 			P.link?.close();
 			try { localStorage.setItem(ROOM_KEY, msg.room); } catch { /* fine */ }
 			location.hash = '#join=' + msg.room;
@@ -343,6 +350,9 @@ function receive(msg: HostMsg) {
 			if (!first && P.menu !== 'talk' && P.talk.some((l) => l.n > last && l.to === P.seat)) buzz([60]);
 			break;
 		}
+		case 'teller':
+			P.teller = msg;
+			break;
 		case 'denied':
 			P.message = msg.reason;
 			break;
@@ -574,6 +584,13 @@ function talkDoor(): Row[] {
 	if (!n.length || P.view?.phase === 'over') return [];
 	return [buttonBlock([btn(`${nameOf(n.at(-1)!.by)} wants a word`, openTalk, { style: 'on', width: INNER })])];
 }
+/** Where a bot tells the story: telling it to go on, which it does when everyone has. */
+function tellerRows(): Row[] {
+	const t = P.teller;
+	if (!t || (!t.ask && !t.slay) || P.view?.phase !== 'day') return [];
+	return [buttonBlock([...(t.ask ? [btn(t.said ? (t.of > 1 ? `Waiting for the others (${t.ready} of ${t.of})` : 'One moment\u2026') : t.ask + (t.of > 1 && t.ready ? ` (${t.ready} of ${t.of})` : ''), () => P.link?.send({ t: 'ready', yes: !t.said }), { style: t.said ? 'on' as const : undefined })] : []),
+		...(t.slay ? [btn('I am the Slayer', () => { P.direct = false; P.menu = 'slay'; render(); }, { style: 'quiet' as const })] : [])])];
+}
 const mainDock = (): Row => {
 	const n = news().length, talk = P.bots.length && P.view?.phase !== 'over' ? [btn(n ? `Talk (${n})` : 'Talk', openTalk, { style: n ? 'on' : undefined })] : [];
 	const buttons = [btn(talk.length ? 'Notes' : 'My notes', openNotebook, { style: 'primary' }), ...talk, btn('Menu', openMenu)];
@@ -588,7 +605,7 @@ function handDock(): Row[] {
 const openMenu = () => { P.direct = false; P.menu = 'home'; render(); };
 
 function mainScreen(): Row[] {
-	const rows: Row[] = P.view ? [...talkDoor(), ...ring()] : [];
+	const rows: Row[] = P.view ? [...talkDoor(), ...ring(), ...tellerRows()] : [];
 	const me = P.seat === null ? '' : nameOf(P.seat), evil = P.card?.team === 'evil';
 	rows.push(rubric(`You are ${me}`));
 	if (!P.card) rows.push(...said('Your character will appear here once the Storyteller deals.', 'dim'));
@@ -600,7 +617,7 @@ function mainScreen(): Row[] {
 		for (const n of P.view.nominations) rows.push(...said(`${nameOf(n.nominator)} nominated ${nameOf(n.nominee)}: ${n.votes === null ? 'voting now' : n.votes + (n.votes === 1 ? ' vote' : ' votes')}`));
 		rows.push(endPanel());
 	}
-	rows.push(buttonBlock([btn('Not me: change seat', () => { P.link?.send({ t: 'leave-seat' }); P.seat = null; P.card = null; render(); }, { style: 'quiet' })]));
+	if (!inFrame) rows.push(buttonBlock([btn('Not me: change seat', () => { P.link?.send({ t: 'leave-seat' }); P.seat = null; P.card = null; render(); }, { style: 'quiet' })]));
 	return rows;
 }
 
@@ -645,7 +662,7 @@ function notebookRows(): Row[] {
 			c.hit({ x: c.x, y: c.y, w, h: 3 }, () => openNote(id, 'notebook'));
 		})));
 	}
-	rows.push(blank(), rubric('A word with the Storyteller', CARD_COLS), ...buttonRows([btn('Ask for a chat', () => askForChat(), { style: 'primary' })]));
+	if (!P.teller) rows.push(blank(), rubric('A word with the Storyteller', CARD_COLS), ...buttonRows([btn('Ask for a chat', () => askForChat(), { style: 'primary' })]));
 	if (P.chatNote) rows.push(...said(P.chatNote, 'dim'));
 	return rows;
 }
@@ -723,6 +740,11 @@ function menuRows(): Row[] {
 			return notebookRows();
 		case 'talk':
 			return talkRows();
+		case 'slay': {
+			const shut = () => { P.menu = null; render(); };
+			return [navRow('Close', shut), rubric('I am the Slayer', CARD_COLS), ...said('Once a game, the Slayer publicly chooses a player: if they are the Demon, they die. Anyone may say it; everyone will hear.', 'dim'), ...said('And I choose\u2026', 'gold'),
+				buttonBlock((v?.order ?? []).filter((id) => id !== P.seat && v!.seats[id]?.alive !== false).map((id) => btn(nameOf(id), () => { P.link?.send({ t: 'slay', target: id }); shut(); })), CARD_INNER), buttonBlock([btn('Never mind', shut, { style: 'quiet' })], CARD_INNER), endPanel()];
+		}
 		case 'note': {
 			const id = P.noteSeat;
 			if (id === null || !v) break;
@@ -735,7 +757,7 @@ function menuRows(): Row[] {
 			(n.lines ?? []).forEach((l, i) => rows.push(field('line-' + id + '-' + i, l.when || 'Note', l.text, (val) => setNote(id, (x) => writeLine(x, i, val)), MAX_TEXT, 'tap to write')));
 			const when = stampNow();
 			if ((n.lines?.length ?? 0) < MAX_LINES) rows.push(field('line-' + id + '-new', when ? 'Add, ' + when : 'Add', '', (val) => setNote(id, (x) => writeLine(x, null, val, when)), MAX_TEXT, 'a claim, a lie, an ability used...'));
-			rows.push(blank(), ...buttonRows([btn('Ask for a chat about ' + nameOf(id).slice(0, 10), () => askForChat(id), { style: 'quiet' })]));
+			if (!P.teller) rows.push(blank(), ...buttonRows([btn('Ask for a chat about ' + nameOf(id).slice(0, 10), () => askForChat(id), { style: 'quiet' })]));
 			if (P.chatNote) rows.push(...dim(P.chatNote));
 			// Round the circle, one neighbour at a time.
 			const others = v.order.filter((s) => s !== P.seat), at = others.indexOf(id);
@@ -807,7 +829,7 @@ function menuRows(): Row[] {
 	rows.push(entryRow('♪', bellOn() ? 'Bell sound: on' : 'Bell sound: off', 'Tolls once when the Storyteller rings it. Your phone’s volume and silent switch still decide.', () => setBellOn(!bellOn())));
 	if (v?.script) rows.push(entryRow('\u25a0', 'Save my notes', 'The circle and script as a web page', saveNotes));
 	if (Object.keys(notes()).length || ownPage()) entry('x', 'Clear my notes', 'Start a clean notebook', 'wipe');
-	rows.push(endPanel(), blank(), entryRow('\u25c4', 'Leave the game', 'Go back to the title page', go('leave'), 'danger'),
+	rows.push(endPanel(), ...(inFrame ? [] : [blank(), entryRow('\u25c4', 'Leave the game', 'Go back to the title page', go('leave'), 'danger')]),
 		footButtons(btn('\u2039 Close', close, { style: 'quiet' })));
 	return rows;
 }
@@ -822,9 +844,10 @@ const clockStep = () => Math.floor(Date.now() / 250) % CLOCK_PLACES;
 let stepDrawn = -1;
 
 function screen(): Row[] {
-	const rows = header();
+	const making = P.figure && P.view?.phase !== 'night' && P.view?.phase !== 'day', rows = making && P.code ? [] : header();
 	if (!P.code || P.status === 'closed') return [...rows, ...joinScreen()];
-	if (P.message) rows.push(...said(P.message, 'evil'), blank());
+	// (they have seen what is said here, and come to look at themselves)
+	if (P.message && !making) rows.push(...said(P.message, 'evil'), blank());
 	if (linking()) {
 		return [...rows, rubric('Linking'), clockRow(clockStep()), blank(), ...wrap(P.status === 'error' ? trouble(P.detail) : 'Finding the Storyteller’s phone...', INNER).map((l) => row(txt(l, 'dim'))),
 			...buttonRows([...(P.status === 'error' ? [btn('Try again', () => P.link?.retry(), { style: 'primary' })] : []), btn('Different code', leave, { style: 'quiet' })]), endPanel()];
@@ -963,6 +986,7 @@ export function startPlayer(appRoot: HTMLElement, overlayRoot: HTMLElement, code
 	cardRoot = overlayRoot;
 	setInterval(tick, 250);
 	setDynamic(() => null);
+	if (inFrame) P.name = inFrame.name;
 	if (code && P.name) connect(code);
 	else { P.code = code; render(); }
 }

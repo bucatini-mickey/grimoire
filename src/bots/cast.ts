@@ -98,7 +98,7 @@ const ALL: Folk[] = [
 	f('mephisto', 'Mephisto', 'Mephisto, with something for you to sign', 'sly', [0.95, 0.1, 0.65, 0.8, 0.2, 0.2, 0.95], 'It is only a signature.', 'I never lie. I let you finish the sentence.'),
 	f('duke', 'Raoul Duke', 'Raoul Duke, not well', 'curious', [0.6, 0.55, 0.8, 0.95, 0.05, 0.4, 0.45], 'Did anyone else see the bats?', 'Act normal. They can smell it.'),
 	f('antonius', 'Antonius', 'Antonius Block, the knight playing Death at chess', 'grand', [0.2, 0.9, 0.6, 0.5, 0.45, 0.1, 0.85], 'I want knowledge, not faith.', 'I have a game to finish first.'),
-	f('onibaba', 'Baba', 'The old woman of Onibaba, who sells the armour of lost samurai', 'homely', [0.8, 0.2, 0.75, 0.5, 0.1, 0.9, 0.7], 'Mind the hole in the grass.', 'That is a good helmet you have.'),
+	f('onibaba', 'Baba', 'The old woman of Onibaba, who sells the armour of lost samurai', 'sly', [0.8, 0.2, 0.75, 0.5, 0.1, 0.9, 0.7], 'Mind the hole in the grass.', 'That is a good helmet you have.'),
 	f('marketa', 'Markéta', 'Markéta Lazarová, promised to a convent, carried off by a clan', 'gentle', [0.1, 0.85, 0.3, 0.2, 0.65, 0.35, 0.6], 'I was promised elsewhere.', 'There were wolves the whole way here.'),
 	f('leto', 'Leto', 'Leto II, God Emperor of Dune, three and a half thousand years old and mostly worm', 'grand', [0.7, 0.65, 0.85, 0.8, 0.15, 0.2, 1], 'I have seen this vote. It goes on for centuries.', 'I was a boy once. Now I am mostly worm.', 'Do surprise me. Nobody has in three thousand years.', 'Kindly keep the water away from me.'),
 	f('faust', 'Faust', 'Doctor Faust, who read everything and then signed something', 'curious', [0.6, 0.3, 0.75, 0.75, 0.4, 0.3, 0.85], 'I have studied all of it, and I am no wiser.', 'I read the small print. Afterwards.', 'One perfect moment, and you may have my vote.'),
@@ -153,31 +153,132 @@ const ALL: Folk[] = [
 	f('daffy', 'Daffy', 'Daffy Duck, robbed of every award there is', 'grand', [0.75, 0.1, 0.95, 1, 0.2, 0.9, 0.35], 'It is rabbit season. Ask anyone.', 'You are despicable, all of you.', 'Mine! Mine, mine, mine!'),
 	f('wile', 'Wile E', 'Wile E. Coyote, genius, with something in the post', 'curious', [0.5, 0.4, 0.9, 0.05, 0.45, 0.95, 0.7], 'Genius.', 'This time I have ordered a bigger one.', 'I am fine until I look down.'),
 	f('yosemite', 'Yosemite Sam', 'Yosemite Sam, small, loud and armed', 'blunt', [0.3, 0.3, 1, 0.9, 0.1, 1, 0.15], 'I hate that rabbit.', 'Say your prayers, varmint.', 'Step over this line. Now this one.'),
-	good(f('maddy', 'Maddy', 'Maddy, a friend: full of energy, convincing on either side', 'curious', [0.9, 0.7, 0.8, 0.9, 0.4, 0.2, 0.9], 'I can see both sides of this. I have been on both.', 'Oh, this is going to be a good one.', 'Trust me. I mean it this time.')),
-	good(f('ruben', 'Ruben', 'Ruben, a friend: calm, collected, and laying a trap', 'sly', [0.9, 0.8, 0.5, 0.45, 0.3, 0.2, 1], 'Take your time. I am in no hurry.', 'That is an interesting thing to say first.', 'I only asked to see what you would answer.')),
-	good(f('simon', 'Simon', 'Simon, a friend: says it with conviction', 'plain', [0.6, 0.8, 0.95, 0.7, 0.5, 0.3, 0.85], 'I know what I know.', 'I will stand by that all day.', 'Put my name next to it.')),
-	good(f('lucy', 'Lucy', 'Lucy, a friend: underestimated, once per game', 'gentle', [0.75, 0.8, 0.45, 0.5, 0.55, 0.2, 0.9], 'It is always me, is it not?', 'Go on, accuse me. I will wait.', 'You were not watching me. That is fine.')),
+	good(f('maddy', 'Maddy', 'Maddy, a friend: full of energy, convincing on either side', 'blunt', [0.9, 0.3, 0.8, 0.9, 0.4, 0.2, 0.9], 'I can see both sides of this. I have been on both.', 'Oh, this is going to be a good one.', 'Trust me. I mean it this time.')),
+	good(f('ruben', 'Ruben', 'Ruben, a friend: calm, collected, and laying a trap', 'sly', [0.9, 0.5, 0.5, 0.45, 0.3, 0.2, 1], 'Take your time. I am in no hurry.', 'That is an interesting thing to say first.', 'I only asked to see what you would answer.')),
+	good(f('simon', 'Simon', 'Simon, a friend: says it with conviction', 'plain', [0.6, 0.8, 0.95, 0.7, 0.5, 0.3, 0.8], 'I know what I know.', 'I will stand by that all day.', 'Put my name next to it.')),
+	good(f('lucy', 'Lucy', 'Lucy, a friend: underestimated, once per game', 'gentle', [0.75, 0.5, 0.45, 0.5, 0.55, 0.5, 0.8], 'It is always me, is it not?', 'Go on, accuse me. I will wait.', 'You were not watching me. That is fine.')),
 ];
 /** Those who no longer come to the table. They are kept for games put away with them still in a chair, and to be asked back. */
 const AWAY = ['robespierre', 'babayaga', 'iago', 'cassandra', 'quixote', 'sancho', 'cleopatra', 'hypatia', 'falstaff', 'reynard', 'livia', 'candide', 'talleyrand', 'greta'];
 /** Who may be dealt a chair. */
 export const CAST: Folk[] = ALL.filter((x) => !AWAY.includes(x.id));
 /** What each of them wears in the village (town/forms.ts). */
-export const WEAR: Record<string, { form: string; hat?: string; dye?: string }> = {
-	aguirre: { form: 'plates', hat: 'kettle', dye: 'gold' }, joan: { form: 'plates', hat: 'sallet', dye: 'bone' }, iago: { form: 'halved', hat: 'feather', dye: 'red' }, cassandra: { form: 'robe', hat: 'veil', dye: 'violet' },
-	machiavelli: { form: 'cloak', hat: 'coif', dye: 'red' }, quixote: { form: 'plates', hat: 'brim', dye: 'gold' }, sancho: { form: 'tunic', hat: 'acorn' }, cleopatra: { form: 'robe', hat: 'crown', dye: 'gold' },
-	rasputin: { form: 'habit' }, hypatia: { form: 'robe', hat: 'flowers', dye: 'green' }, falstaff: { form: 'tunic', hat: 'chaperon', dye: 'red' }, ladymacbeth: { form: 'robe', hat: 'escoffion', dye: 'red' },
-	odysseus: { form: 'cloak', hat: 'pilgrim' }, robespierre: { form: 'halved', hat: 'sugarloaf', dye: 'blue' }, socrates: { form: 'robe' }, boudica: { form: 'surcoat', hat: 'horns', dye: 'gold' },
-	brutus: { form: 'studded', hat: 'flowers', dye: 'gold' }, babayaga: { form: 'hood', hat: 'mushroom', dye: 'red' }, reynard: { form: 'tunic', hat: 'ears', dye: 'red' }, livia: { form: 'robe', hat: 'hennin', dye: 'violet' },
-	holmes: { form: 'cloak', hat: 'bycocket' }, candide: { form: 'tunic', hat: 'pointed', dye: 'green' }, talleyrand: { form: 'halved', hat: 'mitre', dye: 'violet' }, greta: { form: 'studded', hat: 'kettle' },
-	urbain: { form: 'habit', hat: 'brim' }, sanjuro: { form: 'robe', dye: 'blue' }, andrei: { form: 'habit', hat: 'coif' }, plainview: { form: 'cloak', hat: 'brim' }, armin: { form: 'surcoat', hat: 'sallet' },
-	janos: { form: 'cloak', hat: 'acorn' }, alice: { form: 'tunic', hat: 'flowers', dye: 'blue' }, mima: { form: 'robe', hat: 'flowers', dye: 'red' }, kenichi: { form: 'cloak' }, grace: { form: 'robe', hat: 'veil', dye: 'blue' },
-	horatio: { form: 'halved', hat: 'bycocket', dye: 'blue' }, peter: { form: 'surcoat', hat: 'crown', dye: 'green' }, ruminawi: { form: 'plates', hat: 'feather', dye: 'red' },
-	ripley: { form: 'studded' }, jeanne: { form: 'habit', hat: 'veil', dye: 'bone' }, marianne: { form: 'robe', dye: 'red' }, elisabet: { form: 'robe', hat: 'coif', dye: 'bone' }, sookhee: { form: 'tunic', dye: 'blue' }, clarice: { form: 'cloak', dye: 'green' }, laura: { form: 'robe', hat: 'crown', dye: 'violet' }, valerie: { form: 'robe', hat: 'flowers', dye: 'bone' }, viktorie: { form: 'robe', hat: 'feather', dye: 'violet' }, popelka: { form: 'tunic', hat: 'bycocket', dye: 'green' }, coraline: { form: 'hood', dye: 'gold' }, circe: { form: 'robe', hat: 'pointed', dye: 'violet' }, elizabeth: { form: 'robe', hat: 'crown', dye: 'red' }, samwise: { form: 'cloak', hat: 'acorn', dye: 'green' }, bateman: { form: 'halved', dye: 'bone' }, angel: { form: 'studded', hat: 'helmet', dye: 'blue' }, hanshiro: { form: 'robe' }, death: { form: 'hood' }, herzog: { form: 'cloak', hat: 'brim' },
-	vlad: { form: 'cloak', hat: 'feather', dye: 'red' }, orlok: { form: 'cloak', hat: 'ears' }, mephisto: { form: 'cloak', hat: 'horns', dye: 'red' }, duke: { form: 'tunic', hat: 'brim', dye: 'gold' }, antonius: { form: 'surcoat', hat: 'coif', dye: 'bone' }, onibaba: { form: 'robe', hat: 'horns', dye: 'bone' }, marketa: { form: 'cloak', hat: 'veil', dye: 'bone' },
-	leto: { form: 'robe', hat: 'liripipe', dye: 'gold' }, faust: { form: 'habit', hat: 'acorn' }, alia: { form: 'hood', dye: 'blue' }, almalexia: { form: 'plates', hat: 'crown', dye: 'gold' }, vivec: { form: 'halved', hat: 'halo', dye: 'gold' }, dagoth: { form: 'robe', hat: 'horns', dye: 'gold' }, indoril: { form: 'plates', hat: 'helmet', dye: 'gold' }, gandalf: { form: 'cloak', hat: 'pointed', dye: 'bone' }, galadriel: { form: 'robe', hat: 'flowers', dye: 'bone' }, jessica: { form: 'habit', hat: 'veil', dye: 'violet' }, irulan: { form: 'robe', hat: 'hennin', dye: 'gold' }, edric: { form: 'cloak', hat: 'mushroom', dye: 'violet' },
-	curie: { form: 'robe', hat: 'coif', dye: 'bone' }, katia: { form: 'studded', hat: 'helmet', dye: 'gold' }, maurice: { form: 'studded', hat: 'helmet', dye: 'red' }, takeshi: { form: 'cloak', dye: 'blue' }, ryuichi: { form: 'robe', dye: 'bone' }, nadja: { form: 'hood', dye: 'violet' }, ida: { form: 'habit', hat: 'veil', dye: 'bone' }, jack: { form: 'tunic', dye: 'red' }, sailor: { form: 'halved', dye: 'gold' }, lula: { form: 'tunic', hat: 'flowers', dye: 'red' }, bobbyperu: { form: 'cloak', hat: 'brim' }, bronson: { form: 'tunic', hat: 'bycocket', dye: 'bone' }, borat: { form: 'tunic', hat: 'acorn', dye: 'green' }, ash: { form: 'studded', dye: 'blue' }, austin: { form: 'halved', hat: 'feather', dye: 'blue' }, drevil: { form: 'robe', hat: 'coif', dye: 'bone' },
-	begbie: { form: 'halved', dye: 'red' }, viago: { form: 'halved', hat: 'brim', dye: 'violet' }, vladislav: { form: 'cloak', hat: 'feather', dye: 'red' }, deacon: { form: 'cloak', dye: 'violet' }, petyr: { form: 'hood', hat: 'ears', dye: 'bone' }, stu: { form: 'tunic', dye: 'blue' }, beria: { form: 'cloak', hat: 'brim', dye: 'green' }, malenkov: { form: 'halved', dye: 'bone' }, molotov: { form: 'cloak', hat: 'brim', dye: 'blue' }, zhukov: { form: 'surcoat', hat: 'kettle', dye: 'red' }, svetlana: { form: 'robe', hat: 'escoffion', dye: 'red' }, omar: { form: 'studded', dye: 'green' }, barry: { form: 'hood', dye: 'green' }, waj: { form: 'tunic', hat: 'acorn', dye: 'gold' }, faisal: { form: 'cloak', hat: 'acorn', dye: 'bone' }, cooper: { form: 'cloak', dye: 'blue' }, audrey: { form: 'robe', dye: 'red' }, leland: { form: 'halved', dye: 'bone' }, bob: { form: 'studded', dye: 'blue' }, gordon: { form: 'cloak', hat: 'coif', dye: 'bone' }, giant: { form: 'robe', dye: 'gold' }, bugs: { form: 'tunic', hat: 'ears', dye: 'bone' }, daffy: { form: 'cloak', hat: 'feather', dye: 'gold' }, wile: { form: 'tunic', hat: 'ears', dye: 'gold' }, yosemite: { form: 'studded', hat: 'brim', dye: 'red' }, maddy: { form: 'halved', hat: 'feather', dye: 'gold' }, ruben: { form: 'cloak', hat: 'bycocket', dye: 'violet' }, simon: { form: 'surcoat', dye: 'blue' }, lucy: { form: 'hood', hat: 'flowers', dye: 'green' }
+export interface Outfit { form: string; hat?: string; dye?: string; tint?: string; style?: string }
+/**
+ * Each as near to the one they are named for as these figures come: figure, hat, the hat's colour, their own colour, and a face
+ * (brows, eyes, nose and glasses, each by its number in avatar/rigface.ts STYLE_NAMES).
+ */
+const DRESSED = `
+aguirre plates kettle own grey 1220
+joan plates none own grey 0110
+machiavelli cloak none own black 4240
+rasputin habit none own black 3120
+ladymacbeth robe crown gold green 0210
+odysseus cloak acorn bone brown 3020
+socrates robe none own white 3430
+boudica cloak none own orange 1210
+brutus robe flowers green white 1020
+holmes cloak bycocket own brown 1240
+urbain habit brim own black 1020
+sanjuro robe none own grey 1230
+andrei habit coif own black 0010
+plainview cloak brim own brown 3230
+armin surcoat bascinet own white 0220
+janos cloak acorn own blue 0110
+alice tunic flowers bone blue 0310
+mima robe flowers red pink 0310
+kenichi cloak none own tan 1020
+grace robe none own yellow 4310
+horatio halved bycocket gold blue 0040
+peter surcoat bycocket own green 1110
+ruminawi plates feather red brown 1230
+ripley studded none own green 0010
+jeanne habit veil own white 0210
+marianne robe none own red 0010
+elisabet tunic none own black 4110
+sookhee robe none own blue 0110
+clarice cloak none own blue 0110
+laura robe crown gold yellow 0310
+valerie robe flowers bone white 4110
+viktorie robe feather own violet 4210
+popelka tunic feather green teal 0110
+coraline hood none own yellow 0110
+circe robe flowers gold violet 0310
+elizabeth robe crown gold red 5140
+samwise cloak none own green 1430
+bateman halved none own grey 0210
+angel studded helmet own blue 0020
+hanshiro robe none own black 1230
+begbie halved none own red 1220
+death hood none own black 5000
+herzog cloak none own brown 1030
+vlad cloak feather gold red 0140
+orlok cloak ears bone grey 3440
+mephisto cloak horns own red 2240
+duke tunic brim bone orange 0013
+antonius surcoat coif own white 0020
+onibaba robe horns bone white 3140
+marketa cloak veil bone tan 4010
+leto robe liripipe own tan 5400
+faust habit acorn own brown 3030
+alia hood none own blue 0210
+almalexia plates crown gold yellow 0210
+vivec halved halo gold blue 4220
+dagoth robe horns own yellow 5400
+indoril plates helmet own yellow 0020
+gandalf cloak pointed own grey 3020
+galadriel robe flowers gold white 4110
+jessica habit veil own violet 0210
+irulan robe crown gold yellow 4310
+edric cloak mushroom own orange 5430
+curie robe none own black 4010
+katia studded acorn red grey 0110
+maurice studded acorn red blue 3430
+takeshi halved none own blue 0033
+ryuichi cloak none own black 0021
+nadja hood none own black 0310
+ida habit veil bone grey 4110
+jack tunic none own red 2210
+sailor studded none own yellow 1220
+lula tunic none own pink 4310
+bobbyperu cloak none own black 4210
+bronson tunic none own tan 5030
+borat halved none own grey 3430
+ash tunic none own blue 1220
+austin halved none own blue 1102
+drevil robe none own grey 4410
+viago halved none own violet 4140
+vladislav cloak none own red 1220
+deacon cloak none own black 1240
+petyr hood ears own white 5440
+stu tunic none own teal 0130
+beria cloak brim own black 4034
+malenkov halved none own white 0130
+molotov cloak brim own grey 0014
+zhukov surcoat kettle own green 1220
+svetlana robe none own red 0310
+omar studded none own green 1020
+barry hood acorn bone brown 3230
+waj tunic acorn bone yellow 0430
+faisal cloak acorn own teal 3130
+cooper halved none own black 0010
+audrey tunic none own red 2310
+leland halved none own white 1120
+bob studded none own blue 3130
+gordon halved none own grey 4120
+giant halved none own white 0020
+bugs tunic ears own grey 4100
+daffy cloak feather own black 2100
+wile tunic ears own brown 1140
+yosemite studded brim gold red 3230
+maddy halved feather gold yellow 0000
+ruben cloak bycocket own violet 0000
+simon surcoat none own blue 0000
+lucy hood flowers gold green 0000
+`;
+export const WEAR: Record<string, Outfit> = {
+	iago: { form: 'halved', hat: 'feather', dye: 'red' }, cassandra: { form: 'robe', hat: 'veil', dye: 'violet' }, quixote: { form: 'plates', hat: 'brim', dye: 'gold' }, sancho: { form: 'tunic', hat: 'acorn' }, cleopatra: { form: 'robe', hat: 'crown', dye: 'gold' }, hypatia: { form: 'robe', hat: 'flowers', dye: 'green' }, falstaff: { form: 'tunic', hat: 'chaperon', dye: 'red' }, robespierre: { form: 'halved', hat: 'sugarloaf', dye: 'blue' }, babayaga: { form: 'hood', hat: 'mushroom', dye: 'red' }, reynard: { form: 'tunic', hat: 'ears', dye: 'red' }, livia: { form: 'robe', hat: 'hennin', dye: 'violet' }, candide: { form: 'tunic', hat: 'pointed', dye: 'green' }, talleyrand: { form: 'halved', hat: 'mitre', dye: 'violet' }, greta: { form: 'studded', hat: 'kettle' },
+	...Object.fromEntries(DRESSED.trim().split('\n').map((l) => { const [id, form, hat, dye, tint, [b, e, n, g]] = l.split(' '); return [id, { form, ...(hat === 'none' ? {} : { hat }), dye, tint, style: `${b}${e}${n}00${g}` }]; }))
 };
 export const folkOf = (id: string) => ALL.find((x) => x.id === id);
 
@@ -187,3 +288,36 @@ export const LEVELS: Record<Level, { name: string; about: string; logic: number;
 	regular: { name: 'Regulars', about: 'They compare notes, catch double claims, and bluff with a story.', logic: 0.46, noise: 0.14, recall: 0.88, craft: 0.7 },
 	veteran: { name: 'Veterans', about: 'They remember everything, lay traps, and lie so that it all fits.', logic: 0.62, noise: 0.05, recall: 1, craft: 1 }
 };
+
+/**
+ * How hard somebody is to play against, 1 to 10: a good head first, then a straight face, then nerve, and it helps to
+ * believe nobody. How well they play goes by it (`levelOf`), so a table can be made easy or hard by who sits at it.
+ */
+export const difficulty = (f: Folk): number => Math.max(1, Math.min(10, Math.round((f.level ? 1.5 : 0) + 10 * (0.45 * f.wits + 0.3 * f.guile + 0.1 * f.bold + 0.15 * (1 - f.trusting)))));
+export type Tier = 'easy' | 'middling' | 'hard';
+export const TIERS: Record<Tier, { name: string; about: string }> = {
+	easy: { name: 'Easy', about: 'Trusting, forgetful, or poor liars.' },
+	middling: { name: 'Middling', about: 'They compare notes, and bluff with a story.' },
+	hard: { name: 'Hard', about: 'They remember everything, lay traps, and lie so that it all fits.' }
+};
+export const tierOf = (f: Folk): Tier => { const d = difficulty(f); return d <= 5 ? 'easy' : d <= 7 ? 'middling' : 'hard'; };
+export const levelOf = (f: Folk): Level => f.level ?? ({ easy: 'novice', middling: 'regular', hard: 'veteran' } as const)[tierOf(f)];
+/** What a table is made of. */
+export type Mix = 'easy' | 'mixed' | 'hard';
+export const MIXES: Record<Mix, { name: string; about: string }> = {
+	easy: { name: 'Easy', about: 'Mostly trusting souls who forget things and lie badly.' },
+	mixed: { name: 'Mixed', about: 'All sorts, as at a real table.' },
+	hard: { name: 'Hard', about: 'Mostly clever, sly and hard to read.' }
+};
+/** Who comes: those already asked (`keep`), then others by what the table is to be, from the number `r` gives. Never somebody of a name in `not`. */
+export function company(count: number, mix: Mix, r: () => number, keep: string[] = [], not: string[] = []): string[] {
+	const names = new Set(not.map((n) => n.trim().toLowerCase())), out = keep.slice(0, count), left = CAST.filter((c) => !out.includes(c.id) && !names.has(c.name.toLowerCase()));
+	const suits: Record<Mix, Record<Tier, number>> = { easy: { easy: 1, middling: 0.12, hard: 0 }, mixed: { easy: 1, middling: 1, hard: 1 }, hard: { easy: 0, middling: 0.12, hard: 1 } };
+	while (out.length < count && left.length) {
+		const w = left.map((c) => suits[mix][tierOf(c)] + 1e-6), sum = w.reduce((a, b) => a + b, 0);
+		let at = r() * sum, k = 0;
+		while (k < left.length - 1 && (at -= w[k]) > 0) k++;
+		out.push(left.splice(k, 1)[0].id);
+	}
+	return out;
+}
