@@ -280,6 +280,9 @@ export const WEAR: Record<string, Outfit> = {
 	iago: { form: 'halved', hat: 'feather', dye: 'red' }, cassandra: { form: 'robe', hat: 'veil', dye: 'violet' }, quixote: { form: 'plates', hat: 'brim', dye: 'gold' }, sancho: { form: 'tunic', hat: 'acorn' }, cleopatra: { form: 'robe', hat: 'crown', dye: 'gold' }, hypatia: { form: 'robe', hat: 'flowers', dye: 'green' }, falstaff: { form: 'tunic', hat: 'chaperon', dye: 'red' }, robespierre: { form: 'halved', hat: 'sugarloaf', dye: 'blue' }, babayaga: { form: 'hood', hat: 'mushroom', dye: 'red' }, reynard: { form: 'tunic', hat: 'ears', dye: 'red' }, livia: { form: 'robe', hat: 'hennin', dye: 'violet' }, candide: { form: 'tunic', hat: 'pointed', dye: 'green' }, talleyrand: { form: 'halved', hat: 'mitre', dye: 'violet' }, greta: { form: 'studded', hat: 'kettle' },
 	...Object.fromEntries(DRESSED.trim().split('\n').map((l) => { const [id, form, hat, dye, tint, [b, e, n, g]] = l.split(' '); return [id, { form, ...(hat === 'none' ? {} : { hat }), dye, tint, style: `${b}${e}${n}00${g}` }]; }))
 };
+/** Looks somebody has given them by hand (ui/botlooks.ts), over their own. */
+export const restyled = new Map<string, Outfit>();
+export const wearOf = (id: string): Outfit => restyled.get(id) ?? WEAR[id];
 export const folkOf = (id: string) => ALL.find((x) => x.id === id);
 
 export type Level = 'novice' | 'regular' | 'veteran';

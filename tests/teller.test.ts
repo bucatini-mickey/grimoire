@@ -5,7 +5,7 @@ import * as G from '../src/core/index.ts';
 import { SCHEME_KEYS, answer, dealFor, leftOut, rule } from '../src/teller/teller.ts';
 import { cleanLook } from '../src/town/avatar.ts';
 import { decodeStyle, encodeStyle } from '../src/avatar/rig.ts';
-import { CAST, MIXES, WEAR, company, difficulty, folkOf } from '../src/bots/cast.ts';
+import { CAST, MIXES, WEAR, restyled, wearOf, company, difficulty, folkOf } from '../src/bots/cast.ts';
 import type { Mix } from '../src/bots/cast.ts';
 import { play } from '../tools/bots/play.ts';
 
@@ -73,4 +73,13 @@ test('everyone is dressed as somebody, in things there are', () => {
 	}
 	const seen = CAST.map((f) => JSON.stringify(WEAR[f.id]));
 	assert.ok(new Set(seen).size > CAST.length * 0.9, 'too many alike');
+});
+
+test('a look given by hand is the one they wear, and can be taken back', () => {
+	const was = wearOf('vivec');
+	restyled.set('vivec', { form: 'plates', tint: 'red' });
+	assert.deepEqual(wearOf('vivec'), { form: 'plates', tint: 'red' });
+	assert.equal(cleanLook({ figure: 0, face: 0, ...wearOf('vivec') }).hat, undefined);
+	restyled.delete('vivec');
+	assert.equal(wearOf('vivec'), was);
 });

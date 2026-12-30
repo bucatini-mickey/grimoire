@@ -95,26 +95,26 @@ export function youPictures(name: string, k: number | null): Plain {
 let dressing: 'map' | 'camera' = 'map';
 export function dressFor(d: typeof dressing) { dressing = d; }
 
-/** `k`: their colour's number (a seat), or null if they have no seat yet. `changed` hears each new look. */
-export function figureRows(name: string, k: number | null, changed: (l: Look) => void): Row[] {
+/** `other`: somebody else is being dressed (a made-up player), and theirs is kept elsewhere. `k`: their colour's number (a seat), or null if they have no seat yet. `changed` hears each new look. */
+export function figureRows(name: string, k: number | null, changed: (l: Look) => void, other?: { look: Look; save: (l: Look) => void }): Row[] {
 	const n = k ?? 0;
-	const look = loadLook() ?? defaultLook(n);
+	const look = other?.look ?? loadLook() ?? defaultLook(n);
 	const [fg, bg] = personInk(n);
 	const ink = bg || fg;
-	const set = (l: Look) => { saveLook(l); changed(l); };
+	const set = (l: Look) => { (other?.save ?? saveLook)(l); changed(l); };
 	const anyOf = (list: string[]) => { const ok = list.map((g, i) => ({ g, i })).filter((t) => canDraw(t.g)); return ok[Math.floor(Math.random() * ok.length)]?.i ?? 0; };
 	const style = decodeStyle(look.style);
 	const letter = (name || 'You')[0].toUpperCase();
 	const setStyle = (st: FaceStyle) => set({ ...look, style: encodeStyle(st) });
-	const rows: Row[] = [rubric('You')];
+	const rows: Row[] = other ? [] : [rubric('You')];
 	// The face as the camera window shows it; beside it, you as the
 	// letters camera shows you (the same face, on an outline); then your figure.
 	const colour = theTerm()?.palette[ink] ?? '#c8a040', who = (l: Look) => ({ look: l, colour: colourIn(l, colour), plated: bg > 0, letter: (name || 'You')[0].toUpperCase() });
 	const token = (l: Look) => (g: CanvasRenderingContext2D) => drawPerson(g, 96, who(l), figureOf({ look: l }, n));
 	rows.push(as({ k: 'pictures', items: [
-		{ w: 320, h: 320, scale: 0.5, label: 'Your face', draw: (g) => drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 } }) },
-		{ w: 320, h: 320, scale: 0.3, label: 'You in letters', draw: (g) => { const t = testShape(3, 0); drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 }, frame: t.f, at: t.at }); } },
-		{ w: 96, h: 96, scale: 2 / 3, label: 'You, walking', draw: stroll(who(look), figureOf({ look }, n)) }
+		{ w: 320, h: 320, scale: 0.5, label: other ? 'Their face' : 'Your face', draw: (g) => drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 } }) },
+		{ w: 320, h: 320, scale: 0.3, label: other ? 'On camera' : 'You in letters', draw: (g) => { const t = testShape(3, 0); drawFace(g, 320, { who: who(look), rig: { ...NEUTRAL, smile: 12 }, frame: t.f, at: t.at }); } },
+		{ w: 96, h: 96, scale: 2 / 3, label: other ? 'Walking' : 'You, walking', draw: stroll(who(look), figureOf({ look }, n)) }
 	] }, blockRow(6, (c) => {
 		faceTile(c.g, c.x + 1, c.y, style, letter, name || 'You', fg, bg);
 		lettersTile(c.g, c.x + 14, c.y, style, look, bg || fg);
@@ -127,7 +127,7 @@ export function figureRows(name: string, k: number | null, changed: (l: Look) =>
 	// Each part on one line, two to a line: tap the left of a choice for the one before, the right for the next.
 	for (let i = 0; i < SHOWN_PARTS.length; i += 2) { const two = SHOWN_PARTS.slice(i, i + 2); rows.push(as({ k: 'choose', items: two.map((p) => ({ label: PART_LABEL[p], value: (BLOCK_NAMES[p] || STYLE_NAMES[p])[style[p]], step: (d) => setStyle({ ...style, [p]: (style[p] + d + STYLE_NAMES[p].length) % STYLE_NAMES[p].length }) })) }, chooserRow(two, style, setStyle))); }
 	const tint = TINTS.indexOf(look.tint ?? TINTS[0]);
-	rows.push(as({ k: 'choose', items: [{ label: 'Your colour', value: TINT[TINTS[tint]].name, step: (d) => set({ ...look, tint: TINTS[(tint + d + TINTS.length) % TINTS.length] }) }] }, blockRow(1, () => {})));
+	rows.push(as({ k: 'choose', items: [{ label: other ? 'Colour' : 'Your colour', value: TINT[TINTS[tint]].name, step: (d) => set({ ...look, tint: TINTS[(tint + d + TINTS.length) % TINTS.length] }) }] }, blockRow(1, () => {})));
 	const anyStyle = () => { const st = { ...PLAIN_STYLE }; for (const p of SHOWN_PARTS) st[p] = Math.floor(Math.random() * STYLE_NAMES[p].length); return st; };
 	// (not a glyph: a surprise should be a figure that walks)
 	const anyForm = (): Form => FORMS[Math.floor(Math.random() * (FORMS.length - 1))];

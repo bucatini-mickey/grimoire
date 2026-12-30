@@ -329,7 +329,9 @@ test('only what is built from the script reaches the clipboard or a file from th
 	assert.ok(!/saved\b|history|\blog\b|events/i.test(share), 'the share page reads the saved game');
 	assert.deepEqual([...share.matchAll(/copyText\(([^,)]*)/g)].map((m) => m[1]).sort(), ['text', 'url']);
 	// (the third is the invite's link; and tell.ts, which is given the words, is the only way to the clipboard)
-	assert.deepEqual([...code.matchAll(/copyText\(([^,)]*)/g)].map((m) => m[1]).sort(), ['text', 'url', 'url']);
+	// (and the looks given to the made-up players by hand: clothes and faces, from a page that cannot read a game)
+	assert.deepEqual([...code.matchAll(/copyText\(([^,)]*)/g)].map((m) => m[1]).sort(), ['looksText(', 'text', 'url', 'url']);
+	assert.deepEqual([...src('src/ui/botlooks.ts').matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../bots/cast.ts', '../bots/cast.ts', '../town/avatar.ts', '../town/avatar.ts', './ascii.ts', './ascii.ts', './figure.ts']);
 	assert.ok(!/clipboard|execCommand/.test(code), 'the clipboard is reached another way');
 	assert.ok(!/^import /m.test(src('src/ui/tell.ts')), 'the slip knows only what it is told');
 	// A slip outlasts the page it came from, and the phone may be handed on: nothing of the game is said on one.

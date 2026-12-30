@@ -20,7 +20,7 @@ import type { HostMsg, PlayerMsg } from '../net/protocol.ts';
 import type { HostLink } from '../net/link.ts';
 import type { Wake } from '../net/views.ts';
 import type { Look } from '../town/avatar.ts';
-import { CAST, folkOf, levelOf, WEAR } from './cast.ts';
+import { CAST, folkOf, levelOf, wearOf } from './cast.ts';
 import type { Level } from './cast.ts';
 import { Mind, newMemory } from './mind.ts';
 import type { Memory, Say, Utter } from './mind.ts';
@@ -201,7 +201,7 @@ export class Table {
 			case 'village':
 				(this.walkers ??= new Walkers(this.r, (p, up) => this.emit(p, { t: 'village', m: up }))).receive(s.peer, msg.m, this.now, (from) => { const f = this.sitters.find((q) => q.peer === from); return !!f && !this.busy(s) && !s.wake && m.grants(f.mind.me); });
 				if (msg.m.t === 'off') this.walkers = null;
-				if (msg.m.t === 'welcome') this.emit(s.peer, { t: 'village', m: { t: 'look', look: { figure: 0, face: 0, ...WEAR[m.m.folk] } as Look } });
+				if (msg.m.t === 'welcome') this.emit(s.peer, { t: 'village', m: { t: 'look', look: { figure: 0, face: 0, ...wearOf(m.m.folk) } as Look } });
 		}
 	}
 	/** A woken player goes through their pages a page and a tap at a time, so that whoever looks on can follow. */

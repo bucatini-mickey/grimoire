@@ -13,11 +13,12 @@ import { as, blank, btn, buttonBlock, buttonRows, endPanel, field, INNER, navRow
 import type { Row, Tone } from './ascii.ts';
 import { Table } from '../bots/table.ts';
 import { NEUTRAL } from '../avatar/rig.ts';
-import { cleanLook, colourIn } from '../town/avatar.ts';
+import { colourIn } from '../town/avatar.ts';
 import { figureOf } from '../town/faceicon.ts';
 import { drawFace, drawPerson } from '../town/letterface.ts';
 import { testShape } from '../town/silhouette.ts';
-import { CAST, WEAR, MIXES, TIERS, company, difficulty, folkOf, tierOf } from '../bots/cast.ts';
+import { botLookPage, lookOf } from './botlooks.ts';
+import { CAST, MIXES, TIERS, company, difficulty, folkOf, tierOf } from '../bots/cast.ts';
 import type { Folk, Mix, Tier } from '../bots/cast.ts';
 import { rng } from '../core/index.ts';
 import type { Scheme } from '../teller/teller.ts';
@@ -215,7 +216,7 @@ export function mindPage(c: Ctx, id: SeatId): Row[] {
 const pips = (id: string) => { const f = folkOf(id)!; return `${f.name} \u00b7 ${difficulty(f)}`; };
 /** Their face and their figure, as the village has them. */
 function personRow(f: Folk): Row {
-	const look = cleanLook({ figure: 0, face: 0, ...WEAR[f.id] }), who = { look, colour: colourIn(look, '#c8a040'), plated: false, letter: f.name[0] }, t = testShape(3, 0);
+	const look = lookOf(f.id), who = { look, colour: colourIn(look, '#c8a040'), plated: false, letter: f.name[0] }, t = testShape(3, 0);
 	return as({ k: 'pictures', items: [
 		{ w: 320, h: 320, scale: 0.3, label: `${f.name}\u2019s face`, draw: (g) => drawFace(g, 320, { who, rig: { ...NEUTRAL, smile: 12 }, frame: t.f, at: t.at }) },
 		{ w: 96, h: 96, scale: 1, label: `${f.name} in the village`, draw: (g) => drawPerson(g, 96, who, figureOf({ look }, 0)) }
@@ -226,16 +227,17 @@ const LEAST: [string, (f: Folk) => string][] = [
 	['trust', (f) => (f.trusting >= 0.7 ? 'believes anyone' : f.trusting <= 0.2 ? 'trusts nobody' : '')], ['bold', (f) => (f.bold >= 0.85 ? 'speaks up' : f.bold <= 0.25 ? 'hangs back' : '')],
 	['grudge', (f) => (f.grudge >= 0.8 ? 'holds a grudge' : '')], ['loyal', (f) => (f.loyal <= 0.2 ? 'loyal to nobody' : f.loyal >= 0.95 ? 'loyal to the end' : '')]
 ];
-export interface Casting { tier: Tier | 'all'; query: string; last: string }
-export const freshCasting = (): Casting => ({ tier: 'all', query: '', last: '' });
+export interface Casting { tier: Tier | 'all'; query: string; last: string; /** Whose look is being changed. */ dressing: string | null }
+export const freshCasting = (): Casting => ({ tier: 'all', query: '', last: '', dressing: null });
 /** Choosing them by name: whoever is asked stands at the top; the rest by difficulty, or by a search. */
-export function castPage(o: { view: Casting; picked: string[]; most: number; mayDrop: boolean; not: string[]; set: (next: string[]) => void; done: () => void; back: string; prose: Ctx['prose']; render: () => void }): Row[] {
+export function castPage(o: { view: Casting; picked: string[]; most: number; mayDrop: boolean; not: string[]; set: (next: string[]) => void; done: () => void; back: string; prose: Ctx['prose']; render: () => void; copy: () => void }): Row[] {
+	if (o.view.dressing) return botLookPage({ id: o.view.dressing, done: () => { o.view.dressing = null; o.render(); }, render: o.render, copy: o.copy, prose: o.prose });
 	const { view: v, picked, prose, render } = o, full = picked.length >= o.most, q = plain(v.query);
 	const toggle = (id: string) => () => { v.last = id; if (picked.includes(id)) { if (o.mayDrop) o.set(picked.filter((x) => x !== id)); } else if (!full) o.set([...picked, id]); render(); };
 	const last = v.last ? folkOf(v.last) : undefined, not = new Set(o.not.map((n) => n.toLowerCase()));
 	const list = CAST.filter((f) => !not.has(f.name.toLowerCase()) && (v.tier === 'all' || tierOf(f) === v.tier) && (!q || plain(`${f.name} ${f.who}`).includes(q))).sort((a, b) => difficulty(a) - difficulty(b) || a.name.localeCompare(b.name));
 	const at = last ? list.indexOf(last) : -1, block = (some: Folk[]) => (some.length ? [buttonBlock(some.map((f) => btn(pips(f.id), toggle(f.id), { style: picked.includes(f.id) ? 'on' : 'quiet' })))] : []);
-	const aboutLast = last ? [personRow(last), ...prose(`${last.name}: ${last.who.startsWith(last.name) ? last.who.slice(last.name.length).replace(/^,? /, '') : last.who}.`, 'gold'), ...prose([TIERS[tierOf(last)].name, ...LEAST.map(([, f]) => f(last)).filter(Boolean)].join(', ') + '.', 'dim')] : [];
+	const aboutLast = last ? [personRow(last), ...prose(`${last.name}: ${last.who.startsWith(last.name) ? last.who.slice(last.name.length).replace(/^,? /, '') : last.who}.`, 'gold'), ...prose([TIERS[tierOf(last)].name, ...LEAST.map(([, f]) => f(last)).filter(Boolean)].join(', ') + '.', 'dim'), buttonBlock([btn(`Change ${last.name}\u2019s look`, () => { v.dressing = last.id; render(); })])] : [];
 	return [navRow(o.back, o.done), rubric('Who comes'), ...prose(`${picked.length} chosen${o.most < 15 ? ` of ${o.most}` : ''}. The number is how hard they are to play against, out of 10.`, 'dim'),
 		...(picked.length ? [buttonBlock(picked.map((id) => btn(pips(id), toggle(id), { style: 'on' })))] : []),
 		...(last && !list.includes(last) ? aboutLast : []), endPanel(),

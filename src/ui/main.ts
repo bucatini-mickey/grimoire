@@ -60,6 +60,7 @@ import type { Mix } from '../bots/cast.ts';
 import { cleanTap } from '../bots/tap.ts';
 import { SCHEMES, SCHEME_KEYS, dealFor, limits, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
 import type { Scheme } from '../teller/teller.ts';
+import { looksText } from './botlooks.ts';
 import { OWN_PEER, OwnSeat, nowhere, seatInFrame } from './ownseat.ts';
 import { Speaker } from '../bots/speech.ts';
 import type { Hear } from '../bots/speech.ts';
@@ -4998,10 +4999,11 @@ function botRows(names: string[], keep: (next: string[]) => void): Row[] {
 		buttonBlock([btn(here.length ? 'Add another bot' : 'Add a bot', () => { const n = addBot(names); if (n) keep([...names, n]); }, { style: 'quiet', disabled: names.length >= 15 }), btn('Choose bots by name', () => { ui.casting = P.freshCasting(); render(); }, { style: 'quiet' })]), endPanel(),
 		...(here.length ? P.voiceRows(voices(), false, prose, true) : [])];
 }
+const copyLooks = () => void copyText(looksText(), 'Copied. Paste it in a message.');
 /** Choosing them by name, for a table of real people. */
 function botsPage(names: string[], keep: (next: string[]) => void): Row[] {
 	const picked = names.filter(isBot).map((n) => CAST.find((c) => c.name === n)?.id).filter((x): x is string => !!x), people = names.filter((n) => !isBot(n));
-	return P.castPage({ view: ui.casting!, picked, most: 15 - people.length, mayDrop: true, not: people, prose, render, back: 'The players', done: () => { ui.casting = null; render(); },
+	return P.castPage({ copy: copyLooks, view: ui.casting!, picked, most: 15 - people.length, mayDrop: true, not: people, prose, render, back: 'The players', done: () => { ui.casting = null; render(); },
 		set: (next) => {
 			const gone = picked.filter((id) => !next.includes(id)).map((id) => folkOf(id)!.name), come = next.filter((id) => !picked.includes(id));
 			for (const id of come) addBot(names, id);
@@ -5037,7 +5039,7 @@ function practicePage(): Row[] {
 	const set = ui.setting!;
 	if (ui.customOpen) return customPage();
 	if (ui.scriptsOpen) { const close = () => { ui.scriptsOpen = false; render(); }; return scriptPage(close, 'Back to practice', ['Practice', close]); }
-	if (ui.casting) return P.castPage({ view: ui.casting, picked: set.asked, most: set.count - (set.play ? 1 : 0), mayDrop: true, not: set.play ? [set.name] : [], prose, render, back: 'Practice', set: (next) => { set.asked = next; }, done: () => { ui.casting = null; render(); } });
+	if (ui.casting) return P.castPage({ copy: copyLooks, view: ui.casting, picked: set.asked, most: set.count - (set.play ? 1 : 0), mayDrop: true, not: set.play ? [set.name] : [], prose, render, back: 'Practice', set: (next) => { set.asked = next; }, done: () => { ui.casting = null; render(); } });
 	return [...pageHead('Practice'), ...messageRows(), ...P.settingPage({
 		set, prose, render, script: chosenScript()?.name ?? 'Your script', scriptId: ui.scriptId,
 		cast: () => { ui.casting = P.freshCasting(); render(); }, limits: limits(chosenScript() ?? G.getScript('trouble-brewing')), fits: botCanDeal(set.count),
@@ -5480,7 +5482,7 @@ function drawControls(under: Row[], pages: Row[], voting: boolean, stand: 'side'
 	if (!under.length && !paged) return hidePage();
 	if (state.phase.kind === 'setup' && !paged) {
 		const seed = [ui.setup, ui.scriptView, ui.scriptDetail, ui.tab].join(' ');
-		showPage(under, { ...leafPage(seed), place: seed });
+		showPage(under, { ...leafPage(seed), place: seed + (ui.casting ? ' cast ' + (ui.casting.dressing ?? '') : '') });
 		return;
 	}
 	const held = !!ui.showing && ui.showing.stage !== 'pick', told = !held && ui.banner;
