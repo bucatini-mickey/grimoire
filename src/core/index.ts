@@ -22,3 +22,5 @@ export type { Outline, OutlinePlayer, OutlineRound } from './outline.ts';
 export type { Advice, Candidate, Known, Lean } from './advise.ts';
 export { ALL_CHARACTERS } from './scripts/night-order.ts';
 export * from './share.ts';
+export { findScripts, nextAfter, dealtTo, TABLES, TABLE_ORDER, TIPS } from './finder.ts';
+export type { Found, Table } from './finder.ts';

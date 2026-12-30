@@ -386,6 +386,8 @@ const ui = {
 	scriptQuery: '',
 	scriptSize: 'any' as 'any' | 'full' | 'teensy',
 	scriptLevel: 'any' as 'any' | G.LibraryEntry['level'],
+	/** The script finder: how many are coming (null: as many as are down to play), how much they have played, and all it found. */
+	find: { players: null as number | null, table: 'new' as G.Table, more: false },
 	scriptFrom: 'all' as 'all' | 'official' | 'popular' | 'mine',
 	/** A second tap deletes one of My scripts. */
 	confirmDelete: '',
@@ -1396,9 +1398,9 @@ function choose(l: Listed) {
 }
 
 /** The sections of the script page, each a page of its own under the one it is opened from. */
-type ScriptView = '' | 'favourites' | 'official' | 'editions' | 'teensy' | 'featured' | 'popular' | 'mine' | 'random' | 'search';
+type ScriptView = '' | 'find' | 'favourites' | 'official' | 'editions' | 'teensy' | 'featured' | 'popular' | 'mine' | 'random' | 'search';
 const VIEW: Record<ScriptView, { name: string; up: ScriptView }> = {
-	'': { name: 'The script', up: '' }, favourites: { name: 'Favourites', up: '' }, official: { name: 'Official scripts', up: '' }, editions: { name: 'The three editions', up: 'official' },
+	'': { name: 'The script', up: '' }, find: { name: 'Find a script', up: '' }, favourites: { name: 'Favourites', up: '' }, official: { name: 'Official scripts', up: '' }, editions: { name: 'The three editions', up: 'official' },
 	teensy: { name: 'Teensyville', up: 'official' }, featured: { name: 'Carousel and featured', up: 'official' }, popular: { name: 'Popular scripts', up: '' },
 	mine: { name: 'My scripts', up: '' }, random: { name: 'Draw at random', up: '' }, search: { name: 'Search', up: '' }
 };
@@ -1463,6 +1465,36 @@ const levelOk = (l: Listed) => ui.scriptLevel === 'any' || l.level === ui.script
 const SIZES: [typeof ui.scriptSize, string][] = [['any', 'Any'], ['full', 'Full'], ['teensy', 'Teensy']];
 const LEVELS: [typeof ui.scriptLevel, string][] = [['any', 'Anyone'], ['beginner', 'New'], ['intermediate', 'Some'], ['advanced', 'Expert']];
 
+/** What the finder was last asked is kept: the same people tend to come again. */
+const FIND_KEY = 'grimoire.find';
+try {
+	const v = JSON.parse(localStorage.getItem(FIND_KEY) ?? 'null');
+	if (v && G.TABLE_ORDER.includes(v.table)) ui.find = { players: Number.isInteger(v.players) ? Math.max(G.MIN_PLAYERS, Math.min(G.MAX_PLAYERS, v.players)) : null, table: v.table, more: false };
+} catch { /* nothing kept */ }
+
+/** The script finder: how many, how much they have played, and what to play. */
+function findRows(): Row[] {
+	const f = ui.find, down = lobby().length, n = f.players ?? (down >= G.MIN_PLAYERS && down <= G.MAX_PLAYERS ? down : 7);
+	const set = (v: Partial<typeof f>) => {
+		Object.assign(f, { more: false }, v);
+		try { localStorage.setItem(FIND_KEY, JSON.stringify({ players: f.players, table: f.table })); } catch { /* private mode */ }
+		render();
+	};
+	const all = G.findScripts(n, f.table), list = (x: G.Found) => LISTED.find((l) => l.id === x.entry.id)!, best = all[0], top = list(best), later = G.nextAfter(n, f.table, best.entry.id);
+	const pick = () => { choose(top); ui.scriptView = ''; ui.scriptDetail = ''; render(); };
+	return [
+		rubric('How many'), as({ k: 'choose', items: [{ label: 'Players', value: String(n), step: (d) => set({ players: Math.max(G.MIN_PLAYERS, Math.min(G.MAX_PLAYERS, n + d)) }) }] }, blank()),
+		...prose(`${G.dealtTo(n)}.`, 'dim'), endPanel(),
+		rubric('Have they played'), buttonBlock(G.TABLE_ORDER.map((t) => btn(G.TABLES[t].name, () => set({ table: t }), { style: t === f.table ? 'on' : 'quiet' }))), ...prose(G.TABLES[f.table].about, 'dim'), endPanel(),
+		rubric('Play this'), scriptRow(top), ...prose(top.about), ...best.why.flatMap((w) => prose(w, 'dim')), buttonBlock([btn('Characters', lookAtScript(top.id), { style: 'quiet' }), btn('Share', shareScript(top.id), { style: 'quiet' })]), endPanel(),
+		rubric('Or one of these'), ...all.slice(1, f.more ? 10 : 4).map((x) => scriptRow(list(x))),
+		...(f.more ? [] : [buttonBlock([btn('More like these', () => { f.more = true; render(); }, { style: 'quiet' })])]), endPanel(),
+		...(later ? [rubric('For the next time'), ...prose('When they have a few games behind them:', 'dim'), scriptRow(list(later)), endPanel()] : []),
+		rubric('To help them'), ...G.TIPS[f.table].flatMap((t) => prose(t)), endPanel(),
+		onward(`Choose ${top.name}`, pick)
+	];
+}
+
 /**
  * Choosing the script, as menus within menus: the first page holds what is chosen and the ways to choose
  * another (official, popular, your own, at random, by search), and fits the screen. A list turns its pages
@@ -1484,6 +1516,7 @@ function scriptPage(next: () => void = () => { ui.setup = 'players'; render(); }
 			btn(ui.scriptId === 'custom' ? 'Edit' : 'Copy and edit', () => editScript(ids, sc.name, ui.scriptId === 'custom'), { style: 'quiet' })
 		] : [btn('Edit the custom script', () => { ui.customOpen = true; render(); })]));
 		// (our picks first, as one button: a sixth tile would crowd the page's heading)
+		rows.push(buttonBlock([btn('Find the right script for us', seeScripts('find'), { width: INNER })]));
 		rows.push(buttonBlock([btn(favourites().length === 1 ? 'Favourite: ' + favourites()[0].name : 'Our favourites (' + favourites().length + ')', seeScripts('favourites'), { width: INNER, style: favourites().some(isChosen) ? 'on' : undefined })]),
 			row(txt('Or choose from', 'dim')),
 						entryRow(SECTION_EMBLEMS.official, 'Official', 'The editions, Teensyville, featured', seeScripts('official')),
@@ -1498,7 +1531,8 @@ function scriptPage(next: () => void = () => { ui.setup = 'players'; render(); }
 	const rows: Row[] = [...keptHead(VIEW[view].name, VIEW[VIEW[view].up].name, up)];
 	const official = (kind: string, size?: string) => LISTED.filter((l) => l.kind === kind && (!size || l.size === size));
 	const listed = (list: Listed[], none: string) => rows.push(...(list.length ? list.map(scriptRow) : prose(none, 'dim')));
-	if (view === 'official') {
+	if (view === 'find') rows.push(...findRows());
+	else if (view === 'official') {
 		rows.push(
 			entryRow(SECTION_EMBLEMS.editions, 'The three editions', 'The game as boxed: start with Trouble Brewing', seeScripts('editions'), official('edition').some(isChosen) ? 'on' : undefined),
 			entryRow(SECTION_EMBLEMS.teensy, `Teensyville (${official('official', 'teensy').length})`, 'Small scripts for five or six players', seeScripts('teensy')),
