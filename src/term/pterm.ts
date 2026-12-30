@@ -496,11 +496,11 @@ export class Term extends Grid {
 				doc.fonts?.addEventListener?.('loadingdone', () => { if (this.brush) { this.brush.forget(); this.draw(); } });
 			}
 			this.brush.fit(cols, rows, this.cw, this.lh, this.pre.style.fontFamily, font, figurePx(font, this.lh), k);
-			this.pre.replaceChildren(this.brush.canvas, this.brush.above, this.brush.air);
+			this.pre.replaceChildren(this.brush.canvas, this.brush.above, this.brush.air, this.brush.last);
 			// On whole pixels of the screen, wherever the middle falls.
 			const left = (W - cols * this.cw) / 2;
 			this.inset = Math.round(left * k) / k - left;
-			this.brush.canvas.style.left = this.brush.air.style.left = this.brush.above.style.left = `${this.inset}px`;
+			this.brush.canvas.style.left = this.brush.air.style.left = this.brush.above.style.left = this.brush.last.style.left = `${this.inset}px`;
 		} else if (this.brush) { this.brush = null; this.pre.textContent = ''; }
 		this.draw();
 	}

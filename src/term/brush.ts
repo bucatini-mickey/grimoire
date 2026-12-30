@@ -11,6 +11,19 @@ import { paintFires, paintRelief, stand, type Lay } from './relief.ts';
 /** How often firelight is followed on what stands, in ms: the ground flickers faster, and it is not missed. */
 const EASE = 520;
 
+/**
+ * How long the last sight of the town takes to melt into the next, in ms. A step shows round a corner or shuts a door
+ * on a street: changed in one frame, a whole piece of the floor jumps from dark to lit under someone who is gliding.
+ */
+export const MELT = 280;
+/** How much of the last sight still shows, `since` ms after a step. */
+export const melting = (since: number) => Math.max(0, Math.min(1, 1 - since / MELT));
+/** Which square of the town the corner of a painted map is, by any floor it shows. */
+export function cornerOf(cells: readonly Pick<Cell, 'floor'>[], cols: number): { x: number; y: number } | null {
+	const i = cells.findIndex((c) => c.floor), f = i < 0 ? undefined : cells[i].floor;
+	return f ? { x: f.wx - ((i % cols) >> 1), y: f.wy - Math.floor(i / cols) } : null;
+}
+
 /** How often fires are looked to, in ms: each changes in its own time (pieces.ts FLAMES). */
 const BEAT = 80;
 const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -24,6 +37,13 @@ export class Brush {
 	readonly above: HTMLCanvasElement;
 	readonly ground: HTMLCanvasElement;
 	readonly air: HTMLCanvasElement;
+	/** The town as it looked a step ago, over it all and fading. */
+	readonly last: HTMLElement;
+	/** The picture of it that shows, and the one the next is made on: they take turns, so neither is ever copied. */
+	private sights: HTMLCanvasElement[];
+	private corner: { x: number; y: number } | null = null;
+	/** Where the last sight lies, in pixels of the canvas, and what fades it. */
+	private gone = { x: 0, y: 0, by: null as Animation | null };
 	static look: GroundLook | null = { floor: 'letters', light: 'smooth', shadow: 1, halo: 0, lamps: [] };
 	private readonly floor = new Ground();
 	private g: CanvasRenderingContext2D;
@@ -58,7 +78,36 @@ export class Brush {
 		this.above = doc.createElement('canvas');
 		this.above.style.cssText = this.canvas.style.cssText;
 		this.h = this.above.getContext('2d')!;
+		this.last = doc.createElement('span'); this.sights = [doc.createElement('canvas'), doc.createElement('canvas')];
+		this.last.style.cssText = this.canvas.style.cssText + 'opacity:0;pointer-events:none;';
+		for (const c of this.sights) c.style.cssText = this.canvas.style.cssText;
+		this.last.append(...this.sights);
 	}
+
+	/** Keep what is seen now, before the next step is painted: it lies where it lay on the ground, and fades. */
+	private melt(cells: Cell[]) {
+		const was = this.corner, now = this.corner = cornerOf(cells, this.cols), { k, cw, lh, last } = this;
+		if (!was || !now) { this.clear(); return; }
+		const dx = was.x - now.x, dy = was.y - now.y;
+		if (!dx && !dy) return;
+		// (carried off somewhere else, asked for less movement, or a phone with nothing to spare: it is simply there)
+		if (Math.abs(dx) > 2 || Math.abs(dy) > 2 || calm?.matches || Brush.look?.easy || !last.animate) { this.clear(); return; }
+		// (by the fade's own clock: a hair off what is on the screen, it would show at every step)
+		const left = melting(Number(this.gone.by?.currentTime ?? MELT)), w = this.canvas.width, h = this.canvas.height, X = Math.round(dx * 2 * cw * k), Y = Math.round(dy * lh * k);
+		const [had, past] = this.sights; this.sights = [past, had];
+		if (past.width !== w || past.height !== h) { past.width = w; past.height = h; past.style.width = this.canvas.style.width; past.style.height = this.canvas.style.height; }
+		const g = past.getContext('2d')!;
+		g.globalAlpha = 1; g.imageSmoothingEnabled = false; g.clearRect(0, 0, w, h);
+		g.drawImage(this.canvas, 0, 0); g.drawImage(this.above, 0, 0);
+		if (this.air.style.display !== 'none') g.drawImage(this.air, 0, 0, w, h);
+		// (a step before the last one had quite faded: what is left of that is part of what is seen)
+		if (left > 0) { g.globalAlpha = left; g.drawImage(had, this.gone.x, this.gone.y); }
+		past.style.display = 'block'; had.style.display = 'none';
+		last.style.transform = `translate(${X / k}px,${Y / k}px)`;
+		this.gone.by?.cancel();
+		this.gone = { x: X, y: Y, by: last.animate([{ opacity: 1 }, { opacity: 0 }], MELT) };
+	}
+	private clear() { this.gone.by?.cancel(); this.gone = { x: 0, y: 0, by: null }; }
 
 	/** Fit it to a grid: its cells' size, the type and that of a figure (which fills a square). */
 	fit(cols: number, rows: number, cw: number, lh: number, face: string, font: number, figure: number, k: number) {
@@ -76,11 +125,12 @@ export class Brush {
 	}
 
 	/** Paint every cell again next time (the colours or the letters have changed). */
-	forget() { this.was = []; this.stood = ''; this.floor.forget(); this.feet.clear(); }
+	forget() { this.clear(); this.corner = null; this.was = []; this.stood = ''; this.floor.forget(); this.feet.clear(); }
 
 	/** Paint the cells that changed; how many did. */
 	paint(cells: Cell[], colour: (i: number) => string): number {
 		const { g, k, cols, rows, cw, lh, was } = this, todo: number[] = [], X = (x: number) => Math.round(x * cw * k), Y = (y: number) => Math.round(y * lh * k);
+		this.melt(cells);
 		const began = performance.now(), look = Brush.look, on = (i: number) => !!look && !!(cells[i].floor ?? (i ? cells[i - 1].floor : undefined));
 		// (bare floor whose letter is left out: nothing of it is painted here, whatever its colours)
 		const under = (i: number) => { const f = cells[i].floor; return !!look && !!f?.bare && (look.floor !== 'letters' || (f.wx * 7 + f.wy * 13) % 5 !== 0); };

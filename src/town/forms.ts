@@ -34,7 +34,8 @@ export function slideOf(s: Slide | undefined, x: number, y: number, now: number,
 		const from = spot(s), far = Math.max(Math.abs(x - from.x), Math.abs(y - from.y)), since = now - s.at;
 		if (far > 3) return { slide: { fx: x, fy: y, x, y, at: now, ms: 1 }, x, y };
 		// (a little over, so that a next step that comes late does not find them stopped)
-		const ms = (each ?? (since > REST ? WALK : Math.max(80, Math.min(260, since)))) * Math.max(1.08, far * 0.9);
+		// (whoever has fallen behind their own walk makes it all up in this one step: left behind, they would lurch at every step after)
+		const ms = each !== undefined ? each * 1.08 : (since > REST ? WALK : Math.max(80, Math.min(260, since))) * Math.max(1.08, far * 0.9);
 		s = { fx: from.x, fy: from.y, x, y, at: now, ms };
 	}
 	return { slide: s, ...spot(s) };

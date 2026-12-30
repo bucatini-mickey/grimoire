@@ -1154,8 +1154,8 @@ function slide(now: number): boolean {
 		if (CALM?.matches || (mine && !afoot)) { slides.delete(q.id); shownAt.set(q.id, { x: q.x, y: q.y }); continue; }
 		const r = slideOf(slides.get(q.id), q.x, q.y, now, mine ? Math.max(due * 0.6, due - Math.max(0, now - steppedAt)) : undefined);
 		slides.set(q.id, r.slide);
-		// (you are never more than a square behind yourself: that is all the map has to spare at its edges)
-		shownAt.set(q.id, mine ? { x: Math.max(q.x - 1, Math.min(q.x + 1, r.x)), y: Math.max(q.y - 1, Math.min(q.y + 1, r.y)) } : { x: r.x, y: r.y });
+		// (you are never more than two squares behind yourself: that is all the map has to spare at its edges)
+		shownAt.set(q.id, mine ? { x: Math.max(q.x - 2, Math.min(q.x + 2, r.x)), y: Math.max(q.y - 2, Math.min(q.y + 2, r.y)) } : { x: r.x, y: r.y });
 		if (r.x !== q.x || r.y !== q.y) on = true;
 	}
 	for (const id of [...shownAt.keys()]) if (!S.people.has(id)) { shownAt.delete(id); slides.delete(id); }
