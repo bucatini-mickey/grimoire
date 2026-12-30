@@ -33,6 +33,8 @@ import type { Trail } from './wakeflow.ts';
 import { WITH_STORYTELLER, voiceHead, voiceKey } from './cardvoice.ts';
 import { beside, hidePage, penDown, showPage } from './page.ts';
 import * as T from './timer.ts';
+import { FORMS, FOR_ALL, toTap, wants } from '../bots/tap.ts';
+import type { Draft, Tap, TalkLine } from '../bots/tap.ts';
 import { villageOnPhone } from '../town/village.ts';
 import { faceTile, figureRows, youPictures } from './figure.ts';
 import { decodeStyle } from '../avatar/rig.ts';
@@ -59,7 +61,7 @@ function clientId(): string {
 	}
 }
 
-type Menu = null | 'home' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'leave';
+type Menu = null | 'home' | 'talk' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'leave';
 
 const P = {
 	code: '',
@@ -106,7 +108,15 @@ const P = {
 	noteSeat: null as SeatId | null,
 	noteFrom: 'circle' as 'circle' | 'notebook',
 	/** What the notebook page last told me about asking for a chat. */
-	chatNote: ''
+	chatNote: '',
+	/** The made-up players here, what I have heard of them, and how much of it I have seen. */
+	bots: [] as SeatId[],
+	talk: [] as TalkLine[],
+	talkSeen: 0,
+	/** Whom I am talking to (null: all of them), the sentence I am making, and whose answer I wait for. */
+	talkTo: null as SeatId | null,
+	draft: null as Draft | null,
+	waits: null as null | { by: SeatId; after: number; until: number }
 };
 
 /**
@@ -321,6 +331,18 @@ function receive(msg: HostMsg) {
 		case 'log':
 			P.log = msg.entries;
 			break;
+		case 'talk': {
+			const last = P.talk.at(-1)?.n ?? 0, first = !P.bots.length;
+			P.bots = msg.bots;
+			P.talk = msg.lines;
+			if (P.talkTo !== null && !P.bots.includes(P.talkTo)) P.talkTo = null;
+			// (on taking up a game again, what was said before is not news)
+			if (first) { P.talkSeen = P.talk.at(-1)?.n ?? 0; P.talkTo ??= P.bots[0] ?? null; }
+			if (P.waits && P.talk.some((l) => l.by === P.waits!.by && l.to === P.seat && l.n > P.waits!.after)) P.waits = null;
+			// One of them has come to me: a small buzz.
+			if (!first && P.menu !== 'talk' && P.talk.some((l) => l.n > last && l.to === P.seat)) buzz([60]);
+			break;
+		}
 		case 'denied':
 			P.message = msg.reason;
 			break;
@@ -544,7 +566,19 @@ const clockText = () => {
 };
 
 /** What is always in reach on the player's page: the notebook, and all the rest. */
-const mainDock = (): Row => as({ k: 'buttons', both: true, buttons: [btn('My notes', openNotebook, { style: 'primary' }), btn('Menu', openMenu)] }, buttonBlock([btn('My notes', openNotebook, { style: 'primary' }), btn('Menu', openMenu)]));
+const news = () => P.talk.filter((l) => l.n > P.talkSeen && l.to === P.seat && l.by !== P.seat);
+const openTalk = () => { const n = news().at(-1); if (n) P.talkTo = n.by; P.direct = true; P.menu = 'talk'; P.draft = null; render(); };
+/** Who of the made-up players has come to talk, if any; the way to them is in the dock. */
+function talkDoor(): Row[] {
+	const n = news();
+	if (!n.length || P.view?.phase === 'over') return [];
+	return [buttonBlock([btn(`${nameOf(n.at(-1)!.by)} wants a word`, openTalk, { style: 'on', width: INNER })])];
+}
+const mainDock = (): Row => {
+	const n = news().length, talk = P.bots.length && P.view?.phase !== 'over' ? [btn(n ? `Talk (${n})` : 'Talk', openTalk, { style: n ? 'on' : undefined })] : [];
+	const buttons = [btn(talk.length ? 'Notes' : 'My notes', openNotebook, { style: 'primary' }), ...talk, btn('Menu', openMenu)];
+	return as({ k: 'buttons', both: true, buttons }, buttonBlock(buttons));
+};
 /** During a count: my hand, held where a thumb is, until the clock has gone by. */
 function handDock(): Row[] {
 	const how = ballot(), vote = P.vote!;
@@ -554,7 +588,7 @@ function handDock(): Row[] {
 const openMenu = () => { P.direct = false; P.menu = 'home'; render(); };
 
 function mainScreen(): Row[] {
-	const rows: Row[] = P.view ? ring() : [];
+	const rows: Row[] = P.view ? [...talkDoor(), ...ring()] : [];
 	const me = P.seat === null ? '' : nameOf(P.seat), evil = P.card?.team === 'evil';
 	rows.push(rubric(`You are ${me}`));
 	if (!P.card) rows.push(...said('Your character will appear here once the Storyteller deals.', 'dim'));
@@ -617,6 +651,60 @@ function notebookRows(): Row[] {
 }
 
 /**
+ * Talking to the made-up players: whom to, then a sentence begun with one tap and finished with a tap for each gap in it.
+ * It goes as soon as it is whole. What was said stands under it, the latest first, so nothing needs to be scrolled to.
+ */
+function talkRows(): Row[] {
+	const close = () => { P.menu = null; P.direct = false; P.draft = null; render(); };
+	const to = P.talkTo, all = to === null, d = P.draft, day = P.view?.phase === 'day';
+	P.talkSeen = Math.max(P.talkSeen, P.talk.at(-1)?.n ?? 0);
+	const rows: Row[] = [navRow('Close', close), rubric(all ? 'To all the bots' : `To ${nameOf(to)}`, CARD_COLS)];
+	const pick = (id: SeatId | null) => () => { P.talkTo = id; P.draft = null; render(); };
+	if (P.bots.length > 1 && !d) rows.push(buttonBlock([...P.bots.map((id) => btn(nameOf(id), pick(id), { style: to === id ? 'on' as const : 'quiet' as const })), btn('All', pick(null), { style: all ? 'on' : 'quiet' })], CARD_INNER));
+	const set = (n: Partial<Draft>) => () => {
+		const next: Draft = { ...(P.draft ?? { k: 'ask', players: [], characters: [] }), ...n };
+		if (wants(next)) P.draft = next;
+		else {
+			P.draft = null;
+			P.link?.send({ t: 'tap', to, say: toTap(next) });
+			if (to !== null) {
+				const w = P.waits = { by: to, after: P.talk.at(-1)?.n ?? 0, until: Date.now() + 6000 };
+				setTimeout(() => { if (P.waits === w) { P.waits = null; render(); } }, 6100);
+			}
+		}
+		render();
+	};
+	const start = (k: Tap['k'], label: string) => btn(label, set({ k, players: [], characters: [], role: undefined, value: undefined, yes: undefined, none: undefined }));
+	// The latest words stand above the buttons, so that an answer is seen where the question was tapped; older ones below.
+	const lines = P.talk.filter((l) => (all ? l.to === null : l.to !== null && (l.by === to || l.to === to))).slice(-24).reverse(), thinks = !!P.waits && P.waits.by === to;
+	const mine = lines.findIndex((l) => l.by === P.seat), top = thinks ? 1 : mine > 0 && mine < 4 ? mine + 1 : Math.min(1, lines.length);
+	const talk = (some: TalkLine[]) => as({ k: 'said', lines: some.map((l) => ({ who: l.by === P.seat ? 'You' : nameOf(l.by), to: '', text: l.text, open: l.by === P.seat, lie: false, evil: false, day: l.day, tap: () => {} })) }, blank());
+	if (!d && top && lines.length) rows.push(talk(lines.slice(0, top).reverse()), ...(thinks ? said(`${nameOf(to!)} is thinking\u2026`, 'dim') : []));
+	if (!day) rows.push(...said(P.view?.phase === 'night' ? 'The town is asleep. You can talk to them by day.' : 'You can talk to them once the day begins.', 'dim'), endPanel());
+	else if (d) {
+		const w = wants(d)!;
+		rows.push(...said(w.label, 'gold'));
+		if (w.k === 'player') rows.push(buttonBlock((P.view?.order ?? []).filter((id) => !d.players.includes(id) && (d.k === 'clue' || id !== P.seat) && (id !== to || d.k === 'clue' || d.k === 'trust' || d.k === 'suspect')).map((id) => btn(id === P.seat ? 'Me' : nameOf(id), set({ players: [...d.players, id] }))), CARD_INNER));
+		else if (w.k === 'number') rows.push(buttonBlock(Array.from({ length: w.upTo - w.from + 1 }, (_, i) => btn(String(w.from + i), set({ value: w.from + i }))), CARD_INNER));
+		else if (w.k === 'yes') rows.push(buttonBlock([btn(w.words[0], set({ yes: true })), btn(w.words[1], set({ yes: false }))], CARD_INNER));
+		else for (const team of ['townsfolk', 'outsider', 'minion', 'demon']) {
+			const list = P.chars.filter((c) => c.team === team && (w.of[0] === 'form' ? Object.hasOwn(FORMS, c.id) : w.of.includes(team)) && !d.characters.includes(c.id));
+			if (!list.length) continue;
+			if (w.of.length > 1) rows.push(...said(TEAM[team], 'dim'));
+			rows.push(buttonBlock(list.map((c) => btn(c.name, d.k === 'clue' && d.role ? set({ characters: [...d.characters, c.id] }) : set({ role: c.id }))), CARD_INNER));
+		}
+		const none = d.k === 'clue' && d.role && !d.players.length ? FORMS[d.role]?.none : undefined;
+		rows.push(buttonBlock([...(none ? [btn(none, set({ none: true }))] : []), btn('Never mind', () => { P.draft = null; render(); }, { style: 'quiet' })], CARD_INNER), endPanel());
+	} else {
+		if (!all) rows.push(...said('Ask', 'dim'), buttonBlock([start('ask', 'Who are you?'), start('learnt', 'Any clues?'), start('whom', 'Any suspects?'), start('of', 'What of\u2026')], CARD_INNER));
+		const tell: [Tap['k'], string][] = [['claim', 'I am\u2026'], ['clue', 'I learnt\u2026'], ['suspect', 'I suspect\u2026'], ['trust', 'I trust\u2026'], ['plan', 'Vote against\u2026'], ['rumour', 'Somebody said\u2026']];
+		rows.push(...said(all ? 'They miss what is said out loud. Tap it here and they all hear it.' : 'Tell', 'dim'), buttonBlock(tell.filter(([k]) => !all || FOR_ALL.includes(k)).map(([k, l]) => start(k, l)), CARD_INNER), endPanel());
+	}
+	if (!d && lines.length > top) rows.push(...said('Before that', 'dim'), talk(lines.slice(top)));
+	return rows;
+}
+
+/**
  * The player's menu (like the Storyteller's, without anyone's character): the circle with their own notes,
  * the script's characters, their own character, and what they have been told (if the Storyteller keeps it).
  */
@@ -633,6 +721,8 @@ function menuRows(): Row[] {
 				...MARKS.flatMap((m, i) => (i % 2 ? [] : [as({ k: 'none' }, row(txt(pad(MARK_SIGN[m] + ' ' + MARK_LABEL[m].toLowerCase(), 20) + MARK_SIGN[MARKS[i + 1]] + ' ' + MARK_LABEL[MARKS[i + 1]].toLowerCase(), 'dim')))]))];
 		case 'notebook':
 			return notebookRows();
+		case 'talk':
+			return talkRows();
 		case 'note': {
 			const id = P.noteSeat;
 			if (id === null || !v) break;

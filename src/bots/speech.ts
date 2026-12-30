@@ -23,10 +23,12 @@ set('f', 'en-GB', 'boudica alice elizabeth galadriel jessica'); set('f', 'en-sco
 set('f', 'en-US', 'grace ripley clarice laura coraline'); set('f', 'en-IE', 'almalexia'); set('f', 'en-ZA', 'alia'); set('f', 'en-AU', 'irulan');
 set('f', 'fr', 'joan jeanne marianne'); set('f', 'el', 'cassandra cleopatra hypatia circe'); set('f', 'it', 'livia'); set('f', 'ru', 'babayaga');
 set('f', 'nl', 'greta'); set('f', 'ja', 'mima onibaba'); set('f', 'ko', 'sookhee'); set('f', 'sv', 'elisabet'); set('f', 'cs', 'valerie viktorie popelka marketa');
+set('f', 'pl', 'curie ida'); set('f', 'fr', 'katia'); set('m', 'fr', 'maurice'); set('m', 'ja', 'takeshi ryuichi'); set('f', 'ro', 'nadja');
+set('m', 'en-US', 'jack sailor bobbyperu ash drevil'); set('f', 'en-US', 'lula'); set('m', 'en-GB', 'bronson austin'); set('m', 'kk', 'borat');
 export const whose = (id: string): [Sex, string] => WHOSE[id] ?? ['m', 'en-GB'];
 
 /** Where the device has nobody from there: the nearest to it. */
-const NEAR: Record<string, string[]> = { ro: ['it'], cs: ['sk', 'pl'], hu: ['cs'], nl: ['de'], sv: ['nb', 'no', 'da', 'de'], 'es-MX': ['es-US', 'es-419', 'es'], es: ['es-ES', 'es-US'], el: ['it'], 'en-scotland': ['en-GB'], 'en-IE': ['en-GB'], 'en-ZA': ['en-AU', 'en-GB'] };
+const NEAR: Record<string, string[]> = { kk: ['ru'], pl: ['cs', 'sk'], ro: ['it'], cs: ['sk', 'pl'], hu: ['cs'], nl: ['de'], sv: ['nb', 'no', 'da', 'de'], 'es-MX': ['es-US', 'es-419', 'es'], es: ['es-ES', 'es-US'], el: ['it'], 'en-scotland': ['en-GB'], 'en-IE': ['en-GB'], 'en-ZA': ['en-AU', 'en-GB'] };
 /** Pitch and pace. */
 const MANNER: Record<Tongue, [number, number]> = {
 	plain: [1, 1], grand: [0.93, 0.9], sly: [1.04, 0.95], blunt: [0.95, 1.1], homely: [1.06, 1], dark: [0.84, 0.86], gentle: [1.08, 0.88], curious: [1.13, 1.08]
@@ -78,7 +80,7 @@ export function castVoices(folk: { id: string; tongue: Tongue }[], voices: Devic
 		const taken = pitches.get(voice) ?? [];
 		let at = base;
 		// (the nearest pitch to their own that nobody with this voice has)
-		for (let k = 0; k < 32; k++) { const x = base + 0.1 * Math.ceil(k / 2) * (k % 2 ? 1 : -1); if (x >= 0.45 && x <= 1.9 && taken.every((q) => Math.abs(q - x) > 0.075)) { at = x; break; } }
+		find: for (const apart of [0.09, 0.06, 0.03]) for (let k = 0; k < 64; k++) { const x = base + 0.05 * Math.ceil(k / 2) * (k % 2 ? 1 : -1); if (x >= 0.45 && x <= 1.9 && taken.every((q) => Math.abs(q - x) > apart)) { at = x; break find; } }
 		pitches.set(voice, [...taken, at]);
 		out.set(p.id, { voice, pitch: Math.round(at * 100) / 100, rate });
 	}

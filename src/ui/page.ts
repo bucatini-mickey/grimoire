@@ -57,6 +57,7 @@ const STYLES = `
 #clean .btns.both:has(>.go):has(>.quiet){display:flex;flex-wrap:nowrap}#clean .btns.both:has(>.go)>.quiet{flex:none}#clean .btns.both>.go:not(:only-child){flex:1 1 0}
 @media (max-width:479px){#clean .top:has(button:nth-of-type(4)) .title{font-size:25px;white-space:nowrap}#clean .top:has(button:nth-of-type(4)){gap:5px}#clean .top:has(button:nth-of-type(4)) button{padding:0 8px 4px;font-size:14px}}
 #clean .dock:not(.next) .btns.both{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#clean .dock:not(.next) .btns.both:has(>:nth-child(3):last-child){grid-template-columns:1fr 1fr 1fr}
 #clean.leaf{--vine:24px}
 #clean.leaf .body{padding-left:calc(16px + var(--vine));padding-right:calc(16px + var(--vine))}
 #clean .ivy{position:absolute;left:0;bottom:0;image-rendering:pixelated;pointer-events:none}

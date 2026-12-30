@@ -44,6 +44,8 @@ export type Say =
 	| { k: 'accuse'; who: SeatId; why: Why; by?: SeatId; role?: CharacterId } | { k: 'defend'; role?: CharacterId } | { k: 'back'; who: SeatId } | { k: 'spare'; who: SeatId }
 	/** Between the evil only. */
 	| { k: 'bluffs'; roles: CharacterId[] } | { k: 'cover'; role: CharacterId } | { k: 'frame'; who: SeatId }
+	/** Asked by a real player (tap.ts), and what is said to them when there is no more to say. */
+	| { k: 'learnt' } | { k: 'whom' } | { k: 'of'; who: SeatId } | { k: 'unsure'; who?: SeatId } | { k: 'thanks' }
 	/** For the Storyteller: an ability used aloud, or a character to go with a choice. */
 	| { k: 'use'; role: CharacterId; who?: SeatId; character?: CharacterId; text?: string };
 
@@ -77,7 +79,7 @@ export interface Memory {
 	facts: Fact[];
 	/** My own clues, and what I have told to whom. */
 	clues: Clue[];
-	told: Record<number, { role?: CharacterId; three?: boolean; clues: string[]; day: number; talks: number }>;
+	told: Record<number, { role?: CharacterId; three?: boolean; clues: string[]; day: number; talks: number; /** The day I last would not say who I am. */ no?: number }>;
 	/** For the evil: friends, the Demon, characters not in play. */
 	mates: SeatId[];
 	demon: SeatId | null;
@@ -157,7 +159,7 @@ export class Mind {
 	alive(s: SeatId) { return !!this.view?.seats.find((x) => x.id === s)?.alive; }
 	get living() { return this.order.filter((s) => this.alive(s)); }
 	private others(live = true) { return this.order.filter((s) => s !== this.me && (!live || this.alive(s))); }
-	private seen(): Seen {
+	seen(): Seen {
 		return { order: [...this.order], dead: this.order.filter((s) => !this.alive(s)), voters: [...this.m.voters], nominators: [...this.m.nominators], executed: this.m.executed };
 	}
 	private fact(f: Fact) { this.m.facts.push(f); this.cache.clear(); }
@@ -496,6 +498,74 @@ export class Mind {
 			return this.say({ k: 'three', roles: [this.face, ...rest.slice(0, 2)].sort(() => this.r() - 0.5) }, to, this.face !== this.card!.id);
 		}
 		return this.say({ k: 'dodge' }, to);
+	}
+
+	// ---- answering a real player, who asks by tapping (tap.ts) ---------------------------------------------------
+
+	/** Who I am, to someone who asks: once I will not say, I will not that day; and three characters are named only once. */
+	private whoIAm(to: SeatId): { say: Say; lie: boolean } {
+		const n = this.note(to);
+		if (n.role === this.face) return this.claimTo(to);
+		if (n.no === this.m.day) return this.say({ k: 'dodge' }, to);
+		const had = n.three, a = this.answer(to);
+		if (a.say.k !== 'claim') n.no = this.m.day;
+		return a.say.k === 'three' && had ? this.say({ k: 'dodge' }, to) : a;
+	}
+	/** What I say back to something said to me: a line or two. */
+	reply(from: SeatId, s: Say): { say: Say; lie: boolean }[] {
+		if (!this.card) return [];
+		const n = this.note(from), me = this.me, thanks = () => this.say({ k: 'thanks' }, from);
+		const mates = (x: SeatId) => this.evil && (this.m.mates.includes(x) || x === this.m.demon);
+		if (this.evil && this.m.mates.includes(from)) {
+			const out: { say: Say; lie: boolean }[] = [], f = this.m.frame.find((x) => this.alive(x));
+			if (me === this.m.demon && this.m.bluffs.length > 1 && (s.k === 'ask' || s.k === 'learnt' || !n.three)) { n.three = true; out.push({ say: { k: 'bluffs', roles: [...this.m.bluffs] }, lie: false }); }
+			if (this.m.face && (s.k === 'ask' || n.role !== this.m.face)) { n.role = this.m.face; out.push({ say: { k: 'cover', role: this.m.face }, lie: false }); }
+			if (s.k === 'frame') out.push({ say: { k: 'agree', who: s.who }, lie: false });
+			else if (f !== undefined && ['whom', 'of', 'plan', 'learnt'].includes(s.k)) out.push({ say: { k: 'frame', who: f }, lie: false });
+			return out.length ? out.slice(0, 2) : [thanks()];
+		}
+		const b = this.evil ? this.believe(true) : this.believe(), base = (EVILS[Math.min(15, this.order.length)] + 1) / Math.max(1, this.order.length);
+		const fresh = () => this.myClues.filter((x) => !n.clues.includes(clueKey(x))).at(-1);
+		/** Who I am, if they have not been told, or else something I have learnt. */
+		const inReturn = () => {
+			if (n.role !== this.face) return n.no === this.m.day ? thanks() : this.whoIAm(from);
+			const c = fresh();
+			return c ? this.say({ k: 'clue', clue: c }, from, this.evil) : thanks();
+		};
+		switch (s.k) {
+			case 'ask': return [this.whoIAm(from)];
+			case 'learnt': {
+				const out: { say: Say; lie: boolean }[] = [];
+				if (n.role !== this.face) { const a = this.whoIAm(from); out.push(a); if (a.say.k !== 'claim') return out; }
+				const c = fresh() ?? this.myClues.at(-1);
+				return [...out, c ? this.say({ k: 'clue', clue: c }, from, this.evil) : this.say({ k: 'nothing' }, from)];
+			}
+			case 'whom': {
+				const x = this.accusing(), w = x === null ? null : this.why(x);
+				if (x === null || !w || (w.why === 'gut' && this.m.day === 1)) return [this.say({ k: 'unsure' }, from)];
+				return [this.say({ k: 'suspect', who: x, ...w }, from, this.evil && !mates(x))];
+			}
+			case 'of': {
+				if (s.who === me) return [this.whoIAm(from)];
+				const p = b.evil[s.who];
+				if (this.evil ? this.m.frame.includes(s.who) : p > base * 1.3) return [this.say({ k: 'suspect', who: s.who, ...this.why(s.who) }, from, this.evil)];
+				if (this.evil ? mates(s.who) && this.folk.loyal > 0.4 : p < base * 0.6) return [this.say({ k: 'trust', who: s.who }, from, this.evil)];
+				return [this.say({ k: 'unsure', who: s.who }, from, this.evil && mates(s.who))];
+			}
+			case 'claim': if (s.role === this.face) return [this.say({ k: 'counter', who: from, role: this.face }, from, this.evil)]; return [inReturn()];
+			case 'clue': return [inReturn()];
+			case 'suspect': case 'plan': {
+				if (s.who === me) return [this.whoIAm(from)];
+				const yes = this.evil ? !mates(s.who) : b.evil[s.who] > base;
+				return [this.say({ k: yes ? 'agree' : 'doubt', who: s.who }, from, this.evil)];
+			}
+			default: return [thanks()];
+		}
+	}
+	/** I go to a real player and begin: what I would say first. */
+	open(to: SeatId): { say: Say; lie: boolean } | null {
+		const x = this.converse({ with: to, said: [], overheard: false });
+		return x?.say.k === 'hail' ? this.converse({ with: to, said: [{ by: this.me, say: x.say }], overheard: false }) : x;
 	}
 
 	/** Something to say to the whole table now, or null. */

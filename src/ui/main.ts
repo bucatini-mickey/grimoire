@@ -49,13 +49,15 @@ import * as NB from '../net/notebook.ts';
 import { announce } from '../net/announce.ts';
 import { stageAnnouncement } from '../town/scene.ts';
 import { theTerm } from './ascii.ts';
-import { hostRoom, newRoomCode, trouble } from '../net/link.ts';
+import { hostRoom, newRoomCode, trouble, withCompany } from '../net/link.ts';
 import type { HostLink, LinkStatus } from '../net/link.ts';
 import type { Announcement, ClockView, HostMsg, PlayerMsg, VoteView } from '../net/protocol.ts';
 import { startPlayer } from './player.ts';
 import { Table, gather } from '../bots/table.ts';
 import type { TableSave } from '../bots/table.ts';
-import { folkOf } from '../bots/cast.ts';
+import { CAST, LEVELS as BOT_LEVELS, folkOf } from '../bots/cast.ts';
+import type { Level } from '../bots/cast.ts';
+import { cleanTap } from '../bots/tap.ts';
 import { Speaker } from '../bots/speech.ts';
 import type { Hear } from '../bots/speech.ts';
 import * as P from './practice.ts';
@@ -149,7 +151,7 @@ interface Saved {
 	flow: Flow;
 	settings: Settings;
 	/** Hosting players' phones: the room code and each phone's seat, kept so a reload re-opens the room. */
-	net?: { room: string; claims: Record<string, SeatId>; village?: boolean; lobby?: { client: string; name: string }[]; /** The practice table: made-up players (src/bots), and no real room. */ practice?: TableSave };
+	net?: { room: string; claims: Record<string, SeatId>; village?: boolean; lobby?: { client: string; name: string }[]; /** The practice table: made-up players (src/bots), and no real room. */ practice?: TableSave; /** Made-up players among real ones, in Party. */ company?: TableSave };
 	/** What each player's phone has been shown at night (views.ts logEntry), by seat. */
 	log?: Record<number, V.LogEntry[]>;
 	/** What each seat was shown on this phone at night, page by page, to show again (net/history.ts). Storyteller-side only; never sent to a phone. */
@@ -444,7 +446,7 @@ function actAll(cmds: Command[]): boolean {
 		return false;
 	}
 	// A table set (however it was named): kept for next time.
-	for (const c of cmds) if (c.type === 'create' && !demoOnly && !saved.net?.practice) { keepTable(namesStore, c.names); ui.names = c.names.join('\n'); }
+	for (const c of cmds) if (c.type === 'create' && !demoOnly && !saved.net?.practice) { keepTable(namesStore, c.names.filter((n) => !isBot(n))); seatCompanyAt(c.names); ui.names = c.names.join('\n'); }
 	saved.marks.push(saved.events.length);
 	saved.events.push(...r.events);
 	const before = state;
@@ -853,7 +855,7 @@ function openNomination() {
 // ---- header and tabs --------------------------------------------------------------
 
 /** In a practice game, the button for a hint at the head of every page. */
-const hintButtons = () => (bots && state.phase.kind !== 'setup' ? [P.hintButton(practiceCtx())] : []);
+const hintButtons = () => (practising() && state.phase.kind !== 'setup' ? [P.hintButton(practiceCtx())] : []);
 function header(): Row[] {
 	const p = state.phase;
 	const phase =
@@ -1658,7 +1660,7 @@ function playersPage(): Row[] {
 	const n = names.length;
 	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); keep([...names, ...add]); }, 14, 'tap to type a name'));
 		rows.push(...namesAgain(names, (nm) => keep([...names, nm]), names.length > 1 ? [btn(ui.clearAsk ? 'Sure? Clear all' : 'Clear the table', () => { if (ui.clearAsk) keep([]); else { ui.clearAsk = true; render(); } }, { style: ui.clearAsk ? 'danger' : 'quiet' })] : []));
-	rows.push(...messageRows(), ...recordingNote(), endPanel(), clocksEntry(), soundEntry());
+	rows.push(...messageRows(), ...recordingNote(), endPanel(), ...botRows(names, keep), clocksEntry(), soundEntry());
 	rows.push(onward(n < 5 ? `Need ${5 - n} more` : n > 15 ? 'Too many (15 at most)' : 'Next: the characters', () => {
 		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; render(); }
 	}, n < 5 || n > 15, toScript));
@@ -4058,7 +4060,7 @@ function openNominations() {
 const phoneHand = (id: SeatId): boolean | null => (peerOfSeat(id) ? phoneHands.has(id) : null);
 
 /** (at the practice table the clock keeps the table's own time) */
-const sweepRate = () => (bots ? Math.max(0.25, ui.practice.speed) : 1);
+const sweepRate = () => (practising() ? Math.max(0.25, ui.practice.speed) : 1);
 function stopSweep() {
 	if (sweepTimer) clearInterval(sweepTimer);
 	sweepTimer = null; sweep = null;
@@ -4071,7 +4073,7 @@ function startSweep(lead: number) {
 	sweep = { n: v.index, left: lead, ms: lead, waits: false };
 	let last = Date.now();
 	sweepTimer = setInterval(() => {
-		const now = Date.now(), dt = Math.min(1000, now - last) * (bots && !ui.practice.speed ? 0 : sweepRate()), vote = flow().vote;
+		const now = Date.now(), dt = Math.min(1000, now - last) * (practising() && !ui.practice.speed ? 0 : sweepRate()), vote = flow().vote;
 		last = now;
 		if (!sweep || !vote || !openNomination() || vote.index >= vote.order.length) { stopSweep(); render(); return; }
 		if (sweep.waits || (sweep.left -= dt) > 0) return;
@@ -4301,7 +4303,7 @@ function joinLobby(client: string, raw: string) {
 	const mine = list.find((e) => e.client === client);
 	if (mine) { if (mine.name !== name) rec.add('lobby', { ev: 'rename', who: name, was: mine.name, device: client.slice(0, 8) });mine.name = name; }
 	else if (!list.some((e) => e.name.toLowerCase() === name.toLowerCase())) { list.push({ client, name }); rec.add('lobby', { ev: 'join', who: name, device: client.slice(0, 8), order: list.map((e) => e.name) }); }
-	if (!saved.net.practice) keepName(namesStore, name);
+	if (!saved.net.practice && !isBot(name)) keepName(namesStore, name);
 	// The game is already set: the seat with their name, if it is free, is theirs.
 	if (state.seats.length && claims()[client] === undefined) {
 		const seat = state.order.find((id) => state.seats[id].name.toLowerCase() === name.toLowerCase());
@@ -4353,6 +4355,7 @@ function welcome(peer: string) {
 	sheetSent.delete(peer);
 	logSent.delete(peer);
 	updatePhones();
+	sayTalk(peer);
 }
 
 /** The clock the room is watching, if any, for the phones' own countdown. */
@@ -4514,6 +4517,13 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			village?.toast(`${name(by)} would like a word with you`);
 			break;
 		}
+		case 'tap': {
+			const by = seatOfPeer(peer);
+			if (by === null || !bots || practising()) return;
+			const say = cleanTap(msg.say, state.order, V.scriptSheet(state)), to = msg.to === null ? null : bots.bySeat(msg.to)?.mind.me;
+			if (say && to !== undefined) bots.tap(by, to, say);
+			return;
+		}
 		case 'hand': {
 			const s = seatOfPeer(peer);
 			if (s === null || !openNomination()) return;
@@ -4566,12 +4576,13 @@ function startHosting(room = saved.net?.room ?? newRoomCode()) {
 	save();
 	link?.close();
 	if (saved.net.practice) return startPractice(saved.net.practice);
+	const mine = () => !!link && link.real === me;
 	const me: HostLink = hostRoom(room, {
-		message: (peer, msg) => { if (me === link) fromPhone(peer, msg); },
-		joined: () => { if (me === link) render(); },
-		left: (peer) => { if (me !== link) return; phones.delete(peer); lastSent.delete(peer); render(); },
+		message: (peer, msg) => { if (mine()) fromPhone(peer, msg); },
+		joined: () => { if (mine()) render(); },
+		left: (peer) => { if (!mine()) return; phones.delete(peer); lastSent.delete(peer); render(); },
 		status: (st, detail) => {
-			if (me !== link) return;
+			if (!mine()) return;
 			linkStatus = st;
 			linkDetail = detail ?? '';
 			// Our code is still held (this phone reloaded and the broker has not let go yet):
@@ -4587,8 +4598,9 @@ function startHosting(room = saved.net?.room ?? newRoomCode()) {
 			render();
 		}
 	});
-	link = me;
+	link = withCompany(me, () => (practising() ? null : bots?.link ?? null));
 	linkStatus = 'connecting';
+	joinCompany();
 	if (saved.net?.village) villageOn();
 	render();
 }
@@ -4598,7 +4610,9 @@ function startHosting(room = saved.net?.room ?? newRoomCode()) {
 /** The made-up players' phones, while a practice game is going (src/bots/table.ts). */
 let bots: Table | null = null;
 let practiceClock: ReturnType<typeof setInterval> | null = null;
-const practiceCtx = (): P.Ctx => ({ state: () => state, table: () => bots, view: ui.practice, act, name, charName, prose, render, voices: voices(), village: villageGame() });
+const practiceCtx = (): P.Ctx => ({ state: () => state, table: () => bots, view: ui.practice, act, name, charName, prose, render, voices: voices(), village: villageGame(), real: !practising() });
+/** Everyone at the table is made up: a game to learn on. */
+const practising = () => !!bots && !!saved.net?.practice;
 
 /** Their voices, made when first wanted; what is read out is kept for the next table. */
 let speaker: Speaker | null = null;
@@ -4629,10 +4643,19 @@ addEventListener('pagehide', () => speaker?.hush());
 function startPractice(kept: TableSave) {
 	phones.clear();
 	lastSent.clear();
+	runBots(kept);
+	if (saved.net?.village) villageOn();
+	render();
+}
+
+/** The made-up players take their phones: all there are (practice), or some among real ones (see withCompany). */
+function runBots(kept: TableSave) {
 	const t: Table = new Table(kept, (peer, msg) => { if (t === bots) fromPhone(peer, msg); });
 	bots = t;
-	link = t.link;
-	linkStatus = 'open';
+	const real = !saved.net?.practice;
+	if (real) ui.practice.speed = 1;
+	// (in practice their phones are the whole room, there before the first of them says hello)
+	else { link = t.link; linkStatus = 'open'; }
 	ui.practice.seen = Math.max(ui.practice.seen, kept.n);
 	let stale = 0, keptAt = 0, shownN = kept.n, advised = '', advisedAt = 0;
 	t.onChange = () => {
@@ -4640,9 +4663,9 @@ function startPractice(kept: TableSave) {
 		// In the village: over the speaker's head, and read out when the town sits together.
 		for (const u of kept.log.filter((x) => x.n > shownN)) {
 			const s = t.bySeat(u.by), v = ui.practice;
-			if (s && v.speed && v.speed <= 2 && (v.hear === 'all' || (v.hear === 'aloud' && (u.open || !u.to.length)))) {
+			if (s && v.speed && v.speed <= 2 && (v.hear === 'all' || (v.hear === 'aloud' && (u.open || !u.to.length))) && (!real || u.open)) {
 				const loud = u.open || !u.to.length || !village ? 1 : village.near(s.peer);
-				if (loud > 0.05) theSpeaker().say({ who: s.mind.m.folk, text: u.text, tell: u.tell, loud });
+				if (loud > 0.05) theSpeaker().say({ who: s.mind.m.folk, text: u.text, tell: real ? 0 : u.tell, loud });
 			}
 			if (!village || !s || state.phase.kind !== 'day') continue;
 			village.say(s.peer, u.text, 1800 + u.text.length * 55);
@@ -4650,6 +4673,7 @@ function startPractice(kept: TableSave) {
 			else if (u.say.k === 'use') village.toast(`${name(u.by)}: ${u.text}`);
 		}
 		shownN = kept.n;
+		if (real) sayTalk();
 	};
 	seatVoices();
 	t.arrive();
@@ -4673,8 +4697,55 @@ function startPractice(kept: TableSave) {
 		}
 		if (now - keptAt > 5000 && state.seats.length) { keptAt = now; save(); }
 	}, 100);
-	if (saved.net?.village) villageOn();
-	render();
+}
+
+// ---- made-up players among real ones ----------------------------------------------------------------
+
+const isBot = (n: string) => !!saved.net?.company?.bots.some((b) => folkOf(b.mem.folk)?.name === n);
+/** One more of them at the table being named; the names already there are left alone. */
+function addBot(names: string[]): string | null {
+	const net = saved.net;
+	if (!net) return null;
+	const free = CAST.filter((c) => !names.some((n) => n.toLowerCase() === c.name.toLowerCase()));
+	const who = free[Math.floor(Math.random() * free.length)];
+	if (!who) return null;
+	const kept = (net.company ??= gather(0, 'regular', Date.now() % 1e6));
+	kept.bots = [...kept.bots.filter((b) => b.mem.folk !== who.id), ...gather(1, kept.level, kept.seed, [who.id]).bots];
+	save();
+	return who.name;
+}
+/** The table is set with these names: those of them that are made up begin with nothing in mind. */
+function seatCompanyAt(names: string[]) {
+	const net = saved.net, was = net?.company;
+	if (!net || !was) return;
+	const folk = was.bots.map((b) => b.mem.folk).filter((id) => names.includes(folkOf(id)?.name ?? ''));
+	if (bots) for (const s of bots.sitters) { phones.delete(s.peer); delete net.claims[s.client]; }
+	bots = null; speaker?.hush();
+	net.company = folk.length ? gather(folk.length, was.level, Date.now() % 1e6, folk) : undefined;
+	// (they find their seats by their names, once there are seats)
+	setTimeout(joinCompany);
+}
+function joinCompany() {
+	const net = saved.net;
+	if (net?.company?.bots.length && !net.practice && state.seats.length && link) runBots(net.company);
+}
+/** To each phone, who here is made up and what it has heard of them. */
+function sayTalk(only?: string) {
+	if (practising()) return;
+	const made = bots?.sitters.map((s) => s.mind.me).filter((id) => id >= 0) ?? [];
+	for (const [peer, client] of phones) {
+		const seat = seatOfClient(client);
+		if (seat === null || (only && peer !== only) || made.includes(seat)) continue;
+		sendTo(peer, { t: 'talk', bots: made, lines: bots?.heardBy(seat) ?? [] });
+	}
+}
+/** On the players' page: made-up players to fill the table. */
+function botRows(names: string[], keep: (next: string[]) => void): Row[] {
+	const net = saved.net, here = names.filter(isBot);
+	if (!net || net.practice || net.village) return [];
+	const kept = net.company, add = btn(here.length ? 'Add another bot' : 'Add a bot', () => { const n = addBot(names); if (n) keep([...names, n]); }, { style: 'quiet', disabled: names.length >= 15 });
+	return [rubric('Short of players?'), ...prose(here.length ? `${here.join(', ')}: made up. They vote, bluff and use their abilities, and players talk to them by tapping on their phones.` : 'A bot can take an empty seat. It votes, bluffs and uses its ability, and players talk to it by tapping on their phones.', 'dim'), buttonBlock([add]),
+		...(here.length && kept ? [...prose('How well they play:', 'dim'), buttonBlock((Object.keys(BOT_LEVELS) as Level[]).map((l) => btn(BOT_LEVELS[l].name, () => { kept.level = l; save(); render(); }, { style: kept.level === l ? 'on' : 'quiet' })))] : []), endPanel()];
 }
 
 /** Seat the made-up players and go to the grimoire (or the village) to deal. */
@@ -4712,7 +4783,7 @@ function villageOn() {
 	village = villageForGame({ peer: l.peer, send: (p, m) => sendTo(p, { t: 'village', m }), peers: () => [] }, () => openDrawer('actions'));
 	villageShown = false;
 	village.clock(villageClock);
-	if (bots) village.solo(() => openDrawer('talk'));
+	if (practising()) village.solo(() => openDrawer('talk'));
 	villageKey = '';
 	syncVillage();
 	render();

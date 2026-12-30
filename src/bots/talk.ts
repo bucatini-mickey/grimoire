@@ -57,6 +57,12 @@ const L: Record<string, Lines> = {
 	plan: { '*': ['Will you vote with me against {w}?', 'I mean to see {w} go today.'], grand: ['{w} must fall today. I expect your hand.'], sly: ['If somebody were to nominate {w}, I would not object.'], blunt: ['{w} dies today. Vote.'], homely: ['I think we should put {w} up, don\u2019t you?'], dark: ['{w} should not see another night.'], gentle: ['I think it may have to be {w} today.'], curious: ['What if we all voted for {w}?'] },
 	agree: { '*': ['I thought the same of {w}.', '{w}, yes. I agree.'], sly: ['{w}. How well you read people.'], blunt: ['{w}. Agreed.'], gentle: ['I had feared the same of {w}.'], curious: ['I was wondering about {w} too!'] },
 	doubt: { '*': ['{w}? I am not so sure.', 'I had {w} down as good.'], grand: ['You are wrong about {w}.'], blunt: ['Not {w}. Think again.'], sly: ['{w}? Now why would you say that, I wonder.'], gentle: ['I cannot believe it of {w}.'], curious: ['{w}? But why would they?'] },
+	learnt: { '*': ['What have you learnt?'] },
+	whom: { '*': ['Whom do you suspect?'] },
+	of: { '*': ['What do you make of {w}?'] },
+	unsure: { '*': ['Nobody yet. Ask me again later.', 'I have not made up my mind.'], grand: ['I shall let you know when I have decided.'], sly: ['Oh, I suspect everyone a little.'], blunt: ['No idea yet.'], homely: ['I could not say, not yet.'], dark: ['Everyone. Always.'], gentle: ['I would not like to accuse anybody yet.'], curious: ['I keep changing my mind!'] },
+	unsureOf: { '*': ['{w}? I cannot tell yet.', 'I have nothing on {w}, one way or the other.'], blunt: ['{w}? No idea.'], sly: ['{w}. Now there is a question.'], gentle: ['I would not like to judge {w} yet.'] },
+	thanks: { '*': ['Good to know. I will think about it.', 'Thank you. I will remember that.'], grand: ['You did well to tell me.'], sly: ['How very useful.'], blunt: ['Noted.'], homely: ['Well, thank you, dear.'], dark: ['I shall not forget it.'], gentle: ['Thank you for trusting me.'], curious: ['Ooh. That changes things.'] },
 	mourn: { '*': ['{w} is dead. We should ask why it was them.', 'So they killed {w}. That tells us something.'], grand: ['{w} is lost to us. Someone will answer for it.'], sly: ['Poor {w}. Who gains by it?'], blunt: ['{w} is dead. Who did it?'], homely: ['Oh, not {w}. I liked {w}.'], dark: ['{w} is only the first.'], gentle: ['I am sorry about {w}.'], curious: ['Why {w}? What did they know?'] },
 	calm: { '*': ['Good morning, all. Who has something to tell us?', 'Nobody lost. Let us use the day.'], grand: ['The day is ours. Begin.'], blunt: ['Right. Who is lying?'], homely: ['Morning, everyone. Did we all sleep?'], dark: ['A quiet night. I do not like it.'], gentle: ['We are all still here. That is something.'], curious: ['Nobody died! What happens now?'] },
 	accuse: { '*': ['I put up {w}. {x}', 'I name {w}. {x}'], grand: ['Before you all I accuse {w}. {x}'], sly: ['I take no pleasure in it, but {w}. {x}'], blunt: ['{w}. Up. {x}'], homely: ['I am sorry, {w}, but there it is. {x}'], dark: ['It is {w}. {x}'], gentle: ['I do not want to, but {w}. {x}'], curious: ['I think it is {w}. {x}'] },
@@ -93,7 +99,9 @@ export function words(s: Say, f: Folk, n: Names, r: () => number): string {
 	};
 	let out: string;
 	switch (s.k) {
-		case 'hail': case 'bye': case 'dodge': case 'ask': case 'nothing': case 'calm': out = line(s.k); break;
+		case 'hail': case 'bye': case 'dodge': case 'ask': case 'nothing': case 'calm': case 'learnt': case 'whom': case 'thanks': out = line(s.k); break;
+		case 'of': out = fill(line('of'), { w: s.who }); break;
+		case 'unsure': out = s.who === undefined ? line('unsure') : fill(line('unsureOf'), { w: s.who }); break;
 		case 'claim': out = fill(line(s.was ? 'changed' : n.to === null ? 'claimOpen' : 'claim'), { c: s.role }); break;
 		case 'three': out = fill(line('three'), { x: list(s.roles).replace(/^the /, '') }).replace('of these: ', 'of these: the ').replace('One of ', 'One of the ').replace('one of ', 'one of the ').replace('the these', 'these').replace('the the', 'the'); break;
 		case 'clue': out = fill(line('clue'), { x: clueText(s.clue, n) }); break;
@@ -107,7 +115,7 @@ export function words(s: Say, f: Folk, n: Names, r: () => number): string {
 		case 'use': return use(s, n);
 	}
 	// Now and then, something only they would say.
-	return !['ask', 'clue', 'use', 'hail'].includes(s.k) && f.own.length && r() < 0.09 ? `${out} ${one(f.own)}` : out;
+	return !['ask', 'clue', 'use', 'hail', 'learnt', 'whom', 'of'].includes(s.k) && f.own.length && r() < 0.09 ? `${out} ${one(f.own)}` : out;
 }
 
 /** An ability used aloud, said so that the Storyteller knows what to do. */

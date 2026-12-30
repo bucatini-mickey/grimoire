@@ -51,17 +51,19 @@ export interface Ctx {
 	render: () => void;
 	voices: Voices;
 	village?: boolean;
+	/** A real game with some of them at the table: no pace to set, and nothing private read out. */
+	real?: boolean;
 }
 
 /** The voices of the table (src/bots/speech.ts), as the pages see them. */
 export interface Voices { able: boolean; hear: Hear; accents: boolean; set: (v: { hear?: Hear; accents?: boolean }) => void; /** One of them says something. */ sample?: (s: SeatId) => void }
 
 /** Whether they are heard, and how. */
-export function voiceRows(v: Voices, village: boolean, prose: Ctx['prose']): Row[] {
+export function voiceRows(v: Voices, village: boolean, prose: Ctx['prose'], real = false): Row[] {
 	if (!v.able) return [rubric('Their voices'), ...prose('This browser has no voices to lend them.', 'dim'), endPanel()];
 	const pick = (hear: Hear, l: string) => btn(l, () => v.set({ hear }), { style: v.hear === hear ? 'on' : 'quiet' });
-	return [rubric('Their voices'), buttonBlock([pick('none', 'Silent'), pick('aloud', 'Said to all'), pick('all', village ? 'And near you' : 'And private')]),
-		...prose(v.hear === 'none' ? 'You read what they say.' : v.hear === 'aloud' ? 'What is said to the whole table is read out, each in a voice of their own.' : village ? 'Private words too, if you stand near enough. Time waits for whoever is speaking.' : 'Every private word too. Time waits for whoever is speaking, so the days are longer.', 'dim'),
+	return [rubric('Their voices'), buttonBlock([pick('none', 'Silent'), pick('aloud', 'Said to all'), ...(real ? [] : [pick('all', village ? 'And near you' : 'And private')])]),
+		...prose(v.hear === 'none' ? (real ? 'What they say to all is on every phone, to read.' : 'You read what they say.') : real ? 'What they say to all is read out by this phone, for the whole table to hear.' : v.hear === 'aloud' ? 'What is said to the whole table is read out, each in a voice of their own.' : village ? 'Private words too, if you stand near enough. Time waits for whoever is speaking.' : 'Every private word too. Time waits for whoever is speaking, so the days are longer.', 'dim'),
 		...(v.hear === 'none' ? [] : [buttonBlock([btn('With accents', () => v.set({ accents: true }), { style: v.accents ? 'on' : 'quiet' }), btn('Plain English', () => v.set({ accents: false }), { style: v.accents ? 'quiet' : 'on' })])]), endPanel()];
 }
 
@@ -166,16 +168,16 @@ export function talkPage(c: Ctx): Row[] {
 	const all = t.save.log.filter((u) => (v.show === 'all' ? true : v.show === 'open' ? u.open : v.show === 'words' ? !u.open : u.lie));
 	const shown = all.slice(-v.lines).reverse(), pick = (k: PracticeView['show'], l: string) => btn(l, () => { v.show = k; v.lines = 30; c.render(); }, { style: v.show === k ? 'on' : 'quiet' });
 	return [
-		rubric('Pace'), speedRow(c), ...(c.voices.able && c.voices.hear !== 'none' && c.view.speed > 2 ? c.prose('Too fast to be read aloud.', 'dim') : []),
+		...(c.real ? [] : [rubric('Pace'), speedRow(c)]), ...(c.voices.able && c.voices.hear !== 'none' && !c.real && c.view.speed > 2 ? c.prose('Too fast to be read aloud.', 'dim') : []),
 		...(c.voices.able && c.voices.hear !== 'none' ? [buttonBlock([btn('Silence them', () => c.voices.set({ hear: 'none' }), { style: 'quiet' })])] : []), endPanel(),
 		...forYou(c),
 		rubric('The table'), ...c.prose('Tap a name to see what they think.', 'dim'),
-		buttonBlock(c.state().order.map((id) => btn(c.name(id), () => { v.who = id; c.render(); }, { style: c.state().seats[id].alive ? undefined : 'quiet' }))), endPanel(),
+		buttonBlock(c.state().order.filter((id) => t.bySeat(id)).map((id) => btn(c.name(id), () => { v.who = id; c.render(); }, { style: c.state().seats[id].alive ? undefined : 'quiet' }))), endPanel(),
 		rubric('What is said'),
 		buttonBlock([pick('all', 'All'), pick('open', 'Aloud'), pick('words', 'Private'), pick('lies', 'Lies')]),
 		...(shown.length ? [said(c, shown)] : c.prose(v.show === 'lies' ? 'No lies yet.' : 'Nobody has spoken yet. They talk by day.', 'dim')),
 		...(all.length > shown.length ? [buttonBlock([btn('Further back', () => { v.lines += 60; c.render(); }, { style: 'quiet' })])] : []),
-		endPanel(), ...voiceRows(c.voices, !!c.village, c.prose)
+		endPanel(), ...voiceRows(c.voices, !!c.village, c.prose, c.real)
 	];
 }
 

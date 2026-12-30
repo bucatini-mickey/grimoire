@@ -3,6 +3,7 @@
  * the players' phones. The host runs the game; a player's phone only shows
  * what it is sent (see views.ts) and sends back what the player chose.
  */
+import type { Tap, TalkLine } from '../bots/tap.ts';
 import type { SeatId } from '../core/index.ts';
 import type { CharacterCard, LogEntry, PublicView, SheetEntry, Wake } from './views.ts';
 import type { VillageDown, VillageUp } from '../town/village.ts';
@@ -77,6 +78,8 @@ export type HostMsg =
 	| { t: 'script'; chars: SheetEntry[] }
 	/** What this player has been told so far (only with the Storyteller's "keep a log" set). */
 	| { t: 'log'; entries: LogEntry[] | null }
+	/** The made-up players at this table (none: an empty list), and what this seat has heard of them (bots/table.ts). */
+	| { t: 'talk'; bots: SeatId[]; lines: TalkLine[] }
 	/** The Storyteller began a new game in a new room: follow them there. */
 	| { t: 'moved'; room: string }
 	/** Who is in the room so far, in seating order; `you` is this phone's place in it. */
@@ -110,4 +113,6 @@ export type PlayerMsg =
 	| { t: 'notes'; notes: Notebook }
 	/** I would like a word with the Storyteller, perhaps about this player (the private word; they decide what to tell me). */
 	| { t: 'chat'; about?: SeatId }
+	/** Something said to a made-up player, or to all of them (bots/tap.ts). */
+	| { t: 'tap'; to: SeatId | null; say: Tap }
 	| { t: 'village'; m: VillageUp };

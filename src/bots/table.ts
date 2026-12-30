@@ -24,8 +24,10 @@ import { CAST, folkOf, WEAR } from './cast.ts';
 import type { Level } from './cast.ts';
 import { Mind, newMemory } from './mind.ts';
 import type { Memory, Say, Utter } from './mind.ts';
-import { words } from './talk.ts';
+import { clueText, words } from './talk.ts';
 import { Walkers } from './walk.ts';
+import { FORMS } from './tap.ts';
+import type { Tap, TalkLine } from './tap.ts';
 
 export interface Seat { client: string; mem: Memory }
 /** The whole table as it is put away with the saved game. */
@@ -94,14 +96,15 @@ export class Table {
 
 	// ---- saying things ---------------------------------------------------------------------------
 
-	private say(s: Sitter, x: { say: Say; lie: boolean }, to: Sitter | null, also: Sitter[] = []) {
-		const m = s.mind, u: Utter = {
-			n: ++this.save.n, day: m.view?.n ?? 0, by: m.me, to: to ? [to.mind.me, ...also.map((q) => q.mind.me)] : [], open: !to, say: x.say, lie: x.lie, tell: m.tell(x.lie),
-			text: words(x.say, m.folk, { seat: (q) => this.name(q), char: (c) => this.char(c), me: m.me, to: to?.mind.me ?? null }, this.r)
+	/** `to`: one of them, a real player's seat, or everyone. */
+	private say(s: Sitter, x: { say: Say; lie: boolean }, whom: Sitter | SeatId | null, also: Sitter[] = []) {
+		const to = typeof whom === 'number' ? null : whom, seat = typeof whom === 'number' ? whom : whom?.mind.me ?? null, m = s.mind, u: Utter = {
+			n: ++this.save.n, day: m.view?.n ?? 0, by: m.me, to: seat === null ? [] : [seat, ...also.map((q) => q.mind.me)], open: seat === null, say: x.say, lie: x.lie, tell: m.tell(x.lie),
+			text: words(x.say, m.folk, { seat: (q) => this.name(q), char: (c) => this.char(c), me: m.me, to: seat }, this.r)
 		};
 		this.save.log.push(u);
 		if (this.save.log.length > LOG_MAX) this.save.log.splice(0, this.save.log.length - LOG_MAX);
-		for (const q of to ? [to, ...also] : this.sitters) if (q !== s) q.mind.hear(u);
+		for (const q of to ? [to, ...also] : seat === null ? this.sitters : []) if (q !== s) q.mind.hear(u);
 		this.walkers?.spoke(s.peer, this.now);
 		this.onChange();
 	}
@@ -113,6 +116,51 @@ export class Table {
 	}
 	/** The Storyteller speaks to a player (their words are not understood, only what they mark: see the page). */
 	private after(ms: number, run: () => void) { this.script.push({ at: this.now + ms, run }); }
+
+	// ---- real players among them ------------------------------------------------------------------------
+
+	/** What they are about to say to a real player, each in its time. */
+	private replies: { at: number; run: () => void }[] = [];
+	/** Those with a real phone, or none at all. */
+	private get people(): SeatId[] { return this.sitters[0]?.mind.view?.order.filter((id) => !this.bySeat(id)) ?? []; }
+	/** A real player says something, to one of them or to all. False when nobody is awake to hear it. */
+	tap(by: SeatId, to: SeatId | null, t: Tap): boolean {
+		const one = to === null ? null : this.bySeat(to), first = this.sitters[0]?.mind;
+		if (this.stage === 'none' || !first || (to !== null && !one)) return false;
+		const day = first.view?.n ?? 1, friend = !!one && one.mind.evil && one.mind.m.mates.includes(by);
+		let say: Say;
+		if (t.k === 'clue') { const f = FORMS[t.role]; say = { k: 'clue', clue: { role: t.role, night: f.once ? 1 : day, kind: t.none ? 'none' : f.kind, players: t.players, characters: t.characters, ...(t.value === undefined ? {} : { value: t.value }), ...(t.yes === undefined ? {} : { yes: t.yes }), seen: first.seen() } }; }
+		// (between friends in evil, who I am is what I will say I am, and whom I suspect is whom we blame)
+		else if (friend && t.k === 'claim') say = { k: 'cover', role: t.role };
+		else if (friend && (t.k === 'suspect' || t.k === 'plan')) say = { k: 'frame', who: t.who };
+		else say = t.k === 'suspect' ? { k: 'suspect', who: t.who, why: 'gut' } : t;
+		const u: Utter = { n: ++this.save.n, day, by, to: to === null ? [] : [to], open: to === null, say, lie: false, tell: 0.42, text: tapText(t, (q) => (q === to ? 'you' : this.name(q)), (c) => this.char(c), by, day) };
+		this.save.log.push(u);
+		for (const s of one ? [one] : this.sitters) s.mind.hear(u);
+		if (one) {
+			const said = one.mind.reply(by, say);
+			let at = this.now + 900 + this.r() * 900;
+			for (const x of said) { this.replies.push({ at, run: () => this.say(one, x, by) }); at += 1500; }
+		}
+		this.onChange();
+		return true;
+	}
+	/** What this seat has heard: all that was said aloud, and what passed between them and one of these. */
+	heardBy(seat: SeatId, most = 80): TalkLine[] {
+		return this.save.log.filter((u) => u.open || (u.to.length && (u.by === seat || u.to[0] === seat))).slice(-most).map((u) => ({ n: u.n, day: u.day, by: u.by, to: u.open ? null : u.to[0], text: u.text }));
+	}
+	/** Now and then one of them goes to a real player first. */
+	private approach(s: Sitter): boolean {
+		const best = s.mind.seek()[0], people = this.people;
+		if (best === undefined || !people.includes(best)) return false;
+		const today = this.save.log.filter((u) => u.day === (s.mind.view?.n ?? 0) && u.to[0] === best);
+		// (twice in a day at most, and never the same one again before they have answered)
+		if (new Set(today.map((u) => u.by)).size >= 2 || today.some((u) => u.by === s.mind.me)) return false;
+		const x = s.mind.open(best);
+		if (!x) return false;
+		this.say(s, x, best);
+		return true;
+	}
 
 	// ---- the phones ---------------------------------------------------------------------------------
 
@@ -216,6 +264,7 @@ export class Table {
 			if (this.busy(s) || this.pairs.length >= Math.max(1, Math.floor(this.sitters.length / 2) - 1)) continue;
 			const other = s.mind.seek().map((x) => this.bySeat(x)).find((q) => q && q !== s && !this.busy(q));
 			s.quietUntil = this.now + 5000 + this.r() * 9000;
+			if (this.people.length && !this.walkers && this.r() < 0.5 && this.approach(s)) continue;
 			if (!other) continue;
 			if (this.walkers) {
 				// They ask; the walk begins when the other says yes (or do not, and that is that).
@@ -303,9 +352,27 @@ export class Table {
 		// (what arrives is answered in the order it came, and what that brings is taken too)
 		for (let k = 0; this.inbox.length && k < 4000; k++) { const { to, msg } = this.inbox.shift()!; const s = this.sitters.find((q) => q.peer === to); if (s) this.receive(s, msg); }
 		for (const x of this.script.filter((q) => q.at <= this.now)) { this.script = this.script.filter((q) => q !== x); x.run(); }
+		for (const x of this.replies.filter((q) => q.at <= this.now)) { this.replies = this.replies.filter((q) => q !== x); if (this.stage !== 'none') x.run(); }
 		this.night();
 		if (this.stage === 'talk') { this.meet(); this.talk(); this.public(); }
 		if (this.stage === 'nominate') { this.hands(); this.nominations(); }
 		this.walkers?.tick(this.now);
+	}
+}
+
+/** A tapped sentence in words. */
+export function tapText(t: Tap, seat: (s: SeatId) => string, char: (c: string) => string, me: SeatId, day: number): string {
+	const w = 'who' in t ? seat(t.who) : '';
+	switch (t.k) {
+		case 'ask': return 'What are you?';
+		case 'learnt': return 'What have you learnt?';
+		case 'whom': return 'Whom do you suspect?';
+		case 'of': return w === 'you' ? 'What are you?' : `What do you make of ${w}?`;
+		case 'claim': return `I am the ${char(t.role)}.`;
+		case 'suspect': return `I suspect ${w}.`;
+		case 'trust': return `I trust ${w}.`;
+		case 'plan': return `Vote with me against ${w}.`;
+		case 'rumour': return w === 'you' ? `I hear you are the ${char(t.role)}.` : `${w} says they are the ${char(t.role)}.`;
+		case 'clue': return `As the ${char(t.role)}: ${clueText({ role: t.role, night: FORMS[t.role].once ? 1 : day, kind: t.none ? 'none' : FORMS[t.role].kind, players: t.players, characters: t.characters, value: t.value, yes: t.yes, seen: { order: [], dead: [], voters: [], nominators: [], executed: null } }, { seat, char, me, to: null })}`;
 	}
 }

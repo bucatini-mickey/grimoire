@@ -58,6 +58,8 @@ export interface HostLink<Out = HostMsg> {
 	/** Try the line again now, not at the next turn. */
 	retry(): void;
 	close(): void;
+	/** The room itself, where this one only stands before it (withCompany). */
+	real?: HostLink<Out>;
 }
 
 /** `prefix` keeps different kinds of room apart (the grimoire, the village). */
@@ -139,6 +141,18 @@ export function hostRoom<In = PlayerMsg, Out = HostMsg>(
 	};
 	open();
 	return link;
+}
+
+/** A room with made-up players in it as well (bots/table.ts): to the rest of the app they are phones like the others. */
+export function withCompany(real: HostLink, company: () => HostLink | null): HostLink {
+	return {
+		real, room: real.room,
+		get peer() { return real.peer; }, get status() { return real.status; },
+		get peers() { const c = company(); return c ? new Map([...real.peers, ...c.peers]) : real.peers; },
+		send: (id, m) => { const c = company(); return c?.peers.has(id) ? c.send(id, m) : real.send(id, m); },
+		retry: () => real.retry(),
+		close: () => { company()?.close(); real.close(); }
+	};
 }
 
 // ---- a player's side -----------------------------------------------------------------------

@@ -12,7 +12,7 @@ const ANDROID = list('English United Kingdom|en_GB,English United States|en_US,G
 
 test('everyone who may come has a voice written for them', () => {
 	const none = CAST.filter((c) => JSON.stringify(whose(c.id)) === JSON.stringify(whose('nobody'))).map((c) => c.id);
-	assert.deepEqual(none.sort(), ['angel', 'dagoth', 'falstaff', 'gandalf', 'holmes', 'horatio', 'leto', 'samwise'].filter((id) => CAST.some((c) => c.id === id)));
+	assert.deepEqual(none.sort(), ['angel', 'austin', 'bronson', 'dagoth', 'falstaff', 'gandalf', 'holmes', 'horatio', 'leto', 'samwise'].filter((id) => CAST.some((c) => c.id === id)));
 });
 test('the names of voices are read for what they are', () => {
 	assert.equal(sexOf({ name: 'Google UK English Female', lang: 'en-GB' }), 'f');
