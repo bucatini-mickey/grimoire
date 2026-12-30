@@ -48,7 +48,7 @@ import { tell } from './tell.ts';
 import { LobbyVoice } from '../town/lobbyvoice.ts';
 import { talkRowsOf } from './lobbytalk.ts';
 import { audio } from '../town/voice.ts';
-import { bell, inVillage, sound, wantsSound } from '../town/sounds.ts';
+import { bell, inVillage, mainPhone, sound, wantsSound } from '../town/sounds.ts';
 import { heardView, soundRows } from './soundpage.ts';
 import type { Extra } from '../town/village.ts';
 
@@ -337,6 +337,7 @@ let cardRoot: HTMLElement;
 const nameOf = (id: SeatId) => P.view?.seats.find((s) => s.id === id)?.name ?? P.seats.find((s) => s.id === id)?.name ?? '?';
 const buzz = (pattern: number[]) => { try { navigator.vibrate?.(pattern); } catch { /* no buzzer */ } };
 // A phone lets a page make a sound only once it has been touched: wake the sound on each tap, for the bell later.
+if (inFrame) mainPhone();
 for (const k of ['pointerup', 'keydown']) window.addEventListener(k, () => { if (wantsSound()) try { audio(); } catch { /* no sound here */ } }, true);
 
 function connect(code: string) {

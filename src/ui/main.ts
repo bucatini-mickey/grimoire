@@ -93,7 +93,7 @@ import { seatAngle } from './pov.ts';
 import { forgetName, keepName, keepTable, otherNames, readNames } from './names.ts';
 import { loaded, reload, waiting } from './loading.ts';
 import { audio } from '../town/voice.ts';
-import { bell, sound as hearing, wantsSound } from '../town/sounds.ts';
+import { bell, heardFromSeat, mainPhone, sound as hearing, wantsSound } from '../town/sounds.ts';
 import { hearButtons, heardView, soundRows } from './soundpage.ts';
 import type { Recall } from './recallflow.ts';
 import type { Page } from './wakepages.ts';
@@ -4557,6 +4557,7 @@ let talkersWere = '';
 let heardLast: V.PublicView | null = null, heardVote: VoteView | null = null;
 function updatePhones() {
 	const view = V.publicView(state);
+	mainPhone(); heardFromSeat(!!own);
 	// (with a seat of one's own, it is that seat's page that is heard)
 	if (!own) heardView(heardLast?.order.length === view.order.length ? heardLast : null, view);
 	heardLast = view;

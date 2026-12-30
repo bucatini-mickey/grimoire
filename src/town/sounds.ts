@@ -102,12 +102,20 @@ const lute = (t: Tape, notes: number[], step: number, amp = 0.5) => notes.forEac
 /** One chirp of a small bird. */
 const chirp = (t: Tape, at: number, hz: number, to: number, secs: number, amp: number) => glide(t, at, secs, (u) => hz + (to - hz) * u + 180 * Math.sin(u * 40), (u) => amp * Math.sin(Math.PI * u) ** 1.5);
 
+/** A few small birds, some way off, with rests between them. */
+function birds(t: Tape, from: number, until: number, amp: number) {
+	const s = grit(21);
+	for (let at = from; at < until;) { const hz = 2100 + 700 * Math.abs(s()), n = 2 + Math.floor(Math.abs(s()) * 3), a = amp * (0.55 + 0.45 * Math.abs(s())); for (let i = 0; i < n; i++) chirp(t, at + i * 0.11, hz, hz + 400 * s(), 0.085, a); at += n * 0.11 + 0.3 + 0.4 * Math.abs(s()); }
+}
+const drone = (t: Tape) => { for (const [hz, a] of [[73.4, 1], [110, 0.6], [146.8, 0.5], [174.6, 0.28]]) glide(t, 0, 5.2, (u) => hz * (1 + 0.002 * Math.sin(u * 30)), (u) => a * 0.3 * Math.sin(Math.PI * u), [1, 0.5, 0.3, 0.15]); };
+const matins = (t: Tape) => { cast(t, 0, 587, 1, 4, 0.5); cast(t, 0.7, 784, 0.7, 3.5, 0.45); };
+
 export type Moment = 'bell' | 'night' | 'dawn' | 'death' | 'nominate' | 'tick' | 'hand' | 'end' | 'word' | 'door' | 'steps' | 'page';
 export interface Choice { id: string; name: string }
 interface MomentDef { label: string; about: string; first: string; sounds: Record<string, Recipe> }
 export const MOMENTS: Record<Moment, MomentDef> = {
 	bell: {
-		label: 'The bell', about: 'Rung to call everyone back, and when time is up.', first: 'church', sounds: {
+		label: 'The bell', about: 'Rung to call everyone back, and when time is up.', first: 'great', sounds: {
 			church: r('Village church', 6, 0.9, 0.5, 2.2, (t) => cast(t, 0, 392, 1, 10, 0.6), 1.9),
 			great: r('Cathedral', 9, 0.92, 0.7, 3.6, (t) => cast(t, 0, 208, 1, 16, 0.6), 2.6),
 			peal: r('Three bells', 6.5, 0.9, 0.5, 2.2, (t) => { cast(t, 0, 523.3, 0.8, 7, 0.5); cast(t, 0.42, 440, 0.85, 8, 0.5); cast(t, 0.84, 349.2, 1, 9, 0.5); }, 2.3),
@@ -119,19 +127,21 @@ export const MOMENTS: Record<Moment, MomentDef> = {
 		}
 	},
 	night: {
-		label: 'Nightfall', about: 'When the town goes to sleep.', first: 'owl', sounds: {
+		label: 'Nightfall', about: 'When the town goes to sleep.', first: 'dusk', sounds: {
+			dusk: r('Low drone and curfew bell', 8, 0.42, 0.8, 3.4, (t) => { drone(t); cast(t, 1.6, 294, 0.42, 7, 0.12, true); }),
 			owl: r('An owl', 4.2, 0.45, 0.7, 2.6, (t) => { const hoot = (at: number, secs: number, a: number) => { glide(t, at, secs, (u) => 330 + 26 * Math.sin(Math.PI * u), (u) => a * Math.sin(Math.PI * u) ** 0.8, [1, 0.12, 0.05]); hiss(t, at, secs, 340, 0.3, a * 0.12, 9, 0.1); }; hoot(0, 0.34, 0.8); hoot(0.75, 0.16, 0.55); hoot(0.98, 0.16, 0.6); hoot(1.24, 0.85, 1); }),
 			lute: r('Lute, falling', 4.2, 0.55, 0.5, 2, (t) => lute(t, [NOTE.A4, NOTE.F4, NOTE.E4, NOTE.D4, NOTE.A3], 0.34)),
-			drone: r('Low drone', 5.5, 0.5, 0.8, 3.4, (t) => { for (const [hz, a] of [[73.4, 1], [110, 0.6], [146.8, 0.5], [174.6, 0.28]]) glide(t, 0, 5.2, (u) => hz * (1 + 0.002 * Math.sin(u * 30)), (u) => a * 0.3 * Math.sin(Math.PI * u), [1, 0.5, 0.3, 0.15]); }),
+			drone: r('Low drone', 5.5, 0.5, 0.8, 3.4, drone),
 			curfew: r('Curfew bell', 6.5, 0.5, 0.8, 3, (t) => cast(t, 0, 294, 1, 6.5, 0.2, true))
 		}
 	},
 	dawn: {
-		label: 'Daybreak', about: 'When the town wakes.', first: 'cock', sounds: {
+		label: 'Daybreak', about: 'When the town wakes.', first: 'matins', sounds: {
+			matins: r('Matins bell and birds', 5.5, 0.4, 0.6, 2.2, (t) => { matins(t); birds(t, 1.1, 4.4, 0.07); }),
 			cock: r('A cockerel', 2.8, 0.45, 0.4, 1.6, (t) => { const crow = (at: number, secs: number, a: number, f: (u: number) => number) => glide(t, at, secs, (u) => f(u) * (1 + 0.012 * Math.sin(u * secs * 190)), (u) => a * Math.min(1, u * 14) * Math.min(1, (1 - u) * 5), [0.4, 0.6, 0.45, 0.35, 0.2, 0.12]); crow(0, 0.16, 0.7, () => 430); crow(0.21, 0.13, 0.7, () => 560); crow(0.38, 0.22, 0.9, (u) => 600 + 90 * u); crow(0.62, 1.05, 1, (u) => 720 - 60 * u - 230 * u ** 4); }),
-			birds: r('Morning birds', 3.6, 0.35, 0.4, 1.4, (t) => { const s = grit(21); let at = 0; while (at < 2.9) { const hz = 2500 + 900 * Math.abs(s()), n = 2 + Math.floor(Math.abs(s()) * 4); for (let i = 0; i < n; i++) chirp(t, at + i * 0.09, hz, hz + 600 * s(), 0.07, 0.6); at += n * 0.09 + 0.12 + 0.25 * Math.abs(s()); } }),
+			birds: r('Morning birds', 4, 0.16, 0.6, 1.8, (t) => birds(t, 0, 3.2, 0.6)),
 			lute: r('Lute, rising', 4.2, 0.55, 0.5, 2, (t) => lute(t, [NOTE.D4, NOTE.Fs4, NOTE.A4, NOTE.D5], 0.27)),
-			bell: r('Matins bell', 4.5, 0.5, 0.6, 2.2, (t) => { cast(t, 0, 587, 1, 4, 0.5); cast(t, 0.7, 784, 0.7, 3.5, 0.45); })
+			bell: r('Matins bell', 4.5, 0.5, 0.6, 2.2, matins)
 		}
 	},
 	death: {
@@ -144,7 +154,7 @@ export const MOMENTS: Record<Moment, MomentDef> = {
 	},
 	nominate: {
 		label: 'A nomination', about: 'Someone is put up before the town.', first: 'gavel', sounds: {
-			gavel: r('Gavel', 1.2, 0.7, 0.5, 1.4, (t) => { wood(t, 0, 330, 1); wood(t, 0.24, 320, 0.9); }),
+			gavel: r('Gavel', 1.2, 0.38, 0.5, 1.4, (t) => { wood(t, 0, 290, 1); wood(t, 0.24, 280, 0.75); }),
 			roll: r('Drum roll', 2, 0.6, 0.4, 1.4, (t) => { for (let i = 0; i < 17; i++) hiss(t, i * 0.055, 0.09, 900, 0.9, 0.25 + i * 0.035, 40 + i); drum(t, 0.98, 95, 1, 0.8); }),
 			horn: r('Herald\u2019s horn', 2.2, 0.55, 0.5, 1.8, (t) => { horn(t, 0, 0.22, NOTE.D4, 0.7); horn(t, 0.24, 0.9, NOTE.A4, 0.8); })
 		}
@@ -164,7 +174,7 @@ export const MOMENTS: Record<Moment, MomentDef> = {
 		}
 	},
 	end: {
-		label: 'The end', about: 'Bright when good wins, dark when evil does.', first: 'lute', sounds: {
+		label: 'The end', about: 'Bright when good wins, dark when evil does.', first: 'horns', sounds: {
 			lute: r('Lute', 5, 0.65, 0.5, 2.4, (t) => { lute(t, [NOTE.D4, NOTE.A4, NOTE.D5], 0.2); for (const [i, hz] of [NOTE.D3, NOTE.A3, NOTE.D4, NOTE.Fs4, NOTE.A4, NOTE.D5].entries()) pluck(t, 0.85 + i * 0.03, hz, 0.5, 3.4); }),
 			horns: r('Horns', 4, 0.65, 0.6, 2.4, (t) => { horn(t, 0, 0.3, NOTE.D4, 0.7); horn(t, 0.32, 0.3, NOTE.D4, 0.7); for (const hz of [NOTE.D4, NOTE.Fs4, NOTE.A4]) horn(t, 0.66, 1.9, hz, 0.5); }),
 			bells: r('Bells', 7, 0.8, 0.6, 2.6, (t) => [523.3, 493.9, 440, 392, 349.2, 329.6, 293.7, 261.6].forEach((hz, i) => cast(t, i * 0.24, hz, 0.7 + i * 0.04, 4 + i * 0.2, 0.5)))
@@ -184,16 +194,16 @@ export const MOMENTS: Record<Moment, MomentDef> = {
 		}
 	},
 	steps: {
-		label: 'Your footsteps', about: 'As you walk about the town.', first: 'none', sounds: {
+		label: 'Your footsteps', about: 'As you walk about the town.', first: 'earth', sounds: {
 			earth: r('Soft', 0.2, 0.2, 0.1, 0.3, (t) => { drum(t, 0, 85, 0.6, 0.09); hiss(t, 0, 0.09, 520, 1, 0.7, 29, 0.008); }),
 			boots: r('Boots', 0.25, 0.25, 0.25, 0.4, (t) => { wood(t, 0, 210, 0.7); drum(t, 0, 105, 0.6, 0.08); hiss(t, 0.05, 0.05, 1400, 0.9, 0.3, 37, 0.01); })
 		}
 	},
 	page: {
-		label: 'Buttons', about: 'Each button you press.', first: 'none', sounds: {
+		label: 'Buttons', about: 'Each button you press.', first: 'quill', sounds: {
 			page: r('Parchment', 0.4, 0.22, 0.05, 0.3, (t) => { hiss(t, 0, 0.12, 3200, 0.9, 0.8, 41, 0.02); hiss(t, 0.09, 0.2, 2300, 0.9, 1, 43, 0.05); }),
 			tap: r('Wooden tap', 0.2, 0.25, 0.05, 0.3, (t) => wood(t, 0, 700, 1)),
-			quill: r('Quill', 0.3, 0.2, 0.05, 0.3, (t) => { hiss(t, 0, 0.07, 4200, 0.6, 1, 47, 0.015); hiss(t, 0.08, 0.1, 3600, 0.6, 0.8, 49, 0.02); })
+			quill: r('Quill', 0.22, 0.07, 0.05, 0.3, (t) => { hiss(t, 0, 0.06, 3000, 0.9, 1, 47, 0.02); hiss(t, 0.06, 0.08, 2600, 0.9, 0.6, 49, 0.025); })
 		}
 	}
 };
@@ -213,15 +223,17 @@ export function made(m: Moment, id: string): [Tape, Tape] | null {
 // ---- this phone's own choice -------------------------------------------------------------------------------------
 
 export type Volume = 0 | 1 | 2;
-interface Kept { /** Everything but the bell; unset, it goes by the game: on in the village, off round a table. */ vol?: Volume; pick: Partial<Record<Moment, string>> }
-const KEY = 'grimoire.sounds', OLD_BELL = 'grimoire.bell-sound';
-let kept: Kept | null = null, village = false;
+interface Kept { /** Unset, it is quiet. */ vol?: Volume; /** Which set of first choices it was made against. */ v?: number; pick: Partial<Record<Moment, string>> }
+const KEY = 'grimoire.sounds', OLD_BELL = 'grimoire.bell-sound', NOW = 2;
+let kept: Kept | null = null, village = false, main = false, night = false, seated = false;
 function mine(): Kept {
 	if (kept) return kept;
-	kept = { pick: {} };
+	kept = { pick: {}, v: NOW };
 	try {
 		const x = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept | null;
-		if (x && typeof x === 'object') { if (x.vol === 0 || x.vol === 1 || x.vol === 2) kept.vol = x.vol; for (const m of ORDER) { const id = x.pick?.[m]; if (id === NONE || (typeof id === 'string' && Object.hasOwn(MOMENTS[m].sounds, id))) kept.pick[m] = id; } }
+		// (what was tapped while the first set was being tried out is let go, once: silence is kept)
+		if (x && typeof x === 'object' && x.v !== NOW) { if (x.vol === 0) kept.vol = 0; for (const m of ORDER) if (x.pick?.[m] === NONE) kept.pick[m] = NONE; }
+		else if (x && typeof x === 'object') { if (x.vol === 0 || x.vol === 1 || x.vol === 2) kept.vol = x.vol; for (const m of ORDER) { const id = x.pick?.[m]; if (id === NONE || (typeof id === 'string' && Object.hasOwn(MOMENTS[m].sounds, id))) kept.pick[m] = id; } }
 		else if (localStorage.getItem(OLD_BELL) === 'off') kept.pick.bell = NONE;
 	} catch { /* the first of each */ }
 	return kept;
@@ -231,11 +243,23 @@ const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(mine())); } 
 globalThis.addEventListener?.('storage', (e) => { if ((e as StorageEvent).key === KEY) kept = null; });
 export const picked = (m: Moment): string => mine().pick[m] ?? MOMENTS[m].first;
 export const pickSound = (m: Moment, id: string) => { mine().pick[m] = id; keep(); };
-export const volume = (): Volume => mine().vol ?? (village ? 1 : 0);
+export const volume = (): Volume => mine().vol ?? 1;
 export const setVolume = (v: Volume) => { mine().vol = v; keep(); };
-/** In the village each is on a phone of their own, and hears the town; round one table a dozen phones would crow at once. */
+/** Back to the first of each, and quiet. */
+export const asFirst = () => { kept = { pick: {}, v: NOW }; keep(); };
+export const isFirst = () => mine().vol === undefined && !Object.keys(mine().pick).length;
+/** In the village each is on a phone of their own, and hears the town. */
 export const inVillage = (on: boolean) => { village = on; };
-export const wantsSound = () => picked('bell') !== NONE || volume() > 0;
+/** The Storyteller's own phone, or a game played alone: the one that sounds for the whole room. */
+export const mainPhone = () => { main = true; };
+/** Whether the one here has a player's page of their own open over this one: then that page is what is heard, and this only for its buttons. */
+export const heardFromSeat = (on: boolean) => { seated = on; };
+/** At night a button or a step would tell the table who is awake. */
+export const atNight = (on: boolean) => { night = on; };
+/** What everybody sees at once: round one table a dozen phones would all sound it, so only the main one does, unless a phone's owner has set its volume. */
+const SHARED: Moment[] = ['night', 'dawn', 'death', 'nominate', 'tick', 'end'], GIVES_AWAY: Moment[] = ['page', 'steps', 'door'];
+export const heardHere = (m: Moment) => !(seated && m !== 'page') && !(night && GIVES_AWAY.includes(m)) && (village || main || mine().vol !== undefined || !SHARED.includes(m));
+export const wantsSound = () => volume() > 0;
 
 const ready = new Map<string, AudioBuffer>();
 function bufferOf(ctx: BaseAudioContext, m: Moment, id: string): AudioBuffer | null {
@@ -276,8 +300,8 @@ function start(m: Moment, id: string, gain: number, times = 1, rate = 1, wait = 
 	} catch { /* no sound here */ }
 }
 /** Ring this phone's bell: once, or a call of up to three. */
-export function bell(times = 1, loud = false) { start('bell', picked('bell'), loud ? 1 : 0.6, Math.max(1, Math.min(3, Math.floor(times)))); }
+export function bell(times = 1, loud = false) { const v = volume(); if (v) start('bell', picked('bell'), v === 2 ? (loud ? 0.9 : 0.55) : loud ? 0.35 : 0.25, Math.max(1, Math.min(3, Math.floor(times)))); }
 /** The sound of this moment, if this phone has one for it. `rate` lifts or lowers it; `wait` holds it back. */
-export function sound(m: Exclude<Moment, 'bell'>, o: { rate?: number; wait?: number } = {}) { const v = volume(); if (v) start(m, picked(m), v === 2 ? 1 : 0.45, 1, o.rate, o.wait); }
-/** Tried on the page of sounds, whatever the volume is set to. */
-export function tryOut(m: Moment, id: string) { try { const ctx = audio(); for (const k of ORDER) hush(k, ctx); } catch { /* no sound here */ } start(m, id, m === 'bell' ? 0.8 : volume() === 2 ? 1 : 0.6); }
+export function sound(m: Exclude<Moment, 'bell'>, o: { rate?: number; wait?: number } = {}) { const v = volume(); if (v && heardHere(m)) start(m, picked(m), v === 2 ? 1 : 0.45, 1, o.rate, o.wait); }
+/** Tried on the page of sounds, as loud as it will be. */
+export function tryOut(m: Moment, id: string) { try { const ctx = audio(); for (const k of ORDER) hush(k, ctx); } catch { /* no sound here */ } const full = volume() === 2; start(m, id, m === 'bell' ? (full ? 0.9 : 0.35) : full ? 1 : 0.45); }
