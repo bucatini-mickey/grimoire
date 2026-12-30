@@ -377,7 +377,7 @@ export class Mind {
 	seek(): SeatId[] {
 		const claims = this.claims(), b = this.evil ? this.believe(true) : this.believe();
 		const talks = Object.values(this.m.told).reduce((n, t) => n + t.talks, 0);
-		if (talks >= 1 + Math.round(2.4 * this.folk.chatty) + (this.m.day === 1 ? 1 : 0)) return [];
+		if (talks >= 1 + Math.round(3.2 * this.folk.chatty) + (this.m.day === 1 ? 1 : 0)) return [];
 		const score = (s: SeatId) => {
 			const t = this.m.told[s];
 			let v = 0.4 * this.r() + 0.2 * (this.m.liking[s] ?? 0);
@@ -453,7 +453,7 @@ export class Mind {
 		const mine = t.said.filter((x) => x.by === this.me).map((x) => x.say), theirs = t.said.filter((x) => x.by !== this.me).map((x) => x.say), last = theirs.at(-1);
 		const did = (k: Say['k']) => mine.some((s) => s.k === k), n = this.note(t.with), to = t.with;
 		if (mine.length >= 6 || did('bye')) return null;
-		if (!mine.length) { n.talks++; n.day = this.m.day; if (!t.said.length && this.chance(0.4)) return this.say({ k: 'hail' }, to); }
+		if (!mine.length) { n.talks++; n.day = this.m.day; if (!t.said.length) { const lost = this.chance(0.5) ? this.loss(to) : null; if (lost !== null) return this.say({ k: 'mourn', who: lost }, to); if (this.chance(0.4)) return this.say({ k: 'hail' }, to); } }
 		// The evil among themselves, when nobody can hear.
 		if (this.evil && this.m.mates.includes(to) && !t.overheard) {
 			if (this.me === this.m.demon && this.m.bluffs.length > 1 && !did('bluffs') && !n.three) { n.three = true; return { say: { k: 'bluffs', roles: [...this.m.bluffs] }, lie: false }; }
@@ -482,7 +482,7 @@ export class Mind {
 			if (known.length) { const [who, role] = this.one(known); this.m.aired.push(`r${who}>${to}`); return this.say({ k: 'rumour', who, role }, to); }
 		}
 		if (!did('trust') && this.chance(0.35)) { const s = this.vouching(); if (s !== null && s !== to) return this.say({ k: 'trust', who: s }, to, this.evil && this.m.mates.includes(s)); }
-		if (!did('plan') && this.chance(this.m.day === 1 ? 0.15 : 0.4)) { const s = this.accusing(); if (s !== null && s !== to && (did('suspect') || this.why(s).why !== 'gut')) return this.say({ k: 'plan', who: s }, to); }
+		if (!did('plan') && this.chance(this.m.day === 1 ? 0.2 : 0.55)) { const s = this.accusing(); if (s !== null && s !== to && (did('suspect') || this.why(s).why !== 'gut')) return this.say({ k: 'plan', who: s }, to); }
 		return t.said.length > 3 && this.chance(0.5) ? this.say({ k: 'bye' }, to) : null;
 	}
 	/** What others have said they are, that the whole table has not heard. */
@@ -571,9 +571,13 @@ export class Mind {
 		return x?.say.k === 'hail' ? this.converse({ with: to, said: [{ by: this.me, say: x.say }], overheard: false }) : x;
 	}
 
-	/** Something to say to the whole table now, or null. */
+	/**
+	 * Something to say to the whole table now, or null. Calling out to everyone is for what matters: an ability used,
+	 * a claim made or disputed, what bears on the Demon, a suspicion there is good reason for. All the rest (gossip, a
+	 * feeling, a friend vouched for, who died) is for a word with whoever is near.
+	 */
 	speakUp(): { say: Say; lie: boolean } | null {
-		if (!this.card || this.m.spoke >= 2 + Math.round(2 * this.folk.chatty)) return null;
+		if (!this.card || this.m.spoke >= 1 + (this.m.day >= 3 ? 1 : 0) + Math.round(0.8 * this.folk.bold)) return null;
 		const out = this.upTo();
 		if (out) this.m.spoke++;
 		return out;
@@ -585,15 +589,13 @@ export class Mind {
 		// Somebody else says they are what I say I am.
 		const rival = [...claims].find(([s, c]) => c === this.face && this.alive(s) && s !== this.me);
 		if (rival && !this.m.spent.includes('rival' + rival[0]) && this.chance(0.4 + 0.5 * this.folk.bold)) { this.m.spent.push('rival' + rival[0]); this.m.open = true; return this.say({ k: 'counter', who: rival[0], role: this.face }, null, this.evil); }
-		if (!publicly && this.chance(this.ready(null))) return this.claimTo(null);
-		if (publicly) { const c = this.myClues.find((x) => !all.every((s) => this.note(s).clues.includes(clueKey(x)))); if (c) return this.say({ k: 'clue', clue: c }, null, this.evil); }
-		// Those who keep no secrets, and no friends.
-		if (this.chance(0.3 * (1 - this.folk.loyal) * this.folk.chatty)) { const known = this.secrets().filter(([s]) => !this.m.mates.includes(s)); const fresh = known.filter(([x]) => !this.m.aired.includes('r' + x)); if (fresh.length) { const [who, role] = this.one(fresh); this.m.aired.push('r' + who); return this.say({ k: 'rumour', who, role }, null); } }
+		if (!publicly && this.chance(0.6 * this.ready(null))) return this.claimTo(null);
+		if (publicly) { const c = this.myClues.find((x) => !all.every((s) => this.note(s).clues.includes(clueKey(x)))); if (c && this.chance(0.7)) return this.say({ k: 'clue', clue: c }, null, this.evil); }
 		const s = this.accusing();
 		const w = s === null ? null : this.why(s);
-		if (s !== null && w && this.chance(0.35 + 0.5 * this.folk.bold) && this.worth(s, w, null)) return this.say({ k: 'suspect', who: s, ...w }, null, this.evil && !this.m.mates.includes(s));
-		const t = this.vouching();
-		return t !== null && !this.m.aired.includes('t' + t) && this.chance(0.4) && this.m.aired.push('t' + t) ? this.say({ k: 'trust', who: t }, null, this.evil && this.m.mates.includes(t)) : null;
+		// (a reason the others can weigh; and late in the game, when there is little time left, a hunch will do)
+		const sound = !!w && (['double', 'clue', 'changed'].includes(w.why) || (this.living.length <= 5 && w.why !== 'quiet'));
+		return s !== null && w && sound && this.chance(0.2 + 0.4 * this.folk.bold) && this.worth(s, w, null) ? this.say({ k: 'suspect', who: s, ...w }, null, this.evil && !this.m.mates.includes(s)) : null;
 	}
 	/** An ability used aloud, for the Storyteller to act on. The evil may pretend to one. */
 	private aloud(): { say: Say; lie: boolean } | null {
@@ -613,11 +615,12 @@ export class Mind {
 		return null;
 	}
 
-	/** First words of a day. */
-	morning(): { say: Say; lie: boolean } {
-		const lost = this.m.facts.filter((f) => f.k === 'gone').at(-1), night = this.m.night;
-		if (night > 1 && lost?.k === 'gone' && lost.how === 'night' && !this.alive(lost.seat)) return this.say({ k: 'mourn', who: lost.seat }, null);
-		return this.say({ k: 'calm' }, null);
+	/** Whoever was lost in the night, if I have not yet spoken of it to this one. */
+	private loss(to: SeatId): SeatId | null {
+		const lost = this.m.facts.filter((f) => f.k === 'gone').at(-1), k = `m${this.m.day}>${to}`;
+		if (this.m.night < 2 || lost?.k !== 'gone' || lost.how !== 'night' || this.alive(lost.seat) || lost.seat === to || lost.seat === this.me || this.m.aired.some((x) => x.startsWith(`m${this.m.day}>`))) return null;
+		this.m.aired.push(k);
+		return lost.seat;
 	}
 
 	/** Something said in my hearing. */
@@ -638,6 +641,8 @@ export class Mind {
 			case 'clue': this.fact({ k: 'clue', by: u.by, clue: s.clue }); break;
 			case 'rumour': if (s.who !== this.me && !this.claims().has(s.who)) this.fact({ k: 'claim', by: s.who, role: s.role, day: this.m.day, hand: true, open: u.open }); break;
 			case 'suspect': case 'accuse': case 'plan':
+				// (once said to everyone it need not be said to everyone again)
+				if (u.open && s.k === 'suspect' && !this.m.aired.includes(`${s.who}`)) this.m.aired.push(`${s.who}`);
 				if (s.who === this.me) this.like(u.by, -0.25 * this.folk.grudge);
 				else if (!this.evil && !this.m.echoes.includes(`${u.by}>${s.who}`)) { this.m.echoes.push(`${u.by}>${s.who}`); const b = this.believe(); const trust = 0.5 - b.evil[u.by]; if (trust > 0) this.fact({ k: 'read', by: s.who, v: 0.12 * trust * (0.5 + this.folk.trusting) }); }
 				break;

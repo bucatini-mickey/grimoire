@@ -118,3 +118,15 @@ test('every line can be said in every voice', () => {
 	const m = new Mind(newMemory('joan', 'regular'), r);
 	assert.deepEqual(m.seek(), [], 'nobody to talk to before there is a table');
 });
+
+test('what is called out to everyone is what matters; the rest is said to whoever is near', () => {
+	let aloud = 0, near = 0;
+	for (let seed = 1; seed <= 8; seed++) for (const u of play({ players: 9, level: 'regular', seed }).table.save.log) {
+		if (['accuse', 'defend', 'back', 'spare'].includes(u.say.k)) continue; // (at a nomination, before the town)
+		if (!u.open) { if (u.to.length) near++; continue; }
+		aloud++;
+		assert.ok(['use', 'claim', 'counter', 'clue', 'suspect'].includes(u.say.k), `${u.say.k}: ${u.text}`);
+		if (u.say.k === 'suspect') assert.notEqual(u.say.why, 'quiet', u.text);
+	}
+	assert.ok(aloud > 10 && near > aloud * 10, `${aloud} aloud, ${near} near`);
+});

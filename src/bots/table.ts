@@ -190,11 +190,11 @@ export class Table {
 	}
 	/** Now and then one of them goes to a real player first. */
 	private approach(s: Sitter): boolean {
-		const best = s.mind.seek()[0], people = this.people;
-		if (best === undefined || !people.includes(best)) return false;
+		const people = this.people, best = s.mind.seek().slice(0, 3).find((x) => people.includes(x));
+		if (best === undefined) return false;
 		const today = this.save.log.filter((u) => u.day === (s.mind.view?.n ?? 0) && u.to[0] === best);
-		// (twice in a day at most, and never the same one again before they have answered)
-		if (new Set(today.map((u) => u.by)).size >= 2 || today.some((u) => u.by === s.mind.me)) return false;
+		// (three times in a day at most, and never the same one again before they have answered)
+		if (new Set(today.map((u) => u.by)).size >= 3 || today.some((u) => u.by === s.mind.me)) return false;
 		const x = s.mind.open(best);
 		if (!x) return false;
 		if (this.walkers) return this.callOn(s, best, [x]);
@@ -299,9 +299,8 @@ export class Table {
 	private pick<T>(a: T[]): T | undefined { return a[Math.floor(this.r() * a.length)]; }
 	private morning() {
 		this.talkedFrom = this.now;
-		this.speakAt = this.now + 9000;
-		const s = this.pick(this.sitters.filter((q) => q.mind.alive(q.mind.me) && q.mind.card));
-		if (s) this.after(1500, () => this.say(s, s.mind.morning(), null));
+		// (the day begins with words between neighbours: whatever is for everyone comes out of those)
+		this.speakAt = this.now + 25000;
 	}
 	/** The talk has had its time: about four minutes with eight at the table, longer on the first day. */
 	private get talkedOut() { return this.now - this.talkedFrom > (90 + 17 * this.sitters.length + (this.dayKey === 'day:1' ? 40 : 0)) * 1000; }
@@ -310,10 +309,10 @@ export class Table {
 		const free = this.sitters.filter((s) => !this.busy(s) && this.now >= s.quietUntil && s.mind.card).sort(() => this.r() - 0.5);
 		// (never the whole table at once: some stand about and listen)
 		for (const s of free) {
-			if (this.busy(s) || this.pairs.length >= Math.max(1, Math.floor(this.sitters.length / 2) - 1)) continue;
+			if (this.busy(s) || this.pairs.length >= Math.max(1, Math.ceil(this.sitters.length / 2) - 1)) continue;
 			const other = s.mind.seek().map((x) => this.bySeat(x)).find((q) => q && q !== s && !this.busy(q));
 			s.quietUntil = this.now + 5000 + this.r() * 9000;
-			if (this.people.length && this.calls.length < 1 && this.r() < 0.5 && this.approach(s)) continue;
+			if (this.people.length && this.calls.length < 1 && this.r() < 0.6 && this.approach(s)) continue;
 			if (!other) continue;
 			if (this.walkers) {
 				// They ask; the walk begins when the other says yes (or do not, and that is that).
@@ -350,9 +349,10 @@ export class Table {
 	private public() {
 		if (this.now < this.speakAt || (this.talkedOut && !this.pairs.length)) return;
 		const n = this.sitters.length;
-		this.speakAt = this.now + 3500 + this.r() * 60000 / Math.max(5, n);
-		for (const s of [...this.sitters].sort(() => this.r() - 0.5).slice(0, 4)) {
-			if (this.busy(s) && this.walkers) continue;
+		this.speakAt = this.now + 9000 + this.r() * 110000 / Math.max(5, n);
+		for (const s of [...this.sitters].sort(() => this.r() - 0.5).slice(0, this.walkers ? 7 : 4)) {
+			// (not across a word they are having; on the way to one, they may)
+			if (this.walkers && (this.calls.some((c) => c.s === s) || this.pairs.some((p) => p.met && (p.a === s || p.b === s)))) continue;
 			const x = s.mind.speakUp();
 			if (x) return this.say(s, x, null);
 		}
