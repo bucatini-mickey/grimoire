@@ -154,15 +154,15 @@ export class Table {
 	private get people(): SeatId[] { return this.sitters[0]?.mind.view?.order.filter((id) => !this.bySeat(id)) ?? []; }
 	/** The others in earshot of this one: a word is private only where there are none. */
 	private about(s: Sitter): Sitter[] { const at = this.walkers?.hearers(s.peer) ?? []; return this.sitters.filter((q) => q !== s && at.includes(q.peer)); }
-	private hushed(s: Sitter, say: Say, also: Sitter[]) { return ['bluffs', 'cover', 'frame'].includes(say.k) && also.some((q) => !s.mind.m.mates.includes(q.mind.me)); }
+	private hushed(s: Sitter, say: Say, also: Sitter[]) { return ['bluffs', 'cover', 'frame'].includes(say.k) && also.some((q) => !s.mind.friends.includes(q.mind.me)); }
 	/** A real player says something, to one of them or to all. False when nobody is awake to hear it. */
 	tap(by: SeatId, to: SeatId | null, t: Tap): boolean {
 		const one = to === null ? null : this.bySeat(to), first = this.sitters[0]?.mind;
 		if (this.stage === 'none' || !first || (to !== null && !one)) return false;
 		// (in the village they must be near enough to hear it, and so may others be)
 		if (one && this.walkers && !this.walkers.hears(one.peer, this.place(by))) return false;
-		const near = one && this.walkers ? this.walkers.about(this.place(by)) : [], also = this.sitters.filter((s) => s !== one && near.includes(s.peer)), open = !!one && also.some((s) => !one.mind.m.mates.includes(s.mind.me));
-		const day = first.view?.n ?? 1, friend = !!one && one.mind.evil && one.mind.m.mates.includes(by) && !open;
+		const near = one && this.walkers ? this.walkers.about(this.place(by)) : [], also = this.sitters.filter((s) => s !== one && near.includes(s.peer)), open = !!one && also.some((s) => !one.mind.friends.includes(s.mind.me));
+		const day = first.view?.n ?? 1, friend = !!one && one.mind.evil && one.mind.friends.includes(by) && !open;
 		let say: Say;
 		if (t.k === 'clue') { const f = FORMS[t.role]; say = { k: 'clue', clue: { role: t.role, night: f.once ? 1 : day, kind: t.none ? 'none' : f.kind, players: t.players, characters: t.characters, ...(t.value === undefined ? {} : { value: t.value }), ...(t.yes === undefined ? {} : { yes: t.yes }), seen: first.seen() } }; }
 		// (between friends in evil, who I am is what I will say I am, and whom I suspect is whom we blame)

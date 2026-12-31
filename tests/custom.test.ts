@@ -25,7 +25,7 @@ test('CUSTOM-MIX: a script mixing editions plays by each character’s rules', (
 	]);
 	assert.ok(nightSteps(s).some((x) => x.id === 'steward:3'), 'the Steward wakes on the first night (the sheet says so)');
 	s = autoNight(s, { witch: { type: 'choose', target: 4 } }, 'steward');
-	s = ok(s, { type: 'acknowledge' }); // resolved by the Storyteller by hand
+	s = ok(s, { type: 'tell', info: { kind: 'seen', player: 4 } });
 	s = ok(autoNight(s), [{ type: 'end-night' }, { type: 'open-nominations' }, { type: 'nominate', nominator: 4, nominee: 6 }]);
 	assert.equal(s.seats[4].alive, false, 'the Witch’s curse works on a custom script');
 	refused(emptyState(), { type: 'create', names: NAMES.slice(0, 5), scriptId: customScriptId(['imp', 'nobody']) }, /Unknown character/);

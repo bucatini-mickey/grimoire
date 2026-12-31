@@ -72,6 +72,7 @@ function answers(state: GameState, role: string, to: SeatId, chosen: SeatId[]): 
 			const all = charactersOfTeam(script, 'outsider').map((c) => c.id).slice(0, 6);
 			return Array.from({ length: 1 << all.length }, (_, m): Info => ({ kind: 'characters', characters: all.filter((_c, i) => m >> i & 1) })).filter((i) => i.kind === 'characters' && i.characters.length <= 3);
 		}
+		case 'village-idiot': return chosen.length === 1 ? possibleAnswers(state, role, to, chosen) : [];
 		case 'dreamer': return chosen.length === 1 ? possibleAnswers(state, role, to, chosen) : [];
 		case 'seamstress': case 'chambermaid': return chosen.length === 2 ? possibleAnswers(state, role, to, chosen) : [];
 	}
@@ -155,7 +156,16 @@ function weigh(state: GameState, role: string, to: SeatId, info: Info, truthful:
 			return info.yes === real ? { score: 1, does: `They are ${real ? 'on the same team' : 'on different teams'}.` } : { score: -1, does: info.yes ? 'It ties a good player to an evil one.' : 'It drives a wedge between two on the same side.' };
 		}
 		case 'woke': return { score: truthful ? 1 : -1, does: truthful ? 'It is how the night went.' : 'What those two claim will not fit.' };
+		case 'seen': {
+			const p = info.player;
+			if (role === 'steward') return evil(p) ? { score: -1.8 * worth(p), does: `It clears ${name(p)}, who is evil.` } : { score: worth(p), does: `${name(p)} can be trusted.` };
+			if (role === 'high-priestess') return evil(p) ? { score: 1.2 * matters(p), does: `${name(p)} is evil: a talk may show it.` } : { score: seat(p).alive ? 0.2 : -0.2, does: `${name(p)} is good.` };
+			return { score: 0, does: `${name(p)} is of the ${teamOf(state, seat(p).character)} kind.` };
+		}
+		case 'side': return info.good === !evil(info.player) ? { score: worth(info.player), does: 'It is how things stand.' } : { score: -1.6 * worth(info.player), does: info.good ? `It clears ${name(info.player)}, who is evil.` : `It frames ${name(info.player)}, who is good.` };
+		case 'way': return { score: truthful ? 0.6 : -0.6, does: truthful ? 'It is how they sit.' : 'They will look the wrong way.' };
 		case 'players': {
+			if (role === 'knight') { const { bad } = parts(info.players), demon = info.players.some((x) => teamOf(state, seat(x).character) === 'demon'); return demon ? { score: -2.2, does: 'It clears the Demon.' } : bad.length ? { score: -0.4, does: `${name(bad[0])} is a Minion, and may pass for good.` } : { score: 0.8, does: 'Both are good.' }; }
 			const { bad, fine } = parts(info.players), demon = info.players.find((x) => teamOf(state, seat(x).character) === 'demon');
 			return { score: suspect(info.players), does: demon !== undefined ? (fine.length ? `${name(demon)} is the Demon; ${name(fine[0])} is good and will share the blame.` : `${name(demon)} is the Demon, and the other is evil too.`) : bad.length ? 'The Demon is neither, though one is evil.' : `It frames ${list(info.players)}, who are good.` };
 		}
@@ -165,7 +175,7 @@ function weigh(state: GameState, role: string, to: SeatId, info: Info, truthful:
 
 /** The same question put before, and another answer given. */
 function against(info: Info, before: Info[]): boolean {
-	const q = (i: Info) => 'players' in i && (i.kind === 'fortune' || i.kind === 'same') ? i.kind + [...i.players].sort().join() : i.kind === 'reveal' ? 'reveal' + i.player : '';
+	const q = (i: Info) => 'players' in i && (i.kind === 'fortune' || i.kind === 'same') ? i.kind + [...i.players].sort().join() : i.kind === 'reveal' || i.kind === 'side' ? i.kind + i.player : '';
 	return !!q(info) && before.some((b) => q(b) === q(info) && JSON.stringify(b) !== JSON.stringify(info) && (!('yes' in b) || !('yes' in info) || b.yes !== info.yes));
 }
 
@@ -178,7 +188,10 @@ export function advise(asNow: GameState, role: string, to: SeatId, chosen: SeatI
 	const side = state.seats[to].alignment === 'evil' && role !== 'godfather' && role !== 'godfather-info' ? -1 : 1;
 	const all: (Candidate & { score: number; who: string; turn: number })[] = [];
 	const met = new Set<string>();
+	const last = known.before?.at(-1), kindOf = (id: SeatId) => teamOf(state, state.seats[id].character);
 	for (const info of answers(state, role, to, chosen)) {
+		// The Balloonist: never two of a kind on nights together.
+		if (role === 'balloonist' && must === 'truth' && last?.kind === 'seen' && info.kind === 'seen' && kindOf(last.player) === kindOf(info.player)) continue;
 		const key = JSON.stringify(info); if (met.has(key)) continue; met.add(key);
 		const v = judgeInfo(state, to, role, info);
 		if (!v.wellFormed || (must === 'truth' && !v.truthful) || (must === 'lie' && v.truthful)) continue;

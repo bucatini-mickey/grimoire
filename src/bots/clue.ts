@@ -13,7 +13,7 @@ import { has } from './world.ts';
 /** What everyone at the table could see when a clue was learnt: some clues are about neighbours, the dead, or the day's votes. */
 export interface Seen { order: SeatId[]; dead: SeatId[]; voters: SeatId[]; nominators: SeatId[]; executed: SeatId | null }
 
-export type ClueKind = 'pair' | 'none' | 'number' | 'fortune' | 'is' | 'trio' | 'one-demon' | 'same' | 'yesno' | 'dream' | 'woke' | 'roles';
+export type ClueKind = 'pair' | 'none' | 'number' | 'fortune' | 'is' | 'trio' | 'one-demon' | 'same' | 'yesno' | 'dream' | 'woke' | 'roles' | 'good' | 'not-demon' | 'side' | 'way' | 'seen';
 export interface Clue {
 	role: CharacterId;
 	night: number;
@@ -44,6 +44,12 @@ export function readWake(w: Wake, night: number, names: { id: SeatId; name: stri
 	const value = lines.map((l) => (/^\d+$/.test(l) ? Number(l) : null)).find((v) => v !== null);
 	if (w.role === 'fortune-teller' && (yes || no)) return { ...base, kind: 'fortune', players: asked.slice(0, 2), yes };
 	if (w.role === 'seamstress' && (yes || no)) return { ...base, kind: 'same', players: asked.slice(0, 2), yes };
+	const titles = w.info.map((s) => s.title).join(' ');
+	if (w.role === 'village-idiot' && (lines.includes('Good') || lines.includes('Evil'))) return { ...base, kind: 'side', players: asked.slice(0, 1), yes: lines.includes('Good') };
+	if (lines.includes('Clockwise') || lines.includes('Anticlockwise')) return { ...base, kind: 'way', players: [], yes: lines.includes('Clockwise') };
+	if (/This player is good/.test(titles)) return { ...base, kind: 'good' };
+	if (/Neither of these is the Demon/.test(titles)) return { ...base, kind: 'not-demon' };
+	if (/The player to talk to|You are shown/.test(titles)) return { ...base, kind: 'seen' };
 	if (yes || no) return { ...base, kind: 'yesno', yes };
 	if (/No Outsiders/.test(whole)) return { ...base, kind: 'none' };
 	if (value !== undefined && value !== null) return { ...base, kind: w.role === 'chambermaid' ? 'woke' : 'number', players: w.role === 'chambermaid' ? asked.slice(0, 2) : [], value };
@@ -75,6 +81,12 @@ function steps(E: number, D: number, order: SeatId[]) {
 	return best;
 }
 
+/** How many steps to the nearest evil seat, clockwise and the other way. */
+function ways(E: number, by: SeatId, order: SeatId[]): [number, number] {
+	const n = order.length, at = order.indexOf(by), go = (d: number) => { for (let k = 1; k < n; k++) if (has(E, order[(at + d * k + n * k) % n])) return k; return n; };
+	return [go(1), go(-1)];
+}
+
 /** Whether a clue would be true in a world (evil seats, and the Demon among them); null when the clue says nothing of who is evil. */
 export function fits(c: Clue, by: SeatId, E: number, D: number, team: TeamOf): boolean | null {
 	const [a, b] = c.players, M = E & ~D;
@@ -90,6 +102,10 @@ export function fits(c: Clue, by: SeatId, E: number, D: number, team: TeamOf): b
 		}
 		case 'trio': return count(E, c.players) === 1;
 		case 'one-demon': return count(D, c.players) === 1;
+		case 'good': return !has(E, a);
+		case 'not-demon': return count(D, c.players) === 0;
+		case 'side': return has(E, a) !== !!c.yes;
+		case 'way': { const [cw, back] = ways(E, by, c.seen.order); return c.yes ? cw <= back : back <= cw; }
 		case 'same': return (has(E, a) === has(E, b)) === !!c.yes;
 		case 'yesno': return c.role === 'flowergirl' ? (count(D, c.seen.voters) > 0) === !!c.yes : c.role === 'town-crier' ? (count(M, c.seen.nominators) > 0) === !!c.yes : null;
 		case 'number':
@@ -164,6 +180,11 @@ export function madeUp(role: CharacterId, by: SeatId, night: number, story: Stor
 			const [a, b] = shuffled(alive);
 			return make('same', { players: [a, b], yes: has(E, a) === has(E, b) });
 		}
+		case 'steward': return first && good.length ? make('good', { players: [one(good)] }) : null;
+		case 'knight': { const safe = shuffled(others.filter((s) => s !== story.demon)).slice(0, 2); return first && safe.length === 2 ? make('not-demon', { players: safe }) : null; }
+		case 'village-idiot': { if (!alive.length) return null; const x = one(alive); return make('side', { players: [x], yes: !has(E, x) }); }
+		case 'shugenja': { if (!first) return null; const [cw, back] = ways(E, by, seen.order); return make('way', { yes: cw === back ? r() < 0.5 : cw < back }); }
+		case 'high-priestess': case 'balloonist': return alive.length ? make('seen', { players: [one(alive)] }) : null;
 		case 'noble': {
 			if (!first || !story.evil.length || good.length < 2) return null;
 			return make('trio', { players: shuffled([one(story.evil), ...shuffled(good).slice(0, 2)]) });

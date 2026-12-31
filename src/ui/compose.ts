@@ -39,6 +39,12 @@ export function formOf(state: GameState, kind: string, to: SeatId): Form {
 		case 'flowergirl': return either('Did the Demon vote today?');
 		case 'town-crier': return either('Did a Minion nominate today?');
 		case 'seamstress': return either('Are they on the same team?', 'Same team', 'Different teams');
+		case 'steward': return { players: 1, askPlayers: 'Tap a good player' };
+		case 'high-priestess': return { players: 1, askPlayers: 'Tap the player they should talk to' };
+		case 'balloonist': return { players: 1, askPlayers: 'Tap a player of another kind than last night\u2019s' };
+		case 'knight': return { players: 2, askPlayers: 'Tap two players' };
+		case 'village-idiot': return either('Are they good or evil?', 'Good', 'Evil');
+		case 'shugenja': return either('Which way is the nearest evil player?', 'Clockwise', 'Anticlockwise');
 		case 'noble': return { players: 3, askPlayers: 'Tap three players' };
 		case 'sage': return { players: 2, askPlayers: 'Tap two players' };
 		case 'grandmother': return { players: 1, askPlayers: 'Tap the grandchild', chars: [{ ask: 'They are the...', from: good }] };
@@ -65,7 +71,10 @@ export function made(kind: string, players: SeatId[], d: Draft): Info | null {
 		case 'flowergirl': case 'town-crier': return yes !== undefined ? { kind: 'yesno', yes } : null;
 		case 'chambermaid': return b !== undefined && num !== undefined ? { kind: 'woke', players: [a, b], value: num } : null;
 		case 'noble': return c !== undefined ? G.trio(a, b, c) : null;
-		case 'sage': return b !== undefined ? { kind: 'players', players: [a, b] } : null;
+		case 'steward': case 'high-priestess': case 'balloonist': return a !== undefined ? { kind: 'seen', player: a } : null;
+		case 'village-idiot': return a !== undefined && yes !== undefined ? { kind: 'side', player: a, good: yes } : null;
+		case 'shugenja': return yes !== undefined ? { kind: 'way', clockwise: yes } : null;
+		case 'knight': case 'sage': return b !== undefined ? { kind: 'players', players: [a, b] } : null;
 		case 'grandmother': case 'ravenkeeper': return a !== undefined && x ? { kind: 'reveal', player: a, character: x } : null;
 		case 'undertaker': return x ? { kind: 'character', character: x } : null;
 		case 'dreamer': return a !== undefined && x && y ? { kind: 'dream', player: a, characters: [x, y] } : null;

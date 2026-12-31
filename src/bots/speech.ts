@@ -5,6 +5,7 @@
  * its pitch and pace; and where two at one table must share a device's voice, or one much like it, they are set apart
  * in pitch. A device says neither which of its voices are men's nor how good they are, so the names it gives are read.
  */
+import { GRUNTS, GRUNT_RATE, grunt } from './grunt.ts';
 import type { Tongue } from './cast.ts';
 import { bidden, Natural, natural } from './natural.ts';
 import { OWN } from './voices.ts';
@@ -202,7 +203,7 @@ export const unarticled = (text: string, from?: string): string => {
 
 export type Hear = 'none' | 'aloud' | 'all';
 /** `loud`: how loud they are to whoever listens, asked again when their turn comes and while they speak. */
-interface Line { who: string; text: string; tell: number; loud: () => number; /** Which side of the listener they are on, -1 to 1. */ side?: () => number; /** Being made, in a natural voice. */ made?: number }
+interface Line { who: string; text: string; tell: number; loud: () => number; /** Which side of the listener they are on, -1 to 1. */ side?: () => number; /** Being made, in a natural voice. */ made?: number; /** Said by the device after all. */ plain?: boolean }
 /** Fainter than this is out of earshot. */
 const FAINT = 0.05;
 
@@ -236,7 +237,10 @@ export class Speaker {
 	/** A browser speaks only once it has been touched: called under a finger, with nothing to say. */
 	prime() { this.natural.prime(); const s = this.synth; if (s && !this.now) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u); } }
 	/** Begun in a natural voice, if there is one to be had: it is ready by the time its turn comes. */
-	private voiced(l: Line) { const v = this.own.get(l.who); if (this.natural.state === 'ready' && v && l.made === undefined) l.made = this.natural.make(bidden(spoken(unarticled(l.text, v.land)), v), v); }
+	private voiced(l: Line) {
+		// (a grunt needs no voice, natural or not, wherever the page can make a sound at all)
+		if (GRUNTS.has(l.who) && !l.plain) { if (l.made === undefined && typeof AudioContext !== 'undefined') l.made = this.natural.ready(grunt(l.text), GRUNT_RATE); return; }
+		const v = this.own.get(l.who); if (this.natural.state === 'ready' && v && l.made === undefined) l.made = this.natural.make(bidden(spoken(unarticled(l.text, v.land)), v), v); }
 	say(l: Line) { this.voiced(l); this.queue.push(l); this.next(); }
 	hush() { for (const l of this.queue) this.forget(l); this.queue = []; this.now = null; const cut = this.cut; this.cut = null; cut?.(); if (this.watch) clearTimeout(this.watch); this.synth?.cancel(); }
 	/** Whoever is speaking has been left behind: they are heard no more, and the next is. */
@@ -253,7 +257,7 @@ export class Speaker {
 				if (this.now !== first) return;
 				this.cut = null; this.now = null;
 				// (it could not be made: said by the device after all)
-				if (!heard) { first.made = undefined; this.queue.unshift(first); }
+				if (!heard) { first.made = undefined; first.plain = true; this.queue.unshift(first); }
 				this.next();
 			});
 			return;

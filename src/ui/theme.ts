@@ -16,7 +16,7 @@ export const THEMES: Theme[] = ['medieval', 'grimm', 'clockwork', 'lovecraft'];
 export function themeOf(scriptId: string | undefined): Theme {
 	if (scriptId === 'bad-moon-rising') return 'grimm';
 	if (scriptId === 'sects-and-violets') return 'clockwork';
-	if (scriptId === 'laissez-un-faire') return 'lovecraft';
+	if (scriptId === 'laissez-un-faire' || scriptId?.endsWith('|Laissez%20un%20Faire')) return 'lovecraft';
 	return 'medieval';
 }
 

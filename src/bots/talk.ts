@@ -22,6 +22,11 @@ export function clueText(c: Clue, n: Names): string {
 		case 'is': return c.role === 'undertaker' ? `The one we executed, ${p(0)}, was ${ch(0)}.` : `${cap(p(0))} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${ch(0)}.`;
 		case 'trio': return `One of ${p(0)}, ${p(1)} and ${p(2)} is evil.`;
 		case 'one-demon': return `One of ${c.players.map((_, i) => p(i)).join(' and ')} is the Demon.`;
+		case 'good': return `${cap(p(0))} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} good. I was told so on the first night.`;
+		case 'not-demon': return `Neither ${p(0)} nor ${p(1)} is the Demon.`;
+		case 'side': return `On ${when} I asked about ${p(0)}, and was told ${c.yes ? 'good' : 'evil'}.`;
+		case 'way': return `The nearest evil player to me sits ${c.yes ? 'clockwise' : 'anticlockwise'}.`;
+		case 'seen': return c.role === 'high-priestess' ? `On ${when} I was told to talk to ${p(0)}.` : `On ${when} I was shown ${p(0)}.`;
 		case 'same': return `${cap(p(0))} and ${p(1)} are ${c.yes ? 'on the same side' : 'on different sides'}.`;
 		case 'dream': return `${cap(p(0))}: either ${ch(0)} or ${ch(1)}.`;
 		case 'woke': return `Of ${p(0)} and ${p(1)}, ${c.value === 0 ? 'neither' : c.value === 1 ? 'one' : 'both'} woke on ${when}.`;

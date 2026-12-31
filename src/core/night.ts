@@ -108,6 +108,12 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'apprentice':
 			return 'choose';
 		case 'noble':
+		case 'steward':
+		case 'knight':
+		case 'shugenja':
+		case 'high-priestess':
+		case 'balloonist':
+		case 'village-idiot':
 		case 'clockmaker':
 		case 'dreamer':
 		case 'mathematician':
@@ -156,6 +162,8 @@ export function nightSteps(state: GameState): NightStep[] {
 	//  - Anyone else is woken at the end, just to see their character.
 	// The Toymaker: the evil team always learns each other.
 	const evilInfo = n === 1 && (evilLearnEachOther(state.seats.length) || !!state.fabled?.some((f) => f.id === 'toymaker'));
+	// The Demon is told who the Marionette is at any size of table: that is the Marionette's ability, not the evil team's meeting.
+	const puppet = n === 1 && state.seats.some((s) => s.character === 'marionette');
 	const has = (kind: Effect['kind'], seat: SeatId) => state.effects.some((e) => e.kind === kind && e.target === seat);
 	const spent = (seat: SeatId, ability: string) => state.spent.includes(`${seat}:${ability}`);
 	if (n === 1) {
@@ -178,7 +186,7 @@ export function nightSteps(state: GameState): NightStep[] {
 			const wakes = charDef(script, s.believes).firstNight !== null;
 			if (wakes) continue;
 			if (evilInfo && team === 'minion') add(MINION_INFO, s.id, MINION_INFO_ORDER, true);
-			else if (evilInfo && team === 'demon') add(DEMON_INFO, s.id, DEMON_INFO_ORDER, true);
+			else if ((evilInfo || puppet) && team === 'demon') add(DEMON_INFO, s.id, DEMON_INFO_ORDER, true);
 			else add(REVEAL, s.id, REVEAL_ORDER, true);
 		}
 	}

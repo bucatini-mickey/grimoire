@@ -56,7 +56,7 @@ SCRIPTS['laissez-un-faire'] = officialOrder({
 });
 
 /** The experimental characters whose abilities the engine does run. */
-const MODELLED_TOO: readonly CharacterId[] = ['noble'];
+const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shugenja', 'high-priestess', 'balloonist', 'village-idiot', 'marionette'];
 /** A character modelled by the engine (the three scripts, their Travellers and a few more), or only known (resolved by hand). */
 export const isModelled = (id: CharacterId) => MODELLED_TOO.includes(id) || [troubleBrewing, badMoonRising, sectsAndViolets].some((sc) => sc.characters.some((c) => c.id === id)) || Object.values(TRAVELLERS).flat().some((c) => c.id === id);
 
@@ -121,6 +121,18 @@ export function teamAlignment(team: Team): Alignment {
 
 export function charactersOfTeam(script: Script, team: Team): CharacterDef[] {
 	return script.characters.filter((c) => c.team === team);
+}
+
+/**
+ * How many a script is made for: five or six for a Teensyville one; else from five to as many as its Townsfolk fill.
+ * (A Teensyville one may hold a few more at a pinch, with little left to bluff.)
+ */
+export function playerRange(script: Script): [number, number] {
+	const folk = charactersOfTeam(script, 'townsfolk').length;
+	if (libraryEntry(script.id)?.size === 'teensy' || folk <= 6) return [MIN_PLAYERS, 6];
+	let most = MIN_PLAYERS;
+	for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) if (TABLE[n].townsfolk <= folk) most = n;
+	return [MIN_PLAYERS, most];
 }
 
 export const MIN_PLAYERS = 5;

@@ -131,7 +131,8 @@ export function abilityWorks(state: GameState, id: SeatId, character: CharacterI
  * (the Drunk) may be told anything. The Mathematician's count is the Storyteller's to judge.
  */
 export function vortoxForces(state: GameState, to: SeatId, role: string): boolean {
-	if (role === 'mathematician' || !vortoxWorks(state)) return false;
+	// (what the Storyteller alone judges is neither true nor false)
+	if (['mathematician', 'high-priestess', 'balloonist'].includes(role) || !vortoxWorks(state)) return false;
 	if (getScript(state.scriptId).characters.find((c) => c.id === role)?.team !== 'townsfolk') return false;
 	return !isDroisoned(state, to) || teamOf(state, seat(state, to).character) === 'townsfolk';
 }
@@ -282,7 +283,7 @@ export function goonCatchEvents(state: GameState, by: SeatId, target: SeatId): G
 }
 
 /** Roles that choose players inside their information step, and read from the answer whom they chose. */
-const TELL_PICKERS = ['fortune-teller', 'chambermaid', 'seamstress', 'dreamer', 'ravenkeeper'];
+const TELL_PICKERS = ['village-idiot', 'fortune-teller', 'chambermaid', 'seamstress', 'dreamer', 'ravenkeeper'];
 
 /** The players an information role chooses with its ability, read from the answer: the Fortune Teller, Chambermaid, Seamstress, Dreamer and Ravenkeeper. */
 export function tellChoices(role: string, info: Info): SeatId[] {
@@ -292,6 +293,7 @@ export function tellChoices(role: string, info: Info): SeatId[] {
 		case 'seamstress': return info.kind === 'same' ? [...info.players] : [];
 		case 'dreamer': return info.kind === 'dream' ? [info.player] : [];
 		case 'ravenkeeper': return info.kind === 'reveal' ? [info.player] : [];
+		case 'village-idiot': return info.kind === 'side' ? [info.player] : [];
 	}
 	return [];
 }
@@ -612,6 +614,36 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			const may = p.filter((x) => registrations(state, x).alignments.includes('evil')).length;
 			const must = p.filter((x) => registrations(state, x).alignments.every((a) => a === 'evil')).length;
 			return verdict(must <= 1 && may >= 1, must > 1 ? 'More than one of them is evil.' : 'None of them is evil.');
+		}
+		case 'steward': {
+			if (info.kind !== 'seen' || !validSeat(info.player)) return bad('The Steward learns one player.');
+			if (info.player === to) return bad('Do not show the player themselves.');
+			return verdict(registrations(state, info.player).alignments.includes('good'), `${name(info.player)} is evil.`);
+		}
+		case 'high-priestess':
+		case 'balloonist': {
+			if (info.kind !== 'seen' || !validSeat(info.player)) return bad('They are shown one player.');
+			if (info.player === to) return bad('Do not show the player themselves.');
+			// Whom they should talk to is the Storyteller's to judge; that a kind is not last night's, the Storyteller remembers (advise.ts).
+			return verdict(true, '');
+		}
+		case 'village-idiot': {
+			if (info.kind !== 'side' || !validSeat(info.player)) return bad('The Village Idiot chooses a player and learns good or evil.');
+			return verdict(registrations(state, info.player).alignments.includes(info.good ? 'good' : 'evil'), `${name(info.player)} is ${info.good ? 'evil' : 'good'}.`);
+		}
+		case 'shugenja': {
+			if (info.kind !== 'way') return bad('The Shugenja learns a direction.');
+			const round = clockwiseFrom(state, to).filter((x) => x !== to), n = round.length + 1;
+			const steps = (clock: boolean, sure: boolean) => Math.min(n, ...round.flatMap((x, i) => { const a = registrations(state, x).alignments; return (sure ? a.every((q) => q === 'evil') : a.includes('evil')) ? [clock ? i + 1 : n - i - 1] : []; }));
+			// (as near either way: the Storyteller says which)
+			return verdict(steps(info.clockwise, false) <= steps(!info.clockwise, true), `The nearest is ${info.clockwise ? 'anticlockwise' : 'clockwise'}.`);
+		}
+		case 'knight': {
+			if (info.kind !== 'players') return bad('The Knight learns two players.');
+			const [a, b] = info.players;
+			if (!validSeat(a) || !validSeat(b) || a === b) return bad('Show two different players.');
+			if (a === to || b === to) return bad('Do not show the player themselves.');
+			return verdict(!mustRegisterAsTeam(state, a, 'demon') && !mustRegisterAsTeam(state, b, 'demon'), 'One of them is the Demon.');
 		}
 		case 'sage': {
 			if (info.kind !== 'players') return bad('The Sage learns two players.');

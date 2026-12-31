@@ -52,12 +52,12 @@ marketa .902 88 if_sara .94 bf_isabella .06
 leto .914 4 bm_lewis .8300000000000001 bm_fable .17
 faust .9 4 pm_santa .55 im_nicola .45 pitch 1.01 grit .25
 alia .905 31 bf_alice .76 bf_emma .24
-almalexia .84 58 bf_isabella .8 bf_lily .2 pitch .94
+almalexia .84 58 bf_isabella .8 bf_lily .2 pitch .9
 vivec .92 106 bm_george .76 bm_daniel .24 pitch 1.07
 dagoth .82 4 bm_lewis .7 bm_fable .3 pitch 0.95 warm .8
 indoril 1.016 25 bm_daniel .76 bm_george .24
 gandalf .84 4 bm_lewis .62 bm_fable .38 pitch 0.95 grit .3
-galadriel .913 85 bf_lily .62 bf_emma .38
+galadriel .913 85 bf_lily .62 bf_emma .38 pitch .96
 jessica .975 90 bf_alice .69 bf_isabella .31 pitch 0.95
 irulan .992 42 bf_emma .62 bf_isabella .38
 edric .94 32 bm_george .76 bm_daniel .24 pitch 0.82 warm .4

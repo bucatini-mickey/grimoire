@@ -118,11 +118,20 @@ export function possibleAnswers(state: GameState, role: string, to: SeatId, chos
 			const [a, b] = chosen.length === 2 ? chosen : others.slice(0, 2);
 			return [{ kind: 'same', players: [a, b], yes: true }, { kind: 'same', players: [a, b], yes: false }];
 		}
+		case 'steward':
+		case 'high-priestess':
+		case 'balloonist':
+			return others.map((player) => ({ kind: 'seen', player }));
+		case 'village-idiot':
+			return chosen.length === 1 ? [true, false].map((good): Info => ({ kind: 'side', player: chosen[0], good })) : [];
+		case 'shugenja':
+			return [{ kind: 'way', clockwise: true }, { kind: 'way', clockwise: false }];
 		case 'noble': {
 			const out: Info[] = [];
 			for (const a of others) for (const b of others) for (const c of others) if (a < b && b < c) out.push(trio(a, b, c));
 			return out;
 		}
+		case 'knight':
 		case 'sage': {
 			const out: Info[] = [];
 			for (const a of others) for (const b of others) if (a < b) out.push({ kind: 'players', players: [a, b] });

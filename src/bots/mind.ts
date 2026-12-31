@@ -82,6 +82,8 @@ export interface Memory {
 	told: Record<number, { role?: CharacterId; three?: boolean; clues: string[]; day: number; talks: number; /** The day I last would not say who I am. */ no?: number }>;
 	/** For the evil: friends, the Demon, characters not in play. */
 	mates: SeatId[];
+	/** The Marionette, for the Demon who was told of them: a mate who does not know it, and must not hear it from me. */
+	pawn?: SeatId;
 	demon: SeatId | null;
 	bluffs: CharacterId[];
 	/** Who I say I am when it is not so, the story behind it, and the clues made up from it. */
@@ -111,7 +113,7 @@ export interface Memory {
 
 /** The characters by what a table expects of them: learns once, learns nightly, or has something to hide. */
 const ONCE = new Set(['washerwoman', 'librarian', 'investigator', 'chef', 'clockmaker', 'grandmother', 'noble', 'seamstress', 'steward', 'knight', 'shugenja', 'bounty-hunter', 'pixie']);
-const NIGHTLY = new Set(['empath', 'fortune-teller', 'undertaker', 'oracle', 'dreamer', 'flowergirl', 'town-crier', 'chambermaid', 'mathematician', 'savant', 'snake-charmer', 'exorcist', 'gambler', 'balloonist', 'general']);
+const NIGHTLY = new Set(['empath', 'fortune-teller', 'undertaker', 'oracle', 'dreamer', 'flowergirl', 'town-crier', 'chambermaid', 'mathematician', 'savant', 'snake-charmer', 'exorcist', 'gambler', 'balloonist', 'general', 'village-idiot', 'high-priestess']);
 /** Makes good bait: a Demon who believes it wastes a night on them. */
 const BAIT = new Set(['ravenkeeper', 'soldier', 'sage', 'fool', 'grandmother', 'farmer']);
 const KILLS = new Set(['imp', 'zombuul', 'pukka', 'shabaloth', 'po', 'fang-gu', 'vigormortis', 'no-dashii', 'vortox', 'godfather', 'assassin', 'lunatic', 'legion', 'ojo', 'al-hadikhia', 'lleech', 'lil-monsta', 'yaggababble', 'kazali']);
@@ -203,6 +205,8 @@ export class Mind {
 		}
 		this.vote = v;
 	}
+	/** Those I can speak plainly with: my side, but for one who does not know it. */
+	get friends() { return this.m.mates.filter((s) => s !== this.m.pawn); }
 	private like(s: SeatId, by: number) { this.m.liking[s] = clamp((this.m.liking[s] ?? 0) + by, -1, 1); }
 
 	/** A night page: what it says of the evil is learnt, and any clue kept. */
@@ -213,6 +217,8 @@ export class Mind {
 		const demon = seats('Your Demon'), mates = [...seats('Fellow Minions'), ...seats('Your Minions')];
 		if (demon.length) { this.m.demon = demon[0]; this.m.mates = [...new Set([...this.m.mates, ...demon, ...mates])]; }
 		else if (mates.length) { this.m.mates = [...new Set([...this.m.mates, ...mates])]; this.m.demon = this.me; }
+		const pawn = w.sections.find((s) => s.title === 'Your Minions')?.lines.find((l) => / \(the Marionette\)$/.test(l));
+		if (pawn) this.m.pawn = id(pawn);
 		const bluffs = w.sections.find((s) => s.title === 'Not in play')?.roles;
 		if (bluffs) { this.m.bluffs = [...bluffs]; this.m.demon = this.me; }
 		if (w.twin) { const t = w.twin.flatMap((s) => s.lines).map(id).find((x) => x !== undefined); if (t !== undefined) this.fact({ k: 'known', seat: t, evil: !this.evil }); }
@@ -383,7 +389,7 @@ export class Mind {
 			let v = 0.4 * this.r() + 0.2 * (this.m.liking[s] ?? 0);
 			if (t?.talks) v -= 0.9;
 			// The evil find each other early, and not too often: people notice.
-			if (this.evil && this.m.mates.includes(s)) return v + (this.m.day === 1 ? 0.9 : 0.25) * this.skill.craft - (this.alive(s) ? 0 : 0.5);
+			if (this.evil && this.friends.includes(s)) return v + (this.m.day === 1 ? 0.9 : 0.25) * this.skill.craft - (this.alive(s) ? 0 : 0.5);
 			if (!claims.has(s)) v += 0.5;
 			const p = b.evil[s];
 			v += p < 0.2 ? 0.35 * this.folk.trusting + 0.1 : p > 0.5 ? 0.1 + 0.3 * this.folk.bold : 0.3;
@@ -394,7 +400,7 @@ export class Mind {
 	}
 	/** Asked for a private word: shall I? */
 	grants(from: SeatId): boolean {
-		if (this.m.mates.includes(from)) return this.chance(0.9);
+		if (this.friends.includes(from)) return this.chance(0.9);
 		return this.chance(clamp(0.8 + 0.25 * (this.m.liking[from] ?? 0) + 0.2 * (this.folk.trusting - 0.5) - (!this.evil && this.believe().evil[from] > 0.75 ? 0.35 : 0) - (this.note(from).talks > 1 ? 0.4 : 0)));
 	}
 
@@ -406,7 +412,7 @@ export class Mind {
 		if (twin) return { why: 'double', by: twin[0], role: c };
 		const bit = (1 << s), points = (q: Clue, by: SeatId) => {
 			const [E, D] = [bit, bit]; // would it be explained by them?
-			return q.players.includes(s) && (this.team(q.characters[0] ?? '') === 'minion' || this.team(q.characters[0] ?? '') === 'demon' || q.kind === 'trio' || q.kind === 'one-demon' || (q.kind === 'fortune' && !!q.yes)) && fits(q, by, E, D, this.team) !== null
+			return q.players.includes(s) && (this.team(q.characters[0] ?? '') === 'minion' || this.team(q.characters[0] ?? '') === 'demon' || q.kind === 'trio' || q.kind === 'one-demon' || (q.kind === 'fortune' && !!q.yes) || (q.kind === 'side' && !q.yes)) && fits(q, by, E, D, this.team) !== null
 				|| (q.role === 'empath' && (q.value ?? 0) > 0 && neighbours(by, q.seen).includes(s));
 		};
 		if (this.myClues.some((q) => points(q, this.me))) return { why: 'clue', by: this.me };
@@ -455,7 +461,7 @@ export class Mind {
 		if (mine.length >= 6 || did('bye')) return null;
 		if (!mine.length) { n.talks++; n.day = this.m.day; if (!t.said.length) { const lost = this.chance(0.5) ? this.loss(to) : null; if (lost !== null) return this.say({ k: 'mourn', who: lost }, to); if (this.chance(0.4)) return this.say({ k: 'hail' }, to); } }
 		// The evil among themselves, when nobody can hear.
-		if (this.evil && this.m.mates.includes(to) && !t.overheard) {
+		if (this.evil && this.friends.includes(to) && !t.overheard) {
 			if (this.me === this.m.demon && this.m.bluffs.length > 1 && !did('bluffs') && !n.three) { n.three = true; return { say: { k: 'bluffs', roles: [...this.m.bluffs] }, lie: false }; }
 			if (!did('cover') && this.m.face && n.role !== this.m.face) { n.role = this.m.face; return { say: { k: 'cover', role: this.m.face }, lie: false }; }
 			const f = this.m.frame.find((s) => this.alive(s));
@@ -516,10 +522,10 @@ export class Mind {
 	reply(from: SeatId, s: Say, open = false): { say: Say; lie: boolean }[] {
 		if (!this.card) return [];
 		// (two of the evil keep their secrets for a room with a door)
-		if (open && this.evil && this.m.mates.includes(from) && ['ask', 'learnt', 'whom', 'of'].includes(s.k)) return [this.say({ k: 'aside' }, from)];
+		if (open && this.evil && this.friends.includes(from) && ['ask', 'learnt', 'whom', 'of'].includes(s.k)) return [this.say({ k: 'aside' }, from)];
 		const n = this.note(from), me = this.me, thanks = () => this.say({ k: 'thanks' }, from);
 		const mates = (x: SeatId) => this.evil && (this.m.mates.includes(x) || x === this.m.demon);
-		if (this.evil && this.m.mates.includes(from)) {
+		if (this.evil && this.friends.includes(from)) {
 			const out: { say: Say; lie: boolean }[] = [], f = this.m.frame.find((x) => this.alive(x));
 			if (me === this.m.demon && this.m.bluffs.length > 1 && (s.k === 'ask' || s.k === 'learnt' || !n.three)) { n.three = true; out.push({ say: { k: 'bluffs', roles: [...this.m.bluffs] }, lie: false }); }
 			if (this.m.face && (s.k === 'ask' || n.role !== this.m.face)) { n.role = this.m.face; out.push({ say: { k: 'cover', role: this.m.face }, lie: false }); }
@@ -626,7 +632,7 @@ export class Mind {
 	/** Something said in my hearing. */
 	hear(u: Utter) {
 		if (u.by === this.me) return;
-		const s = u.say, ours = this.evil && this.m.mates.includes(u.by);
+		const s = u.say, ours = this.evil && this.friends.includes(u.by);
 		// (a poor memory loses some of it, though never what was said to its face)
 		if (u.open && !this.chance(this.skill.recall)) return;
 		// How they sounded: a little to go on, and easily misread.

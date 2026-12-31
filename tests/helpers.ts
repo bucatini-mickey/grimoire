@@ -72,7 +72,7 @@ export function playNight(state: GameState, by: Record<string, Command> = {}): G
 			const other = s.seats.find((x) => x.alive && x.id !== step.seat && s.seats[x.id].character !== 'imp')!;
 			cmd = { type: 'choose', target: other.id, mayorRedirect: null };
 		} else {
-			const chosen = step.kind === 'fortune-teller' ? [0, 1] : step.kind === 'ravenkeeper' ? [0] : [];
+			const chosen = step.kind === 'fortune-teller' ? [0, 1] : ['ravenkeeper', 'village-idiot'].includes(step.kind) ? [0] : [];
 			const info = suggestInfo(s, step.kind, step.seat!, chosen);
 			if (!info) assert.fail(`no truthful suggestion for ${step.id}`);
 			cmd = { type: 'tell', info };
@@ -137,7 +137,7 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 				}
 			}
 		} else {
-			const chosen = step.kind === 'fortune-teller' ? [0, 1] : step.kind === 'ravenkeeper' ? [0] : [];
+			const chosen = step.kind === 'fortune-teller' ? [0, 1] : ['ravenkeeper', 'village-idiot'].includes(step.kind) ? [0] : [];
 			let info = suggestInfo(s, step.kind, step.seat!, chosen);
 			// A Vortox in play: the truth is refused, and the first answer on offer is a false one.
 			// (or the receiver is drunk or poisoned, and nothing true is on offer: anything may be told.)

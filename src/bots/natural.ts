@@ -91,6 +91,8 @@ export class Natural {
 	prime() { try { this.audio ??= new AudioContext(); void this.audio.resume(); } catch { /* no sound here */ } }
 	/** Begin making a line, to be heard in its turn. */
 	make(text: string, voice: Voice): number { const id = ++this.n; this.lines.set(id, { parts: [], whole: false, wake: null }); this.tell({ t: 'say', id, text, voice }); return id; }
+	/** A sound already made, to be heard in its turn like any line. */
+	ready(pcm: Float32Array, rate: number): number { const id = ++this.n; this.lines.set(id, { parts: [{ pcm, rate }], whole: true, wake: null }); return id; }
 	drop(id: number) { if (this.lines.delete(id)) this.tell({ t: 'drop', id }); }
 	/** Hear it, from where they are, until it ends or is cut off. `over(false)`: it could not be made. */
 	play(id: number, loud: () => number, side: () => number, over: (heard: boolean) => void): () => void {

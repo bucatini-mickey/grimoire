@@ -60,7 +60,7 @@ import { roomful } from './figure.ts';
 import { cleanLook } from '../town/avatar.ts';
 import type { Mix } from '../bots/cast.ts';
 import { cleanTap } from '../bots/tap.ts';
-import { SCHEMES, SCHEME_KEYS, dealFor, limits, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
+import { SCHEMES, SCHEME_KEYS, dealFor, lending, limits, onLoan, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
 import type { Scheme } from '../teller/teller.ts';
 import { looksText } from './botlooks.ts';
 import { Pace } from '../town/chat.ts';
@@ -661,7 +661,10 @@ function infoText(i: Info, role = ''): string {
 		case 'characters': return i.characters.length ? i.characters.map((c) => `the ${charName(c)}`).join(', ') : 'no Outsiders';
 		case 'yesno': return i.yes ? 'YES' : 'NO';
 		case 'dream': return `${name(i.player)} is the ${charName(i.characters[0])} or the ${charName(i.characters[1])}`;
-		case 'players': return `${name(i.players[0])} or ${name(i.players[1])} is the Demon`;
+		case 'players': return role === 'knight' ? `neither ${name(i.players[0])} nor ${name(i.players[1])} is the Demon` : `${name(i.players[0])} or ${name(i.players[1])} is the Demon`;
+		case 'seen': return role === 'steward' ? `${name(i.player)} is good` : role === 'high-priestess' ? `talk to ${name(i.player)}` : name(i.player);
+		case 'side': return `${name(i.player)} is ${i.good ? 'good' : 'evil'}`;
+		case 'way': return i.clockwise ? 'clockwise' : 'anticlockwise';
 		case 'trio': return `one of ${i.players.map(name).join(', ')} is evil`;
 		case 'same': return `${name(i.players[0])} & ${name(i.players[1])}: ${i.yes ? 'same team' : 'different teams'}`;
 	}
@@ -1808,11 +1811,11 @@ function playersPage(): Row[] {
 	rows.push(field('names', 'Add a player', '', (v) => { const add = v.split(',').map((x) => x.trim()).filter(Boolean); keep([...names, ...add]); }, 14, 'tap to type a name'));
 		rows.push(...namesAgain(names, (nm) => keep([...names, nm]), names.length > 1 ? [btn(ui.clearAsk ? 'Sure? Clear all' : 'Clear the table', () => { if (ui.clearAsk) keep([]); else { ui.clearAsk = true; render(); } }, { style: ui.clearAsk ? 'danger' : 'quiet' })] : []));
 	rows.push(...messageRows(), ...recordingNote(), endPanel(), ...botRows(names, keep), ...tellerChoice(names), clocksEntry(), soundEntry(), ...(link && realNet() ? hallTalk() : []));
-	const small = !!saved.net?.teller && !botCanDeal(n);
-	if (small) rows.push(...prose(`The bot cannot deal this script to ${n}: too few of its characters are ones it can run. Choose another script, or fewer players.`, 'evil'));
+	const sc = chosenScript(), range = sc && G.playerRange(sc);
+	if (range && n > range[1] && n <= 15) rows.push(...prose(`${sc.name} is made for ${range[0]} to ${range[1]} players: with ${n} there is little left to bluff. A bigger script would suit you better.`, 'gold'));
 	rows.push(onward(n < 5 ? `Need ${5 - n} more` : n > 15 ? 'Too many (15 at most)' : 'Next: the characters', () => {
-		if (act({ type: 'create', names, scriptId: chosenId() })) { ui.setup = 'characters'; seatLobby(); render(); }
-	}, n < 5 || n > 15 || small, toScript));
+		if (act({ type: 'create', names, scriptId: saved.net?.teller ? botScriptId(n) : chosenId() })) { ui.setup = 'characters'; seatLobby(); render(); }
+	}, n < 5 || n > 15, toScript));
 	return rows;
 }
 
@@ -5148,18 +5151,18 @@ function tellerDay(t: Telling, now: number) {
 	if (state.day!.executed !== null || out(f.nomTimer) || (ready && since > 5000) || (!people.length && bots?.settled)) { tellerDoes({ type: 'end-day' }); tellerAt = now + 5000; }
 }
 
-/** Can it deal the chosen script to so many? (Asked at every drawing of the page, so the last answer is kept.) */
-let dealt = { key: '', ok: true };
-function botCanDeal(n: number): boolean {
-	const sc = chosenScript(), key = `${sc?.characters.map((c) => c.id).join()} ${n}`;
-	if (sc && n >= 5 && n <= 15 && dealt.key !== key) dealt = { key, ok: !!dealFor(sc, n, 'fair', 1) };
-	return n < 5 || n > 15 || dealt.ok;
+/** The chosen script as the bot deals it to so many: with others sitting in, where it cannot run enough of it. */
+const botScriptId = (n: number): string => { const sc = chosenScript(), l = sc && onLoan(sc, n); return l?.lent.length ? l.script.id : chosenId(); };
+/** What there is to say of that before it does: who sits in, and whom it leaves out. */
+function botLimits(n: number): string {
+	const sc = chosenScript() ?? G.getScript('trouble-brewing'), l = onLoan(sc, n);
+	return [lending(l), limits(l?.script ?? sc)].filter(Boolean).join(' ');
 }
 /** On the players' page: who tells the story. */
 function tellerChoice(names: string[]): Row[] {
 	const net = saved.net;
 	if (!net || net.practice || net.village) return [];
-	const t = net.teller, people = names.filter((n) => !isBot(n)), limit = limits(chosenScript() ?? G.getScript('trouble-brewing'));
+	const t = net.teller, people = names.filter((n) => !isBot(n)), limit = botLimits(names.length);
 	const set = (x: Telling | undefined) => () => { if (x) net.teller = x; else delete net.teller; save(); render(); };
 	if (t && t.who !== null && !people.includes(t.who)) t.who = null;
 	return [rubric('Who tells the story?'), buttonBlock([btn('I do', set(undefined), { style: t ? 'quiet' : 'on' }), btn('A bot', set(t ?? { scheme: 'fair', who: people[0] ?? null }), { style: t ? 'on' : 'quiet' })]),
@@ -5236,7 +5239,7 @@ function botsPage(names: string[], keep: (next: string[]) => void): Row[] {
 const ownName = () => { try { return localStorage.getItem('grimoire.name') ?? ''; } catch { return ''; } };
 /** Seat the made-up players and go to the grimoire (or the village) to deal. */
 function seatPractice(set: P.Setting) {
-	const folk = P.comers(set), kept = gather(folk.length, 'own', set.seed, folk), scriptId = chosenId();
+	const folk = P.comers(set), kept = gather(folk.length, 'own', set.seed, folk), scriptId = set.play ? botScriptId(set.count) : chosenId();
 	if (set.play) {
 		// (nobody else is to come, so there is no room to open)
 		try { localStorage.setItem('grimoire.name', set.name); } catch { /* fine */ }
@@ -5260,12 +5263,15 @@ function seatPractice(set: P.Setting) {
 function practicePage(): Row[] {
 	const set = ui.setting!;
 	settleHearing(set.play && set.village);
+	// (as many as the script is made for: another script may be made for fewer)
+	const sc = chosenScript(), range = sc ? G.playerRange(sc) : [5, 15] as [number, number];
+	if (set.count > range[1]) { set.count = range[1]; set.asked = set.asked.slice(0, set.count - (set.play ? 1 : 0)); }
 	if (ui.customOpen) return customPage();
 	if (ui.scriptsOpen) { const close = () => { ui.scriptsOpen = false; render(); }; return scriptPage(close, 'Back to practice', ['Practice', close]); }
 	if (ui.casting) return P.castPage({ copy: copyLooks, view: ui.casting, picked: set.asked, most: set.count - (set.play ? 1 : 0), mayDrop: true, not: set.play ? [set.name] : [], prose, render, back: 'Practice', set: (next) => { set.asked = next; }, done: () => { ui.casting = null; render(); } });
 	return [...pageHead('Practice'), ...messageRows(), ...P.settingPage({
 		set, prose, render, script: chosenScript()?.name ?? 'Your script', scriptId: ui.scriptId,
-		cast: () => { ui.casting = P.freshCasting(); render(); }, limits: limits(chosenScript() ?? G.getScript('trouble-brewing')), fits: botCanDeal(set.count),
+		cast: () => { ui.casting = P.freshCasting(); render(); }, limits: botLimits(set.count), range,
 		schemes: schemeRows(set.scheme, (x) => { set.scheme = x; render(); }),
 		choose: (id) => { ui.scriptId = id; keepChoice(); render(); },
 		other: () => { ui.scriptsOpen = true; render(); },

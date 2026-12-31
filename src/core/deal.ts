@@ -88,7 +88,7 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	const inPlay = new Set(characters);
 	const spareTownsfolk = ids('townsfolk').filter((c) => !inPlay.has(c));
 	const drunkBelieves = inPlay.has('drunk') ? spareTownsfolk[0] : undefined;
-	const marionetteBelieves = inPlay.has('marionette') ? [...spareTownsfolk.slice(1), ...ids('outsider').filter((c) => !inPlay.has(c))][0] : undefined;
+	const marionetteBelieves = inPlay.has('marionette') ? [...spareTownsfolk.slice(drunkBelieves ? 1 : 0), ...ids('outsider').filter((c) => !inPlay.has(c) && c !== 'drunk' && c !== 'lunatic')][0] : undefined;
 
 	const goodSeats: SeatId[] = characters
 		.map((c, i) => (teamAlignment(charDef(script, c).team) === 'good' ? i : -1))

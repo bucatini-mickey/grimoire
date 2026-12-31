@@ -32,7 +32,53 @@ export function dealable(sc: Script): Script { return { ...sc, characters: sc.ch
 export const leftOut = (sc: Script) => sc.characters.filter((c) => c.team !== 'traveller' && (NEEDS_EARS.has(c.id) || !G.isModelled(c.id))).map((c) => c.name);
 
 /** What there is to say of a script before it deals it: whom it leaves out, and what it does not offer. */
-export const limits = (sc: Script): string => [leftOut(sc).length ? `It never deals ${leftOut(sc).join(', ')}: they need a Storyteller to talk to.` : '', sc.characters.some((c) => c.id === 'barber') ? 'It does not offer the Demon the Barber\u2019s swap.' : ''].filter(Boolean).join(' ');
+export const limits = (sc: Script): string => [leftOut(sc).length ? `It cannot run ${leftOut(sc).join(', ')} yet, so it never deals ${leftOut(sc).length === 1 ? 'that one' : 'those'}.` : '', sc.characters.some((c) => c.id === 'barber') ? 'It does not offer the Demon the Barber\u2019s swap.' : ''].filter(Boolean).join(' ');
+
+/** Whom it borrows for a script with too few it can run, those that change a game least first. */
+const STAND_INS: Record<string, CharacterId[]> = {
+	demon: ['imp'],
+	minion: ['poisoner', 'spy', 'scarlet-woman', 'witch', 'assassin'],
+	townsfolk: ['empath', 'fortune-teller', 'undertaker', 'chef', 'dreamer', 'monk', 'washerwoman', 'ravenkeeper', 'oracle', 'investigator', 'soldier', 'clockmaker', 'steward', 'librarian'],
+	outsider: ['recluse', 'butler', 'saint', 'sweetheart', 'drunk']
+};
+export interface Loan { /** The script it deals from: the same one, or with others sitting in. */ script: Script; lent: { out: string; in: string }[] }
+const loans = new Map<string, Loan | null>();
+/**
+ * A script it can deal to so many: this one, if enough of its characters are ones it can run; else this one with as
+ * few as will do of those it cannot swapped for others of their kind. Null only for a number no game is played with.
+ */
+export function onLoan(sc: Script, players: number): Loan | null {
+	const key = `${sc.id}|${sc.characters.map((c) => c.id).join()}|${players}`, hit = loans.get(key);
+	if (hit !== undefined) return hit;
+	const make = (): Loan | null => {
+		if (players < G.MIN_PLAYERS || players > G.MAX_PLAYERS) return null;
+		// (asked of a few deals, that it does not turn on luck)
+		const deals = (s: Script) => [1, 2, 3].every((seed) => dealFor(s, players, 'fair', seed * 977));
+		if (deals(sc)) return { script: sc, lent: [] };
+		const need = G.baseComposition(players), ids = sc.characters.map((c) => c.id), lent: Loan['lent'] = [], can = (id: CharacterId) => !NEEDS_EARS.has(id) && G.isModelled(id);
+		const def = (id: CharacterId) => sc.characters.find((c) => c.id === id) ?? G.CATALOG.find((c) => c.id === id)!, able = (t: G.Team) => ids.filter((id) => def(id).team === t && can(id)).length;
+		const borrow = (t: G.Team) => {
+			const come = STAND_INS[t].find((id) => !ids.includes(id)), at = ids.findIndex((id) => def(id).team === t && !can(id));
+			if (!come) return false;
+			if (at >= 0) { lent.push({ out: def(ids[at]).name, in: def(come).name }); ids[at] = come; } else { lent.push({ out: '', in: def(come).name }); ids.push(come); }
+			return true;
+		};
+		const now = () => G.getScript(G.customScriptId(ids, sc.name));
+		// (two Townsfolk more than sit down, so that nobody can tell by the sheet who is in play)
+		for (const [t, n] of [['demon', 1], ['minion', need.minion], ['outsider', need.outsider], ['townsfolk', need.townsfolk + 2]] as const) while (able(t) < n && borrow(t));
+		for (let k = 0; k < 12; k++) { const s = now(); if (deals(s)) return { script: s, lent }; if (!borrow(k % 3 === 2 ? 'outsider' : k % 3 ? 'minion' : 'townsfolk')) borrow('townsfolk'); }
+		return null;
+	};
+	const out = make();
+	loans.set(key, out);
+	return out;
+}
+/** Who sits in for whom, in words. */
+export const lending = (l: Loan | null): string => {
+	if (!l?.lent.length) return '';
+	const swaps = l.lent.filter((x) => x.out).map((x) => `the ${x.in} for the ${x.out}`), more = l.lent.filter((x) => !x.out).map((x) => `the ${x.in}`);
+	return `So that it can deal to this many, others sit in: ${[...swaps, ...more].join(', ')}. The script\u2019s sheet will show them.`;
+};
 
 /** What it tells the Drunk they are, the more it schemes the sooner: those who learn things, so that what they learn is wrong. */
 const TELLING = ['empath', 'undertaker', 'investigator', 'washerwoman', 'oracle', 'chef', 'clockmaker', 'flowergirl', 'librarian'];
@@ -51,9 +97,10 @@ export function dealFor(sc: Script, players: number, scheme: Scheme, seed: numbe
 		let d: Extract<Command, { type: 'assign' }>;
 		try { d = G.randomDeal(from, players, seed + k * 101); } catch { continue; }
 		if (!fits(d)) continue;
-		if (mine && G.teamAlignment(G.charDef(sc, d.characters[mine.seat]).team) !== mine.side) continue;
+		// (nor, having asked for a side, one who would be told the other)
+		if (mine && (G.teamAlignment(G.charDef(sc, d.characters[mine.seat]).team) !== mine.side || ['marionette', 'lunatic'].includes(d.characters[mine.seat]))) continue;
 		// (a big table can leave too few to bluff: those it does not deal are bluffs as good as any)
-		if (d.bluffs.length < 3) d = { ...d, bluffs: [...d.bluffs, ...sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && c.id !== 'drunk' && !d.characters.includes(c.id) && !d.bluffs.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id)].slice(0, 3) };
+		if (d.bluffs.length < 3 && G.evilLearnEachOther(players)) d = { ...d, bluffs: [...d.bluffs, ...sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && c.id !== 'drunk' && !d.characters.includes(c.id) && !d.bluffs.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id)].slice(0, 3) };
 		// (a kind one leaves the Drunk out as often as not)
 		if (scheme === 'gentle' && d.characters.includes('drunk') && r() < 0.6 && k < 40) continue;
 		if (d.drunkBelieves && d.drunkBelieves !== 'fortune-teller' && (scheme === 'sly' || scheme === 'devious')) {

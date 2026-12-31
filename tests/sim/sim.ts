@@ -102,7 +102,7 @@ function proposeNight(s: GameState, r: Rand): Command {
 	// Information: the robot picks from the Storyteller's suggestions (true ones, and false ones when drunk or poisoned).
 	const chosen = step.kind === 'fortune-teller'
 		? twoDifferent(seats(s), r)
-		: step.kind === 'ravenkeeper' ? [pick(seats(s), r)]
+		: step.kind === 'ravenkeeper' || step.kind === 'village-idiot' ? [pick(seats(s), r)]
 		: step.kind === 'chambermaid' ? twoDifferent(alive(s).filter((x) => x !== step.seat).concat(alive(s).length > 2 ? [] : seats(s)), r)
 		: step.kind === 'dreamer' ? [pick(seats(s).filter((x) => x !== step.seat), r)]
 		: step.kind === 'seamstress' ? twoDifferent(seats(s).filter((x) => x !== step.seat), r) : [];
@@ -377,11 +377,11 @@ const masterOf = (s: GameState, by?: SeatId) => s.effects.find((e) => e.kind ===
 const keeps = (s: GameState, id: SeatId) => s.effects.some((e) => e.kind === 'keeps-ability' && e.target === id);
 const working = (s: GameState, id: SeatId, c: string) => (reallyAlive(s, id) || keeps(s, id)) && s.seats[id].character === c && !dp(s, id);
 /** Information roles that choose players inside their step, and whom the answer says they chose (read as plain data). */
-const GOON_PICKERS = ['fortune-teller', 'chambermaid', 'seamstress', 'dreamer', 'ravenkeeper'];
+const GOON_PICKERS = ['village-idiot', 'fortune-teller', 'chambermaid', 'seamstress', 'dreamer', 'ravenkeeper'];
 function pointedAt(role: string, info: Info): SeatId[] {
 	if (!GOON_PICKERS.includes(role)) return [];
 	if ('players' in info && (info.kind === 'fortune' || info.kind === 'woke' || info.kind === 'same')) return [...info.players];
-	if (info.kind === 'dream' || (info.kind === 'reveal' && role === 'ravenkeeper')) return [info.player];
+	if (info.kind === 'side' || info.kind === 'dream' || (info.kind === 'reveal' && role === 'ravenkeeper')) return [info.player];
 	return [];
 }
 /** The first working Goon among those chosen, if the Goon has not yet caught anyone tonight. */
@@ -580,6 +580,21 @@ function trueInfo(s: GameState, to: SeatId, role: string, info: Info): boolean |
 		const must = p.filter((x) => !mayRegister(s, x).aligns.has('good')).length;
 		return must <= 1 && may >= 1;
 	}
+	if (role === 'steward' && info.kind === 'seen') return info.player === to ? null : mayRegister(s, info.player).aligns.has('good');
+	// Whom to show is the Storyteller's judgement: never wrong, but never themself.
+	if ((role === 'high-priestess' || role === 'balloonist') && info.kind === 'seen') return info.player === to ? null : true;
+	if (role === 'village-idiot' && info.kind === 'side') return mayRegister(s, info.player).aligns.has(info.good ? 'good' : 'evil');
+	if (role === 'knight' && info.kind === 'players') {
+		const [a, b] = info.players;
+		return a === b || a === to || b === to ? null : info.players.every((x) => !mustBeTeam(s, x, 'demon'));
+	}
+	if (role === 'shugenja' && info.kind === 'way') {
+		// Some way of registering has the nearest evil player on that side, or as near on both.
+		const o = s.order, at = o.indexOf(to), n = o.length;
+		const near = (d: number, evil: (x: SeatId) => boolean) => { for (let k = 1; k < n; k++) if (evil(o[(at + d * k + n * k) % n])) return k; return n; };
+		const d = info.clockwise ? 1 : -1;
+		return near(d, (x) => mayRegister(s, x).aligns.has('evil')) <= near(-d, (x) => !mayRegister(s, x).aligns.has('good'));
+	}
 	if (role === 'sage' && info.kind === 'players') {
 		if (info.players[0] === info.players[1]) return null;
 		// The Demon that killed them, or one who is no Demon and may register as one.
@@ -600,7 +615,7 @@ const vortoxOn = (s: GameState) => s.seats.some((x) => working(s, x.id, 'vortox'
  * Must this player's answer be false? A working Vortox, a Townsfolk's information (not the Mathematician's count), and
  * the player really a Townsfolk (drunk and poisoned too) or at least sober.
  */
-const mustLieTo = (s: GameState, to: SeatId, role: string) => vortoxOn(s) && role !== 'mathematician' && townsfolkRole(s, role) && (!dp(s, to) || teamIn(s, s.seats[to].character) === 'townsfolk');
+const mustLieTo = (s: GameState, to: SeatId, role: string) => vortoxOn(s) && !['mathematician', 'high-priestess', 'balloonist'].includes(role) && townsfolkRole(s, role) && (!dp(s, to) || teamIn(s, s.seats[to].character) === 'townsfolk');
 /**
  * The official night sheet (The Pandemonium Institute's data, read here from
  * docs/rules/characters.json, not from the engine): each wake's place.
@@ -864,7 +879,7 @@ export class Checker {
 		if (stepAction(d.kind) === 'tell') {
 			const others = prev.seats.map((s) => s.id).filter((id) => id !== d.seat);
 			const alive = others.filter((id) => prev.seats[id].alive);
-			const chosen = d.kind === 'chambermaid' ? alive.slice(0, 2) : d.kind === 'fortune-teller' || d.kind === 'seamstress' ? others.slice(0, 2) : d.kind === 'dreamer' ? others.filter((x) => !prev.seats[x].traveller).slice(0, 1) : d.kind === 'ravenkeeper' ? others.slice(0, 1) : [];
+			const chosen = d.kind === 'chambermaid' ? alive.slice(0, 2) : d.kind === 'fortune-teller' || d.kind === 'seamstress' ? others.slice(0, 2) : d.kind === 'dreamer' ? others.filter((x) => !prev.seats[x].traveller).slice(0, 1) : d.kind === 'ravenkeeper' || d.kind === 'village-idiot' ? others.slice(0, 1) : [];
 			const cands = infoCandidates(prev, d.kind, d.seat, chosen);
 			// Choosing the Goon first tonight makes them drunk (and turns the Goon) before they learn anything.
 			const seen = afterGoonPlain(prev, d.kind, d.seat, chosen);

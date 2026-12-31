@@ -110,7 +110,7 @@ const nameOf = (s: GameState, id: SeatId) => s.seats[id]?.name ?? '?';
 export function playerPicks(kind: string, state?: GameState, seat?: SeatId | null): number {
 	if (G.stepAction(kind) === 'choose') return state ? G.pickSpec(state, kind, seat ?? null).count : 1;
 	if (kind === 'fortune-teller' || kind === 'chambermaid' || kind === 'seamstress') return 2;
-	if (kind === 'ravenkeeper' || kind === 'dreamer') return 1;
+	if (kind === 'ravenkeeper' || kind === 'dreamer' || kind === 'village-idiot') return 1;
 	return 0;
 }
 
@@ -123,6 +123,7 @@ export const PICK_PROMPT: Record<string, string> = {
 	ravenkeeper: 'Choose a player to learn their character',
 	chambermaid: 'Choose two other living players',
 	dreamer: 'Choose another player',
+	'village-idiot': 'Choose a player to learn if they are good or evil',
 	seamstress: 'Choose two other players',
 	sailor: 'Choose a living player',
 	innkeeper: 'Choose two players to keep safe',
@@ -263,6 +264,8 @@ function evilKnowledge(state: GameState, kind: string, seat: SeatId | null): Sec
 	const minions = state.seats.filter((x) => G.teamOf(state, x.character) === 'minion');
 	// The Demon alone knows the Marionette; the other Minions do not, and the Marionette itself thinks it is good.
 	if (kind === G.DEMON_INFO) {
+		// (a small table: the Marionette alone)
+		if (!G.evilLearnEachOther(state.seats.length) && !state.fabled?.some((f) => f.id === 'toymaker')) return [{ title: 'Your Minions', lines: minions.filter((m) => m.character === 'marionette').map((m) => `${m.name} (the Marionette)`), style: 'big' }];
 		return [
 			{ title: 'Your Minions', lines: minions.map((m) => m.name + (m.character === 'marionette' ? ' (the Marionette)' : '')), style: 'big' },
 			{ title: 'Not in play', lines: state.bluffs.map((b) => charName(state, b)), style: 'big', roles: [...state.bluffs] }
@@ -296,7 +299,10 @@ export function infoSections(state: GameState, kind: string, info: Info): Sectio
 		case 'characters': return [{ title: 'Outsiders in play', lines: info.characters.length ? info.characters.map(cn) : ['None'], style: 'big', roles: info.characters.length ? [...info.characters] : undefined }];
 		case 'yesno': return [{ title: 'You learn', lines: [YESNO_QUESTION[kind] ?? ''], style: 'note' }, { title: '', lines: [info.yes ? 'Yes' : 'No'], style: 'big' }];
 		case 'dream': return [{ title: 'You learn', lines: [nm(info.player)], style: 'big' }, { title: '', lines: ['is one of'], style: 'note' }, { title: '', lines: info.characters.map(cn), style: 'big', roles: [...info.characters] }];
-		case 'players': return [{ title: 'One of these is the Demon', lines: info.players.map(nm), style: 'big' }];
+		case 'players': return [{ title: kind === 'knight' ? 'Neither of these is the Demon' : 'One of these is the Demon', lines: info.players.map(nm), style: 'big' }];
+		case 'seen': return [{ title: kind === 'steward' ? 'This player is good' : kind === 'high-priestess' ? 'The player to talk to' : 'You are shown', lines: [nm(info.player)], style: 'big' }];
+		case 'side': return [{ title: 'You learn', lines: [`Is ${nm(info.player)} good or evil?`], style: 'note' }, { title: '', lines: [info.good ? 'Good' : 'Evil'], style: 'big' }];
+		case 'way': return [{ title: 'You learn', lines: ['The nearest evil player to you sits'], style: 'note' }, { title: '', lines: [info.clockwise ? 'Clockwise' : 'Anticlockwise'], style: 'big' }];
 		case 'trio': return [{ title: 'One of these is evil', lines: info.players.map(nm), style: 'big' }];
 		case 'same': return [{ title: 'You learn', lines: [`Are ${nm(info.players[0])} and ${nm(info.players[1])} on the same team?`], style: 'note' }, { title: '', lines: [info.yes ? 'Yes' : 'No'], style: 'big' }];
 	}

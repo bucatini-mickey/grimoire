@@ -264,7 +264,7 @@ export const mixRows = (now: Mix, pick: (m: Mix) => void, prose: Ctx['prose']): 
 export const comers = (s: Setting): string[] => company(s.count - (s.play ? 1 : 0), s.mix, rng(s.seed), s.asked, s.play ? [s.name] : []);
 
 /** Setting the practice table. */
-export function settingPage(o: { set: Setting; script: string; scriptId: string; choose: (id: string) => void; other: () => void; prose: Ctx['prose']; render: () => void; start: () => void; cast: () => void; voices: Voices; schemes: Row[]; limits: string; fits: boolean }): Row[] {
+export function settingPage(o: { set: Setting; script: string; scriptId: string; choose: (id: string) => void; other: () => void; prose: Ctx['prose']; render: () => void; start: () => void; cast: () => void; voices: Voices; schemes: Row[]; limits: string; range: [number, number] }): Row[] {
 	const { set, prose, render } = o, who = comers(set);
 	const on = (yes: boolean) => ({ style: yes ? 'on' as const : 'quiet' as const });
 	const known = [['trouble-brewing', 'Trouble Brewing'], ['bad-moon-rising', 'Bad Moon Rising'], ['sects-and-violets', 'Sects & Violets']];
@@ -274,16 +274,15 @@ export function settingPage(o: { set: Setting; script: string; scriptId: string;
 		rubric('You are'), buttonBlock([btn('The Storyteller', () => { set.play = false; render(); }, on(!set.play)), btn('A player', () => { set.play = true; render(); }, on(set.play))]),
 		...(set.play ? [...prose('A bot tells the story, and you are dealt a character like everybody else.', 'dim'), field('own-name', 'Your name', set.name, (v) => { set.name = v.trim().slice(0, 14); render(); }, 14, 'tap to type your name'),
 			...prose('Which side would you be on?', 'dim'), buttonBlock([btn('Let luck decide', () => { set.side = undefined; render(); }, on(!set.side)), btn('Good', () => { set.side = 'good'; render(); }, on(set.side === 'good')), btn('Evil', () => { set.side = 'evil'; render(); }, on(set.side === 'evil'))]),
-			...prose(set.side ? 'The character is still a surprise.' : 'A plain shuffle, whatever you were last time.', 'dim'), ...o.schemes,
-			...(o.limits ? prose(o.limits, 'dim') : [])] : prose('You run the game, as at any table.', 'dim')), endPanel(),
+			...prose(set.side ? 'The character is still a surprise.' : 'A plain shuffle, whatever you were last time.', 'dim'), ...o.schemes] : prose('You run the game, as at any table.', 'dim')), endPanel(),
 		rubric('Where'), buttonBlock([btn('Round a table', () => { set.village = false; render(); }, on(!set.village)), btn('In the village', () => { set.village = true; render(); }, on(set.village))]),
 		...prose(set.village ? (set.play ? 'You walk the town with them. They come up to you for a word, and you hear those you stand near.' : 'They walk the town and meet in corners. Stand near enough and you hear them.') : set.play ? 'As in Party: your own pages, and a list of what is said.' : 'As in Party: you have the grimoire, they have their phones.', 'dim'), endPanel(),
-		rubric('How many'), as({ k: 'choose', items: [{ label: set.play ? 'Players, with you' : 'Players', value: String(set.count), step: (d) => { set.count = Math.max(5, Math.min(15, set.count + d)); set.asked = set.asked.slice(0, set.count - (set.play ? 1 : 0)); render(); } }] }, blank()), endPanel(),
+		rubric('How many'), as({ k: 'choose', items: [{ label: set.play ? 'Players, with you' : 'Players', value: String(set.count), step: (d) => { set.count = Math.max(o.range[0], Math.min(o.range[1], set.count + d)); set.asked = set.asked.slice(0, set.count - (set.play ? 1 : 0)); render(); } }] }, blank()), ...(o.range[1] < 15 ? prose(`${o.script} is made for ${o.range[0]} to ${o.range[1]} players.`, 'dim') : []), endPanel(),
 		rubric('Who comes'), ...mixRows(set.mix, (m) => { set.mix = m; render(); }, prose), ...prose(who.map(pips).join(', ') + '.'), ...prose(`On the whole: ${hard.toFixed(1)} out of 10.`, 'dim'),
 		buttonBlock([btn('Choose them by name', o.cast), btn('Change how they look', o.cast), btn(set.asked.length ? 'Randomise the rest' : 'Randomise', () => { set.seed = Math.floor(Math.random() * 1e6); render(); }, { style: 'quiet' }), ...(set.asked.length ? [btn('Forget my choices', () => { set.asked = []; render(); }, { style: 'quiet' })] : [])]), endPanel(),
 		rubric('The script'), buttonBlock([...known.map(([id, l]) => btn(l, () => o.choose(id), on(o.scriptId === id))), btn(known.some(([id]) => id === o.scriptId) ? 'Another script' : o.script, o.other, on(!known.some(([id]) => id === o.scriptId)))]),
-		...prose(o.scriptId === 'trouble-brewing' ? 'The one they play best, and the one to learn on.' : 'They play this one, but with less cunning than Trouble Brewing.', 'dim'), endPanel(),
+		...prose(o.scriptId === 'trouble-brewing' ? 'The one they play best, and the one to learn on.' : 'They play this one, but with less cunning than Trouble Brewing.', 'dim'), ...(set.play && o.limits ? prose(o.limits, 'dim') : []), endPanel(),
 		...voiceRows(o.voices, set.village, prose, set.play && !set.village),
-		buttonBlock([btn(set.play && !o.fits ? 'Too many for this script' : set.play && !set.name ? 'Type your name first' : set.play ? 'Sit down' : 'Seat them', o.start, { style: 'primary', width: INNER, disabled: set.play && (!set.name || !o.fits) })])
+		buttonBlock([btn(set.play && !set.name ? 'Type your name first' : set.play ? 'Sit down' : 'Seat them', o.start, { style: 'primary', width: INNER, disabled: set.play && !set.name })])
 	];
 }

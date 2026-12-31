@@ -277,10 +277,16 @@ export type Info =
 	| { kind: 'dream'; player: SeatId; characters: [CharacterId, CharacterId] }
 	/** Noble: three players, exactly one of them evil. */
 	| { kind: 'trio'; players: [SeatId, SeatId, SeatId] }
-	/** Sage: two players, one of them the Demon that killed them. */
+	/** Sage: two players, one of them the Demon that killed them. Knight: two players, neither of them the Demon. */
 	| { kind: 'players'; players: [SeatId, SeatId] }
 	/** Seamstress: the two players chosen, and whether they are on the same team. */
-	| { kind: 'same'; players: [SeatId, SeatId]; yes: boolean };
+	| { kind: 'same'; players: [SeatId, SeatId]; yes: boolean }
+	/** Steward: a good player. High Priestess: the one to talk to. Balloonist: one of another kind than last night's. */
+	| { kind: 'seen'; player: SeatId }
+	/** Village Idiot: the player chosen, and their side. */
+	| { kind: 'side'; player: SeatId; good: boolean }
+	/** Shugenja: which way round the nearest evil player sits. */
+	| { kind: 'way'; clockwise: boolean };
 
 // ---- the event log ----------------------------------------------------------
 

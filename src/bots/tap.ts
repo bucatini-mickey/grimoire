@@ -30,6 +30,12 @@ export const FORMS: Record<CharacterId, Form> = {
 	grandmother: { kind: 'is', players: 1, of: GOOD, once: true, ask: 'Who is your grandchild?' },
 	dreamer: { kind: 'dream', players: 1, of: ANY, characters: 2, ask: 'Whom did you choose?' },
 	seamstress: { kind: 'same', players: 2, yes: ['The same side', 'Different sides'], once: true, ask: 'Which two did you ask about?' },
+	steward: { kind: 'good', players: 1, once: true, ask: 'Who is good?' },
+	knight: { kind: 'not-demon', players: 2, once: true, ask: 'Which two are not the Demon?' },
+	shugenja: { kind: 'way', players: 0, yes: ['Clockwise', 'Anticlockwise'], once: true, ask: 'The nearest evil player sits:' },
+	'village-idiot': { kind: 'side', players: 1, yes: ['Good', 'Evil'], ask: 'Whom did you choose?' },
+	'high-priestess': { kind: 'seen', players: 1, ask: 'Whom should you talk to?' },
+	balloonist: { kind: 'seen', players: 1, ask: 'Whom were you shown?' },
 	noble: { kind: 'trio', players: 3, once: true, ask: 'Which three were you shown?' },
 	flowergirl: { kind: 'yesno', players: 0, yes: ['The Demon voted', 'It did not'], ask: 'Yesterday:' },
 	'town-crier': { kind: 'yesno', players: 0, yes: ['A Minion nominated', 'None did'], ask: 'Yesterday:' }
