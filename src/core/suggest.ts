@@ -124,6 +124,10 @@ export function possibleAnswers(state: GameState, role: string, to: SeatId, chos
 			return others.map((player) => ({ kind: 'seen', player }));
 		case 'village-idiot':
 			return chosen.length === 1 ? [true, false].map((good): Info => ({ kind: 'side', player: chosen[0], good })) : [];
+		case 'general':
+			return (['good', 'neither', 'evil'] as const).map((side): Info => ({ kind: 'winning', side }));
+		case 'king':
+			return script.characters.filter((c) => c.team !== 'traveller' && c.id !== 'king').map((c): Info => ({ kind: 'character', character: c.id }));
 		case 'shugenja':
 			return [{ kind: 'way', clockwise: true }, { kind: 'way', clockwise: false }];
 		case 'noble': {

@@ -103,7 +103,7 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	);
 	// A script with too few good characters left over also offers what the Drunk or Marionette believes.
 	const believed = [drunkBelieves, marionetteBelieves].filter((c): c is CharacterId => !!c);
-	const bluffs = evilLearnEachOther(players) ? [...bluffPool, ...believed].slice(0, 3) : [];
+	const bluffs = evilLearnEachOther(players) || inPlay.has('snitch') ? [...bluffPool, ...believed].slice(0, 3) : [];
 
 	// The Evil Twin's good twin: a good player.
 	const evilTwin = characters.includes('evil-twin') ? shuffle(goodSeats, rand)[0] : undefined;

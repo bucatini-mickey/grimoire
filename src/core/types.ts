@@ -71,6 +71,8 @@ export interface Seat {
 	traveller?: boolean;
 	/** The Cannibal: the last player executed who died, whose ability they now have (not told which). Evil: poisoned instead. */
 	/** For an evil meal, `told`: the good ability the Storyteller showed the poisoned Cannibal (a character), or null for none. */
+	/** Their side has turned without a word to them (the Ogre's choice, whoever chose the Goon). */
+	quiet?: boolean;
 	/** `night`: the night it was eaten in, if the execution was made at night (madness), not by day. */
 	eaten?: { character: CharacterId; evil: boolean; day: number; night?: number; told?: CharacterId | null };
 }
@@ -149,7 +151,7 @@ export interface NightState {
 
 export type DeathCause = 'demon' | 'execution' | 'slayer' | 'starpass'
 	| 'assassin' | 'godfather' | 'gambler' | 'gossip' | 'moonchild' | 'grandmother' | 'tinker' | 'storyteller'
-	| 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer';
+	| 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer' | 'golem';
 
 /**
  * A lasting effect of an ability: poisoned, drunk, safe, a Butler's master...
@@ -218,6 +220,8 @@ export interface News {
 	character?: boolean;
 	/** Their alignment changed with it, so the page states it. */
 	alignment?: boolean;
+	/** Players they are to be shown, and what those are (the Nightwatchman who chose them; the King, to the Demon). */
+	sees?: { seat: SeatId; as: CharacterId }[];
 	/** What they still think they are: their card shows it until they are told. */
 	was?: CharacterId;
 	/** The place in tonight's order it happened; absent: before tonight (by day, or at setup). */
@@ -252,6 +256,8 @@ export interface GameState {
 	news?: News[];
 	/** The twins' pages show each other's names only, not their characters (the Storyteller's choice, the same for both). */
 	twinNamesOnly?: boolean;
+	/** The Demons told of a King, each once: `demon:king`. */
+	kings?: string[];
 	/** With a Leviathan on the script: the good players executed so far, each once. */
 	goodExecuted?: SeatId[];
 }
@@ -290,7 +296,9 @@ export type Info =
 	/** Village Idiot: the player chosen, and their side. */
 	| { kind: 'side'; player: SeatId; good: boolean }
 	/** Shugenja: which way round the nearest evil player sits. */
-	| { kind: 'way'; clockwise: boolean };
+	| { kind: 'way'; clockwise: boolean }
+	/** General: who is winning, as the Storyteller judges it. */
+	| { kind: 'winning'; side: Alignment | 'neither' };
 
 // ---- the event log ----------------------------------------------------------
 
@@ -344,8 +352,10 @@ export type GameEvent =
 	| { type: 'poison-set'; target: SeatId | null }
 	/** The Storyteller showed a Cannibal poisoned by an evil meal a good ability (or none). */
 	| { type: 'cannibal-told'; seat: SeatId; character: CharacterId | null }
+	/** A Cannibal with the Philosopher's ability has the one they chose with it, until the next meal. */
+	| { type: 'cannibal-gained'; seat: SeatId; character: CharacterId }
 	/** A player's alignment changes (the Goon, ...). Their character stays. */
-	| { type: 'alignment-changed'; seat: SeatId; alignment: Alignment }
+	| { type: 'alignment-changed'; seat: SeatId; alignment: Alignment; /** They are not told. */ quiet?: boolean }
 	/** A player's character changes (the Pit-Hag, the Snake Charmer, the Barber, the Philosopher). Alignment changes separately. */
 	| { type: 'character-changed'; seat: SeatId; character: CharacterId; believes: CharacterId; by: CharacterId; at?: number }
 	/** A Traveller joins the game, sitting just after `after`. */

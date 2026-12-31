@@ -273,7 +273,7 @@ export class Table {
 			then(1800 + this.r() * 900, () => turn('pick'));
 			then(900 + this.r() * 900, () => {
 				const { picks, character } = s.mind.choose(w);
-				if (picks.length < w.pick!.count || character) this.tellSt(s, { k: 'use', role: w.role, ...(picks.length ? { who: picks[0] } : {}), ...(character ? { character } : {}) });
+				if (picks.length < w.pick!.count || character) this.tellSt(s, { k: 'use', role: w.as ?? w.role, ...(picks.length ? { who: picks[0] } : {}), ...(character ? { character } : {}) });
 				const next = picks.map((id) => ({ ms: 800 + this.r() * 700, run: () => { picked.push(id); turn('pick'); } }));
 				// (a Fortune Teller waits, their pages open, for the answer; the rest see it is sent and close them)
 				if (picks.length === w.pick!.count) next.push({ ms: 1300, run: () => { turn(w.followUp ? 'wait' : 'pick', true); if (w.followUp) s.wake = null; this.emit(s.peer, { t: 'answer', wakeId: w.id, picks, ...(w.pick!.characters && character ? { character } : {}) }); } });

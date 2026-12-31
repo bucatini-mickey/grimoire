@@ -25,7 +25,7 @@ export const SCHEME_KEYS = Object.keys(SCHEMES) as Scheme[];
  * Those it cannot run yet: what they do is a person's to hear or to make up. It deals round them. (What is said by day, it
  * hears by taps: aloud.ts.)
  */
-const NEEDS_EARS = new Set(['amnesiac', 'cannibal', 'harpy', 'wizard', 'alsaahir', 'general', 'psychopath', 'golem', 'princess', 'nightwatchman', 'huntsman']);
+const NEEDS_EARS = new Set(['amnesiac', 'harpy', 'wizard', 'alsaahir', 'psychopath', 'princess', 'huntsman']);
 /** The script as it deals it. */
 export function dealable(sc: Script): Script { return { ...sc, characters: sc.characters.filter((c) => !NEEDS_EARS.has(c.id) && G.isModelled(c.id)) }; }
 /** Whom one who names a character by night may name, on their own phone: those it could run for them. */
@@ -111,7 +111,7 @@ export function dealFor(sc: Script, players: number, scheme: Scheme, seed: numbe
 		// (nor is anyone wrongly told they are the Philosopher: that their choice did nothing would give it away)
 		if (d.drunkBelieves === 'philosopher' || d.marionetteBelieves === 'philosopher') continue;
 		// (a big table can leave too few to bluff: those it does not deal are bluffs as good as any)
-		if (d.bluffs.length < 3 && G.evilLearnEachOther(players)) d = { ...d, bluffs: [...d.bluffs, ...sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && c.id !== 'drunk' && !d.characters.includes(c.id) && !d.bluffs.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id)].slice(0, 3) };
+		if (d.bluffs.length < 3 && (G.evilLearnEachOther(players) || d.characters.includes('snitch'))) d = { ...d, bluffs: [...d.bluffs, ...sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && c.id !== 'drunk' && !d.characters.includes(c.id) && !d.bluffs.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id)].slice(0, 3) };
 		// (a kind one leaves the Drunk out as often as not)
 		if (scheme === 'gentle' && d.characters.includes('drunk') && r() < 0.6 && k < 40) continue;
 		if (d.drunkBelieves && d.drunkBelieves !== 'fortune-teller' && (scheme === 'sly' || scheme === 'devious')) {
@@ -150,6 +150,12 @@ const ORDER: Record<Lean, Lean[]> = { good: ['good', 'neutral', 'evil'], neutral
 
 /** What it tells a player, of all that may be said. `before`: what they have been told already. */
 export function answer(s: GameState, role: string, to: SeatId, chosen: SeatId[], before: Info[], scheme: Scheme, r: () => number): Info | null {
+	// (who is winning, it knows best; and tells one who is drunk or poisoned what will mislead them)
+	if (role === 'general') {
+		const c = comfort(s), [low, high] = MARKS[scheme], so = c < low ? 'evil' : c > high ? 'good' : 'neither', wrong = so === 'evil' ? 'good' : so === 'good' ? 'evil' : r() < 0.5 ? 'good' : 'evil';
+		const free = G.isDroisoned(s, to) || s.seats[to].character !== role;
+		return { kind: 'winning', side: free && r() > { gentle: 0.55, fair: 0.25, sly: 0.12, devious: 0 }[scheme] ? wrong : so };
+	}
 	const a = G.advise(s, role, to, chosen, { before });
 	if (a.only) return a.only.info;
 	const lean = leaning(s, scheme), all = ORDER[lean].flatMap((l) => a.by[l]);
@@ -168,11 +174,11 @@ function options(s: GameState, key: string): unknown[] {
 	const seats = s.seats.map((x) => x.id), chars = G.getScript(s.scriptId).characters.map((c) => c.id);
 	switch (key) {
 		case 'mayorRedirect': case 'regurgitate': return [null, ...seats];
-		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': return seats;
+		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': return seats;
 		case 'exorcised': return ['acts', 'idle'];
 		case 'barista': return ['sober', 'twice'];
 		case 'harlot': return ['refused', 'shown', 'both-die'];
-		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
+		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
 		case 'beliefs': return seats.flatMap((x) => chars.map((c) => ({ [x]: c })));
 		default: return [true, false, null, ...seats];
 	}
@@ -197,10 +203,22 @@ export function rule(s: GameState, cmd: Command, scheme: Scheme, r: () => number
 	return ways[lean === 'evil' ? 0 : lean === 'good' ? ways.length - 1 : Math.floor(r() * ways.length)].cmd;
 }
 
+/** A Cannibal who ate somebody evil is poisoned, and must not know it: it chooses the good ability they seem to have. */
+export function feed(s: GameState, scheme: Scheme, r: () => number): Command | null {
+	const c = s.phase.kind === 'night' ? s.seats.find((x) => x.character === 'cannibal' && x.alive && x.eaten?.evil && x.eaten.told === undefined) : undefined;
+	if (!c) return null;
+	const town = G.getScript(s.scriptId).characters.filter((x) => x.team === 'townsfolk' && x.otherNight !== null), held = new Set(s.seats.filter((x) => x.alignment === 'good').map((x) => x.character));
+	// (one that teaches something, and that nobody has: a gentle one leaves them to wonder)
+	const from = town.filter((x) => TELLING.concat('fortune-teller', 'dreamer').includes(x.id)), free = from.filter((x) => !held.has(x.id) && x.id !== 'fortune-teller'), some = free.length ? free : from;
+	return { type: 'cannibal-tell', seat: c.id, character: some.length && !(scheme === 'gentle' && r() < 0.5) ? some[Math.floor(r() * some.length)].id : null };
+}
+
 /** What it does with a night step: settles it alone, or wakes the player (for a choice; or to tell them; or only to be seen). */
 export type Turn = { do: 'act'; cmd: Command } | { do: 'wake'; seat: SeatId; info: Info | null };
 /** `heard`: what the player did on their pages: the players they picked, or closed them (`null`); undefined, not woken yet. `character`: one they named. `asleep`: theirs is settled without waking them. */
 export function turn(s: GameState, heard: SeatId[] | null | undefined, before: Info[], scheme: Scheme, r: () => number, need: (kind: string, seat: SeatId) => number, character?: CharacterId): Turn {
+	const fed = feed(s, scheme, r);
+	if (fed) return { do: 'act', cmd: fed };
 	const step = G.nextStep(s), out = (cmd: Command | null): Turn => ({ do: 'act', cmd: cmd ?? { type: 'skip', reason: 'The bot had nothing to do here' } });
 	if (!step) return { do: 'act', cmd: { type: 'end-night' } };
 	const action = G.stepAction(step.kind), seat = step.seat;

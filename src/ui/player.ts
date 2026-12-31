@@ -776,16 +776,18 @@ function tellerRows(): Row[] {
 /** Abilities used by day: mine by name, and one door to those I might pretend to. */
 const POWER_WORDS: Record<string, string> = { klutz: 'I am the Klutz', moonchild: 'I am the Moonchild', juggler: 'I am the Juggler', gossip: 'Gossip aloud', savant: 'Ask for my two statements', artist: 'Ask my question', fisherman: 'Ask for my advice' };
 function powerButtons(): { label: string; act: () => void; mine: boolean }[] {
-	const all = P.teller?.powers ?? [], mine = all.filter((p) => p.mine), open = (role: string | null) => () => { P.direct = false; P.power = role === null ? null : { role, who: null, guesses: [] }; P.menu = 'power'; render(); };
+	const all = P.teller?.powers ?? [], mine = all.filter((p) => p.mine), tries = all.filter((p) => p.tries), open = (role: string | null) => () => { P.direct = false; P.power = role === null ? null : { role, who: null, guesses: [] }; P.menu = 'power'; render(); };
 	return [...mine.map((p) => ({ label: POWER_WORDS[p.role] ?? p.role, mine: true, act: p.role === 'savant' ? () => P.link?.send({ t: 'power', use: { role: p.role } }) : open(p.role) })),
-		...(all.length > mine.length ? [{ label: 'Pretend an ability', act: open(null), mine: false }] : [])];
+		...(tries.length ? [{ label: 'Try an ability', act: () => { P.direct = false; P.power = { role: '', who: null, guesses: [] }; P.menu = 'power'; render(); }, mine: true }] : []),
+		...(all.length > mine.length + tries.length ? [{ label: 'Pretend an ability', act: open(null), mine: false }] : [])];
 }
 const KIND_SAY: [string, string][] = [['evil', 'Evil'], ['good', 'Good'], ['demon', 'The Demon'], ['minion', 'A Minion'], ['outsider', 'An Outsider'], ['townsfolk', 'A Townsfolk']];
 /** Filling in an ability used by day: whom, what of them, and then it is said. */
 function powerRows(shut: () => void): Row[] {
 	const w = P.power, all = P.teller?.powers ?? [], never = choices([btn('Never mind', () => { P.power = null; shut(); }, { style: 'quiet', key: 'escape' })]);
 	const set = (x: typeof P.power) => () => { P.power = x; render(); }, send = (use: object) => () => { P.link?.send({ t: 'power', use: { role: w!.role, ...use } }); P.power = null; shut(); };
-	if (!w) return [...said('Everyone will hear it, as if it were yours.', 'gold'), choices(all.filter((p) => !p.mine).map((p) => btn(POWER_WORDS[p.role] ?? p.role, set({ role: p.role, who: null, guesses: [] }), { pic: p.role }))), never];
+	if (!w) return [...said('Everyone will hear it, as if it were yours.', 'gold'), choices(all.filter((p) => !p.mine && !p.tries).map((p) => btn(POWER_WORDS[p.role] ?? p.role, set({ role: p.role, who: null, guesses: [] }), { pic: p.role }))), never];
+	if (!w.role) return [...said('You ate somebody. If you try the ability they had, it works; if not, nothing comes of it. Nobody else sees.', 'gold'), choices(all.filter((p) => p.tries).map((p) => btn(POWER_WORDS[p.role] ?? p.role, p.role === 'savant' ? () => { P.link?.send({ t: 'power', use: { role: p.role } }); P.power = null; shut(); } : set({ role: p.role, who: null, guesses: [] }), { pic: p.role }))), never];
 	if (!all.some((p) => p.role === w.role)) return [...said('Not just now.', 'dim'), never];
 	const v = P.view!, name = (c: string) => P.chars.find((x) => x.id === c)?.name ?? c, people = (ids: SeatId[], tap: (id: SeatId) => () => void) => choices(ids.map((id) => btn(id === P.seat ? 'Me' : nameOf(id), tap(id), { of: dress(id), style: w.who === id ? 'on' : undefined })));
 	const live = v.order.filter((id) => v.seats.find((s) => s.id === id)?.alive !== false), grid = (tap: (c: string) => () => void) => choices(['townsfolk', 'outsider', 'minion', 'demon'].flatMap((t) => P.chars.filter((c) => c.team === t)).map((c) => btn(c.name, tap(c.id), { pic: c.id })));
@@ -943,7 +945,7 @@ function talkChoices(to: SeatId | null): Row[] {
 	}
 	const w = wants(d)!, out: Row[] = said(w.label, 'gold'), of: Button[] = [];
 	if (w.k === 'player') of.push(...(v.order ?? []).filter((id) => !d.players.includes(id) && (d.k === 'clue' || id !== P.seat) && (id !== to || d.k === 'clue' || d.k === 'trust' || d.k === 'suspect')).map((id) => btn(id === P.seat ? 'Me' : nameOf(id), set({ players: [...d.players, id] }), { of: dress(id) })));
-	else if (w.k === 'number') of.push(...Array.from({ length: w.upTo - w.from + 1 }, (_, i) => btn(String(w.from + i), set({ value: w.from + i }), { key: String(w.from + i) })));
+	else if (w.k === 'number') of.push(...Array.from({ length: w.upTo - w.from + 1 }, (_, i) => btn(w.words?.[i] ?? String(w.from + i), set({ value: w.from + i }), w.words ? {} : { key: String(w.from + i) })));
 	else if (w.k === 'yes') of.push(btn(w.words[0], set({ yes: true })), btn(w.words[1], set({ yes: false })));
 	else {
 		// (what I am, or may safely say I am, comes first)
@@ -1124,7 +1126,7 @@ function menuRows(): Row[] {
 			return talkRows();
 		case 'power': {
 			const shut = () => { P.menu = null; P.direct = false; render(); };
-			return [navRow('Close', shut), rubric(P.power ? POWER_WORDS[P.power.role] ?? '' : 'Pretend an ability', CARD_COLS), ...powerRows(shut)];
+			return [navRow('Close', shut), rubric(P.power ? POWER_WORDS[P.power.role] ?? 'Try an ability' : 'Pretend an ability', CARD_COLS), ...powerRows(shut)];
 		}
 		case 'nominate':
 		case 'slay':
@@ -1293,6 +1295,13 @@ function wakePagesRows(t: Trail): Row[] {
 		if (P.trail !== was) P.link?.send({ t: 'answer', wakeId: w.id, picks: [...P.trail.picks], ...(P.trail.role ? { character: P.trail.role } : {}) });
 		render();
 	};
+	const shut = (none = false) => {
+		const was = P.trail;
+		P.link?.send({ t: 'done', wakeId: w.id });
+		closeWake();
+		if (was) P.finished = { send: was.send, picks: was.made && !none ? [...was.picks] : null, role: was.role };
+		render();
+	};
 	const turn = (f: (t: Trail) => Trail) => { if (P.trail) P.trail = f(P.trail); render(); };
 	return wakeRows(w, page, t.picks, {
 		// (the only way "back to who" is asked for is the pick page's Back)
@@ -1300,16 +1309,12 @@ function wakePagesRows(t: Trail): Row[] {
 		toggle: (id) => turn((was) => tickSeat(was, id)),
 		role: t.role,
 		choose: (id) => turn((was) => tickRole(was, id)),
-		pass: () => { turn((was) => ({ ...was, role: null })); settle(); },
+		// (choosing nobody is closing the pages with nobody chosen)
+		pass: () => { if (!w.pick?.characters) return shut(true); turn((was) => ({ ...was, role: null })); settle(); },
 		confirm: settle,
-		finish: () => {
-			const was = P.trail;
-			P.link?.send({ t: 'done', wakeId: w.id });
-			closeWake();
-			if (was) P.finished = { send: was.send, picks: was.made ? [...was.picks] : null, role: was.role };
-			render();
-		},
+		finish: () => shut(),
 		ending: 'own-phone',
+
 		name: nameOf,
 		// (my own notes on each, while I choose)
 		worn: dress,

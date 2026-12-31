@@ -35,7 +35,8 @@ export function clueText(c: Clue, n: Names): string {
 			return c.role === 'fisherman' ? `My advice comes to this: ${p(0)} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${w}.` : `I asked if ${p(0)} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${w}, and was told ${c.yes ? 'yes' : 'no'}.`;
 		}
 		case 'two': return `One of these is true: ${c.says!.map((s) => s.text.replace(/\{(\d+)\}/g, (_, x) => n.seat(Number(x)))).join(' Or: ')}`;
-		case 'roles': return `I was shown ${c.characters.map((_, i) => ch(i)).join(' and ')}.`;
+		case 'winning': return `On ${when} the Storyteller thought ${c.value! > 0 ? 'good was winning' : c.value! < 0 ? 'evil was winning' : 'neither team was winning'}.`;
+		case 'roles': return c.role === 'king' ? `On ${when} I learnt that ${ch(0)} is alive.` : `I was shown ${c.characters.map((_, i) => ch(i)).join(' and ')}.`;
 		case 'yesno': return c.role === 'flowergirl' ? `The Demon ${c.yes ? 'voted' : 'did not vote'} yesterday.` : c.role === 'town-crier' ? `A Minion ${c.yes ? 'nominated' : 'did not nominate'} yesterday.` : `I got a ${c.yes ? 'yes' : 'no'}.`;
 		case 'number': {
 			const v = c.value ?? 0;

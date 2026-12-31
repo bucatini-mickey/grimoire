@@ -324,6 +324,7 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 				: footPair([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), p.characters ? btn('Then a character', h.confirm, { style: 'primary', disabled: true }) : btn(cost && picks.includes(w.seat ?? -1) ? 'Yes, choose myself' : 'Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
 			// (a choice that goes straight to the hand-back: say so before it is made)
 			if (!made && live && !w.info && !w.followUp && nextPage(w, 'pick') === 'done') rows.push(blank(), ...whole({ k: 'last', text: 'Confirm only when you are ready: it cannot be changed, and the phone goes back.' }, [line('Confirm only when you are ready: it cannot', 'gold'), line('be changed, and the phone goes back.', 'dim')]));
+			if (p.optional && !p.characters && !made && !h.recall && h.pass) rows.push(blank(), ...cardButtons([btn('No one tonight', h.pass, { style: 'quiet' })]));
 			rows.push(endPanel(), blank(), ...foot);
 			break;
 		}

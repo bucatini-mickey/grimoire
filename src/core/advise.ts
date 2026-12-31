@@ -138,7 +138,17 @@ function weigh(state: GameState, role: string, to: SeatId, info: Info, truthful:
 			const herring = state.redHerring !== null && info.players.includes(state.redHerring) && demon === undefined;
 			return { score: suspect(info.players), does: herring ? `${name(state.redHerring!)} is the red herring.` : demon !== undefined ? `${name(demon)} is the Demon.` : `It frames ${list(info.players)}.` };
 		}
-		case 'character': case 'reveal': {
+		case 'winning': {
+			const left = state.seats.filter((x) => x.alive && !x.traveller), m = (left.length - 3) / 2 - 0.85 * left.filter((x) => evil(x.id)).length, real = m < -1 ? 'evil' : m > 0 ? 'good' : 'neither';
+			return info.side === real ? { score: 0.6, does: 'By the numbers alone, that is how it stands.' } : info.side === 'neither' ? { score: 0, does: 'It gives little away.' } : info.side === 'good' ? { score: -0.8, does: 'Good will take their time.' } : { score: 0.2, does: 'Good will feel they must act.' };
+		}
+		case 'character': if (role === 'king') {
+			const who = state.seats.find((x) => x.alive && x.character === info.character), foe = teamAlignment(charDef(getScript(state.scriptId), info.character).team) === 'evil';
+			if (!who) return foe ? { score: -0.6, does: `Good will look for a ${called(info.character)} who is not there.` } : { score: state.bluffs.includes(info.character) ? -2 : -1, does: `Whoever claims the ${called(info.character)} will be believed.` };
+			return foe ? { score: 1.2, does: `Good will know there is a ${called(info.character)} alive.` } : { score: who.id === to ? -0.5 : 0.8, does: who.id === to ? 'They know that already.' : `It backs ${name(who.id)}\u2019s claim.` };
+		}
+		// (falls through: the Undertaker's)
+		case 'reveal': {
 			const id = info.kind === 'reveal' ? info.player : state.lastExecution!.seat, shown = teamAlignment(charDef(getScript(state.scriptId), info.character).team);
 			if (holds(id, info.character)) return { score: evil(id) ? 2.4 : 2, does: evil(id) ? `${name(id)} is caught.` : `${name(id)} can be trusted.` };
 			if (evil(id)) return shown === 'evil' ? { score: 1.2, does: `${name(id)} still looks evil, but as another character.` } : { score: (state.bluffs.includes(info.character) ? -2.2 : -1.8) * worth(id), does: `It clears ${name(id)}, who is evil${state.bluffs.includes(info.character) ? ', with one of the Demon\u2019s bluffs' : ''}.` };

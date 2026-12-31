@@ -146,6 +146,10 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 			// Nothing false on offer to give (the Seamstress's picks are not made here): the Storyteller overrides.
 			cmd = { type: 'tell', info, override: !performAll(s, [{ type: 'tell', info }]).ok };
 		}
+		// A Farmer lost: the first who may be the next. The Ogre's friend counts as good.
+		if (step.kind === 'ogre') cmd = { ogreEvil: false, ...cmd } as Command;
+		const asked = perform(s, cmd);
+		if (!asked.ok && asked.decision === 'newFarmer') cmd = s.seats.map((x) => ({ ...cmd, newFarmer: x.id }) as Command).find((c) => perform(s, c).ok) ?? cmd;
 		s = ok(s, cmd);
 	}
 	assert.fail('night did not finish');

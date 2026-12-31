@@ -14,7 +14,9 @@ export type Tap =
 	| { k: 'rumour'; who: SeatId; role: CharacterId } | ({ k: 'clue' } & TapClue);
 
 /** What a clue of each character is made of: so many players, characters of these teams, and a number or a yes. */
-export interface Form { kind: ClueKind; players: number; of?: string[]; characters?: number; upTo?: number; from?: number; yes?: [string, string]; none?: string; once?: boolean; ask: string }
+export interface Form { kind: ClueKind; players: number; of?: string[]; characters?: number; upTo?: number; from?: number; yes?: [string, string]; none?: string; once?: boolean; ask: string;
+	/** What each number stands for, from the lowest. */
+	words?: string[] }
 const GOOD = ['townsfolk', 'outsider'], ANY = [...GOOD, 'minion', 'demon'];
 export const FORMS: Record<CharacterId, Form> = {
 	washerwoman: { kind: 'pair', players: 2, of: ['townsfolk'], once: true, ask: 'One of which two?' },
@@ -33,6 +35,8 @@ export const FORMS: Record<CharacterId, Form> = {
 	steward: { kind: 'good', players: 1, once: true, ask: 'Who is good?' },
 	knight: { kind: 'not-demon', players: 2, once: true, ask: 'Which two are not the Demon?' },
 	shugenja: { kind: 'way', players: 0, yes: ['Clockwise', 'Anticlockwise'], once: true, ask: 'The nearest evil player sits:' },
+	general: { kind: 'winning', players: 0, from: -1, upTo: 1, words: ['Evil', 'Neither', 'Good'], ask: 'Who was winning?' },
+	king: { kind: 'roles', players: 0, of: ANY, ask: 'Who is alive?' },
 	'village-idiot': { kind: 'side', players: 1, yes: ['Good', 'Evil'], ask: 'Whom did you choose?' },
 	'high-priestess': { kind: 'seen', players: 1, ask: 'Whom should you talk to?' },
 	balloonist: { kind: 'seen', players: 1, ask: 'Whom were you shown?' },
@@ -42,7 +46,7 @@ export const FORMS: Record<CharacterId, Form> = {
 };
 const charsWanted = (f: Form) => (f.of ? f.characters ?? 1 : 0);
 /** What a sentence still wants before it can be said, in the order it is asked for. */
-export type Want = { k: 'player'; label: string } | { k: 'role'; label: string; of: string[] } | { k: 'number'; label: string; from: number; upTo: number } | { k: 'yes'; label: string; words: [string, string] };
+export type Want = { k: 'player'; label: string } | { k: 'role'; label: string; of: string[] } | { k: 'number'; label: string; from: number; upTo: number; words?: string[] } | { k: 'yes'; label: string; words: [string, string] };
 export interface Draft { k: Tap['k']; role?: CharacterId; players: SeatId[]; characters: CharacterId[]; value?: number; yes?: boolean; none?: boolean }
 export function wants(d: Draft): Want | null {
 	switch (d.k) {
@@ -58,8 +62,8 @@ export function wants(d: Draft): Want | null {
 			const f = FORMS[d.role];
 			if (!f || d.none) return null;
 			if (d.players.length < f.players) return { k: 'player', label: d.players.length ? 'And\u2026' : f.ask };
-			if (d.characters.length < charsWanted(f)) return { k: 'role', label: d.characters.length ? 'Or the\u2026' : f.kind === 'pair' ? 'One of them is the\u2026' : f.kind === 'dream' ? 'Either the\u2026' : 'They are the\u2026', of: f.of! };
-			if (f.upTo !== undefined && d.value === undefined) return { k: 'number', label: f.ask, from: f.from ?? 0, upTo: f.upTo };
+			if (d.characters.length < charsWanted(f)) return { k: 'role', label: d.characters.length ? 'Or the\u2026' : f.kind === 'pair' ? 'One of them is the\u2026' : f.kind === 'roles' ? 'Alive is the\u2026' : f.kind === 'dream' ? 'Either the\u2026' : 'They are the\u2026', of: f.of! };
+			if (f.upTo !== undefined && d.value === undefined) return { k: 'number', label: f.ask, from: f.from ?? 0, upTo: f.upTo, ...(f.words ? { words: f.words } : {}) };
 			if (f.yes && d.yes === undefined) return { k: 'yes', label: f.players ? 'And the answer?' : f.ask, words: f.yes };
 			return null;
 		}

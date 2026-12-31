@@ -668,6 +668,7 @@ function infoText(i: Info, role = ''): string {
 		case 'seen': return role === 'steward' ? `${name(i.player)} is good` : role === 'high-priestess' ? `talk to ${name(i.player)}` : name(i.player);
 		case 'side': return `${name(i.player)} is ${i.good ? 'good' : 'evil'}`;
 		case 'way': return i.clockwise ? 'clockwise' : 'anticlockwise';
+		case 'winning': return i.side === 'neither' ? 'neither team is winning' : `${i.side} is winning`;
 		case 'trio': return `one of ${i.players.map(name).join(', ')} is evil`;
 		case 'same': return `${name(i.players[0])} & ${name(i.players[1])}: ${i.yes ? 'same team' : 'different teams'}`;
 	}
@@ -839,7 +840,7 @@ function legend(): Row[] {
 
 /** How many seats the current context wants picked. */
 function pickLimit(): number {
-	if (ui.decision === 'mayorRedirect' || ui.decision === 'newDemon') return 1;
+	if (ui.decision === 'mayorRedirect' || ui.decision === 'newDemon' || ui.decision === 'newFarmer') return 1;
 	if (state.phase.kind === 'setup') return 2;
 	if (ui.planning) return ui.telling && ui.compose ? formOf(tellingAt(), ui.planning.kind, ui.planning.to).players : 0;
 	if (state.phase.kind === 'night') {
@@ -2061,7 +2062,7 @@ function draftCharacters(back: [string, () => void]): Row[] {
 		const ready = have.townsfolk === want.townsfolk && have.outsider === want.outsider && have.minion === want.minion && have.demon === want.demon;
 	rows.push(onward(ready ? 'Next: the seats' : 'Counts not yet right', () => {
 		// The Demon's bluffs start as a random three (changed on the seats page if wanted).
-		if (!d.bluffs.length && (G.evilLearnEachOther(n) || fab.some((x) => x.id === 'toymaker'))) {
+		if (!d.bluffs.length && (G.evilLearnEachOther(n) || d.selected.includes('snitch') || fab.some((x) => x.id === 'toymaker'))) {
 			const rand = G.rng(++ui.seed);
 			d.bluffs = sc.characters.filter((c) => G.teamAlignment(c.team) === 'good' && !d.selected.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id).sort(() => rand() - 0.5).slice(0, 3);
 			save();
@@ -2106,7 +2107,7 @@ function draftSeats(): Row[] {
 	}
 
 	const fab = d.fabled ?? [];
-	if (G.evilLearnEachOther(n) || fab.some((x) => x.id === 'toymaker')) {
+	if (G.evilLearnEachOther(n) || d.selected.includes('snitch') || fab.some((x) => x.id === 'toymaker')) {
 		const pool = sc.characters.filter((c) => G.teamAlignment(c.team) === 'good' && !d.selected.includes(c.id));
 		// Three, unless a small script leaves fewer good characters out of play.
 		rows.push(blank(), rubric(`The Demon's bluffs ${d.bluffs.length}/${Math.min(3, pool.length)}`));
@@ -2649,7 +2650,8 @@ function newsText(step: G.NightStep): string {
 	const said = w.sections.find((x) => x.title === 'Your team')?.lines[0];
 	const team = changed && said && state.night?.n !== 1 ? ` Their team: ${said}.` : '';
 	const you = changed ? ` Tell them: you are ${w.sections[0].lines[0]}.${team}` : '';
-	return you + (w.twin ? ` Their twin: ${w.twin.flatMap((x) => x.lines).join(', ')}.` : '');
+	const sees = (G.wakesPlayer(step.kind) && state.news?.find((x) => x.seat === step.seat)?.sees) || [];
+	return you + sees.map((x) => ` Show them ${name(x.seat)}: the ${charName(x.as)}.`).join('') + (w.twin ? ` Their twin: ${w.twin.flatMap((x) => x.lines).join(', ')}.` : '');
 }
 
 /** A command that settles something on the way through a step: the players already pointed at stay picked. */
@@ -3237,6 +3239,9 @@ function decisionRows(): Row[] {
 			rows.push(...prose('Tap the Minion who becomes the Imp.', 'dim'));
 			rows.push(...buttonRows([btn(pick === undefined ? 'Choose...' : `${name(pick)} is the Imp`, () => resubmit({ newDemon: pick }), { disabled: pick === undefined, style: 'primary' })]));
 			break;
+		case 'newFarmer':
+			rows.push(...buttonRows(G.farmerOptions(state).map((id) => btn(name(id), () => resubmit({ newFarmer: id })))));
+			break;
 		case 'drunk': {
 			// The Sailor and their choice, the Innkeeper's two, or the players who hold the character the Courtier or
 			// Philosopher chose: the Storyteller says which is drunk.
@@ -3298,6 +3303,12 @@ function decisionRows(): Row[] {
 			break;
 		case 'klutzEvil':
 			rows.push(...buttonRows([btn('As evil: good loses', () => resubmit({ klutzEvil: true }), { style: 'danger' }), btn('As good', () => resubmit({ klutzEvil: false }))]));
+			break;
+		case 'nomineeIsDemon':
+			rows.push(...buttonRows([btn('As the Demon: they live', () => resubmit({ nomineeIsDemon: true })), btn('No: they die', () => resubmit({ nomineeIsDemon: false }), { style: 'danger' })]));
+			break;
+		case 'ogreEvil':
+			rows.push(...buttonRows([btn('As evil: so is the Ogre', () => resubmit({ ogreEvil: true }), { style: 'danger' }), btn('As good', () => resubmit({ ogreEvil: false }))]));
 			break;
 		case 'gamblerRight':
 			rows.push(...buttonRows([btn('Right', () => resubmit({ gamblerRight: true }), { style: 'primary' }), btn('Wrong', () => resubmit({ gamblerRight: false }), { style: 'danger' })]));
@@ -4073,6 +4084,7 @@ function describe(e: GameEvent): string | null {
 		case 'damsel-guessed': return `${name(e.by)} guesses ${name(e.target)} is the Damsel: ${e.right ? 'right' : 'nothing happens'}`;
 		case 'slayer-shot': return `${name(e.by)} shoots ${name(e.target)}: ${e.hit ? 'hit' : 'nothing happens'}`;
 		case 'adjusted': return `By hand: ${name(e.seat)}${e.alive !== undefined ? (e.alive ? ' revived' : ' killed') : ''}${e.character ? ` made the ${charName(e.character)}` : e.alignment ? ` now ${e.alignment}` : ''}${e.ghostVote !== undefined ? (e.ghostVote ? ' given a vote' : ' vote spent') : ''}`;
+		case 'cannibal-gained': return `The Cannibal ${name(e.seat)} has the ${charName(e.character)}'s ability`;
 		case 'cannibal-told': return e.character ? `The Cannibal ${name(e.seat)} is shown the ${charName(e.character)}'s ability (poisoned)` : `The Cannibal ${name(e.seat)} is shown nothing`;
 		case 'poison-set': return e.target === null ? 'By hand: poison cleared' : `By hand: ${name(e.target)} poisoned`;
 		case 'red-herring-set': return e.seat === null ? 'By hand: no red herring' : `By hand: ${name(e.seat)} is the red herring`;

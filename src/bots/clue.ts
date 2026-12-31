@@ -14,7 +14,7 @@ import { has } from './world.ts';
 /** What everyone at the table could see when a clue was learnt: some clues are about neighbours, the dead, or the day's votes. */
 export interface Seen { order: SeatId[]; dead: SeatId[]; voters: SeatId[]; nominators: SeatId[]; executed: SeatId | null }
 
-export type ClueKind = 'pair' | 'none' | 'number' | 'fortune' | 'is' | 'trio' | 'one-demon' | 'same' | 'yesno' | 'dream' | 'woke' | 'roles' | 'good' | 'not-demon' | 'side' | 'way' | 'seen' | 'asked' | 'two';
+export type ClueKind = 'pair' | 'none' | 'number' | 'fortune' | 'is' | 'trio' | 'one-demon' | 'same' | 'yesno' | 'dream' | 'woke' | 'roles' | 'good' | 'not-demon' | 'side' | 'way' | 'seen' | 'asked' | 'two' | 'winning';
 export interface Clue {
 	role: CharacterId;
 	night: number;
@@ -38,33 +38,35 @@ export const clueKey = (c: Clue) => [c.role, c.night, c.kind, c.players.join(), 
 /** The clue on a wake's pages, or null where there is none. Names are matched against the circle's, characters against the script's. */
 export function readWake(w: Wake, night: number, names: { id: SeatId; name: string }[], sheet: SheetEntry[], seen: Seen): Clue | null {
 	if (!w.info?.length) return null;
+	const own = w.as ?? w.role;
 	const lines = w.info.flatMap((s) => s.lines), whole = lines.join(' ');
 	const seat = (t: string) => names.find((n) => n.name === t)?.id;
 	const players = lines.map(seat).filter((x): x is number => x !== undefined);
 	const characters = [...new Set(w.info.flatMap((s) => s.roles ?? []))];
 	for (const c of sheet) if (!characters.length && lines.includes(c.name)) characters.push(c.id);
-	const base = { role: w.role, night, players, characters, seen };
+	const base = { role: own, night, players, characters, seen };
 	const asked = names.filter((n) => whole.includes(n.name)).sort((a, b) => whole.indexOf(a.name) - whole.indexOf(b.name)).map((n) => n.id);
 	const yes = lines.includes('Yes'), no = lines.includes('No');
 	const value = lines.map((l) => (/^\d+$/.test(l) ? Number(l) : null)).find((v) => v !== null);
-	if (w.role === 'fortune-teller' && (yes || no)) return { ...base, kind: 'fortune', players: asked.slice(0, 2), yes };
-	if (w.role === 'seamstress' && (yes || no)) return { ...base, kind: 'same', players: asked.slice(0, 2), yes };
+	if (own === 'fortune-teller' && (yes || no)) return { ...base, kind: 'fortune', players: asked.slice(0, 2), yes };
+	if (own === 'seamstress' && (yes || no)) return { ...base, kind: 'same', players: asked.slice(0, 2), yes };
 	const titles = w.info.map((s) => s.title).join(' ');
-	if (w.role === 'village-idiot' && (lines.includes('Good') || lines.includes('Evil'))) return { ...base, kind: 'side', players: asked.slice(0, 1), yes: lines.includes('Good') };
+	if (own === 'village-idiot' && (lines.includes('Good') || lines.includes('Evil'))) return { ...base, kind: 'side', players: asked.slice(0, 1), yes: lines.includes('Good') };
 	if (lines.includes('Clockwise') || lines.includes('Anticlockwise')) return { ...base, kind: 'way', players: [], yes: lines.includes('Clockwise') };
 	if (/This player is good/.test(titles)) return { ...base, kind: 'good' };
 	if (/Neither of these is the Demon/.test(titles)) return { ...base, kind: 'not-demon' };
 	if (/The player to talk to|You are shown/.test(titles)) return { ...base, kind: 'seen' };
+	if (/The Storyteller thinks/.test(titles)) return { ...base, kind: 'winning', value: lines.includes('Good') ? 1 : lines.includes('Evil') ? -1 : 0 };
 	if (yes || no) return { ...base, kind: 'yesno', yes };
 	if (/No Outsiders/.test(whole)) return { ...base, kind: 'none' };
-	if (value !== undefined && value !== null) return { ...base, kind: w.role === 'chambermaid' ? 'woke' : 'number', players: w.role === 'chambermaid' ? asked.slice(0, 2) : [], value };
-	if (w.role === 'dreamer' && players.length === 1) return { ...base, kind: 'dream' };
+	if (value !== undefined && value !== null) return { ...base, kind: own === 'chambermaid' ? 'woke' : 'number', players: own === 'chambermaid' ? asked.slice(0, 2) : [], value };
+	if (own === 'dreamer' && players.length === 1) return { ...base, kind: 'dream' };
 	if (/One of these is the Demon/.test(w.info.map((s) => s.title).join(' '))) return { ...base, kind: 'one-demon' };
 	if (/One of these is evil/.test(w.info.map((s) => s.title).join(' '))) return { ...base, kind: 'trio' };
 	if (players.length === 2 && characters.length === 1) return { ...base, kind: 'pair' };
 	if (players.length === 1 && characters.length === 1) return { ...base, kind: 'is' };
 	// (the Undertaker's page names only the character: who it was, the whole table knows)
-	if (!players.length && characters.length === 1 && w.role === 'undertaker' && seen.executed !== null) return { ...base, kind: 'is', players: [seen.executed] };
+	if (!players.length && characters.length === 1 && own === 'undertaker' && seen.executed !== null) return { ...base, kind: 'is', players: [seen.executed] };
 	if (characters.length) return { ...base, kind: 'roles' };
 	return null;
 }
@@ -231,6 +233,8 @@ export function madeUp(role: CharacterId, by: SeatId, night: number, story: Stor
 			if (alive.length < 2) return null;
 			return make('woke', { players: shuffled(alive).slice(0, 2), value: Math.floor(r() * 3) });
 		}
+		case 'general': return make('winning', { value: one([1, 0, -1, -1]) });
+		case 'king': { const c = shuffled([...story.claims]).find(([s]) => alive.includes(s)); return seen.dead.length < alive.length + 1 || !c ? null : make('roles', { characters: [c[1]] }); }
 		case 'mathematician': return make('number', { value: r() < 0.6 ? 0 : 1 });
 		default: return null;
 	}

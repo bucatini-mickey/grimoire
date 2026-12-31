@@ -106,6 +106,8 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'harlot':
 		case 'bone-collector':
 		case 'apprentice':
+		case 'nightwatchman':
+		case 'ogre':
 			return 'choose';
 		case 'noble':
 		case 'steward':
@@ -114,6 +116,8 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'high-priestess':
 		case 'balloonist':
 		case 'village-idiot':
+		case 'general':
+		case 'king':
 		case 'clockmaker':
 		case 'dreamer':
 		case 'mathematician':
@@ -265,7 +269,10 @@ export function nightSteps(state: GameState): NightStep[] {
 				case 'professor':
 				case 'assassin':
 				case 'seamstress':
+				case 'nightwatchman':
 				case 'philosopher': applies = applies && !spent(s.id, def.id); break;
+				// As many dead as living, or more.
+				case 'king': applies = applies && state.seats.filter((x) => x.alive).length * 2 <= state.seats.length; break;
 				case 'juggler': applies = applies && !spent(s.id, 'juggler') && state.effects.some((e) => e.kind === 'juggled' && e.by === s.id); break;
 				// Killed by the Demon tonight: the Sage wakes, though dead.
 				// Not woken if there are not two other living players to choose.

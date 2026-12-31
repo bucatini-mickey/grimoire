@@ -48,6 +48,8 @@ export function formOf(state: GameState, kind: string, to: SeatId): Form {
 		case 'noble': return { players: 3, askPlayers: 'Tap three players' };
 		case 'sage': return { players: 2, askPlayers: 'Tap two players' };
 		case 'grandmother': return { players: 1, askPlayers: 'Tap the grandchild', chars: [{ ask: 'They are the...', from: good }] };
+		case 'king': return { players: 0, chars: [{ ask: 'One of the living is the...', from: all }] };
+		case 'general': return { players: 0, values: { ask: 'Who is winning?', from: [{ label: 'Good', value: 1 }, { label: 'Neither', value: 0 }, { label: 'Evil', value: -1 }] } };
 		case 'undertaker': return { players: 0, chars: [{ ask: 'The one executed was the...', from: all }] };
 		case 'ravenkeeper': return { players: 0, chars: [{ ask: 'They are the...', from: all }] };
 		case 'dreamer': return { players: 0, chars: [{ ask: 'One good character', from: good }, { ask: 'One evil character', from: evil }] };
@@ -76,7 +78,8 @@ export function made(kind: string, players: SeatId[], d: Draft): Info | null {
 		case 'shugenja': return yes !== undefined ? { kind: 'way', clockwise: yes } : null;
 		case 'knight': case 'sage': return b !== undefined ? { kind: 'players', players: [a, b] } : null;
 		case 'grandmother': case 'ravenkeeper': return a !== undefined && x ? { kind: 'reveal', player: a, character: x } : null;
-		case 'undertaker': return x ? { kind: 'character', character: x } : null;
+		case 'general': return num !== undefined ? { kind: 'winning', side: num > 0 ? 'good' : num < 0 ? 'evil' : 'neither' } : null;
+		case 'king': case 'undertaker': return x ? { kind: 'character', character: x } : null;
 		case 'dreamer': return a !== undefined && x && y ? { kind: 'dream', player: a, characters: [x, y] } : null;
 		case 'godfather': case 'godfather-info': return { kind: 'characters', characters: d.chars.filter((q): q is CharacterId => !!q) };
 	}

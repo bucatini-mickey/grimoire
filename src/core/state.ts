@@ -147,6 +147,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			const seat = s.seats[e.seat];
 			seat.character = e.character;
 			seat.believes = e.believes;
+			delete seat.quiet;
 			if (s.night && s.phase.kind === 'night') (s.night.changed ??= []).push({ seat: e.seat, at: e.at ?? 0 });
 			// What they did as their old character, and that ends with them, ends (a Poisoner turned into something else).
 			{
@@ -162,12 +163,13 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			const seat = s.seats[e.seat];
 			seat.character = e.character;
 			seat.believes = e.character;
+			delete seat.quiet;
 			// A new character changes no one's side (`keeps`), but for the Fang Gu's jump, which makes the Outsider evil.
 			// (Games saved before this was recorded: evil, as they were played.)
 			if (!e.keeps) seat.alignment = 'evil';
 			s.newDemon = { seat: e.seat, during: s.phase.kind === 'night' ? 'night' : 'day' };
 			// The new Demon's own step tells them what they are now.
-			if (s.news) s.news = s.news.flatMap((x) => (x.seat !== e.seat ? [x] : x.twin ? [{ seat: x.seat, twin: true, ...(x.at === undefined ? {} : { at: x.at }) }] : []));
+			if (s.news) s.news = s.news.flatMap((x) => (x.seat !== e.seat ? [x] : x.twin || x.sees ? [{ seat: x.seat, ...(x.twin ? { twin: true } : {}), ...(x.sees ? { sees: x.sees } : {}), ...(x.at === undefined ? {} : { at: x.at }) }] : []));
 			if (s.night && s.phase.kind === 'night') {
 				s.night.demonMadeTonight = e.seat;
 				(s.night.made ??= []).push({ seat: e.seat, at: e.at ?? 0 });
@@ -196,8 +198,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 
 		case 'abilities-restored':
 			// (Not the Fang Gu's jump: that is once a game for the whole game, whoever the Fang Gu is; see SNV-MODEL-FANG-GU.
-			// Nor a Sweetheart who died drunk or poisoned: that was judged at their death, once and for all.)
-			s.spent = s.spent.filter((x) => !x.startsWith(`${e.seat}:`) || x.endsWith(':fang-gu') || x.endsWith(':sweetheart-wasted'));
+			// Nor a Sweetheart who died drunk or poisoned: that was judged at their death, once and for all. Nor the Minions' guess, which is the Damsel's ability and not theirs.)
+			s.spent = s.spent.filter((x) => !x.startsWith(`${e.seat}:`) || x.endsWith(':fang-gu') || x.endsWith(':sweetheart-wasted') || x.endsWith(':damsel-guess'));
 			break;
 
 		case 'vote-tallied': {
@@ -257,6 +259,11 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			break;
 		}
 
+		case 'cannibal-gained': {
+			const seat = s.seats[e.seat];
+			if (seat.eaten) seat.eaten = { ...seat.eaten, character: e.character };
+			break;
+		}
 		case 'cannibal-told': {
 			const eaten = s.seats[e.seat].eaten;
 			if (eaten) eaten.told = e.character;
@@ -281,6 +288,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			if (news.at === undefined) delete merged.at;
 			// Changed twice before being told: what they know is still the first.
 			if (old?.was !== undefined) merged.was = old.was;
+			if (old?.sees && news.sees) merged.sees = [...old.sees, ...news.sees];
+			for (const x of news.sees ?? []) if (x.as === 'king') s.kings = [...(s.kings ?? []), `${e.seat}:${x.seat}`];
 			s.news = [...(s.news ?? []).filter((x) => x.seat !== e.seat), merged];
 			break;
 		}
@@ -295,6 +304,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 
 		case 'alignment-changed':
 			s.seats[e.seat].alignment = e.alignment;
+			if (e.quiet) s.seats[e.seat].quiet = true;
 			break;
 
 		case 'revived': {

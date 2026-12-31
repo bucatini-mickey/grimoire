@@ -61,7 +61,7 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 			case 'seems-dead': {
 				// The other deaths the room sees happen by day. A Witch's curse is never named: the room sees only a death.
 				if (prev.phase.kind !== 'day') break;
-				const title = e.cause === 'exile' ? 'Exile' : e.cause === 'gunslinger' ? 'The Gunslinger' : e.cause === 'doomsayer' ? 'The Doomsayer' : e.cause === 'witch' ? 'A death' : null;
+				const title = e.cause === 'exile' ? 'Exile' : e.cause === 'gunslinger' ? 'The Gunslinger' : e.cause === 'doomsayer' ? 'The Doomsayer' : e.cause === 'witch' || e.cause === 'golem' ? 'A death' : null;
 				if (!title) break;
 				out.push({ title, lines: [...(e.cause === 'exile' ? [`${nm(e.seat)} is exiled.`] : []), `${nm(e.seat)} dies.`], big: [named(e.seat)] });
 				break;

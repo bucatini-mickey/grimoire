@@ -132,7 +132,7 @@ export function abilityWorks(state: GameState, id: SeatId, character: CharacterI
  */
 export function vortoxForces(state: GameState, to: SeatId, role: string): boolean {
 	// (what the Storyteller alone judges is neither true nor false)
-	if (['mathematician', 'high-priestess', 'balloonist'].includes(role) || !vortoxWorks(state)) return false;
+	if (['mathematician', 'high-priestess', 'balloonist', 'general'].includes(role) || !vortoxWorks(state)) return false;
 	if (getScript(state.scriptId).characters.find((c) => c.id === role)?.team !== 'townsfolk') return false;
 	return !isDroisoned(state, to) || teamOf(state, seat(state, to).character) === 'townsfolk';
 }
@@ -165,7 +165,7 @@ export function twinsOf(state: GameState, id: SeatId): SeatId[] {
 
 /** Is there something this player has yet to be told? (A twin pairing that has since ended is not.) */
 export function hasNews(state: GameState, id: SeatId): boolean {
-	return !!state.news?.some((x) => x.seat === id && (x.character || (x.twin && twinsOf(state, id).length > 0)));
+	return !!state.news?.some((x) => x.seat === id && (x.character || !!x.sees?.length || (x.twin && twinsOf(state, id).length > 0)));
 }
 
 /** The change to this player's own character that they have yet to be told, if any. */
@@ -179,7 +179,7 @@ export function changeNews(state: GameState, id: SeatId) {
  */
 export function knownSide(state: GameState, id: SeatId, shown: CharacterId): Alignment {
 	const s = seat(state, id);
-	if (isMisled(s.character) || s.character === 'goon' || shown !== s.believes) return teamAlignment(charDef(getScript(state.scriptId), shown).team);
+	if (isMisled(s.character) || s.character === 'goon' || s.quiet || shown !== s.believes) return teamAlignment(charDef(getScript(state.scriptId), shown).team);
 	return s.alignment;
 }
 
@@ -278,7 +278,7 @@ export function goonCatchEvents(state: GameState, by: SeatId, target: SeatId): G
 	if (state.effects.some((e) => e.kind === 'drunk' && e.role === 'goon')) return []; // already caught someone tonight
 	const events: GameEvent[] = [{ type: 'effect-added', effect: { kind: 'drunk', target: by, by: target, role: 'goon', until: 'dusk' } }];
 	const al = state.seats[by].alignment;
-	if (state.seats[target].alignment !== al) events.push({ type: 'alignment-changed', seat: target, alignment: al });
+	if (state.seats[target].alignment !== al) events.push({ type: 'alignment-changed', seat: target, alignment: al, quiet: true });
 	return events;
 }
 
@@ -626,6 +626,13 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			if (info.player === to) return bad('Do not show the player themselves.');
 			// Whom they should talk to is the Storyteller's to judge; that a kind is not last night's, the Storyteller remembers (advise.ts).
 			return verdict(true, '');
+		}
+		case 'general':
+			// (which it is, is the Storyteller's to think)
+			return info.kind === 'winning' ? verdict(true, '') : bad('The General learns who is winning.');
+		case 'king': {
+			if (info.kind !== 'character' || !script.characters.some((c) => c.id === info.character)) return bad('The King learns a character.');
+			return verdict(state.seats.some((x) => x.alive && canRegisterAs(state, x.id, info.character)), 'No living player is that character.');
 		}
 		case 'village-idiot': {
 			if (info.kind !== 'side' || !validSeat(info.player)) return bad('The Village Idiot chooses a player and learns good or evil.');

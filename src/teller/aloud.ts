@@ -17,7 +17,7 @@ import type { Scheme } from './teller.ts';
 export const KINDS = ['evil', 'good', 'demon', 'minion', 'outsider', 'townsfolk'] as const;
 export const KIND_WORDS: Record<string, string> = { evil: 'evil', good: 'good', demon: 'the Demon', minion: 'a Minion', outsider: 'an Outsider', townsfolk: 'a Townsfolk' };
 /** One that may be used now. `mine`: it is their own, as they know themselves; else they would be pretending. */
-export interface Power { role: CharacterId; mine: boolean }
+export interface Power { role: CharacterId; mine: boolean; /** A Cannibal's to try, in private: it may be what they ate. */ tries?: boolean }
 export interface PowerUse { role: CharacterId; who?: SeatId; is?: string; guesses?: { player: SeatId; character: CharacterId }[] }
 /** What the page keeps between one use and the next. */
 export interface Memo { used?: string[]; /** Who each player takes themselves to be, and since which day. */ since?: Record<number, [CharacterId, number]> }
@@ -37,7 +37,7 @@ export function wakeUp(s: GameState, m: Memo) {
 export function powersOf(s: GameState, by: SeatId, m: Memo): Power[] {
 	const x = s.seats[by], day = s.day, on = (id: string) => G.getScript(s.scriptId).characters.some((c) => c.id === id), used = (k: string) => !!m.used?.includes(`${k}:${by}`);
 	if (s.phase.kind !== 'day' || !x || x.traveller || !day || day.nominations.some((n) => n.votes === null)) return [];
-	const out: Power[] = [], add = (role: string, ok: boolean) => { if (ok && on(role)) out.push({ role, mine: x.believes === role }); };
+	const out: Power[] = [], add = (role: string, ok: boolean) => { if (ok && on(role)) out.push({ role, mine: x.believes === role, ...(PRIVATE.includes(role) && x.believes !== role ? { tries: true } : {}) }); };
 	const dead = !x.alive && !x.undead;
 	for (const k of ['klutz', 'moonchild']) add(k, dead && !used(k) && !s.spent.includes(`${by}:${k}`) && !s.effects.some((e) => e.kind === 'moonchild' && e.by === by && k === 'moonchild'));
 	const first = x.believes === 'juggler' ? m.since?.[by]?.[1] ?? 1 : 1;
@@ -45,9 +45,13 @@ export function powersOf(s: GameState, by: SeatId, m: Memo): Power[] {
 	add('gossip', x.alive && !used('gossip@' + day.n));
 	// (what is asked in private, nobody else sees: only for one who has it)
 	if (x.alive) for (const k of PRIVATE) if (x.believes === k) add(k, !used(k === 'savant' ? k + '@' + day.n : k));
+	// (the Cannibal is not told whose ability they have: they may try any that is asked for, and see)
+	if (x.alive && x.believes === 'cannibal' && x.eaten) for (const k of PRIVATE) add(k, !used(tried(s, by, k)));
 	return out;
 }
 
+/** One use of an ability by a Cannibal: once for each player eaten, or once a day. */
+const tried = (s: GameState, by: SeatId, k: string) => (s.seats[by].believes !== 'cannibal' ? k === 'savant' ? `${k}@${s.day!.n}` : k : `${k}~${s.seats[by].eaten!.day}${k === 'savant' ? '@' + s.day!.n : ''}`);
 /** Whether it is so: surely, as the Storyteller likes (somebody who may pass for something else), or not. */
 export function holds(s: GameState, who: SeatId, is: string): 'yes' | 'may' | 'no' {
 	if (!(KINDS as readonly string[]).includes(is)) { const may = G.registrations(s, who).characters; return !may.includes(is) ? 'no' : may.length === 1 ? 'yes' : 'may'; }
@@ -55,7 +59,7 @@ export function holds(s: GameState, who: SeatId, is: string): 'yes' | 'may' | 'n
 	return got.length > 1 ? 'may' : got[0] === 'Yes' ? 'yes' : 'no';
 }
 const word = (s: GameState, is: string) => KIND_WORDS[is] ?? 'the ' + G.charDef(G.getScript(s.scriptId), is).name;
-const mustSay = (s: GameState, id: SeatId, role: string): 'truth' | 'any' | 'lie' => (G.vortoxForces(s, id, role) ? 'lie' : G.isDroisoned(s, id) || s.seats[id].character !== role ? 'any' : 'truth');
+const mustSay = (s: GameState, id: SeatId, role: string): 'truth' | 'any' | 'lie' => (G.vortoxForces(s, id, role) ? 'lie' : G.isDroisoned(s, id) || !G.hasAbility(s, id, role) ? 'any' : 'truth');
 /** How often it tells the drunk and the poisoned what is so all the same. */
 const HONEST: Record<Scheme, number> = { gentle: 0.5, fair: 0.25, sly: 0.12, devious: 0 };
 const FALLS: Record<Lean, Lean[]> = { good: ['good', 'neutral', 'evil'], neutral: ['neutral', 'good', 'evil'], evil: ['evil', 'neutral', 'good'] };
@@ -65,6 +69,9 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 	const nm = (id: SeatId) => s.seats[id].name, me = nm(by), lean = leaning(s, scheme), use = (k: string) => { (m.used ??= []).push(`${k}:${by}`); };
 	const real = (id?: SeatId): id is SeatId => id !== undefined && !!s.seats[id], script = G.getScript(s.scriptId), char = (c?: string): c is string => !!c && script.characters.some((x) => x.id === c);
 	const saying = (is?: string): is is string => !!is && ((KINDS as readonly string[]).includes(is) || char(is));
+	// A Cannibal who tries what they did not eat gets nothing (one who ate somebody evil always gets something).
+	const x = s.seats[by];
+	if (PRIVATE.includes(u.role) && x.believes === 'cannibal' && x.eaten && !x.eaten.evil && x.eaten.character !== u.role) { use(tried(s, by, u.role)); return { cmds: [], told: { role: 'cannibal', lines: [`You try the ${G.charDef(script, u.role).name}\u2019s ability.`, 'Nothing comes of it: that is not what you have.'] } }; }
 	switch (u.role) {
 		case 'klutz': case 'moonchild': {
 			if (!real(u.who) || !s.seats[u.who].alive) return null;
@@ -84,11 +91,11 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 			if (!real(u.who) || !saying(u.is)) return null;
 			use('gossip@' + s.day!.n);
 			const is = holds(s, u.who, u.is), so = is === 'yes' || (is === 'may' && lean !== 'good');
-			return { cmds: s.seats[by].character === 'gossip' ? [{ type: 'gossip', by, true: so }] : [], aloud: { title: 'Gossip', lines: [`${me} says: \u201c${nm(u.who)} is ${word(s, u.is)}.\u201d`] } };
+			return { cmds: G.hasAbility(s, by, 'gossip') ? [{ type: 'gossip', by, true: so }] : [], aloud: { title: 'Gossip', lines: [`${me} says: \u201c${nm(u.who)} is ${word(s, u.is)}.\u201d`] } };
 		}
 		case 'artist': {
 			if (!real(u.who) || !saying(u.is)) return null;
-			use('artist');
+			use(tried(s, by, 'artist'));
 			const must = mustSay(s, by, 'artist'), is = holds(s, u.who, u.is), so = is === 'yes' || (is === 'may' && (lean === 'evil' ? r() < 0.6 : r() < 0.3));
 			const yes = must === 'truth' ? so : must === 'lie' ? !so : r() < HONEST[scheme] ? so : !so;
 			return { cmds: [], told: { role: 'artist', who: u.who, is: u.is, yes, lines: [`Is ${nm(u.who)} ${word(s, u.is)}?`, yes ? 'Yes.' : 'No.'] } };
@@ -96,13 +103,13 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 		case 'savant': {
 			const by_ = savantPairs(s, by, Math.floor(r() * 1e6), mustSay(s, by, 'savant')), pair = FALLS[lean].map((l) => by_[l][0]).find(Boolean);
 			if (!pair) return null;
-			use('savant@' + s.day!.n);
+			use(tried(s, by, 'savant'));
 			return { cmds: [], told: { role: 'savant', says: pair.says.map((x) => x.said), lines: ['One of these is true, and one is false:', ...pair.says.map((x) => x.text)] } };
 		}
 		case 'fisherman': {
 			const got = fisherAdvice(s, by, Math.floor(r() * 1e6), mustSay(s, by, 'fisherman')), a = FALLS[lean].flatMap((l) => got[l])[0];
 			if (!a) return null;
-			use('fisherman');
+			use(tried(s, by, 'fisherman'));
 			return { cmds: [], told: { role: 'fisherman', ...(a.about ? { who: a.about.who, is: a.about.is, yes: true } : {}), lines: ['Advice to help your team win:', a.text] } };
 		}
 	}
