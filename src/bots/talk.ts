@@ -146,6 +146,10 @@ function use(s: Extract<Say, { k: 'use' }>, n: Names): string {
 		case 'gossip': return w ? `My gossip for today: ${w} is ${s.text ?? 'evil'}.` : 'I have no gossip today.';
 		case 'cult-leader': return w ? `I will join ${w === 'you' ? 'your' : w + '\u2019s'} cult.` : 'I am the Cult Leader. Join me, all of you!';
 		case 'puzzlemaster': return `Storyteller, my one guess: ${w} is the drunk one.`;
+		case 'psychopath': return `I am the Psychopath. ${w ? w[0].toUpperCase() + w.slice(1) : 'You'}: time to die!`;
+		case 'alsaahir': { const [a, b] = (s.text ?? ';').split(';').map((x) => x.split(',').filter(Boolean).map((y) => n.seat(Number(y)))); return `I am the Alsaahir, and I name them all. ${a.length ? `${a.join(' and ')}: Minion${a.length > 1 ? 's' : ''}. ` : ''}The Demon: ${b.join(' and ')}.`; }
+		case 'vizier': return `I am the Vizier. ${w ? `Execute ${w}` : 'Execute them'}, now.`;
+		case 'boomdandy': return `I point at ${w}.`;
 		case 'savant': return 'Storyteller, may I have my two statements?';
 		case 'artist': return w ? `Storyteller, my one question: is ${w} the Demon?` : 'Storyteller, I will keep my question.';
 		case 'fisherman': return 'Storyteller, may I have my advice?';

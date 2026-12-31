@@ -224,7 +224,7 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-CULT-LEADER **tested** (tests/group4.test.ts, the simulator): takes a living neighbour's alignment each night; once a day may publicly form a cult; if every good player joins (no vote token used), the game ends and the Cult Leader's team wins.
 - EXP-ACROBAT **tested** (tests/eleven.test.ts, the simulator): may choose anyone, dead or alive, themself too; dies if the chosen player is drunk or poisoned at any point that night (the Drunk counts); a drunk Acrobat cannot die this way; not told why.
 - EXP-LYCANTHROPE **tested** (tests/eleven.test.ts, the simulator): must choose a living player; a good one dies and the Demon kills no one tonight; an evil one, or a good one who survives, and the Demon still kills; one good player registers as evil while the Lycanthrope lives (cannot be the one killed; still wins with good).
-- EXP-ALSAAHIR: must name every Minion and every Demon (dead Demons too) by type, not character; a Legion-like Minion-and-Demon counts as a Demon; bluffers' guesses are played along with.
+- EXP-ALSAAHIR **tested** (tests/group5.test.ts, the simulator): must name every Minion and every Demon (dead Demons too) by type, not character; a Legion-like Minion-and-Demon counts as a Demon; bluffers' guesses are played along with.
 - EXP-ENGINEER: changes which characters the evil players have, not who is evil; choosing an in-play character changes nothing (and the ability is still spent); only characters on the script; the right number of Minions.
 - EXP-NIGHTWATCHMAN: chooses the night; the chosen player wakes separately and learns who the Nightwatchman is.
 - EXP-HUNTSMAN / EXP-DAMSEL: one night guess; a right guess turns the Damsel (even drunk) into a Townsfolk not in play (the Storyteller's choice, and the Damsel learns it). The Minions together get one public guess by day; right, and evil wins; wrong, and it is spent.
@@ -251,9 +251,9 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-HERETIC **tested** (tests/eleven.test.ts, the simulator): reverses every win, whatever ended the game, even while dead, but not while drunk or poisoned.
 - EXP-PUZZLEMASTER **tested** (tests/group4.test.ts, the simulator): one player is drunk for good (even after the Puzzlemaster dies); one guess (public or private): right, told the Demon player; wrong, told a false one; not told which; a dead Puzzlemaster cannot guess.
 - EXP-MEZEPHELES: the first good player heard saying the word turns evil that night (told then; the Mezepheles is not); it depends on the Mezepheles being sober and healthy at night.
-- EXP-HARPY: the effect lasts until the next choice; the Storyteller may kill one, both or neither; a dead choice means only the living one can die.
-- EXP-FEARMONGER: everyone learns when a new player is chosen (not who); executing the current choice on the Fearmonger's own nomination ends the game, that player's team losing, even if they survive the execution.
-- EXP-PSYCHOPATH: may kill once a day before nominations (optional); executed, they play rock-paper-scissors with the nominator and die only if they lose; still the day's execution; other deaths are ordinary.
+- EXP-HARPY **tested** (tests/group5.test.ts, the simulator): the effect lasts until the next choice; the Storyteller may kill one, both or neither; a dead choice means only the living one can die.
+- EXP-FEARMONGER **tested** (tests/group5.test.ts, the simulator): everyone learns when a new player is chosen (not who); executing the current choice on the Fearmonger's own nomination ends the game, that player's team losing, even if they survive the execution.
+- EXP-PSYCHOPATH **tested** (tests/group5.test.ts, the simulator): may kill once a day before nominations (optional); executed, they play rock-paper-scissors with the nominator and die only if they lose; still the day's execution; other deaths are ordinary.
 - EXP-WIZARD: the wish may be announced later; any price and any public clue are the Storyteller's; whether it outlives the Wizard depends on the wish.
 - EXP-WIDOW **tested** (tests/eleven.test.ts, the simulator): the poison lasts until the Widow dies; one good player learns a Widow is in play (not who, nor who is poisoned).
 - EXP-XAAN **tested** (tests/eleven.test.ts, the simulator): the poison night is the Outsider count at setup (usually 1 to 4, overriding other setup changes), even if the count changes; the Xaan must be alive.
@@ -261,8 +261,8 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-WRAITH: may peek or open their eyes; woken whenever other evil players are (the Demon's kill, an evil Traveller, ...); open-eyed evil players may signal; being seen has no effect.
 - EXP-SUMMONER: no Demon until night 3, when the chosen player becomes a Demon and acts that night (the team does not learn each other); if the Summoner cannot make one (dead, drunk on night 3), good wins.
 - EXP-GOBLIN: must claim it publicly when nominated that same day, before the vote; any player may claim it.
-- EXP-BOOMDANDY: executed, all but three die (the Demon among them); no more nominations; after a countdown the most-pointed-at dies (the dead point too).
-- EXP-VIZIER: cannot die by day; after a tally may execute that nominee at once if any good player voted, whatever the count; the day's execution.
+- EXP-BOOMDANDY **tested** (tests/group5.test.ts, the simulator): executed, all but three die (the Demon among them); no more nominations; after a countdown the most-pointed-at dies (the dead point too).
+- EXP-VIZIER **tested** (tests/group5.test.ts, the simulator): cannot die by day; after a tally may execute that nominee at once if any good player voted, whatever the count; the day's execution.
 - EXP-ORGAN-GRINDER: votes with eyes closed; the count and the block are secret until the execution; dead votes are spent at the end of the day.
 - EXP-BOFFIN: the Demon keeps the good ability while drunk; it pauses while the Boffin is drunk; a new Demon gets one too (maybe different); only one living Demon has it.
 - EXP-YAGGABABBLE: each saying of the phrase lets the Storyteller kill one player, any time until dawn; the Storyteller chooses who.

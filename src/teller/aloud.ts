@@ -18,14 +18,14 @@ export const KINDS = ['evil', 'good', 'demon', 'minion', 'outsider', 'townsfolk'
 export const KIND_WORDS: Record<string, string> = { evil: 'evil', good: 'good', demon: 'the Demon', minion: 'a Minion', outsider: 'an Outsider', townsfolk: 'a Townsfolk' };
 /** One that may be used now. `mine`: it is their own, as they know themselves; else they would be pretending. */
 export interface Power { role: CharacterId; mine: boolean; /** Not to call a cult, but to join this player's. */ joins?: SeatId; /** A Cannibal's to try, in private: it may be what they ate. */ tries?: boolean }
-export interface PowerUse { role: CharacterId; who?: SeatId; is?: string; guesses?: { player: SeatId; character: CharacterId }[] }
+export interface PowerUse { role: CharacterId; who?: SeatId; is?: string; guesses?: { player: SeatId; character: CharacterId }[]; /** The Alsaahir's whole guess. */ minions?: SeatId[]; demons?: SeatId[] }
 /** What the page keeps between one use and the next. */
-export interface Memo { used?: string[]; /** Who each player takes themselves to be, and since which day. */ since?: Record<number, [CharacterId, number]> }
+export interface Memo { used?: string[]; /** Whom each player points at, after the Boomdandy. */ points?: Record<number, SeatId>; /** Who each player takes themselves to be, and since which day. */ since?: Record<number, [CharacterId, number]> }
 /** What a player is told, in words and (for a made-up player) in parts. */
 export interface Told { role: CharacterId; lines: string[]; who?: SeatId; is?: string; yes?: boolean; says?: Said[]; mad?: CharacterId }
 export interface Outcome { cmds: Command[]; /** For everyone. */ aloud?: { title: string; lines: string[] }; /** For whoever used it. */ told?: Told }
 
-const PUBLIC = ['klutz', 'moonchild', 'juggler', 'gossip'], PRIVATE = ['savant', 'artist', 'fisherman', 'puzzlemaster'], EATS = ['savant', 'artist', 'fisherman'];
+const PUBLIC = ['klutz', 'moonchild', 'juggler', 'gossip', 'psychopath', 'alsaahir', 'vizier', 'boomdandy'], PRIVATE = ['savant', 'artist', 'fisherman', 'puzzlemaster'], EATS = ['savant', 'artist', 'fisherman'];
 export const POWERS = [...PUBLIC, ...PRIVATE];
 
 /** Each morning: who has become somebody else since the last. */
@@ -39,6 +39,11 @@ export function powersOf(s: GameState, by: SeatId, m: Memo): Power[] {
 	if (s.phase.kind !== 'day' || !x || x.traveller || !day || day.nominations.some((n) => n.votes === null)) return [];
 	const out: Power[] = [], add = (role: string, ok: boolean) => { if (ok && on(role)) out.push({ role, mine: x.believes === role, ...(PRIVATE.includes(role) && x.believes !== role ? { tries: true } : {}) }); };
 	const dead = !x.alive && !x.undead;
+	// After the Boomdandy there is only the pointing.
+	if (s.boom) return m.points?.[by] === undefined ? [{ role: 'boomdandy', mine: true }] : [];
+	add('psychopath', x.alive && day.stage === 'discussion' && !day.struck?.includes(by));
+	add('alsaahir', x.alive && !day.accused?.includes(by));
+	if (x.alive && x.believes === 'vizier') add('vizier', day.executed === null && !!day.nominations.length && !day.forced?.includes(day.nominations.length - 1));
 	for (const k of ['klutz', 'moonchild']) add(k, dead && !used(k) && !s.spent.includes(`${by}:${k}`) && !s.effects.some((e) => e.kind === 'moonchild' && e.by === by && k === 'moonchild'));
 	const first = x.believes === 'juggler' ? m.since?.[by]?.[1] ?? 1 : 1;
 	add('juggler', x.alive && day.n === first && !s.spent.includes(`${by}:juggle`));
@@ -89,6 +94,18 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 			use('juggler');
 			return { cmds: [{ type: 'juggle', by, guesses }], aloud: { title: 'The Juggler?', lines: [`${me} claims to be the Juggler.`, ...guesses.map((g) => `${nm(g.player)} is the ${G.charDef(script, g.character).name}.`)] } };
 		}
+		case 'psychopath': return real(u.who) ? { cmds: [{ type: 'psychopath', by, target: u.who }] } : null;
+		case 'alsaahir': {
+			const minions = (u.minions ?? []).filter(real), demons = (u.demons ?? []).filter(real), cmd = rule(s, { type: 'guess-evil', by, minions, demons }, scheme, r);
+			return cmd && { cmds: [cmd] };
+		}
+		case 'vizier': { const cmd = rule(s, { type: 'force-execution', by }, scheme, r); return cmd && { cmds: [cmd] }; }
+		case 'boomdandy': {
+			if (!real(u.who) || !s.seats[u.who].alive) return null;
+			(m.points ??= {})[by] = u.who;
+			const end = s.seats.every((q) => m.points![q.id] !== undefined) ? pointed(s, m, scheme, r) : null;
+			return { cmds: end ? [end] : [] };
+		}
 		case 'cult-leader': {
 			if (u.who === undefined) return { cmds: [{ type: 'cult', by }], aloud: { title: 'A cult', lines: [`${me} claims to be the Cult Leader, and asks everyone to join.`, 'If every good player joins, and it is true, the Cult Leader\u2019s team wins.'] } };
 			return { cmds: [{ type: 'join-cult', by: u.who, seat: by }], aloud: { title: 'A cult', lines: [`${me} joins ${nm(u.who)}\u2019s cult.`] } };
@@ -133,6 +150,7 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 export function botUse(s: { role: CharacterId; who?: SeatId; text?: string }): PowerUse | null {
 	if (!POWERS.includes(s.role)) return null;
 	const who = s.who === undefined ? {} : { who: s.who };
+	if (s.role === 'alsaahir') { const [a, b] = (s.text ?? ';').split(';').map((x) => x.split(',').filter(Boolean).map(Number)); return { role: s.role, minions: a, demons: b }; }
 	if (s.role === 'juggler') return { role: s.role, guesses: (s.text ?? '').split(',').filter(Boolean).map((x) => { const [a, b] = x.split(':'); return { player: Number(a), character: b }; }) };
 	return { role: s.role, ...who, ...(s.role === 'gossip' ? { is: 'evil' } : s.role === 'artist' ? { is: 'demon' } : {}) };
 }
@@ -147,11 +165,44 @@ export function overdue(s: GameState, m: Memo, r: () => number): { by: SeatId; u
 	return null;
 }
 
+/** The time to point is up: whoever most point at dies. Between two or more, the Storyteller says. */
+export function pointed(s: GameState, m: Memo, scheme: Scheme, r: () => number): Command {
+	const n = new Map<SeatId, number>(), all = Object.values(m.points ?? {}).filter((x) => s.seats[x]?.alive);
+	for (const x of all) n.set(x, (n.get(x) ?? 0) + 1);
+	delete m.points;
+	const top = Math.max(0, ...n.values()), tied = [...n].filter(([, k]) => k === top).map(([x]) => x);
+	if (!tied.length) return { type: 'point', target: null };
+	// (it is the end of the game: which way a tie falls is luck, not the Storyteller's to give)
+	return rule(s, { type: 'point', target: tied[Math.floor(r() * tied.length)] }, scheme, r) ?? { type: 'point', target: null };
+}
+
 // ---- madness --------------------------------------------------------------------------------------
 
 /** Those the Cerenovus chose, and who they must say they are today. */
 export const madToday = (s: GameState): { seat: SeatId; as: CharacterId }[] => s.effects.filter((e) => e.kind === 'mad' && e.note && G.inForce(s, e) && s.seats[e.target].alive).map((e) => ({ seat: e.target, as: e.note as CharacterId }));
 export const madWords = (s: GameState, as: CharacterId): Told => ({ role: 'cerenovus', mad: as, lines: ['The Cerenovus chose you.', `Today, make them believe you are the ${G.charDef(G.getScript(s.scriptId), as).name}.`, 'If you do not, you might be executed.'] });
+
+/** What one the Harpy made mad is told in the morning. */
+export const harpyWords = (s: GameState, h: { about: SeatId }): Told => ({ role: 'harpy', who: h.about, lines: ['The Harpy chose you.', `Today, make them believe that ${s.seats[h.about].name} is evil.`, 'If you do not, one of you, or both, might die. Say it with a tap, or nominate them, so that the Storyteller hears it.'] });
+/**
+ * What it does at the end of the day about whoever the Harpy made mad: nothing for one who kept it up. `blamed`: who
+ * has said today, to anybody, that somebody is evil (or put them up).
+ */
+export function harpyDue(s: GameState, blamed: { by: SeatId; who: SeatId }[], scheme: Scheme, r: () => number): Command | null {
+	if (s.phase.kind !== 'day' || s.boom) return null;
+	for (const h of G.harpied(s)) {
+		const mad = s.seats[h.mad], about = s.seats[h.about];
+		if (!mad.alive || h.mad === h.about || blamed.some((x) => x.by === h.mad && x.who === h.about) || s.day!.nominations.some((n) => n.nominator === h.mad && n.nominee === h.about)) continue;
+		const lean = leaning(s, scheme), helps = mad.alignment === 'good' ? 'evil' : 'good', p = (lean === helps ? 0.95 : lean === 'neutral' ? 0.6 : 0.2) * (scheme === 'gentle' ? 0.6 : 1);
+		if (r() >= p) return { type: 'harpy', by: h.by, kill: [] };
+		// (seldom both, and never so that the game ends of it)
+		const ways = [[h.mad], ...(about.alive ? [[h.about], ...((scheme === 'sly' || scheme === 'devious') && r() < 0.3 ? [[h.mad, h.about]] : [])] : [])];
+		const open = ways.map((kill): Command => ({ type: 'harpy', by: h.by, kill })).filter((c) => { const x = G.perform(s, c); return x.ok && x.state.phase.kind !== 'over'; });
+		if (!open.length) return { type: 'harpy', by: h.by, kill: [] };
+		return r() < 0.65 ? open[0] : open[Math.floor(r() * open.length)];
+	}
+	return null;
+}
 
 /**
  * Whom it executes for breaking madness, if anyone. `said`: who has claimed to be what today, to anybody. It may, and

@@ -224,6 +224,19 @@ function proposeDay(s: GameState, r: Rand): Command {
 		const chars = scriptOf(s).characters.map((c) => c.id);
 		return { type: 'juggle', by: juggler.id, guesses: players.map((p) => ({ player: p, character: chance(0.5, r) ? s.seats[p].character : pick(chars, r) })) };
 	}
+	if (s.boom && chance(0.85, r)) return { type: 'point', target: chance(0.9, r) ? pick(alive(s), r) : chance(0.5, r) ? null : pick(seats(s), r) };
+	const mads = s.effects.filter((e) => e.kind === 'harpied');
+	if (mads.length && chance(0.12, r)) { const e = pick(mads, r), two = [e.target, Number(e.note)]; return { type: 'harpy', by: e.by!, kill: chance(0.1, r) ? [pick(seats(s), r)] : two.filter(() => chance(0.5, r)) }; }
+	if (scriptOf(s).characters.some((c) => c.id === 'psychopath') && chance(day.stage === 'discussion' ? 0.15 : 0.01, r)) { const p = s.seats.find((x) => x.character === 'psychopath'); return { type: 'psychopath', by: p && chance(0.8, r) ? p.id : pick(seats(s), r), target: pick(seats(s), r) }; }
+	if (scriptOf(s).characters.some((c) => c.id === 'alsaahir') && chance(0.03, r)) {
+		const a = s.seats.find((x) => x.character === 'alsaahir'), of = (t: string) => s.seats.filter((x) => teamIn(s, x.character) === t).map((x) => x.id), sure = chance(0.35, r), odd = s.seats.filter((x) => ['recluse', 'spy'].includes(x.character)).map((x) => x.id);
+		const minions = sure ? of('minion') : chance(0.4, r) ? [...new Set([...of('minion'), ...odd])] : [pick(seats(s), r)], demons = sure || chance(0.6, r) ? of('demon').filter((x) => !minions.includes(x)) : [pick(seats(s), r)];
+		return { type: 'guess-evil', by: a && chance(0.85, r) ? a.id : pick(seats(s), r), minions, demons };
+	}
+	const viz = s.seats.find((x) => x.character === 'vizier');
+	if (viz && day.nominations.length && chance(0.2, r)) return { type: 'force-execution', by: chance(0.95, r) ? viz.id : pick(seats(s), r) };
+	const fearer = s.seats.find((x) => x.alive && x.character === 'fearmonger'), dread = s.effects.find((e) => e.kind === 'feared');
+	if (fearer && dread && day.stage === 'nominations' && day.executed === null && chance(0.3, r)) return { type: 'nominate', nominator: fearer.id, nominee: dread.target };
 	const puzzler = s.seats.find((x) => x.character === 'puzzlemaster' && x.alive && !s.spent.includes(`${x.id}:puzzlemaster`));
 	if (puzzler && chance(0.06, r)) { const d = s.effects.find((e) => e.role === 'puzzlemaster' && e.by === puzzler.id); return { type: 'guess-puzzle', by: puzzler.id, target: d && chance(0.4, r) ? d.target : pick(seats(s), r) }; }
 	if (scriptOf(s).characters.some((c) => c.id === 'cult-leader')) {
@@ -335,6 +348,11 @@ function answer(cmd: Command, decision: string, s: GameState, r: Rand): Command 
 			return { ...cmd, newTownsfolk: chance(0.95, r) ? pick(townsfolkOutPlain(s), r) : pick(scriptOf(s).characters, r).id } as Command;
 		case 'evilTownsfolk': case 'puzzled': case 'puzzleShown':
 			return { ...cmd, [decision]: pick(seats(s), r) } as Command;
+		case 'boomSurvivors': {
+			const d = s.seats.filter((x) => x.alive && teamIn(s, x.character) === 'demon').map((x) => x.id), some = [...alive(s)].sort(() => r() - 0.5);
+			return { ...cmd, boomSurvivors: chance(0.93, r) && d.length ? [d[0], ...some.filter((x) => x !== d[0]).slice(0, 2)] : some.slice(0, 3) } as Command;
+		}
+		case 'psychoLoses': case 'guessRight': case 'goodVoted':
 		case 'pixieMad': case 'politicianBlame':
 			return { ...cmd, [decision]: chance(0.5, r) } as Command;
 		case 'lycanGood':
@@ -735,6 +753,10 @@ export class Checker {
 	/** The last death in this command, if any. */
 	/** The Banshees the Demon killed. */
 	private wailing = new Set<number>();
+	/** Whom each Fearmonger chose last, while it took; the Viziers everyone knows of; the Boomdandy's three. */
+	private dreads = new Map<number, number>();
+	private known = new Set<number>();
+	private booming = false;
 	private lastDeath: { seat: SeatId; character: string; eaten?: { character: string; evil: boolean; told?: string | null }; cause: string; working: boolean; alignment: string } | null = null;
 	/** The step due when the command began (a command resolves the step it began on). */
 	private due: ReturnType<typeof nextStep> = null;
@@ -1065,12 +1087,12 @@ export class Checker {
 		const sayDies = (lines: string[], id: SeatId) => lines.includes(`${names[id]} dies.`);
 		for (const b of banners) {
 			// (that there is a Leviathan is told to everyone; the Goblin's word and the guess at the Damsel are said aloud)
-			const text = [b.title, ...b.lines.filter((l) => !(/Leviathan|^Evil wins if two good players/.test(l) && result.seats.some((x) => x.character === 'leviathan')) && !(b.title === 'The Goblin?' && /their team wins/.test(l)) && !(b.title === 'A cult' && /^If every good player/.test(l)) && !(b.title === 'The Banshee' && /the Demon killed them/.test(l) && events.some((x) => x.type === 'day-began') && b.big?.length === 1))].join('\n');
+			const text = [b.title, ...b.lines.filter((l) => !(/Leviathan|^Evil wins if two good players/.test(l) && result.seats.some((x) => x.character === 'leviathan')) && !(b.title === 'The Goblin?' && /their team wins/.test(l)) && !(b.title === 'A cult' && /^If every good player/.test(l)) && !(b.title === 'A Fearmonger' && /team loses/.test(l)) && !(b.title === 'The Vizier' && /They cannot die by day/.test(l)) && !(b.title === 'The Alsaahir' && /evil team|^Minions?:|^Demon:/.test(l)) && !(b.title === 'The Banshee' && /the Demon killed them/.test(l) && events.some((x) => x.type === 'day-began') && b.big?.length === 1))].join('\n');
 			if (b.title === 'Good wins' || b.title === 'Evil wins') continue; // the end of the game may say why
 			// Only the Virgin and the Slayer are named, and only when it happened.
 			for (const c of script.characters) {
 				const named = new RegExp(`\\b${c.name}\\b`).test(text);
-				const allowed = (c.id === 'virgin' && b.title === 'The Virgin!') || (c.id === 'slayer' && b.title === 'The Slayer') || (c.id === 'goblin' && b.title === 'The Goblin?') || (c.id === 'damsel' && b.title === 'A guess at the Damsel') || (c.id === 'cult-leader' && b.title === 'A cult') || (c.id === 'banshee' && b.title === 'The Banshee');
+				const allowed = (c.id === 'virgin' && b.title === 'The Virgin!') || (c.id === 'slayer' && b.title === 'The Slayer') || (c.id === 'goblin' && b.title === 'The Goblin?') || (c.id === 'damsel' && b.title === 'A guess at the Damsel') || (c.id === 'cult-leader' && b.title === 'A cult') || (c.id === 'banshee' && b.title === 'The Banshee') || (['vizier', 'psychopath', 'boomdandy', 'alsaahir'].includes(c.id) && b.title === `The ${c.name}`) || (c.id === 'fearmonger' && b.title === 'A Fearmonger');
 				if (named && !allowed) this.fail('announce-secret', `"${b.title}" names the ${c.name}: ${b.lines.join(' / ')}`);
 			}
 			const m = /poison|drunk|protect|starpass|minion|demon|\bimp\b|evil|\bgood\b|safe|bounce|redirect|spent|ability|saved|sober|catch|\bswap/i.exec(text);
@@ -1089,7 +1111,7 @@ export class Checker {
 				continue;
 			}
 			if (e.type === 'executed') {
-				const b = banners.find((x) => (x.title === 'Execution' || x.title === 'The Virgin!') && x.lines.includes(`${names[e.seat]} is executed.`));
+				const b = banners.find((x) => (x.title === 'Execution' || x.title === 'The Psychopath' || x.title === 'The Virgin!') && x.lines.includes(`${names[e.seat]} is executed.`));
 				if (!b) { this.fail('announce-execution', `${names[e.seat]} was executed and the room was not told`); continue; }
 				const dies = sayDies(b.lines, e.seat);
 				const lives = b.lines.includes(`${names[e.seat]} does not die.`);
@@ -1178,7 +1200,7 @@ export class Checker {
 				if (e.role === 'preacher' && teamIn(prev, prev.seats[t].character) === 'minion' && !(on('preached', t) && dp(result, t))) this.fail('preacher', `${prev.seats[t].name}, a Minion the Preacher chose, keeps their ability`);
 				if (e.role === 'preacher' && teamIn(prev, prev.seats[t].character) !== 'minion' && events.some((x) => x.type === 'effect-added' && x.effect.kind === 'preached')) this.fail('preacher', `${prev.seats[t].name}, no Minion, lost their ability`);
 				if (e.role === 'lycanthrope' && surely(prev, t, 'good') && !result.effects.some((x) => x.kind === 'registers-evil' && x.target === t) && prev.seats[t].alive && result.seats[t].alive && !saved(t)) this.fail('lycanthrope', `${prev.seats[t].name} is good, and lived`);
-				if (e.role === 'lycanthrope' && events.some((x) => x.type === 'died' && x.cause === 'lycanthrope') !== result.effects.some((x) => x.kind === 'no-demon-kill' && x.role === 'lycanthrope')) this.fail('lycanthrope', 'the Demon kills or not, against what the Lycanthrope did');
+				if (e.role === 'lycanthrope' && events.some((x) => x.type === 'died' && x.cause === 'lycanthrope') !== result.effects.some((x) => x.kind === 'no-demon-kill' && x.role === 'lycanthrope' && x.by === e.by)) this.fail('lycanthrope', 'the Demon kills or not, against what the Lycanthrope did');
 				if (e.role === 'acrobat' && prev.seats[t].character !== 'marionette' && !(teamIn(prev, prev.seats[t].character) === 'minion' && prev.effects.some((x) => x.kind === 'preached' && x.target === t)) && dp(prev, t) && result.seats[e.by].alive && !saved(e.by)) this.fail('acrobat', `${prev.seats[t].name} was drunk or poisoned and the Acrobat lived`);
 				if (e.role === 'huntsman' && prev.seats[t].character === 'damsel' && teamIn(result, result.seats[t].character) !== 'townsfolk') this.fail('huntsman', 'the Damsel was found and stayed the Damsel');
 				if (e.role === 'lleech' && !prev.effects.some((x) => x.kind === 'host' && x.by === e.by) && !on('host', t)) this.fail('lleech', 'the Lleech chose and has no host');
@@ -1242,7 +1264,7 @@ export class Checker {
 		// (poisoned until dusk, it was poisoned when the day ended)
 		if (!result.mastermind && result.phase.kind !== 'over' && result.seats.some((x) => working(result, x.id, 'leviathan') && working(prev, x.id, 'leviathan'))) {
 			if (events.some((x) => x.type === 'executed' && prev.seats[x.seat].alignment === 'good') && this.goodDead.size > 1) this.fail('leviathan', 'a second good player was executed and the game went on');
-			if (cmd.type === 'end-day' && prev.day!.n >= 5) this.fail('leviathan', 'the fifth day ended with a Leviathan and the game went on');
+			if (cmd.type === 'end-day' && prev.day!.n >= 5 && !result.boom) this.fail('leviathan', 'the fifth day ended with a Leviathan and the game went on');
 		}
 		// The Klutz: a working Klutz choosing an evil player loses the game for good.
 		if (cmd.type === 'klutz' && events.length && holds(prev.seats[cmd.by], 'klutz') && !dp(prev, cmd.by)
@@ -1374,6 +1396,11 @@ export class Checker {
 				if (e.cause === 'lycanthrope' && !(cmd.type === 'choose' && this.due?.kind === 'lycanthrope' && couldBe(b, e.seat, 'good') && (surely(b, e.seat, 'good') || cmd.lycanGood === true || this.redirected.length))) this.fail('lycanthrope', `${name(e.seat)} died to a Lycanthrope who could not kill them`);
 				if (e.cause === 'acrobat' && !(this.start!.effects.some((x) => x.kind === 'acrobat' && x.by === e.seat) || this.events.some((x) => x.type === 'effect-added' && x.effect.kind === 'acrobat' && x.effect.by === e.seat))) this.fail('acrobat', `${name(e.seat)} died as an Acrobat who chose no one`);
 				if (['lleech', 'lycanthrope', 'acrobat'].includes(e.cause)) this.hit(`a death by the ${e.cause}`);
+				if (!night && e.cause !== 'exile' && e.cause !== 'left' && working(b, e.seat, 'vizier')) this.fail('vizier', `${name(e.seat)}, the Vizier, died by day (${e.cause})`);
+				if (e.cause === 'harpy' && !(cmd.type === 'harpy' && this.start!.effects.some((x) => x.kind === 'harpied' && x.by === cmd.by && [x.target, Number(x.note)].includes(e.seat)))) this.fail('harpy', `${name(e.seat)} died of the Harpy for nothing`);
+				if (e.cause === 'psychopath' && !(cmd.type === 'psychopath' && cmd.target === e.seat && working(this.start!, cmd.by, 'psychopath') && this.start!.day!.stage === 'discussion')) this.fail('psychopath', `${name(e.seat)} was killed by no Psychopath`);
+				if (e.cause === 'boomdandy' && !this.booming) this.fail('boomdandy', `${name(e.seat)} died of a Boomdandy never executed`);
+				if (['harpy', 'psychopath', 'boomdandy'].includes(e.cause)) this.hit(`a death by the ${e.cause}`);
 				if (e.cause === 'golem') {
 					if (!(cmd.type === 'nominate' && cmd.nominee === e.seat && working(this.start!, cmd.nominator, 'golem') && !this.golems.has(cmd.nominator)) || mustBeTeam(this.start!, e.seat, 'demon')) this.fail('golem', `${name(e.seat)} died to a Golem who could not do it`);
 					this.hit('the Golem kills');
@@ -1524,6 +1551,8 @@ export class Checker {
 					|| (e.reason === 'the Innkeeper' && b.phase.kind === 'night' && innkeeperKeeps(b, e.seat))
 					|| (e.reason === 'the Sailor' && working(b, e.seat, 'sailor'))
 					|| (e.reason === 'its host lives' && working(b, e.seat, 'lleech') && b.effects.some((x) => x.kind === 'host' && x.by === e.seat && reallyAlive(b, x.target)))
+					|| (e.reason === 'the Vizier' && b.phase.kind === 'day' && holds(b.seats[e.seat], 'vizier') && (working(b, e.seat, 'vizier') || b.effects.some((x) => x.target === e.seat && (x.kind === 'preached' || x.role === 'courtier'))))
+					|| (e.reason === 'the Psychopath' && working(b, e.seat, 'psychopath') && (cmd as { psychoLoses?: boolean }).psychoLoses === false)
 					|| (e.reason === 'the Fool' && holds(b.seats[e.seat], 'fool'))
 					|| (e.reason === 'the Pacifist' && couldBe(b, e.seat, 'good') && b.seats.some((x) => working(b, x.id, 'pacifist')));
 				if (!ok) this.fail('survive-execution', `${name(e.seat)} survived execution by ${e.reason} without cause`);
@@ -1716,6 +1745,20 @@ export class Checker {
 				}
 				if (b.phase.kind !== 'day') this.fail('execute-by-day', 'an execution outside the day');
 				if (b.day?.executed !== null) this.fail('execute-once', 'two executions in one day');
+				if (cmd.type === 'force-execution') {
+					const n = b.day!.nominations.at(-1)!;
+					if (e.seat !== n.nominee || n.votes === null || !working(b, cmd.by, 'vizier') || !n.voters.some((v) => couldBe(b, v, 'good')) || b.seats[e.seat].character === 'magician' || [...this.dreads].some(([f, t]) => t === e.seat && working(b, f, 'fearmonger'))) this.fail('vizier', `${name(e.seat)} was executed at the Vizier's word without cause`);
+					this.hit('the Vizier has somebody executed');
+				}
+				{
+					const up = b.day!.nominations.find((n) => n.nominee === e.seat)?.nominator, feared = up !== undefined && this.dreads.get(up) === e.seat && working(b, up, 'fearmonger') && ['end-day', 'judge', 'force-execution'].includes(cmd.type);
+					const lost = this.events.some((x) => x.type === 'game-over' && x.reason.includes('Fearmonger'));
+					if (feared !== lost) this.fail('fearmonger', `${name(e.seat)} was executed, ${feared ? 'as the Fearmonger meant, and nobody lost' : 'and somebody lost to a Fearmonger who had not meant it'}`);
+					if (feared) this.hit('the Fearmonger has whom they chose executed');
+				}
+				if (b.seats[e.seat].alive && working(b, e.seat, 'boomdandy') && !result_(this.events)) {
+					if (!this.events.some((x) => x.type === 'boom' && x.seat === e.seat)) this.fail('boomdandy', `${name(e.seat)}, the Boomdandy, was executed and nothing came of it`);
+				}
 				if (cmd.type === 'end-day' && e.seat !== b.day?.block) this.fail('execute-the-block', `${name(e.seat)} executed at dusk though ${b.day?.block === null ? 'nobody' : name(b.day!.block!)} was on the block`);
 				if (cmd.type === 'nominate') {
 					const virgin = b.seats[cmd.nominee];
@@ -1723,7 +1766,7 @@ export class Checker {
 						this.fail('virgin', `${name(e.seat)} executed on nominating ${name(cmd.nominee)}`);
 					}
 				}
-				if (cmd.type !== 'end-day' && cmd.type !== 'nominate' && cmd.type !== 'madness' && cmd.type !== 'judge') this.fail('execute-the-block', `an execution from ${cmd.type}`);
+				if (cmd.type !== 'end-day' && cmd.type !== 'nominate' && cmd.type !== 'madness' && cmd.type !== 'judge' && cmd.type !== 'force-execution') this.fail('execute-the-block', `an execution from ${cmd.type}`);
 				break;
 			case 'slayer-shot':
 				if (!b.seats[e.by].alive) this.fail('slayer-alive', `${name(e.by)} shot while dead`);
@@ -1792,6 +1835,39 @@ export class Checker {
 				this.lastOrder = -Infinity;
 				break;
 			}
+			case 'fear-changed':
+				if (this.events.some((x) => x.type === 'chose' && x.role === 'fearmonger' && x.by === e.by && (!x.effective || this.dreads.get(e.by) === x.targets[0]))) this.fail('fearmonger', 'a choice was called new that was not');
+				this.hit('the Fearmonger chooses somebody new');
+				break;
+			case 'vizier-known':
+				if (b.seats[e.seat].character !== 'vizier' || !b.seats[e.seat].alive || this.known.has(e.seat) || b.seats.some((x) => x.character === 'alsaahir' || x.character === 'investigator')) this.fail('vizier', `${name(e.seat)} was shown to everyone as the Vizier`);
+				this.known.add(e.seat);
+				break;
+			case 'vizier-forced':
+				if (e.done !== this.events.some((x) => x.type === 'executed')) this.fail('vizier', 'said to be done, and it was not');
+				if (!e.done && working(b, e.by, 'vizier') && b.day!.nominations.at(-1)!.voters.some((v) => surely(b, v, 'good') && !['zealot', 'politician'].includes(b.seats[v].character)) && b.seats[e.nominee].character !== 'magician' && !b.effects.some((x) => x.kind === 'feared' && x.target === e.nominee)) this.fail('vizier', 'a good player voted, and the Vizier was refused');
+				break;
+			case 'roshambo':
+				if (!working(b, e.seat, 'psychopath') || !this.events.some((x) => x.type === 'executed' && x.seat === e.seat)) this.fail('psychopath', `${name(e.seat)} played for their life without being an executed Psychopath`);
+				this.hit(e.lost ? 'the Psychopath loses' : 'the Psychopath wins');
+				break;
+			case 'boom': {
+				const live = b.seats.filter((x) => x.alive).map((x) => x.id), d = live.filter((x) => teamIn(b, b.seats[x].character) === 'demon');
+				if (e.survivors.length !== Math.min(3, live.length) || e.survivors.some((x) => !live.includes(x)) || (d.length && live.length > 3 && !e.survivors.some((x) => d.includes(x)))) this.fail('boomdandy', `the wrong players were left: ${e.survivors.map(name).join(', ')}`);
+				this.booming = true;
+				this.hit('the Boomdandy goes off');
+				break;
+			}
+			case 'pointed':
+				if (!this.start!.boom) this.fail('boomdandy', 'pointed at for nothing');
+				break;
+			case 'evil-guessed': {
+				const as = (x: number) => (e.minions.includes(x) ? 'minion' : e.demons.includes(x) ? 'demon' : ''), t = (x: number) => { const k = teamIn(b, b.seats[x].character); return k === 'minion' || k === 'demon' ? k : ''; };
+				const exact = b.seats.every((x) => as(x.id) === t(x.id)), may = b.seats.every((x) => (as(x.id) ? mayBeTeam(b, x.id, as(x.id)) : !mustBeTeam(b, x.id, 'minion') && !mustBeTeam(b, x.id, 'demon')));
+				if (e.right !== (working(b, e.by, 'alsaahir') && (exact || (may && (cmd as { guessRight?: boolean }).guessRight === true)))) this.fail('alsaahir', `the guess was called ${e.right ? 'right' : 'wrong'}`);
+				this.hit(e.right ? 'the Alsaahir is right' : 'the Alsaahir is wrong');
+				break;
+			}
 			case 'banshee-woken':
 				if (!this.wailing.has(e.seat)) this.fail('banshee', `${name(e.seat)} wails, and is no Banshee the Demon killed`);
 				this.hit('the Banshee is killed');
@@ -1855,6 +1931,12 @@ export class Checker {
 					this.hit('a cult wins');
 					break;
 				}
+				if (e.reason.includes('Fearmonger')) {
+					const x = this.events.find((q) => q.type === 'executed');
+					if (!x || x.type !== 'executed' || (b.seats[x.seat].alignment === 'good') === (e.winner === 'good')) this.fail('fearmonger', 'the wrong team lost');
+					break;
+				}
+				if (e.reason.includes('Alsaahir')) { if (e.winner !== 'good' || !this.events.some((x) => x.type === 'evil-guessed' && x.right)) this.fail('alsaahir', 'a win from nowhere'); break; }
 				const mastermindDay = !!b.mastermind && b.day?.n === b.mastermind.day;
 				if (e.winner === 'good') {
 					const executedDemon = this.deathsNow.some((x) => x.cause === 'execution' && teamIn(b, this.start!.seats[x.seat].character) === 'demon');
@@ -1862,7 +1944,7 @@ export class Checker {
 					const demonDead = demonsAlive(b) === 0 && !b.mastermind && !mastermindStops;
 					const mayorWin = b.phase.kind === 'day' && livingForMayor(b) === 3 && b.day?.executed === null
 						&& b.seats.some((x) => x.alive && working(b, x.id, 'mayor'));
-					const mastermindLoss = mastermindDay && ['end-day', 'nominate', 'judge', 'madness'].includes(cmd.type);
+					const mastermindLoss = mastermindDay && ['end-day', 'nominate', 'judge', 'madness', 'force-execution'].includes(cmd.type);
 					if (twinsHold(b) && !mastermindLoss) this.fail('evil-twin', 'good won while both twins live');
 					// (a Goblin turned good, or a Damsel turned evil)
 					const turned = this.events.some((x) => (x.type === 'executed' && b.day?.goblins?.includes(x.seat) && b.seats[x.seat].alignment === 'good') || (x.type === 'damsel-guessed' && x.right && b.seats[x.target].alignment === 'evil'));
@@ -1870,10 +1952,10 @@ export class Checker {
 				} else {
 					const two = reallyLiving(b) <= 2 && !b.mastermind;
 					const saint = this.lastDeath?.cause === 'execution' && holds(this.lastDeath, 'saint') && this.lastDeath.working;
-					const mastermindWin = mastermindDay && ['end-day', 'nominate', 'judge', 'madness'].includes(cmd.type);
+					const mastermindWin = mastermindDay && ['end-day', 'nominate', 'judge', 'madness', 'force-execution'].includes(cmd.type);
 					const vortoxDay = cmd.type === 'end-day' && b.day?.executed === null && vortoxOn(b);
 					const klutzWin = cmd.type === 'klutz' && b.seats[cmd.by].character === 'klutz' && !dp(b, cmd.by) && (surely(b, cmd.target, 'evil') || (couldBe(b, cmd.target, 'evil') && cmd.klutzEvil === true));
-					const twin = (cmd.type === 'end-day' || cmd.type === 'nominate' || cmd.type === 'madness' || cmd.type === 'judge') && this.events.some((x) => x.type === 'executed'
+					const twin = (cmd.type === 'end-day' || cmd.type === 'nominate' || cmd.type === 'madness' || cmd.type === 'judge' || cmd.type === 'force-execution') && this.events.some((x) => x.type === 'executed'
 						&& b.effects.some((t) => t.kind === 'twin' && t.target === x.seat && t.by !== null && working(b, t.by, 'evil-twin')));
 					const lev = !b.mastermind && b.seats.some((x) => x.character === 'leviathan') && ((cmd.type === 'end-day' && b.day!.n >= 5) || (this.events.some((x) => x.type === 'executed') && new Set([...this.goodDead, ...this.events.flatMap((x) => (x.type === 'executed' && b.seats[x.seat].alignment === 'good' ? [x.seat] : []))]).size > 1));
 					const goblin = this.events.some((x) => x.type === 'executed' && b.day?.goblins?.includes(x.seat) && working(b, x.seat, 'goblin')), damsel = cmd.type === 'guess-damsel' && b.seats[cmd.target].character === 'damsel';
@@ -1886,6 +1968,8 @@ export class Checker {
 
 	/** Things that are always true between commands. */
 	private state(s: GameState, prev: GameState) {
+		for (const x of this.events) if (x.type === 'chose' && x.role === 'fearmonger') { if (x.effective && s.effects.some((q) => q.kind === 'feared' && q.by === x.by)) this.dreads.set(x.by, x.targets[0]); else this.dreads.delete(x.by); }
+		if (!s.boom && !this.events.some((x) => x.type === 'pointed')) this.booming = false;
 		for (const x of s.seats) {
 			if (!x.character) continue;
 			// (every living Demon knows a working King)

@@ -59,7 +59,7 @@ import { CAST, company, difficulty, folkOf } from '../bots/cast.ts';
 import { roomful } from './figure.ts';
 import { cleanLook } from '../town/avatar.ts';
 import type { Mix } from '../bots/cast.ts';
-import { broke, KIND_WORDS, madToday, madWords, overdue, powersOf, useIt, wakeUp, botUse, type Memo, type PowerUse, type Told } from '../teller/aloud.ts';
+import { broke, harpyDue, harpyWords, pointed, KIND_WORDS, madToday, madWords, overdue, powersOf, useIt, wakeUp, botUse, type Memo, type PowerUse, type Told } from '../teller/aloud.ts';
 import { cleanTap } from '../bots/tap.ts';
 import { SCHEMES, SCHEME_KEYS, dealFor, lending, limits, offered, onLoan, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
 import type { Scheme } from '../teller/teller.ts';
@@ -190,7 +190,7 @@ interface Telling {
 	/** Who has shot as the Slayer. */
 	shot?: SeatId[];
 	/** The abilities used by day (teller/aloud.ts), what each player was told by them, and the last morning it has seen to. */
-	memo?: Memo; heard?: Record<number, string[]>; dawn?: number; judged?: number;
+	memo?: Memo; heard?: Record<number, string[]>; dawn?: number; judged?: number; /** When the pointing ends. */ boom?: number;
 }
 interface Saved {
 	events: GameEvent[];
@@ -277,7 +277,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) void 
 type Tab = 'grimoire' | 'talk' | 'log' | 'ties' | 'settings' | 'options' | 'phones';
 /** In a village game the grimoire is a drawer over the town; these are its tabs. */
 type DrawerTab = Tab | 'actions';
-type DayMode = 'none' | 'nominate' | 'slay' | 'damsel';
+type DayMode = 'none' | 'nominate' | 'slay' | 'damsel' | 'psychopath';
 
 const ui = {
 	tab: 'grimoire' as Tab,
@@ -308,6 +308,8 @@ const ui = {
 	retoken: null as null | 'character' | 'believes',
 	retokenTo: null as CharacterId | null,
 	dayMode: 'none' as DayMode,
+	/** The Alsaahir's guess, as it is said. */
+	accuse: null as null | { by: SeatId | null; minions: SeatId[]; demons: SeatId[] },
 	message: '',
 	pending: null as Command | null,
 	decision: null as string | null,
@@ -2686,7 +2688,7 @@ function newsText(step: G.NightStep): string {
 	const you = changed ? ` Tell them: you are ${w.sections[0].lines[0]}.${team}` : '';
 	const sees = (G.wakesPlayer(step.kind) && state.news?.find((x) => x.seat === step.seat)?.sees) || [];
 	const words = new Set((G.wakesPlayer(step.kind) && state.news?.find((x) => x.seat === step.seat)?.words) || []);
-	return you + (words.has('widow') ? ' Tell them: a Widow is in play.' : '') + (words.has('poppy-grower') ? ` The Poppy Grower is dead. Tell them their team: ${state.seats[step.seat!] && G.teamOf(state, state.seats[step.seat!].character) === 'demon' ? 'their Minions are ' + evilTeam().minions.map((m) => m.name).join(', ') : 'their Demon is ' + evilTeam().demon.map((m) => m.name).join(' and ')}.` : '') + (words.has('preacher') ? ' Tell them: the Preacher chose them, and they have no ability.' : '') + sees.map((x) => ` Show them ${name(x.seat)}: the ${charName(x.as)}.`).join('') + (w.twin ? ` Their twin: ${w.twin.flatMap((x) => x.lines).join(', ')}.` : '');
+	return you + (words.has('widow') ? ' Tell them: a Widow is in play.' : '') + (words.has('courtier') ? ' Tell them: the Courtier chose the Vizier, so their ability is gone for three days. They still cannot die by day.' : '') + ((f) => (f === undefined ? '' : ` Tell them: the Fearmonger chose ${name(f)}.`))(G.wakesPlayer(step.kind) ? state.news?.find((x) => x.seat === step.seat)?.fears : undefined) + (words.has('poppy-grower') ? ` The Poppy Grower is dead. Tell them their team: ${state.seats[step.seat!] && G.teamOf(state, state.seats[step.seat!].character) === 'demon' ? 'their Minions are ' + evilTeam().minions.map((m) => m.name).join(', ') : 'their Demon is ' + evilTeam().demon.map((m) => m.name).join(' and ')}.` : '') + (words.has('preacher') ? ' Tell them: the Preacher chose them, and they have no ability.' : '') + sees.map((x) => ` Show them ${name(x.seat)}: the ${charName(x.as)}.`).join('') + (w.twin ? ` Their twin: ${w.twin.flatMap((x) => x.lines).join(', ')}.` : '');
 }
 
 /** A command that settles something on the way through a step: the players already pointed at stay picked. */
@@ -3283,6 +3285,19 @@ function decisionRows(): Row[] {
 		case 'pixieMad':
 			rows.push(...buttonRows([btn('Yes: they have it now', () => resubmit({ pixieMad: true })), btn('No', () => resubmit({ pixieMad: false }))]));
 			break;
+		case 'psychoLoses':
+			rows.push(...buttonRows([btn('They lose, and die', () => resubmit({ psychoLoses: true }), { style: 'danger' }), btn('They win, and live', () => resubmit({ psychoLoses: false }))]));
+			break;
+		case 'guessRight':
+			rows.push(...buttonRows([btn('Yes: good wins', () => resubmit({ guessRight: true })), btn('No', () => resubmit({ guessRight: false }))]));
+			break;
+		case 'goodVoted':
+			rows.push(...buttonRows([btn('Yes', () => resubmit({ goodVoted: true })), btn('No', () => resubmit({ goodVoted: false }))]));
+			break;
+		case 'boomSurvivors':
+			rows.push(...buttonRows(state.order.filter((id) => state.seats[id].alive).map((id) => btn(name(id), () => { ui.picks = ui.picks.includes(id) ? ui.picks.filter((x) => x !== id) : [...ui.picks, id].slice(-3); render(); }, { style: ui.picks.includes(id) ? 'on' : undefined }))));
+			rows.push(...buttonRows([btn('These three live', () => resubmit({ boomSurvivors: ui.picks.slice(0, 3) }), { style: 'primary', disabled: ui.picks.length !== 3 })]));
+			break;
 		case 'politicianBlame':
 			rows.push(...buttonRows([btn('Yes: they change sides', () => resubmit({ politicianBlame: true })), btn('No', () => resubmit({ politicianBlame: false }))]));
 			break;
@@ -3563,7 +3578,7 @@ function dayPanel(): Row[] {
 			rows.push(blank(), ...buttonRows([
 				btn('Open nominations', openNominations, { style: 'primary' }),
 				btn('Ring the bell', callBack, { style: 'quiet' }),
-				...slayerButton(), ...damselButton()
+				...slayerButton(), ...damselButton(), ...strikeButton()
 			]));
 	} else {
 		rows.push(rubric('Nominations'), timerRow('nom', 'Time left'), ...timerControls('nom'));
@@ -3601,6 +3616,12 @@ function slayerButton(): Button[] {
 	return [btn('Slayer shot', () => { ui.dayMode = 'slay'; clearPicks(); render(); })];
 }
 
+/** Somebody says they are the Psychopath, and strikes. */
+function strikeButton(): Button[] {
+	if (!script().characters.some((c) => c.id === 'psychopath') || state.day?.stage !== 'discussion' || state.boom) return [];
+	return [btn('Psychopath strikes', () => { ui.dayMode = 'psychopath'; clearPicks(); render(); })];
+}
+
 /** A Minion's public guess at the Damsel: anyone may make one. */
 function damselButton(): Button[] {
 	if (!script().characters.some((c) => c.id === 'damsel')) return [];
@@ -3619,6 +3640,30 @@ function goblinButton(id: SeatId): Button[] {
 function storytellerTools(): Row[] {
 	const rows: Row[] = [];
 	const day = state.phase.kind === 'day';
+	if (day && state.boom) {
+		rows.push(blank(), rubric('The Boomdandy'), ...prose('Give everyone a minute. Then each player, dead or alive, points at somebody. Who is most pointed at?', 'gold'));
+		rows.push(...buttonRows([...state.order.filter((id) => state.seats[id].alive).map((id) => btn(`${name(id)} dies`, () => act({ type: 'point', target: id }), { style: 'danger' as const })), btn('Nobody', () => act({ type: 'point', target: null }), { style: 'quiet' })]));
+	}
+	if (day) for (const h of G.harpied(state)) {
+		const A = state.seats[h.mad], B = state.seats[h.about], kill = (label: string, ids: SeatId[]) => btn(label, () => act({ type: 'harpy', by: h.by, kill: ids }), { style: 'danger' });
+		rows.push(blank(), rubric('The Harpy'), ...prose(`${A.name} must have it that ${B.name} is evil (tell them). If they do not keep it up, one of them, or both, might die.`, 'dim'));
+		rows.push(...buttonRows([...(A.alive ? [kill(`${A.name} dies`, [A.id])] : []), ...(B.alive && B.id !== A.id ? [kill(`${B.name} dies`, [B.id])] : []), ...(A.alive && B.alive && A.id !== B.id ? [kill('Both die', [A.id, B.id])] : [])]));
+	}
+	const last = state.day?.nominations.at(-1);
+	if (day && last && last.votes !== null && state.day!.executed === null && !state.day!.forced?.includes(state.day!.nominations.length - 1)) for (const z of state.seats.filter((x) => x.alive && x.character === 'vizier')) {
+		const good = last.voters.some((id) => state.seats[id].alignment === 'good');
+		rows.push(blank(), rubric(`${z.name}, the Vizier`), ...prose(`They may have ${name(last.nominee)} executed at once. ${good ? 'A good player voted, so it is done.' : 'No good player voted: nothing would happen.'}`, 'dim'), ...buttonRows([btn('They ask for it', () => act({ type: 'force-execution', by: z.id }))]));
+	}
+	if (day && !openNomination() && script().characters.some((c) => c.id === 'alsaahir')) {
+		const g = ui.accuse;
+		if (!g) rows.push(blank(), ...buttonRows([btn('Alsaahir\u2019s guess', () => { ui.accuse = { by: null, minions: [], demons: [] }; render(); })]));
+		else {
+			const turn = (id: SeatId) => () => { const m = g.minions.includes(id), d = g.demons.includes(id); g.minions = g.minions.filter((x) => x !== id); g.demons = g.demons.filter((x) => x !== id); if (m) g.demons.push(id); else if (!d) g.minions.push(id); render(); };
+			rows.push(blank(), rubric('The Alsaahir\u2019s guess'), ...prose(g.by === null ? 'Who is guessing?' : `${name(g.by)} names the evil team: tap once for a Minion, twice for the Demon.`, 'gold'));
+			rows.push(...nameGrid(state.order.map((id) => g.by === null ? btn(name(id), () => { g.by = id; render(); }, { disabled: !state.seats[id].alive || !!state.day!.accused?.includes(id) }) : btn(name(id), turn(id), { style: g.demons.includes(id) ? 'target' : g.minions.includes(id) ? 'on' : undefined }))));
+			rows.push(...buttonRows([...(g.by !== null && g.demons.length ? [btn('That is the guess', () => { ui.accuse = null; void act({ type: 'guess-evil', by: g.by!, minions: g.minions, demons: g.demons }); }, { style: 'primary' })] : []), btn('Cancel', () => { ui.accuse = null; render(); }, { style: 'quiet' })]));
+		}
+	}
 	for (const g of state.seats.filter((x) => x.character === 'gossip' && x.alive && day)) {
 		const said = state.day?.gossip.some((x) => x.by === g.id);
 		rows.push(blank(), rubric(`${g.name}, the Gossip`));
@@ -3819,6 +3864,7 @@ function juggleRows(day: boolean): Row[] {
 function canPick(id: SeatId): boolean {
 	const noms = state.day!.nominations, nominating = ui.dayMode === 'nominate';
 	if (ui.dayMode === 'damsel') return ui.picks.length > 0 || !state.spent.includes(`${id}:damsel-guess`);
+	if (ui.dayMode === 'psychopath' && ui.picks.length === 0) return state.seats[id].alive && !state.day!.struck?.includes(id);
 	if (ui.picks.length === 0) return nominating ? G.mayNominate(state, id) : state.seats[id].alive;
 	return !nominating || !noms.some((n) => n.nominee === id);
 }
@@ -3842,23 +3888,23 @@ function nameGrid(names: Button[]): Row[] {
 
 function dayPicker(): Row[] {
 	const day = state.day!;
-	const nominating = ui.dayMode === 'nominate', damsel = ui.dayMode === 'damsel', does = nominating ? 'nominates' : damsel ? 'says the Damsel is' : 'shoots at';
+	const nominating = ui.dayMode === 'nominate', damsel = ui.dayMode === 'damsel', strikes = ui.dayMode === 'psychopath', does = nominating ? 'nominates' : damsel ? 'says the Damsel is' : strikes ? 'strikes at' : 'shoots at';
 	const [first, second] = ui.picks;
 	const order = state.order;
 	const can = canPick;
 	const whom = (id: SeatId) => (id === first ? 'themselves' : name(id));
 	const prompt = first === undefined
-		? (nominating ? 'Who nominates?' : damsel ? 'Who is guessing?' : 'Who takes the shot?')
+		? (nominating ? 'Who nominates?' : damsel ? 'Who is guessing?' : strikes ? 'Who says they are the Psychopath?' : 'Who takes the shot?')
 		: second === undefined
 			? `${name(first)} ${does}... (tap them again for themselves)`
 			: `${name(first)} ${does} ${whom(second)}.`;
 	const confirm = () => {
 		const [a, b] = ui.picks;
 		if (nominating) void act({ type: 'nominate', nominator: a, nominee: b });
-		else void act({ type: damsel ? 'guess-damsel' : 'slay', by: a, target: b });
+		else void act({ type: damsel ? 'guess-damsel' : strikes ? 'psychopath' : 'slay', by: a, target: b });
 	};
 	return [
-		rubric(nominating ? 'Nomination' : damsel ? 'A guess at the Damsel' : 'The Slayer\u2019s shot'),
+		rubric(nominating ? 'Nomination' : damsel ? 'A guess at the Damsel' : strikes ? 'The Psychopath' : 'The Slayer\u2019s shot'),
 		...prose(prompt, 'gold'),
 		...nameGrid(order.map((id) => btn(state.seats[id].name, () => tapSeat(id), { width: 10, disabled: !can(id) && id !== first, style: pickLook(id) }))),
 		...buttonRows([
@@ -4155,6 +4201,15 @@ function describe(e: GameEvent): string | null {
 		case 'vote-tallied': return `  ${e.votes} of ${e.needed} for ${name(e.nominee)}: ${e.outcome.replace(/-/g, ' ')}`;
 		case 'executed': return `${name(e.seat)} is executed`;
 		case 'goblin-claimed': return `${name(e.seat)} claims to be the Goblin`;
+		case 'fear-changed': return `${name(e.by)}, the Fearmonger, chose somebody new: everyone learns that at dawn`;
+		case 'harpy-judged': return e.killed.length ? `The Harpy: ${e.killed.map(name).join(' and ')} pay${e.killed.length > 1 ? '' : 's'} for it` : 'The Harpy: nobody pays for it';
+		case 'psychopath-struck': return `${name(e.by)} strikes at ${name(e.target)} as the Psychopath: ${e.hit ? 'hit' : 'nothing happens'}`;
+		case 'roshambo': return `${name(e.seat)}, the Psychopath, plays rock-paper-scissors: ${e.lost ? 'loses' : 'wins'}`;
+		case 'boom': return `${name(e.seat)} was the Boomdandy: ${e.survivors.map(name).join(', ')} are left`;
+		case 'pointed': return e.seat === null ? 'Nobody is most pointed at' : `Most point at ${name(e.seat)}`;
+		case 'evil-guessed': return `${name(e.by)} names the evil team (Minions: ${e.minions.map(name).join(', ') || 'none'}; Demon: ${e.demons.map(name).join(', ') || 'none'}): ${e.right ? 'right' : 'nothing happens'}`;
+		case 'vizier-known': return `Everyone learns that ${name(e.seat)} is the Vizier`;
+		case 'vizier-forced': return `${name(e.by)}, the Vizier, asks for ${name(e.nominee)} to be executed at once: ${e.done ? 'done' : 'nothing happens'}`;
 		case 'puzzle-guessed': return `${name(e.by)} guesses ${name(e.target)} is the drunk one: ${e.right ? 'right' : 'wrong'}, and is told ${name(e.shown)} is the Demon`;
 		case 'cult-called': return `${name(e.by)} asks everyone to join their cult`;
 		case 'cult-joined': return `${name(e.seat)} joins ${name(e.by)}\u2019s cult`;
@@ -5164,6 +5219,7 @@ function tellAlone(to: SeatId, told: Told) {
 }
 /** Who has said they are what today, as far as it can hear: by taps, and what the bots say. */
 const saidToday = () => (bots?.save.log ?? []).flatMap((u) => (u.day === state.day?.n && (u.say.k === 'claim' || u.say.k === 'counter' || u.say.k === 'use') ? [{ by: u.by, role: u.say.role }] : []));
+const blamedToday = () => (bots?.save.log ?? []).flatMap((u) => (u.day === state.day?.n && (u.say.k === 'suspect' || u.say.k === 'accuse' || u.say.k === 'plan') ? [{ by: u.by, who: u.say.who }] : []));
 /** Executes for madness, if it finds cause to. */
 function tellerJudges(): boolean {
 	const t = telling()!, who = broke(state, saidToday(), t.scheme, Math.random), cmd = who === null ? null : botRule(state, { type: 'madness', seat: who }, t.scheme, Math.random);
@@ -5276,10 +5332,19 @@ function tellerDay(t: Telling, now: number) {
 	if (t.dawn !== state.day!.n) {
 		t.dawn = state.day!.n;
 		wakeUp(state, (t.memo ??= {}));
+		for (const x of G.harpied(state)) tellAlone(x.mad, harpyWords(state, x));
 		for (const x of madToday(state)) tellAlone(x.seat, madWords(state, x.as));
 		save(); lastTeller = 0;
 	}
 	const f = flow(), nom = openNomination(), people = tellerPeople(), since = now - tellerKeyAt;
+	// After the Boomdandy: half a minute to point, or less if everyone has.
+	if (state.boom) {
+		t.boom ??= now + 30000;
+		tellerFor = 'Everyone points at somebody.';
+		if (now >= t.boom) { delete t.boom; act(pointed(state, (t.memo ??= {}), t.scheme, Math.random)); tellerAt = now + 4000; save(); }
+		return;
+	}
+	delete t.boom;
 	const ready = people.length > 0 && people.every((id) => tellerReady.has(id)), out = (c: T.Timer | null | undefined) => !!c && T.remaining(c, now) <= 0;
 	if (nom && f.vote) {
 		if (f.vote.index >= f.vote.order.length) { if (since > 1000) { recordVote(); tellerAt = now + 2200; } }
@@ -5295,7 +5360,7 @@ function tellerDay(t: Telling, now: number) {
 		return;
 	}
 	// (before the nominations, and once more before the night)
-	const judge = (at: number) => { if (t.judged === at || state.day!.executed !== null) return false; t.judged = at; return tellerJudges(); }, night = () => { const o = overdue(state, t.memo ?? {}, Math.random); if (o && tellerUses(o.by, o.use)) return; if (state.day?.block === null && judge(state.day.n + 0.5)) { tellerAt = now + 3500; return; } tellerDoes({ type: 'end-day' }); tellerAt = now + 5000; };
+	const judge = (at: number) => { if (t.judged === at || state.day!.executed !== null) return false; t.judged = at; return tellerJudges(); }, night = () => { const h = harpyDue(state, blamedToday(), t.scheme, Math.random); if (h && act(h)) { tellerAt = now + 3500; return; } const o = overdue(state, t.memo ?? {}, Math.random); if (o && tellerUses(o.by, o.use)) return; if (state.day?.block === null && judge(state.day.n + 0.5)) { tellerAt = now + 3500; return; } tellerDoes({ type: 'end-day' }); tellerAt = now + 5000; };
 	if (state.day!.stage === 'discussion' && state.day!.executed !== null) return night();
 	if (state.day!.stage === 'discussion') {
 		if (villageGame() && ui.bellRung === state.day!.n) { if (judge(state.day!.n)) { tellerAt = now + 3500; return; } openNominations(); tellerAt = now + 800; return; }

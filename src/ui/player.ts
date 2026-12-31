@@ -774,7 +774,7 @@ function tellerRows(): Row[] {
 		...powerButtons().map((b) => btn(b.label, b.act, b.mine ? {} : { style: 'quiet' as const }))]), ...(t.heard ?? []).slice(-3).flatMap((l) => said(l, 'dim'))];
 }
 /** Abilities used by day: mine by name, and one door to those I might pretend to. */
-const POWER_WORDS: Record<string, string> = { klutz: 'I am the Klutz', moonchild: 'I am the Moonchild', juggler: 'I am the Juggler', gossip: 'Gossip aloud', savant: 'Ask for my two statements', artist: 'Ask my question', fisherman: 'Ask for my advice', 'cult-leader': 'Ask them to join my cult', puzzlemaster: 'Guess who is drunk' };
+const POWER_WORDS: Record<string, string> = { klutz: 'I am the Klutz', moonchild: 'I am the Moonchild', juggler: 'I am the Juggler', gossip: 'Gossip aloud', savant: 'Ask for my two statements', artist: 'Ask my question', fisherman: 'Ask for my advice', 'cult-leader': 'Ask them to join my cult', puzzlemaster: 'Guess who is drunk', psychopath: 'Strike as the Psychopath', alsaahir: 'Name the whole evil team', vizier: 'Have them executed now', boomdandy: 'Point at a player' };
 function powerButtons(): { label: string; act: () => void; mine: boolean }[] {
 	const all = P.teller?.powers ?? [], mine = all.filter((p) => p.mine), tries = all.filter((p) => p.tries), open = (role: string | null) => () => { P.direct = false; P.power = role === null ? null : { role, who: null, guesses: [] }; P.menu = 'power'; render(); };
 	return [...mine.filter((p) => p.joins !== undefined).map((p) => ({ label: `Join ${nameOf(p.joins!)}\u2019s cult`, mine: true, act: () => P.link?.send({ t: 'power', use: { role: p.role, who: p.joins } }) })), ...mine.filter((p) => p.joins === undefined).map((p) => ({ label: POWER_WORDS[p.role] ?? p.role, mine: true, act: p.role === 'savant' ? () => P.link?.send({ t: 'power', use: { role: p.role } }) : open(p.role) })),
@@ -792,6 +792,16 @@ function powerRows(shut: () => void): Row[] {
 	const v = P.view!, name = (c: string) => P.chars.find((x) => x.id === c)?.name ?? c, people = (ids: SeatId[], tap: (id: SeatId) => () => void) => choices(ids.map((id) => btn(id === P.seat ? 'Me' : nameOf(id), tap(id), { of: dress(id), style: w.who === id ? 'on' : undefined })));
 	const live = v.order.filter((id) => v.seats.find((s) => s.id === id)?.alive !== false), grid = (tap: (c: string) => () => void) => choices(['townsfolk', 'outsider', 'minion', 'demon'].flatMap((t) => P.chars.filter((c) => c.team === t)).map((c) => btn(c.name, tap(c.id), { pic: c.id })));
 	const sure = (text: string, label: string, use: object) => [as({ k: 'warn', text, button: btn(label, send(use), { style: 'danger', key: 'enter' }) }, blank())];
+	if (w.role === 'boomdandy') return [...said('The Boomdandy went off. Whoever the most of you point at dies. Whom do you point at?', 'gold'), people(live, (id) => send({ who: id }))];
+	if (w.role === 'psychopath') return [...said('Kill a player, in front of everybody. Once a day, before the nominations.', 'gold'), people(live.filter((id) => id !== P.seat), (id) => set({ ...w, who: id })),
+		...(w.who === null ? [] : sure('Everyone hears it.', `Strike at ${nameOf(w.who)}`, { who: w.who })), never];
+	if (w.role === 'vizier') { const n = v.nominations.at(-1); return [...said(n ? `${nameOf(n.nominee)} is executed at once, if any good player voted for it.` : 'Nobody has been voted on.', 'gold'), ...(n ? sure('Everyone hears it.', `Execute ${nameOf(n.nominee)}`, {}) : []), never]; }
+	if (w.role === 'alsaahir') {
+		const as_ = (id: SeatId) => w.guesses.find((g) => g.player === id)?.character, next = (id: SeatId) => set({ ...w, guesses: [...w.guesses.filter((g) => g.player !== id), ...(as_(id) === undefined ? [{ player: id, character: 'minion' }] : as_(id) === 'minion' ? [{ player: id, character: 'demon' }] : [])] }), of = (t: string) => w.guesses.filter((g) => g.character === t).map((g) => g.player);
+		return [...said('Once a day: name every Minion and every Demon, dead or alive. If all of it is right, good wins. Tap a name once for a Minion, twice for the Demon.', 'gold'),
+			choices(v.order.filter((id) => id !== P.seat).map((id) => btn(nameOf(id) + (as_(id) ? as_(id) === 'demon' ? ': Demon' : ': Minion' : ''), next(id), { of: dress(id), style: as_(id) === 'demon' ? 'danger' : as_(id) ? 'on' : undefined }))),
+			...(of('demon').length ? sure('Everyone hears it.', 'Name them', { minions: of('minion'), demons: of('demon') }) : []), never];
+	}
 	if (w.role === 'cult-leader') return [...said('Everyone is asked, aloud, to join your cult. If every good player does, your team wins.', 'gold'), choices([btn('Ask them', send({}), { style: 'primary', key: 'enter' })]), never];
 	if (w.role === 'puzzlemaster') return [...said('One guess, once a game: who is the one who is drunk? If you are right you learn who the Demon is, and if not you are told wrong.', 'gold'), people(v.order.filter((id) => id !== P.seat), (id) => set({ ...w, who: id })),
 		...(w.who === null ? [] : sure('You guess once.', `Guess ${nameOf(w.who)}`, { who: w.who })), never];

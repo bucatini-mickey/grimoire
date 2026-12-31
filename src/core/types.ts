@@ -108,6 +108,12 @@ export interface DayState {
 	gossip: { by: SeatId; true: boolean }[];
 	/** Who has said today that they are the Goblin. */
 	goblins?: SeatId[];
+	/** Who has struck as the Psychopath today; who has guessed the whole evil team; the nominations the Vizier has asked to end at once (by their place). */
+	struck?: SeatId[];
+	accused?: SeatId[];
+	forced?: number[];
+	/** The Harpies dealt with today. */
+	harpies?: SeatId[];
 	/** Cults asked for today, and who has joined each. */
 	cults?: { by: SeatId; joined: SeatId[] }[];
 }
@@ -143,6 +149,8 @@ export interface NightState {
 	demonKillers?: Record<number, SeatId>;
 	/** Players whose character changed tonight, and the place in the night it happened: their new character acts tonight only if its place is still to come. */
 	changed?: { seat: SeatId; at: number }[];
+	/** The Fearmonger chose somebody new tonight. */
+	fearChanged?: boolean;
 	/** How far through the night order tonight has got (the place of the latest step resolved). */
 	reached?: number;
 	/** Everyone who became a Demon tonight, and the place in the night it happened: each is told just after, and does not act tonight. */
@@ -155,7 +163,7 @@ export interface NightState {
 
 export type DeathCause = 'demon' | 'execution' | 'slayer' | 'starpass'
 	| 'assassin' | 'godfather' | 'gambler' | 'gossip' | 'moonchild' | 'grandmother' | 'tinker' | 'storyteller'
-	| 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer' | 'golem' | 'lycanthrope' | 'acrobat' | 'lleech';
+	| 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer' | 'golem' | 'lycanthrope' | 'acrobat' | 'lleech' | 'harpy' | 'psychopath' | 'boomdandy';
 
 /**
  * A lasting effect of an ability: poisoned, drunk, safe, a Butler's master...
@@ -214,7 +222,11 @@ export type EffectKind =
 	/** An evil player the Bounty Hunter has been shown, each once. */
 	| 'bounty'
 	/** Whose character the Pixie learned (the character is the note). */
-	| 'pixie';
+	| 'pixie'
+	/** Whom the Harpy made mad: the target must have it that the note's player is evil. */
+	| 'harpied'
+	/** Whom the Fearmonger chose last. */
+	| 'feared';
 export interface Effect {
 	kind: EffectKind;
 	target: SeatId;
@@ -244,6 +256,8 @@ export interface News {
 	sees?: { seat: SeatId; as: CharacterId }[];
 	/** Whose doing they are to hear of, though not who that is (the Preacher who chose them; that a Widow is in play). */
 	words?: CharacterId[];
+	/** Whom the Fearmonger chose, to the Vizier. */
+	fears?: SeatId;
 	/** What they still think they are: their card shows it until they are told. */
 	was?: CharacterId;
 	/** The place in tonight's order it happened; absent: before tonight (by day, or at setup). */
@@ -282,6 +296,10 @@ export interface GameState {
 	kings?: string[];
 	/** The Banshees the Demon killed: dead, they nominate twice a day and their hand counts twice. */
 	banshees?: SeatId[];
+	/** The Boomdandy was executed, and somebody is still to be pointed at. */
+	boom?: { seat: SeatId; survivors: SeatId[] };
+	/** The Viziers everyone has been told of. */
+	viziers?: SeatId[];
 	/** The Xaan's night: how many Outsiders were dealt. */
 	xaan?: number;
 	/** With a Leviathan on the script: the good players executed so far, each once. */
@@ -379,6 +397,22 @@ export type GameEvent =
 	/** The Storyteller showed a Cannibal poisoned by an evil meal a good ability (or none). */
 	| { type: 'cannibal-told'; seat: SeatId; character: CharacterId | null }
 	/** A Cannibal with the Philosopher's ability has the one they chose with it, until the next meal. */
+	/** The Fearmonger chose somebody new: everyone learns that at dawn, and not who. */
+	| { type: 'fear-changed'; by: SeatId }
+	/** What the Storyteller did about somebody the Harpy made mad. */
+	| { type: 'harpy-judged'; by: SeatId; killed: SeatId[] }
+	/** Somebody says they are the Psychopath, and kills (or nothing happens). */
+	| { type: 'psychopath-struck'; by: SeatId; target: SeatId; hit: boolean }
+	/** Executed, the Psychopath played for their life. */
+	| { type: 'roshambo'; seat: SeatId; lost: boolean }
+	/** The Boomdandy was executed: who is left, to point; and whom they pointed at. */
+	| { type: 'boom'; seat: SeatId; survivors: SeatId[] }
+	| { type: 'pointed'; seat: SeatId | null }
+	/** Somebody names every Minion and every Demon. */
+	| { type: 'evil-guessed'; by: SeatId; minions: SeatId[]; demons: SeatId[]; right: boolean }
+	/** Everyone learns who the Vizier is; and the Vizier has a nominee executed at once (or may not). */
+	| { type: 'vizier-known'; seat: SeatId }
+	| { type: 'vizier-forced'; by: SeatId; nominee: SeatId; done: boolean }
 	| { type: 'pixie-gained'; seat: SeatId; character: CharacterId }
 	/** The Demon killed the Banshee: everyone learns it at dawn. */
 	| { type: 'banshee-woken'; seat: SeatId }

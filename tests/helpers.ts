@@ -153,7 +153,7 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 		}
 		// A Farmer lost: the first who may be the next. The Ogre's friend counts as good.
 		if (step.kind === 'ogre') cmd = { ogreEvil: false, ...cmd } as Command;
-		cmd = { pixieMad: true, politicianBlame: false, ...cmd } as Command;
+		cmd = { pixieMad: true, politicianBlame: false, psychoLoses: true, ...cmd } as Command;
 		const asked = perform(s, cmd);
 		if (!asked.ok && asked.decision === 'newFarmer') cmd = s.seats.map((x) => ({ ...cmd, newFarmer: x.id }) as Command).find((c) => perform(s, c).ok) ?? cmd;
 		s = ok(s, cmd);

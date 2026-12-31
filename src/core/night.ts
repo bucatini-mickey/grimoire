@@ -112,6 +112,8 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'lleech':
 		case 'ojo':
 		case 'preacher':
+		case 'harpy':
+		case 'fearmonger':
 		case 'lycanthrope':
 		case 'acrobat':
 		case 'huntsman':

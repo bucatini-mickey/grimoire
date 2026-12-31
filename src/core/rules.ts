@@ -62,7 +62,16 @@ export const bounties = (state: GameState, id: SeatId): SeatId[] => state.effect
 /** A Poppy Grower at work: the evil team do not know each other. */
 export const poppies = (state: GameState) => state.seats.some((x) => abilityWorks(state, x.id, 'poppy-grower'));
 /** The Magicians at work: the Demon takes them for Minions, and the Minions for Demons. */
-export const magicians = (state: GameState): SeatId[] => state.seats.filter((x) => abilityWorks(state, x.id, 'magician')).map((x) => x.id);
+// (the official jinx: with the Vizier in play the Magician has no ability, and is out of the Vizier's reach)
+export const magicians = (state: GameState): SeatId[] => state.seats.some((x) => x.character === 'vizier') ? [] : state.seats.filter((x) => abilityWorks(state, x.id, 'magician')).map((x) => x.id);
+
+/** The Vizier cannot die by day: nor one who has lost the ability to the Courtier or the Preacher (the official jinxes). */
+export const vizierLives = (state: GameState, id: SeatId): boolean => state.phase.kind === 'day' && state.seats[id].alive && (abilityWorks(state, id, 'vizier')
+	|| (state.seats[id].character === 'vizier' && state.effects.some((e) => e.target === id && inForce(state, e) && (e.kind === 'preached' || (e.kind === 'drunk' && e.role === 'courtier')))));
+/** Whom a Fearmonger with their ability has chosen. */
+export const feared = (state: GameState, by: SeatId): SeatId | null => (abilityWorks(state, by, 'fearmonger') ? state.effects.find((e) => e.kind === 'feared' && e.by === by)?.target ?? null : null);
+/** Whom each Harpy made mad today, and about whom, while there is something to be done about it. */
+export const harpied = (state: GameState): { by: SeatId; mad: SeatId; about: SeatId }[] => state.effects.filter((e) => e.kind === 'harpied' && e.by !== null && inForce(state, e) && !state.day?.harpies?.includes(e.by)).map((e) => ({ by: e.by!, mad: e.target, about: Number(e.note) }));
 
 /** The Cannibal who ate an evil player: poisoned until a good player is executed (and eaten). */
 const cannibalPoisoned = (state: GameState, id: SeatId) => {
@@ -198,7 +207,7 @@ export function twinsOf(state: GameState, id: SeatId): SeatId[] {
 
 /** Is there something this player has yet to be told? (A twin pairing that has since ended is not.) */
 export function hasNews(state: GameState, id: SeatId): boolean {
-	return !!state.news?.some((x) => x.seat === id && (x.character || !!x.sees?.length || !!x.words?.length || (x.twin && twinsOf(state, id).length > 0)));
+	return !!state.news?.some((x) => x.seat === id && (x.character || !!x.sees?.length || !!x.words?.length || x.fears !== undefined || (x.twin && twinsOf(state, id).length > 0)));
 }
 
 /** The change to this player's own character that they have yet to be told, if any. */
@@ -295,6 +304,8 @@ export function reminders(state: GameState, id: SeatId): string[] {
 		if (e.kind === 'registers-evil' && inForce(state, e)) out.push('seems evil');
 		if (e.kind === 'no-demon-kill') out.push('no Demon kill');
 		if (e.kind === 'acrobat') out.push('Acrobat chose');
+		if (e.kind === 'harpied') out.push(`mad: ${state.seats[Number(e.note)]?.name} is evil`);
+		if (e.kind === 'feared') out.push('feared');
 		if (e.kind === 'bounty') out.push('bounty');
 		if (e.kind === 'pixie') out.push('Pixie learned');
 		if (e.kind === 'xaan-night') out.push('Townsfolk poisoned');

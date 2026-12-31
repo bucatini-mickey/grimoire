@@ -354,6 +354,13 @@ export class Table {
 		for (const s of [p.a, p.b]) s.quietUntil = this.now + 3000 + this.r() * 9000;
 		this.onChange();
 	}
+	/** What does not wait its turn: each in a moment of their own. */
+	private urgent() {
+		if (this.now < this.urgentAt) return;
+		this.urgentAt = this.now + 700 + this.r() * 900;
+		for (const s of [...this.sitters].sort(() => this.r() - 0.5)) { const x = s.mind.atOnce(); if (x) return this.say(s, x, null); }
+	}
+	private urgentAt = 0;
 	/** One of them speaks to the whole table. */
 	private public() {
 		if (this.now < this.speakAt || (this.talkedOut && !this.pairs.length)) return;
@@ -412,6 +419,7 @@ export class Table {
 		for (const x of this.script.filter((q) => q.at <= this.now)) { this.script = this.script.filter((q) => q !== x); x.run(); }
 		for (const x of this.replies.filter((q) => q.at <= this.now)) { this.replies = this.replies.filter((q) => q !== x); if (this.stage !== 'none') x.run(); }
 		this.night();
+		if (this.stage !== 'none') this.urgent();
 		if (this.stage === 'talk') { this.meet(); this.talk(); this.calling(); this.public(); }
 		if (this.stage === 'nominate') { this.hands(); this.nominations(); }
 		this.walkers?.tick(this.now);

@@ -36,7 +36,7 @@ test('NIGHT-SHEET: the app has the official first and other night sheets, in ord
 
 test('NIGHT-WAKES: a character wakes in the app on the nights the sheet lists it (the Storyteller acts for three)', () => {
 	// On the sheet, but never woken: the Storyteller does it unasked (the Grandmother's grandchild dying, the Tinker, the Scarlet Woman taking over).
-	const storytellerActs: Record<string, { first?: boolean; other?: boolean }> = { 'scarlet-woman': { other: true }, tinker: { other: true }, grandmother: { other: true }, leviathan: { first: true, other: true }, damsel: { first: true, other: true }, snitch: { first: true }, farmer: { other: true }, king: { first: true }, xaan: { first: true, other: true }, princess: { other: true }, magician: { first: true }, 'poppy-grower': { first: true, other: true }, banshee: { other: true } };
+	const storytellerActs: Record<string, { first?: boolean; other?: boolean }> = { 'scarlet-woman': { other: true }, tinker: { other: true }, grandmother: { other: true }, leviathan: { first: true, other: true }, damsel: { first: true, other: true }, snitch: { first: true }, farmer: { other: true }, king: { first: true }, xaan: { first: true, other: true }, princess: { other: true }, magician: { first: true }, 'poppy-grower': { first: true, other: true }, banshee: { other: true }, vizier: { first: true } };
 	const seen = new Set<string>();
 	// Every character's own definition says whether it wakes...
 	const everyone = [...CATALOG, ...Object.values(SCRIPTS).flatMap((s) => [...s.characters, ...(s.travellers ?? [])])];

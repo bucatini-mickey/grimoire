@@ -102,6 +102,9 @@ export interface PublicView {
 	goblins?: SeatId[];
 	/** Who has asked everyone to join their cult today, and who has. */
 	cults?: { by: SeatId; joined: SeatId[] }[];
+	/** Players everyone was told cannot die by day; and that everybody is to point at somebody now. */
+	crowned?: SeatId[];
+	pointing?: boolean;
 	/** Who has publicly guessed at the Damsel. */
 	guessers?: SeatId[];
 }
@@ -158,6 +161,8 @@ export const PICK_PROMPT: Record<string, string> = {
 	widow: 'Choose a player to poison, for as long as you live',
 	preacher: 'Choose a player. A Minion you choose loses their ability, and knows it',
 	lycanthrope: 'Choose a living player. If they are good, they die, and the Demon kills no one tonight',
+	harpy: 'Choose two players. Tomorrow the first must have it that the second is evil, or one of them, or both, might die',
+	fearmonger: 'Choose a player. If you nominate them and they are executed, their team loses',
 	acrobat: 'Choose a player. If they are drunk or poisoned tonight, you die',
 	huntsman: 'Once a game: choose a living player. If they are the Damsel, they become a Townsfolk. Or keep it for another night.',
 	lleech: 'Choose a player to kill',
@@ -232,6 +237,8 @@ export function publicView(state: GameState): PublicView {
 		...(state.seats.some((s) => s.traveller) ? { travellers: state.seats.filter((s) => s.traveller).length } : {}),
 		...(state.fabled?.some((f) => f.id === 'sentinel') ? { sentinel: true } : {}),
 		...(p.kind !== 'setup' && state.seats.some((s) => s.character === 'leviathan' && !deadAtDusk(state, s.id)) ? { leviathan: true } : {}),
+		...(state.viziers?.length ? { crowned: [...state.viziers] } : {}),
+		...(state.boom ? { pointing: true } : {}),
 		...(state.day?.cults?.length ? { cults: state.day.cults.map((c) => ({ by: c.by, joined: [...c.joined] })) } : {}),
 		...(state.day?.goblins?.length ? { goblins: [...state.day.goblins] } : {}),
 		...(state.spent.some((x) => x.endsWith(':damsel-guess')) ? { guessers: state.spent.filter((x) => x.endsWith(':damsel-guess')).map((x) => Number(x.split(':')[0])) } : {})
@@ -427,8 +434,11 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 	if (step.seat !== null && G.wakesPlayer(kind)) for (const x of state.news?.find((q) => q.seat === step.seat)?.sees ?? []) sections.push({ title: `The ${charName(state, x.as)} is`, lines: [nameOf(state, x.seat)], style: 'big' });
 	if (step.seat !== null && G.wakesPlayer(kind)) for (const x of new Set(state.news?.find((q) => q.seat === step.seat)?.words ?? [])) {
 		if (x === 'widow') sections.push({ title: 'A Widow is in play', lines: ['They saw who everybody is, and have poisoned somebody. You are not told who they are, nor whom they poisoned.'], style: 'note' });
+		if (x === 'courtier') sections.push({ title: 'The Courtier chose the Vizier', lines: ['You have no ability for three nights and three days. You still cannot die by day.'], style: 'note' });
 		if (x === 'preacher') sections.push({ title: 'The Preacher chose you', lines: ['You have no ability while the Preacher has theirs.'], style: 'note' });
 	}
+	const fears = step.seat !== null && G.wakesPlayer(kind) ? state.news?.find((q) => q.seat === step.seat)?.fears : undefined;
+	if (fears !== undefined) sections.push({ title: 'The Fearmonger chose', lines: [nameOf(state, fears)], style: 'big' }, { title: '', lines: ['You cannot have them executed at once.'], style: 'note' });
 	const side = step.seat === null ? G.teamAlignment(def.team) : G.knownSide(state, step.seat, def.id);
 	const team: Section = { title: 'Your team', lines: [side === 'evil' ? 'Evil' : 'Good'], style: 'big' };
 	// A side that is not the character's usual one (a good player made a Minion or the Demon) is always said.

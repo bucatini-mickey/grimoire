@@ -265,6 +265,41 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			break;
 		}
 
+		case 'fear-changed':
+			if (s.night) s.night.fearChanged = true;
+			break;
+
+		case 'harpy-judged':
+			(s.day!.harpies ??= []).push(e.by);
+			break;
+
+		case 'psychopath-struck':
+			(s.day!.struck ??= []).push(e.by);
+			break;
+
+		case 'boom':
+			s.boom = { seat: e.seat, survivors: [...e.survivors] };
+			break;
+
+		case 'pointed':
+			delete s.boom;
+			break;
+
+		case 'evil-guessed':
+			(s.day!.accused ??= []).push(e.by);
+			break;
+
+		case 'vizier-known':
+			(s.viziers ??= []).push(e.seat);
+			break;
+
+		case 'vizier-forced':
+			(s.day!.forced ??= []).push(s.day!.nominations.length - 1);
+			break;
+
+		case 'roshambo': // (what comes of it is said by the death, or by there being none)
+			break;
+
 		case 'pixie-gained':
 			s.seats[e.seat].eaten = { character: e.character, evil: false, day: s.phase.kind === 'day' ? s.phase.n : (s.night?.n ?? 1) - 1, ...(s.phase.kind === 'night' && s.night ? { night: s.night.n } : {}) };
 			break;

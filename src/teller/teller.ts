@@ -25,7 +25,7 @@ export const SCHEME_KEYS = Object.keys(SCHEMES) as Scheme[];
  * Those it cannot run yet: what they do is a person's to hear or to make up. It deals round them. (What is said by day, it
  * hears by taps: aloud.ts.)
  */
-const NEEDS_EARS = new Set(['amnesiac', 'harpy', 'wizard', 'alsaahir', 'psychopath']);
+const NEEDS_EARS = new Set(['amnesiac', 'wizard']);
 /** The script as it deals it. */
 export function dealable(sc: Script): Script { return { ...sc, characters: sc.characters.filter((c) => !NEEDS_EARS.has(c.id) && G.isModelled(c.id)) }; }
 /** Whom one who names a character by night may name, on their own phone: those it could run for them. */
@@ -176,13 +176,19 @@ function options(s: GameState, key: string): unknown[] {
 	switch (key) {
 		case 'mayorRedirect': case 'regurgitate': return [null, ...seats];
 		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'widowTold': case 'fauxPaw': case 'evilTownsfolk': case 'puzzled': case 'puzzleShown': return seats;
+// (the Demon and two more: a dozen of the ways, spread about the table, or it would think for minutes)
+		case 'boomSurvivors': {
+			const live = s.order.filter((x) => s.seats[x].alive), demon = live.find((x) => G.teamOf(s, s.seats[x].character) === 'demon') ?? live[0], rest = live.filter((x) => x !== demon), all: SeatId[][] = [];
+			for (let gap = 1; gap < rest.length && all.length < 12; gap++) for (let a = 0; a + gap < rest.length && all.length < 12; a += 1 + (rest.length > 6 ? 1 : 0)) all.push([demon, rest[a], rest[a + gap]]);
+			return all;
+		}
 		// (what falls to the Storyteller of the Ojo's kills falls on somebody good)
 		case 'ojoDies': { const good = seats.filter((x) => s.seats[x].alive && s.seats[x].alignment === 'good'); return good.length ? [...good, ...seats.filter((x) => s.seats[x].character !== '' && s.seats[x].alignment === 'evil' && s.seats.filter((q) => q.character === s.seats[x].character).length > 1)] : seats; }
 		case 'newTownsfolk': return G.townsfolkOut(s);
 		case 'exorcised': return ['acts', 'idle'];
 		case 'barista': return ['sober', 'twice'];
 		case 'harlot': return ['refused', 'shown', 'both-die'];
-		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'lycanGood': case 'pixieMad': case 'politicianBlame': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
+		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'lycanGood': case 'pixieMad': case 'politicianBlame': case 'guessRight': case 'goodVoted': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
 		case 'beliefs': return seats.flatMap((x) => chars.map((c) => ({ [x]: c })));
 		default: return [true, false, null, ...seats];
 	}
@@ -192,6 +198,8 @@ export function rule(s: GameState, cmd: Command, scheme: Scheme, r: () => number
 	const x = G.perform(s, cmd);
 	if (x.ok) return cmd;
 	if (!x.decision || deep > 4) return null;
+	// (rock-paper-scissors is luck, whoever is behind)
+	if (x.decision === 'psychoLoses') return rule(s, { ...cmd, psychoLoses: r() < 0.5 }, scheme, r, deep + 1);
 	const ways: { cmd: Command; worth: number }[] = [];
 	for (const v of options(s, x.decision)) {
 		const done = rule(s, { ...cmd, [x.decision]: v } as Command, scheme, r, deep + 1);

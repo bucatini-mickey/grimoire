@@ -30,6 +30,8 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 				const dead = [...new Set(prev.night?.deaths ?? [])].filter((d) => alive.has(d) && !next.seats[d].alive);
 				const wails = dead.filter((d) => next.banshees?.includes(d));
 				out.push({ title: `Day ${e.n} dawns`, lines: [...(dead.length ? dead.map((d) => `${nm(d)} died in the night.`) : ['Nobody died in the night.']), ...leviathanWord(next, e.n)], big: dead.map(named) });
+				if (prev.night?.fearChanged) out.push({ title: 'A Fearmonger', lines: ['The Fearmonger has chosen somebody new.', 'If the Fearmonger nominates that player and they are executed, that player\u2019s team loses.'] });
+				for (const x of events) if (x.type === 'vizier-known') out.push({ title: 'The Vizier', lines: [`${nm(x.seat)} is the Vizier.`, 'They cannot die by day. After any vote in which a good player raised a hand, they may have the nominee executed at once.'], big: [named(x.seat)] });
 				for (const w of wails) out.push({ title: 'The Banshee', lines: [`${nm(w)} was the Banshee, and the Demon killed them.`, 'From now on they may nominate twice a day, and their vote counts twice.'], big: [named(w)] });
 				break;
 			}
@@ -54,6 +56,8 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 				const wasDead = !prev.seats[e.seat].alive && !prev.seats[e.seat].undead;
 				// Neither dies nor survives, and was alive: the game ended with the execution (the Mastermind's day, the Evil Twin), and the winner says the rest.
 				const fate = dies ? `${nm(e.seat)} dies.` : survives && looksDead ? `${nm(e.seat)} was already dead.` : survives ? `${nm(e.seat)} does not die.` : wasDead ? `${nm(e.seat)} was already dead.` : null;
+				const played = events.find((x) => x.type === 'roshambo' && x.seat === e.seat);
+				if (played?.type === 'roshambo') { out.push({ title: 'The Psychopath', lines: [`${nm(e.seat)} is executed.`, `They play rock-paper-scissors for their life, and ${played.lost ? 'lose' : 'win'}.`, ...(fate ? [fate] : [])], big: dies ? [named(e.seat)] : [] }); break; }
 				out.push(virgin
 					? { title: 'The Virgin!', lines: [`${nm(e.seat)} nominated the Virgin.`, `${nm(e.seat)} is executed.`, ...(fate ? [fate] : [])] }
 					: { title: 'Execution', lines: [`${nm(e.seat)} is executed.`, ...(fate ? [fate] : [])], big: dies ? [named(e.seat)] : [] });
@@ -63,13 +67,32 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 			case 'seems-dead': {
 				// The other deaths the room sees happen by day. A Witch's curse is never named: the room sees only a death.
 				if (prev.phase.kind !== 'day') break;
-				const title = e.cause === 'exile' ? 'Exile' : e.cause === 'gunslinger' ? 'The Gunslinger' : e.cause === 'doomsayer' ? 'The Doomsayer' : e.cause === 'witch' || e.cause === 'golem' ? 'A death' : null;
+				const title = e.cause === 'exile' ? 'Exile' : e.cause === 'gunslinger' ? 'The Gunslinger' : e.cause === 'doomsayer' ? 'The Doomsayer' : e.cause === 'witch' || e.cause === 'golem' || e.cause === 'harpy' ? 'A death' : null;
 				if (!title) break;
 				out.push({ title, lines: [...(e.cause === 'exile' ? [`${nm(e.seat)} is exiled.`] : []), `${nm(e.seat)} dies.`], big: [named(e.seat)] });
 				break;
 			}
 			case 'goblin-claimed':
 				out.push({ title: 'The Goblin?', lines: [`${nm(e.seat)} claims to be the Goblin.`, 'If it is true and they are executed today, their team wins.'] });
+				break;
+			case 'psychopath-struck': {
+				const dies = events.some((x) => (x.type === 'died' || x.type === 'seems-dead') && x.seat === e.target);
+				out.push({ title: 'The Psychopath', lines: [`${nm(e.by)} says they are the Psychopath, and strikes at ${nm(e.target)}.`, dies ? `${nm(e.target)} dies.` : 'Nothing happens.'], big: dies ? [named(e.target)] : [] });
+				break;
+			}
+			case 'evil-guessed': {
+				const list = (xs: number[]) => xs.map(nm).join(' and ');
+				out.push({ title: 'The Alsaahir', lines: [`${nm(e.by)} names the whole evil team.`, ...(e.minions.length ? [`Minion${e.minions.length > 1 ? 's' : ''}: ${list(e.minions)}.`] : []), ...(e.demons.length ? [`Demon: ${list(e.demons)}.`] : []), e.right ? 'They are right.' : 'Nothing happens.'] });
+				break;
+			}
+			case 'vizier-forced':
+				out.push({ title: 'The Vizier', lines: [`${nm(e.by)} asks for ${nm(e.nominee)} to be executed at once.`, e.done ? 'It is done.' : 'Nothing happens.'] });
+				break;
+			case 'boom':
+				out.push({ title: 'The Boomdandy', lines: [`${nm(e.seat)} was the Boomdandy.`, ...(events.some((x) => x.type === 'died' && x.cause === 'boomdandy') ? ['All the rest die, but for these:'] : ['These are left:']), 'Everyone, point at a player, the dead too. Whoever the most of you point at dies.'], big: e.survivors.map(named) });
+				break;
+			case 'pointed':
+				out.push(e.seat === null ? { title: 'The Boomdandy', lines: ['Nobody dies.'] } : { title: 'The Boomdandy', lines: [`Most of you point at ${nm(e.seat)}.`, events.some((x) => (x.type === 'died' || x.type === 'seems-dead') && x.seat === e.seat) ? `${nm(e.seat)} dies.` : `${nm(e.seat)} does not die.`], big: [named(e.seat)] });
 				break;
 			case 'cult-called':
 				out.push({ title: 'A cult', lines: [`${nm(e.by)} claims to be the Cult Leader, and asks everyone to join.`, 'If every good player joins, and it is true, the Cult Leader\u2019s team wins.'] });

@@ -15,7 +15,7 @@ import type { HostMsg, PlayerMsg, VoteView } from '../../src/net/protocol.ts';
 import { Table, gather } from '../../src/bots/table.ts';
 import type { Level } from '../../src/bots/cast.ts';
 import { answer, dealFor, offered, rule, tell as says, turn } from '../../src/teller/teller.ts';
-import { botUse, broke, madToday, madWords, overdue, useIt, wakeUp } from '../../src/teller/aloud.ts';
+import { botUse, broke, harpyDue, harpyWords, pointed, madToday, madWords, overdue, useIt, wakeUp } from '../../src/teller/aloud.ts';
 import type { Memo, PowerUse } from '../../src/teller/aloud.ts';
 import type { Scheme } from '../../src/teller/teller.ts';
 
@@ -96,6 +96,9 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 		act({ type: 'skip', reason: 'could not rule' });
 	};
 	const memo: Memo = {}, said = () => table.save.log.flatMap((u) => (u.day === st.day?.n && (u.say.k === 'claim' || u.say.k === 'counter' || u.say.k === 'use') ? [{ by: u.by, role: u.say.role }] : []));
+	const blamed = () => table.save.log.flatMap((u) => (u.day === st.day?.n && (u.say.k === 'suspect' || u.say.k === 'accuse' || u.say.k === 'plan') ? [{ by: u.by, who: u.say.who }] : []));
+	/** After the Boomdandy: everyone points, and then it is counted. */
+	const pointing = () => { for (let k = 0; st.boom && k < 4; k++) { push(); run(() => false, 12000); uses(); } if (st.boom) act(pointed(st, memo, scheme ?? 'fair', r)); };
 	const uses_ = (by: SeatId, use: PowerUse) => {
 		const out = scheme ? useIt(st, by, use, memo, scheme, r) : null;
 		if (!out) return;
@@ -122,6 +125,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 		tell?.(`-- Day ${st.phase.kind === 'day' ? st.phase.n : ''}: ${st.seats.filter((s) => s.alive).length} alive; dead: ${st.seats.filter((s) => !s.alive).map((s) => s.name).join(', ') || 'nobody'}`);
 		seen = table.save.log.length;
 		wakeUp(st, memo);
+		if (scheme) for (const x of G.harpied(st)) { send(x.mad, { t: 'told', told: harpyWords(st, x) }); tell?.(`  [${st.seats[x.mad].name} must say that ${st.seats[x.about].name} is evil]`); }
 		if (scheme) for (const x of madToday(st)) { send(x.seat, { t: 'told', told: madWords(st, x.as) }); tell?.(`  [${st.seats[x.seat].name} is mad: ${x.as}]`); }
 		// Talk until it dies down (six minutes at most).
 		run(() => table.settled, 360000); report(); uses();
@@ -152,11 +156,14 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 		}
 		const late = scheme && st.phase.kind === 'day' ? overdue(st, memo, r) : null;
 		if (late) uses_(late.by, late.use);
-		if (st.phase.kind === 'day' && st.day!.block === null) judge();
+		if (st.phase.kind === 'day' && scheme) { const h = harpyDue(st, blamed(), scheme, r); if (h) act(h); }
+		if (st.phase.kind === 'day' && st.day!.block === null && !st.boom) judge();
+		if (st.phase.kind === 'day' && st.boom) pointing();
 		if (st.phase.kind === 'day') {
 			const block = st.day!.block;
 			const x = G.perform(st, (scheme && rule(st, { type: 'end-day' }, scheme, r)) || { type: 'end-day' });
 			if (x.ok) { st = x.state; push(); } else act({ type: 'end-day', executionSurvives: false });
+			if (st.phase.kind === 'day' && st.boom) { tell?.('  [the Boomdandy: everyone points]'); pointing(); if (st.phase.kind === 'day') act({ type: 'end-day' }); }
 			if (block !== null) executed++;
 			tell?.(block === null ? '  [nobody is executed]' : `  [${st.seats[block].name} is executed]`);
 		}
