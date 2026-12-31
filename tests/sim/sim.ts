@@ -223,6 +223,11 @@ function proposeDay(s: GameState, r: Rand): Command {
 		const chars = scriptOf(s).characters.map((c) => c.id);
 		return { type: 'juggle', by: juggler.id, guesses: players.map((p) => ({ player: p, character: chance(0.5, r) ? s.seats[p].character : pick(chars, r) })) };
 	}
+	if (scriptOf(s).characters.some((c) => c.id === 'damsel') && chance(0.05, r)) {
+		const m = s.seats.filter((x) => teamIn(s, x.character) === 'minion'), d = s.seats.find((x) => x.character === 'damsel');
+		return { type: 'guess-damsel', by: m.length && chance(0.4, r) ? pick(m, r).id : pick(seats(s), r), target: d && chance(0.3, r) ? d.id : pick(seats(s), r) };
+	}
+	if (scriptOf(s).characters.some((c) => c.id === 'goblin') && day.nominations.length && chance(0.12, r)) return { type: 'claim-goblin', by: chance(0.8, r) ? pick(day.nominations, r).nominee : pick(seats(s), r) };
 	const klutz = s.seats.find((x) => !x.alive && x.believes === 'klutz' && !s.spent.includes(`${x.id}:klutz`));
 	if (klutz && chance(0.5, r)) return { type: 'klutz', by: klutz.id, target: pick(alive(s), r) };
 	if (chance(0.02, r) && s.seats.some((x) => x.character === 'mutant' || x.character === 'cerenovus')) return { type: 'madness', seat: pick(alive(s), r) };
@@ -696,6 +701,8 @@ export class Checker {
 	/** Seamstresses who have used their once-per-game ability (since they last came back). */
 	private seamstressUsed = new Set<SeatId>();
 	/** Sages the Demon killed tonight: they must wake. */
+	private damselGuessers = new Set<SeatId>();
+	private goodDead = new Set<SeatId>();
 	private sagesTonight: SeatId[] = [];
 	/** The Pit-Hag has made a Demon: more than one may live. */
 	private pitHagDemon = false;
@@ -977,12 +984,13 @@ export class Checker {
 		const names = result.seats.map((x) => x.name);
 		const sayDies = (lines: string[], id: SeatId) => lines.includes(`${names[id]} dies.`);
 		for (const b of banners) {
-			const text = [b.title, ...b.lines].join('\n');
+			// (that there is a Leviathan is told to everyone; the Goblin's word and the guess at the Damsel are said aloud)
+			const text = [b.title, ...b.lines.filter((l) => !(/Leviathan|^Evil wins if two good players/.test(l) && result.seats.some((x) => x.character === 'leviathan')) && !(b.title === 'The Goblin?' && /their team wins/.test(l)))].join('\n');
 			if (b.title === 'Good wins' || b.title === 'Evil wins') continue; // the end of the game may say why
 			// Only the Virgin and the Slayer are named, and only when it happened.
 			for (const c of script.characters) {
 				const named = new RegExp(`\\b${c.name}\\b`).test(text);
-				const allowed = (c.id === 'virgin' && b.title === 'The Virgin!') || (c.id === 'slayer' && b.title === 'The Slayer');
+				const allowed = (c.id === 'virgin' && b.title === 'The Virgin!') || (c.id === 'slayer' && b.title === 'The Slayer') || (c.id === 'goblin' && b.title === 'The Goblin?') || (c.id === 'damsel' && b.title === 'A guess at the Damsel');
 				if (named && !allowed) this.fail('announce-secret', `"${b.title}" names the ${c.name}: ${b.lines.join(' / ')}`);
 			}
 			const m = /poison|drunk|protect|starpass|minion|demon|\bimp\b|evil|\bgood\b|safe|bounce|redirect|spent|ability|saved|sober|catch|\bswap/i.exec(text);
@@ -1119,6 +1127,28 @@ export class Checker {
 			const twin = prev.effects.some((t) => t.kind === 'twin' && t.target === x.seat && t.by !== null && working(prev, t.by, 'evil-twin'));
 			if (twin && !(result.phase.kind === 'over' && result.phase.winner === 'evil')) this.fail('evil-twin', `the good twin ${prev.seats[x.seat].name} was executed and evil did not win`);
 		}
+		// The Goblin: having said so today, and executed with their ability, their team wins.
+		for (const x of events) {
+			if (x.type !== 'executed' || prev.mastermind || !prev.day?.goblins?.includes(x.seat) || !working(prev, x.seat, 'goblin')) continue;
+			this.hit('the Goblin executed, having said so');
+			if (!(result.phase.kind === 'over' && (result.phase.winner === prev.seats[x.seat].alignment || twinsHold(prev)))) this.fail('goblin', `${prev.seats[x.seat].name}, the Goblin, said so and was executed, and their team did not win`);
+		}
+		if (cmd.type === 'claim-goblin' && events.length && !prev.day?.nominations.some((n) => n.nominee === cmd.by)) this.fail('goblin', `${prev.seats[cmd.by].name} said they were the Goblin without being nominated`);
+		// The Damsel: a Minion's first guess, right, ends it; no other does.
+		if (cmd.type === 'guess-damsel' && events.length) {
+			const minion = (id: SeatId) => teamIn(prev, prev.seats[id].character) === 'minion';
+			const used = prev.seats.some((x) => minion(x.id) && this.damselGuessers.has(x.id)), hits = minion(cmd.by) && !used && prev.seats[cmd.target].alive && working(prev, cmd.target, 'damsel');
+			if (hits !== (result.phase.kind === 'over')) this.fail('damsel', `${prev.seats[cmd.by].name} (${prev.seats[cmd.by].character}) guessed ${prev.seats[cmd.target].name} (${prev.seats[cmd.target].character}): ${hits ? 'it should have ended the game' : 'it should not have'}`);
+			this.hit(hits ? 'the Damsel is found' : 'a guess at the Damsel comes to nothing');
+			this.damselGuessers.add(cmd.by);
+		}
+		// The Leviathan: two good players executed, or five days gone, and evil has won.
+		for (const x of events) if (x.type === 'executed' && prev.seats[x.seat].alignment === 'good') this.goodDead.add(x.seat);
+		// (poisoned until dusk, it was poisoned when the day ended)
+		if (!result.mastermind && result.phase.kind !== 'over' && result.seats.some((x) => working(result, x.id, 'leviathan') && working(prev, x.id, 'leviathan'))) {
+			if (events.some((x) => x.type === 'executed' && prev.seats[x.seat].alignment === 'good') && this.goodDead.size > 1) this.fail('leviathan', 'a second good player was executed and the game went on');
+			if (cmd.type === 'end-day' && prev.day!.n >= 5) this.fail('leviathan', 'the fifth day ended with a Leviathan and the game went on');
+		}
 		// The Klutz: a working Klutz choosing an evil player loses the game for good.
 		if (cmd.type === 'klutz' && events.length && prev.seats[cmd.by].character === 'klutz' && !dp(prev, cmd.by)
 			&& (surely(prev, cmd.target, 'evil') || (couldBe(prev, cmd.target, 'evil') && cmd.klutzEvil === true))
@@ -1216,7 +1246,7 @@ export class Checker {
 					if (protectedTonight(b, e.seat)) this.fail('monk-protects', `${name(e.seat)} died though the Monk protected them`);
 					if (!v.undead && working(b, e.seat, 'soldier')) this.fail('soldier-is-safe', `${name(e.seat)}, a working Soldier, was killed by the Demon`);
 				}
-				if (night && working(b, e.seat, 'mayor') && e.cause !== 'assassin' && e.cause !== 'starpass' && !(('mayorRedirect' in cmd) && cmd.mayorRedirect === null)) {
+				if (night && working(b, e.seat, 'mayor') && e.cause !== 'assassin' && e.cause !== 'starpass' && !(('mayorRedirect' in cmd) && cmd.mayorRedirect === null) && !this.events.some((x) => x.type === 'kill-redirected' && x.to === e.seat)) {
 					// A working Mayor dies at night only if the Storyteller chose no one to die instead.
 					this.fail('mayor-bounce', `${name(e.seat)}, a working Mayor, died though the Storyteller redirected the kill`);
 				}
@@ -1647,7 +1677,9 @@ export class Checker {
 						&& b.seats.some((x) => x.alive && working(b, x.id, 'mayor'));
 					const mastermindLoss = mastermindDay && ['end-day', 'nominate', 'judge', 'madness'].includes(cmd.type);
 					if (twinsHold(b) && !mastermindLoss) this.fail('evil-twin', 'good won while both twins live');
-					if (!demonDead && !mayorWin && !mastermindLoss) this.fail('good-wins-fairly', `good won: ${e.reason}`);
+					// (a Goblin turned good, or a Damsel turned evil)
+					const turned = this.events.some((x) => (x.type === 'executed' && b.day?.goblins?.includes(x.seat) && b.seats[x.seat].alignment === 'good') || (x.type === 'damsel-guessed' && x.right && b.seats[x.target].alignment === 'evil'));
+					if (!demonDead && !mayorWin && !mastermindLoss && !turned) this.fail('good-wins-fairly', `good won: ${e.reason}`);
 				} else {
 					const two = reallyLiving(b) <= 2 && !b.mastermind;
 					const saint = this.lastDeath?.cause === 'execution' && this.lastDeath.character === 'saint' && this.lastDeath.working;
@@ -1656,7 +1688,9 @@ export class Checker {
 					const klutzWin = cmd.type === 'klutz' && b.seats[cmd.by].character === 'klutz' && !dp(b, cmd.by) && (surely(b, cmd.target, 'evil') || (couldBe(b, cmd.target, 'evil') && cmd.klutzEvil === true));
 					const twin = (cmd.type === 'end-day' || cmd.type === 'nominate' || cmd.type === 'madness' || cmd.type === 'judge') && this.events.some((x) => x.type === 'executed'
 						&& b.effects.some((t) => t.kind === 'twin' && t.target === x.seat && t.by !== null && working(b, t.by, 'evil-twin')));
-					if (!two && !saint && !mastermindWin && !vortoxDay && !klutzWin && !twin) this.fail('evil-wins-fairly', `evil won: ${e.reason}`);
+					const lev = !b.mastermind && b.seats.some((x) => x.character === 'leviathan') && ((cmd.type === 'end-day' && b.day!.n >= 5) || (this.events.some((x) => x.type === 'executed') && new Set([...this.goodDead, ...this.events.flatMap((x) => (x.type === 'executed' && b.seats[x.seat].alignment === 'good' ? [x.seat] : []))]).size > 1));
+					const goblin = this.events.some((x) => x.type === 'executed' && b.day?.goblins?.includes(x.seat) && working(b, x.seat, 'goblin')), damsel = cmd.type === 'guess-damsel' && b.seats[cmd.target].character === 'damsel';
+					if (!two && !saint && !mastermindWin && !vortoxDay && !klutzWin && !twin && !lev && !goblin && !damsel) this.fail('evil-wins-fairly', `evil won: ${e.reason}`);
 				}
 				break;
 			}
@@ -1714,10 +1748,10 @@ export class Checker {
 		// What the phones see.
 		const view = JSON.stringify(publicView(s));
 		// Nothing secret: scramble every character, belief, alignment, effect, bluff and the red herring, and the room's view must not change.
-		const scrambled: GameState = { ...s, seats: s.seats.map((x) => ({ ...x, character: x.traveller ? x.character : 'x', believes: 'x', alignment: x.alignment === 'good' ? 'evil' : 'good', undead: false })), effects: [], bluffs: [], redHerring: null, spent: [], fabled: undefined };
+		const scrambled: GameState = { ...s, seats: s.seats.map((x) => ({ ...x, character: x.traveller || x.character === 'leviathan' ? x.character : 'x', believes: 'x', alignment: x.alignment === 'good' ? 'evil' : 'good', undead: false })), effects: [], bluffs: [], redHerring: null, spent: s.spent.filter((x) => x.endsWith(':damsel-guess')), fabled: undefined };
 		if (JSON.stringify(publicView(scrambled)) !== view) this.fail('public-view-hides-secrets', 'the public view changes with the characters, alignments, effects or bluffs');
 		for (const x of s.seats) {
-			if (x.character && view.includes(`"${x.character}"`)) this.fail('public-view-hides-characters', `the public view mentions ${x.character}`);
+			if (x.character && x.character !== 'leviathan' && view.includes(`"${x.character}"`)) this.fail('public-view-hides-characters', `the public view mentions ${x.character}`);
 			const card = cardFor(s, x.id);
 			// (once the game is over nothing is waiting to be told)
 			const knows = (s.phase.kind === 'over' ? undefined : this.owedChange.get(x.id)?.was) ?? x.believes;

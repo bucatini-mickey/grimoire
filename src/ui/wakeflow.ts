@@ -20,6 +20,8 @@ export interface Trail {
 	at: number;
 	/** The players ticked on the pick page. */
 	picks: SeatId[];
+	/** The character chosen, where one is. */
+	role?: string | null;
 	/** The choice has been confirmed (and sent). */
 	made: boolean;
 	/** The latest sending of this wake the phone has had (the host gives each its own mark, and keeps it on a resend). */
@@ -55,6 +57,13 @@ export function tickSeat(t: Trail, id: SeatId): Trail {
 	// One more than the ability takes pushes the first one out.
 	const picks = t.picks.includes(id) ? t.picks.filter((p) => p !== id) : [...t.picks, id].slice(-wake.pick.count);
 	return { ...t, picks };
+}
+
+/** Choose a character (again: none), where the page asks for one. */
+export function tickRole(t: Trail, id: string | null): Trail {
+	const { page, wake } = here(t);
+	if (page !== 'pick' || t.made || (id !== null && !wake.pick?.characters?.includes(id))) return t;
+	return { ...t, role: t.role === id ? null : id };
 }
 
 /** Confirm: the choice is made, once. The same trail back means there was nothing to send. */

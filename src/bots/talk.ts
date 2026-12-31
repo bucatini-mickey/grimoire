@@ -132,6 +132,8 @@ function use(s: Extract<Say, { k: 'use' }>, n: Names): string {
 	const w = s.who === undefined ? '' : n.seat(s.who), c = s.character ? n.char(s.character) : '';
 	switch (s.role) {
 		case 'slayer': return `Storyteller, I am the Slayer, and I choose ${w}.`;
+		case 'goblin': return 'I am the Goblin. Go on: execute me.';
+		case 'damsel': return `I say ${w} is the Damsel.`;
 		case 'klutz': return `I am the Klutz. I choose ${w}.`;
 		case 'moonchild': return `I am the Moonchild. I choose ${w}.`;
 		case 'juggler': return `I am the Juggler. ${(s.text ?? '').split(',').filter(Boolean).map((x) => { const [a, b] = x.split(':'); return `${n.seat(Number(a))} is the ${n.char(b)}`; }).join('; ')}.`;

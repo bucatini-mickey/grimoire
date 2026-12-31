@@ -36,7 +36,7 @@ import { factRows } from './scriptfacts.ts';
 import type { SeatId } from '../core/index.ts';
 import { saveSheet, sheetFileName, sheetHtml } from './sheet.ts';
 import { CARD_COLS, CARD_INNER, big, cardButtons, characterRows, note, revealRows, wakeRows } from './wakepages.ts';
-import { answered, arrive, canGoBack, confirmPick, here, openTrail, tickSeat, turnBack, turnOn } from './wakeflow.ts';
+import { answered, arrive, canGoBack, confirmPick, here, openTrail, tickRole, tickSeat, turnBack, turnOn } from './wakeflow.ts';
 import type { Trail } from './wakeflow.ts';
 import { WITH_STORYTELLER, voiceHead, voiceKey } from './cardvoice.ts';
 import { beside, hidePage, penDown, showPage } from './page.ts';
@@ -76,7 +76,7 @@ function clientId(): string {
 	}
 }
 
-type Menu = null | 'home' | 'talk' | 'slay' | 'nominate' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'sounds' | 'leave';
+type Menu = null | 'home' | 'talk' | 'slay' | 'damsel' | 'nominate' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'sounds' | 'leave';
 
 const P = {
 	code: '',
@@ -93,7 +93,7 @@ const P = {
 	/** The wake's pages as this phone has gone through them (wakeflow.ts). */
 	trail: null as Trail | null,
 	/** The last wake closed with Done: its sending, and the choice made in it. */
-	finished: null as null | { send: string; picks: SeatId[] | null },
+	finished: null as null | { send: string; picks: SeatId[] | null; role?: string | null },
 	/** The village is up on this phone (a night wake then has Back on its pages). */
 	inVillage: false,
 	/** The page was opened straight from the village: its way back is the town, not the menu. */
@@ -302,6 +302,8 @@ function villageButtons(): Extra[] {
 	if (!v || me === null || v.phase !== 'day') return out;
 	if (P.teller?.ask) out.push({ label: P.teller.said ? 'One moment\u2026' : P.teller.ask, primary: true, act: () => P.link?.send({ t: 'ready', yes: !P.teller!.said }) });
 	if (P.teller?.slay) out.push({ label: 'I am the Slayer', act: () => { P.direct = false; P.menu = 'slay'; render(); } });
+	if (P.teller?.goblin) out.push({ label: 'I am the Goblin', act: () => P.link?.send({ t: 'goblin' }) });
+	if (P.teller?.damsel) out.push({ label: 'Guess the Damsel', act: () => { P.direct = false; P.menu = 'damsel'; render(); } });
 	const mine = v.seats.find((s) => s.id === me);
 	const vote = P.vote;
 	if (vote?.voting) {
@@ -393,7 +395,7 @@ function receive(msg: HostMsg) {
 			// In the village, pages already closed with Done are sent again when the line dropped before the Storyteller
 			// heard: say again what was chosen and that we are done, and leave the pages shut.
 			if (P.inVillage && !P.wake && send && P.finished?.send === send) {
-				if (P.finished.picks && msg.wake.pick) P.link?.send({ t: 'answer', wakeId: msg.wake.id, picks: P.finished.picks });
+				if (P.finished.picks && msg.wake.pick) P.link?.send({ t: 'answer', wakeId: msg.wake.id, picks: P.finished.picks, ...(P.finished.role ? { character: P.finished.role } : {}) });
 				P.link?.send({ t: 'done', wakeId: msg.wake.id });
 				return;
 			}
@@ -402,7 +404,7 @@ function receive(msg: HostMsg) {
 				// A phone that dropped keeps its place, and never chooses twice (wakeflow.ts).
 				const a = arrive(same, msg.wake, send);
 				P.trail = a.trail;
-				if (a.resend) P.link?.send({ t: 'answer', wakeId: msg.wake.id, picks: a.resend });
+				if (a.resend) P.link?.send({ t: 'answer', wakeId: msg.wake.id, picks: a.resend, ...(a.trail.role ? { character: a.trail.role } : {}) });
 			} else {
 				// At the table a sending starts afresh, unless it is the Storyteller's answer to what we chose.
 				P.trail = same && msg.wake.info ? answered(same, msg.wake, send) : openTrail(msg.wake, send);
@@ -665,7 +667,7 @@ function ring(noting = false): Row[] {
 	const caption: string[] = [];
 	if (v.phase === 'night') caption.push('Night ' + v.n, alive + ' alive', 'Eyes closed');
 	else if (v.phase === 'day') {
-		caption.push('Day ' + v.n, alive + ' alive', Math.ceil(alive / 2) + ' to execute',
+		caption.push('Day ' + v.n + (v.leviathan ? ' of 5' : ''), alive + ' alive', Math.ceil(alive / 2) + ' to execute',
 			v.executed !== null ? nameOf(v.executed) + ' executed' : v.block ? 'Block: ' + nameOf(v.block.seat) + ' (' + v.block.votes + ')' : '');
 		if (P.clock) caption.push('@clock');
 	} else if (v.phase === 'over') caption.push(v.winner === 'good' ? 'Good wins' : 'Evil wins');
@@ -756,9 +758,11 @@ function talkDoor(): Row[] {
 /** Where a bot tells the story: telling it to go on, which it does when everyone has. */
 function tellerRows(): Row[] {
 	const t = P.teller;
-	if (!t || (!t.ask && !t.slay && !mayNominate()) || P.view?.phase !== 'day') return [];
+	if (!t || (!t.ask && !t.slay && !t.goblin && !t.damsel && !mayNominate()) || P.view?.phase !== 'day') return [];
 	return [buttonBlock([...(!village && mayNominate() ? [btn('Nominate', () => { P.direct = true; P.draft = null; P.menu = P.menu === 'nominate' ? null : 'nominate'; render(); }, { style: 'primary' as const, key: 'space' })] : []), ...(t.ask ? [btn(t.said ? (t.of > 1 ? `Waiting for the others (${t.ready} of ${t.of})` : 'One moment\u2026') : t.ask + (t.of > 1 && t.ready ? ` (${t.ready} of ${t.of})` : ''), () => P.link?.send({ t: 'ready', yes: !t.said }), { style: t.said ? 'on' as const : undefined })] : []),
-		...(t.slay ? [btn('I am the Slayer', () => { P.direct = false; P.menu = 'slay'; render(); }, { style: 'quiet' as const })] : [])])];
+		...(t.slay ? [btn('I am the Slayer', () => { P.direct = false; P.menu = 'slay'; render(); }, { style: 'quiet' as const })] : []),
+		...(t.goblin ? [btn('I am the Goblin', () => P.link?.send({ t: 'goblin' }))] : []),
+		...(t.damsel ? [btn('Guess the Damsel', () => { P.direct = false; P.menu = 'damsel'; render(); }, { style: 'quiet' as const })] : [])])];
 }
 const mainDock = (): Row => {
 	const n = news().length, talk = !desk() && P.bots.length && P.view?.phase !== 'over' ? [btn(n ? `Talk (${n})` : 'Talk', openTalk, { style: n ? 'on' : undefined })] : [];
@@ -969,7 +973,7 @@ const showRail = (on: boolean) => { try { localStorage.setItem(RAIL, on ? 'on' :
 /** There is room for the circle and all that goes with it at once. */
 const desk = () => room() === 'side' && P.seat !== null && !!P.view && P.view.phase !== 'setup' && P.status !== 'closed' && (!village || (railOn() && !village.sitting()));
 /** What is chosen across the foot, the circle still in sight. */
-const ACROSS: Menu[] = ['talk', 'claim', 'guess', 'nominate', 'slay'];
+const ACROSS: Menu[] = ['talk', 'claim', 'guess', 'nominate', 'slay', 'damsel'];
 /** Things to tap, each with a key of its own on a computer. */
 const choices = (list: Button[]): Row => {
 	const keys = LIST_KEYS.filter((k) => !list.some((b) => b.key === k));
@@ -997,13 +1001,13 @@ function whoGrid(id: SeatId, key: 'claim' | 'guess', then: Menu): Button[] {
 	});
 }
 /** Whom to nominate, or to shoot, with what I have noted of each. */
-function whomRows(what: 'nominate' | 'slay', shut: () => void): Row[] {
-	const v = P.view!, sure = P.sure?.startsWith('slay ') ? Number(P.sure.slice(5)) : null;
+function whomRows(what: 'nominate' | 'slay' | 'damsel', shut: () => void): Row[] {
+	const v = P.view!, sure = P.sure?.startsWith(what + ' ') ? Number(P.sure.slice(what.length + 1)) : null, shot = what === 'slay';
 	const never = choices([btn('Never mind', () => { P.sure = null; shut(); }, { style: 'quiet', key: 'escape' })]);
 	if (what === 'nominate') return [...said('Whom do you nominate?', 'gold'), choices(v.order.filter((id) => !v.nominations.some((n) => n.nominee === id)).map((id) => btn(id === P.seat ? 'Me' : nameOf(id), () => { P.link?.send({ t: 'nominate', nominee: id }); shut(); }, { of: dress(id) }))), never];
-	return [...said('Whom do you shoot? If they are the Demon, they die.', 'gold'),
-		choices(v.order.filter((id) => id !== P.seat && v.seats.find((s) => s.id === id)?.alive !== false).map((id) => btn(nameOf(id), () => { P.sure = 'slay ' + id; render(); }, { of: dress(id), style: sure === id ? 'on' : undefined }))),
-		...(sure === null ? [] : [as({ k: 'warn', text: 'One shot a game, and everyone hears it.', button: btn(`Shoot ${nameOf(sure)}`, () => { P.sure = null; P.link?.send({ t: 'slay', target: sure }); shut(); }, { style: 'danger', key: 'enter' }) }, blank())]), never];
+	return [...said(shot ? 'Whom do you shoot? If they are the Demon, they die.' : 'Who is the Damsel? If a Minion guesses right, evil wins.', 'gold'),
+		choices(v.order.filter((id) => id !== P.seat && v.seats.find((s) => s.id === id)?.alive !== false).map((id) => btn(nameOf(id), () => { P.sure = what + ' ' + id; render(); }, { of: dress(id), style: sure === id ? 'on' : undefined }))),
+		...(sure === null ? [] : [as({ k: 'warn', text: shot ? 'One shot a game, and everyone hears it.' : 'Everyone hears it, and only the first guess by a Minion counts.', button: btn(shot ? `Shoot ${nameOf(sure)}` : `Say it is ${nameOf(sure)}`, () => { P.sure = null; P.link?.send({ t: what, target: sure }); shut(); }, { style: 'danger', key: 'enter' }) }, blank())]), never];
 }
 /** What stands across the foot just now, if anything. */
 function acrossRows(): Row[] {
@@ -1012,7 +1016,7 @@ function acrossRows(): Row[] {
 		const id = P.noteSeat, then = P.noteFrom === 'desk' ? null : 'note' as const;
 		return [...said(id === P.seat ? 'You tell them you are the\u2026' : m === 'claim' ? `${nameOf(id)} says they are the\u2026` : `You think ${nameOf(id)} is the\u2026`, 'gold'), choices(whoGrid(id, m, then)), choices([btn('Not now', () => { P.menu = then; render(); }, { style: 'quiet', key: 'escape' })])];
 	}
-	if (m === 'nominate' || m === 'slay') return whomRows(m, shut);
+	if (m === 'nominate' || m === 'slay' || m === 'damsel') return whomRows(m, shut);
 	const to = m === 'talk' && P.talkTo === null ? null : P.pick;
 	if (P.view?.phase !== 'day' || (to === null ? m !== 'talk' : !P.bots.includes(to))) return [];
 	return [speechRow(to, [...(P.draft || P.bots.length < 2 ? [] : [to === null ? btn('Only one', () => { P.menu = null; P.talkTo = P.pick; render(); }) : btn('Tell everyone', () => { P.talkTo = null; P.menu = 'talk'; render(); })]), ...(P.draft ? [] : [btn('Close', () => pickOne(null), { style: 'quiet', key: 'escape' })])]), ...talkChoices(to), ...(to === null && !P.draft ? heardRows(4, true) : [])];
@@ -1079,9 +1083,10 @@ function menuRows(): Row[] {
 		case 'talk':
 			return talkRows();
 		case 'nominate':
-		case 'slay': {
+		case 'slay':
+		case 'damsel': {
 			const shut = () => { P.menu = null; P.direct = false; P.sure = null; render(); };
-			return [navRow('Close', shut), rubric(P.menu === 'slay' ? 'I am the Slayer' : 'Nominate', CARD_COLS), ...whomRows(P.menu, shut)];
+			return [navRow('Close', shut), rubric(P.menu === 'slay' ? 'I am the Slayer' : P.menu === 'damsel' ? 'Guess the Damsel' : 'Nominate', CARD_COLS), ...whomRows(P.menu, shut)];
 		}
 		case 'note': {
 			const id = P.noteSeat;
@@ -1236,24 +1241,28 @@ let voiceDrawn = '';
 /** The page of the night's wake the player is on. */
 function wakePagesRows(t: Trail): Row[] {
 	const { wake: w, page } = here(t);
+	const settle = () => {
+		const was = P.trail;
+		if (!was) return;
+		P.trail = confirmPick(was);
+		// (sent once: a confirmed choice cannot be confirmed again)
+		if (P.trail !== was) P.link?.send({ t: 'answer', wakeId: w.id, picks: [...P.trail.picks], ...(P.trail.role ? { character: P.trail.role } : {}) });
+		render();
+	};
 	const turn = (f: (t: Trail) => Trail) => { if (P.trail) P.trail = f(P.trail); render(); };
 	return wakeRows(w, page, t.picks, {
 		// (the only way "back to who" is asked for is the pick page's Back)
 		go: (to) => turn(to === 'who' ? turnBack : turnOn),
 		toggle: (id) => turn((was) => tickSeat(was, id)),
-		confirm: () => {
-			const was = P.trail;
-			if (!was) return;
-			P.trail = confirmPick(was);
-			// (sent once: a confirmed choice cannot be confirmed again)
-			if (P.trail !== was) P.link?.send({ t: 'answer', wakeId: w.id, picks: [...P.trail.picks] });
-			render();
-		},
+		role: t.role,
+		choose: (id) => turn((was) => tickRole(was, id)),
+		pass: () => { turn((was) => ({ ...was, role: null })); settle(); },
+		confirm: settle,
 		finish: () => {
 			const was = P.trail;
 			P.link?.send({ t: 'done', wakeId: w.id });
 			closeWake();
-			if (was) P.finished = { send: was.send, picks: was.made ? [...was.picks] : null };
+			if (was) P.finished = { send: was.send, picks: was.made ? [...was.picks] : null, role: was.role };
 			render();
 		},
 		ending: 'own-phone',

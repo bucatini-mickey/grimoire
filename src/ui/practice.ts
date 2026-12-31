@@ -105,6 +105,8 @@ export function forYou(c: Ctx): Row[] {
 		rows.push(...c.prose(`${c.name(u.by)}: ${u.text}`, 'gold'));
 		const go = (label: string, cmd: Command) => btn(label, () => { done(); c.act(cmd); c.render(); }, { style: 'primary' });
 		const b = role === 'slayer' && who !== undefined && s.phase.kind === 'day' && s.seats[u.by]?.alive ? [go('Take the shot', { type: 'slay', by: u.by, target: who })]
+			: role === 'goblin' && s.phase.kind === 'day' ? [go('They have said it', { type: 'claim-goblin', by: u.by })]
+			: role === 'damsel' && who !== undefined && s.phase.kind === 'day' ? [go('Take the guess', { type: 'guess-damsel', by: u.by, target: who })]
 			: role === 'klutz' && who !== undefined ? [go('So be it', { type: 'klutz', by: u.by, target: who })]
 			: role === 'moonchild' && who !== undefined ? [go('So be it', { type: 'moonchild', by: u.by, target: who })]
 			: role === 'gossip' && who !== undefined ? [go('It is true', { type: 'gossip', by: u.by, true: true }), btn('It is false', () => { done(); c.act({ type: 'gossip', by: u.by, true: false }); c.render(); })]

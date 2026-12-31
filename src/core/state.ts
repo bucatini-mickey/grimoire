@@ -215,7 +215,12 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			break;
 		}
 
+		case 'goblin-claimed':
+			if (s.day) s.day.goblins = [...(s.day.goblins ?? []), e.seat];
+			break;
+
 		case 'executed':
+			if (s.seats[e.seat].alignment === 'good' && !s.goodExecuted?.includes(e.seat) && getScript(s.scriptId).characters.some((c) => c.id === 'leviathan')) s.goodExecuted = [...(s.goodExecuted ?? []), e.seat];
 			if (s.day) s.day.executed = e.seat;
 			// A madness execution at night is the execution of the day just ended.
 			else if (s.night && s.phase.kind === 'night') s.night.dayExecuted = e.seat;
@@ -332,6 +337,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 		case 'demon-told':
 		case 'kill-prevented':
 		case 'kill-redirected':
+		case 'damsel-guessed':
 		case 'slayer-shot':
 		case 'survived-execution':
 		case 'note':

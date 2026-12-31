@@ -10,6 +10,12 @@
 import type { GameEvent, GameState, SeatId } from '../core/index.ts';
 import type { Announcement } from './protocol.ts';
 
+/** The Leviathan is known to everyone: what it means the first day, and after that how long is left. */
+function leviathanWord(s: GameState, day: number): string[] {
+	if (!s.seats.some((x) => x.character === 'leviathan' && x.alive)) return [];
+	return day === 1 ? ['A Leviathan is in play. It does not kill.', 'Evil wins if two good players are executed, or when day 5 ends.'] : [day >= 5 ? 'The Leviathan’s last day: find it now, or evil wins.' : `The Leviathan: day ${day} of 5.`];
+}
+
 /** `inkOf`: a seat's colour by its place in the circle, for a death written large (the screens pass theirs). */
 export function announce(prev: GameState, events: GameEvent[], next: GameState, inkOf: (place: number) => number = () => 6): Announcement[] | null {
 	const out: Announcement[] = [];
@@ -22,7 +28,7 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 				// Who the room saw alive at dusk and sees dead now: not someone killed and brought back in the night (the Professor), nor someone already dead at dusk whom the night brought back and killed again.
 				const alive = new Set(prev.night?.aliveAtDusk ?? []);
 				const dead = [...new Set(prev.night?.deaths ?? [])].filter((d) => alive.has(d) && !next.seats[d].alive);
-				out.push({ title: `Day ${e.n} dawns`, lines: dead.length ? dead.map((d) => `${nm(d)} died in the night.`) : ['Nobody died in the night.'], big: dead.map(named) });
+				out.push({ title: `Day ${e.n} dawns`, lines: [...(dead.length ? dead.map((d) => `${nm(d)} died in the night.`) : ['Nobody died in the night.']), ...leviathanWord(next, e.n)], big: dead.map(named) });
 				break;
 			}
 			case 'vote-tallied': {
@@ -60,6 +66,12 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 				out.push({ title, lines: [...(e.cause === 'exile' ? [`${nm(e.seat)} is exiled.`] : []), `${nm(e.seat)} dies.`], big: [named(e.seat)] });
 				break;
 			}
+			case 'goblin-claimed':
+				out.push({ title: 'The Goblin?', lines: [`${nm(e.seat)} claims to be the Goblin.`, 'If it is true and they are executed today, their team wins.'] });
+				break;
+			case 'damsel-guessed':
+				out.push({ title: 'A guess at the Damsel', lines: [`${nm(e.by)} says ${nm(e.target)} is the Damsel.`, e.right ? 'They are.' : 'Nothing happens.'] });
+				break;
 			case 'slayer-shot':
 				// A hit that something stopped (the Tea Lady's neighbour...) looks like a miss.
 				const dies = events.some((x) => (x.type === 'died' || x.type === 'seems-dead') && x.seat === e.target);

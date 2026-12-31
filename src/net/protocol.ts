@@ -86,7 +86,7 @@ export type HostMsg =
 	 * A bot is telling the story (teller/teller.ts): what it is waiting to be told it may do (`ask`: null, nothing), who has
 	 * said so of how many, and whether this player may claim to be the Slayer just now.
 	 */
-	| { t: 'teller'; ask: string | null; said: boolean; ready: number; of: number; slay: boolean }
+	| { t: 'teller'; ask: string | null; said: boolean; ready: number; of: number; slay: boolean; goblin?: boolean; damsel?: boolean }
 	/** The Storyteller began a new game in a new room: follow them there. */
 	| { t: 'moved'; room: string }
 	/**
@@ -112,8 +112,8 @@ export type PlayerMsg =
 	| { t: 'words'; text: string }
 	/** I am leaving the lobby. */
 	| { t: 'bye' }
-	/** The players chosen on a wake's pick page. */
-	| { t: 'answer'; wakeId: string; picks: SeatId[] }
+	/** The players chosen on a wake's pick page (or the character, where one is chosen). */
+	| { t: 'answer'; wakeId: string; picks: SeatId[]; character?: string }
 	/** Finished reading a wake. */
 	| { t: 'done'; wakeId: string }
 	/**
@@ -137,4 +137,7 @@ export type PlayerMsg =
 	/** To the Storyteller bot: go on; and, I am the Slayer and I choose them. */
 	| { t: 'ready'; yes: boolean }
 	| { t: 'slay'; target: SeatId }
+	/** To the Storyteller bot: I am nominated, and I say I am the Goblin; and, my public guess at the Damsel. */
+	| { t: 'goblin' }
+	| { t: 'damsel'; target: SeatId }
 	| { t: 'village'; m: VillageUp };

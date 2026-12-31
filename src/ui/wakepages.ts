@@ -18,7 +18,7 @@ import { COLS, as, blank, btn, center, centredButtons, endPanel, hasPortrait, he
 import { groundOf } from './backdrop.ts';
 import type { Announcement } from '../net/protocol.ts';
 import type { Button, Plain, Row, Tone, Worn } from './ascii.ts';
-import { ALL_CHARACTERS } from '../core/index.ts';
+import { ALL_CHARACTERS, CATALOG } from '../core/index.ts';
 import type { SeatId } from '../core/index.ts';
 import { bluffsOf } from '../net/views.ts';
 import type { Section, Wake } from '../net/views.ts';
@@ -34,6 +34,10 @@ export type Page = 'who' | 'pick' | 'wait' | 'info' | 'bluffs' | 'twin' | 'grimo
 export interface PageHandlers {
 	go(page: Page): void;
 	toggle(id: SeatId): void;
+	/** The character chosen so far, where one is; choosing it; and choosing none tonight. */
+	role?: string | null;
+	choose?(id: string): void;
+	pass?(): void;
 	/** The player confirmed their choice. */
 	confirm(): void;
 	/** The last page's button. */
@@ -268,6 +272,17 @@ function dear(w: Wake, picks: SeatId[], h: PageHandlers): string {
 	return gone.length ? `${gone.map(h.name).join(' and ')} ${gone.length > 1 ? 'are' : 'is'} already dead.` : '';
 }
 
+/** Choosing a character, by portrait and name: what it does is read before it is taken. */
+function rolePage(w: Wake, h: PageHandlers, made: boolean, onward: (from: Page) => Row[]): Row[] {
+	const p = w.pick!, of = (id: string) => CATALOG.find((c) => c.id === id), on = h.role ? of(h.role) : undefined;
+	const chars = p.characters!.map((id) => btn(of(id)?.name ?? id, made ? () => {} : () => h.choose?.(id), { pic: id, style: h.role === id ? 'on' : undefined, disabled: made && h.role !== id }));
+	return [blank(), heading(made ? 'Your choice' : 'Choose a character'), ...para(p.prompt, 'dim'), blank(),
+		...whole({ k: 'buttons', buttons: chars }, centredButtons(chars, CARD_COLS, 2)),
+		...(on ? [blank(), ...para(on.ability, 'gold')] : []),
+		...(made ? [blank(), ...para(h.role ? 'Confirmed and sent. It cannot be changed here.' : 'You keep it for another night.', 'dim')] : []), endPanel(), blank(),
+		...(made ? onward('pick') : footPair([btn('Not tonight', () => h.pass?.(), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: !h.role })]))];
+}
+
 export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers): Row[] {
 	const rows: Row[] = [illumined(w.role)];
 	// (on the Storyteller's phone, the page-turn that gives it back says so, and asks the player to be ready)
@@ -291,6 +306,7 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 		}
 		case 'pick': {
 			const p = w.pick!, made = !!h.trail?.made;
+			if (p.characters) { rows.push(...rolePage(w, h, made, onward)); break; }
 			rows.push(blank(), heading(made ? 'Your choice' : p.count === 2 ? 'Choose two' : 'Choose one'), ...para(p.prompt, 'dim'), blank());
 			// (a choice already confirmed is only shown: those chosen stay marked, nothing can be tapped to change it)
 			const seats = p.allowed.map((id) => btn(h.deadAtDusk(id) ? `${h.name(id)} †` : h.name(id), made ? () => {} : () => h.toggle(id), {

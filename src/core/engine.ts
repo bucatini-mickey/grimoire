@@ -113,6 +113,10 @@ type CommandKind =
 	| { type: 'nominate'; nominator: SeatId; nominee: SeatId; nominatorIsTownsfolk?: boolean; executionSurvives?: boolean }
 	| { type: 'vote'; voters: SeatId[] }
 	| { type: 'slay'; by: SeatId; target: SeatId; targetIsDemon?: boolean }
+	/** Nominated today, they say they are the Goblin: if so, and executed today, their team wins. */
+	| { type: 'claim-goblin'; by: SeatId }
+	/** Somebody publicly guesses who the Damsel is. Only the first guess by a Minion counts. */
+	| { type: 'guess-damsel'; by: SeatId; target: SeatId }
 	/** Dusk: the player on the block is executed. `executionSurvives` answers the Pacifist. */
 	| { type: 'end-day'; executionSurvives?: boolean }
 	/** The Gossip's public statement, judged true or false by the Storyteller. */
@@ -276,6 +280,8 @@ function handle(tx: Tx, cmd: Command) {
 		case 'nominate': return nominate(tx, cmd);
 		case 'vote': return vote(tx, cmd);
 		case 'slay': return slay(tx, cmd);
+		case 'claim-goblin': return claimGoblin(tx, cmd.by);
+		case 'guess-damsel': return guessDamsel(tx, cmd.by, cmd.target);
 		case 'end-day': return endDay(tx);
 		case 'gossip': return gossip(tx, cmd);
 		case 'moonchild': return moonchild(tx, cmd);
@@ -342,7 +348,8 @@ function handle(tx: Tx, cmd: Command) {
 						emit(tx, { type: 'executed', seat: cmd.seat });
 						emit(tx, { type: 'kill-redirected', from: cmd.seat, to: to! });
 						attemptDeath(tx, to!, { cause: 'execution', bounced: true });
-						return checkWin(tx);
+						checkWin(tx);
+						return leviathanCounts(tx);
 					}
 				}
 				return execute(tx, cmd.seat);
@@ -1472,6 +1479,44 @@ function slay(tx: Tx, cmd: Extract<Command, { type: 'slay' }>) {
  * the day's one execution); whether the player dies is another matter.
  */
 function execute(tx: Tx, id: SeatId) {
+	const good = tx.state.seats[id].alignment === 'good';
+	carryOut(tx, id);
+	if (good) leviathanCounts(tx);
+}
+
+const leviathanWorks = (s: GameState) => s.seats.some((x) => abilityWorks(s, x.id, 'leviathan'));
+/** The Leviathan: a second good player executed (die or not), and evil wins. */
+function leviathanCounts(tx: Tx) {
+	const s = tx.state;
+	if (s.phase.kind !== 'over' && !s.mastermind && (s.goodExecuted?.length ?? 0) > 1 && leviathanWorks(s)) emit(tx, { type: 'game-over', winner: 'evil', reason: 'Two good players have been executed under the Leviathan.' });
+}
+/** The last day of a Leviathan's game. */
+export const LEVIATHAN_DAYS = 5;
+
+function claimGoblin(tx: Tx, by: SeatId) {
+	const day = requireDay(tx.state);
+	validTarget(tx.state, by);
+	if (!day.nominations.some((n) => n.nominee === by)) refuse('The Goblin says so when nominated.');
+	if (day.goblins?.includes(by)) refuse(`${tx.state.seats[by].name} has already said so today.`);
+	if (day.executed !== null) refuse('The execution is over.');
+	emit(tx, { type: 'goblin-claimed', seat: by });
+}
+
+function guessDamsel(tx: Tx, by: SeatId, target: SeatId) {
+	const s = tx.state;
+	requireDay(s);
+	validTarget(s, by);
+	validTarget(s, target);
+	if (s.spent.includes(`${by}:damsel-guess`)) refuse(`${s.seats[by].name} has already guessed.`);
+	const minion = (id: SeatId) => teamOf(s, s.seats[id].character) === 'minion';
+	const first = minion(by) && !s.seats.some((x) => minion(x.id) && s.spent.includes(`${x.id}:damsel-guess`));
+	const right = first && s.seats[target].alive && abilityWorks(s, target, 'damsel');
+	emit(tx, { type: 'ability-spent', seat: by, ability: 'damsel-guess' });
+	emit(tx, { type: 'damsel-guessed', by, target, right });
+	if (right) emit(tx, { type: 'game-over', winner: s.seats[target].alignment === 'good' ? 'evil' : 'good', reason: `${s.seats[by].name} guessed that ${s.seats[target].name} was the Damsel.` });
+}
+
+function carryOut(tx: Tx, id: SeatId) {
 	const s = tx.state;
 	emit(tx, { type: 'executed', seat: id });
 	// The Mastermind's extra day: whoever is executed, their team loses, die or not.
@@ -1482,6 +1527,9 @@ function execute(tx: Tx, id: SeatId) {
 	const twin = s.effects.find((e) => e.kind === 'twin' && e.target === id);
 	if (twin && twin.by !== null && abilityWorks(s, twin.by, 'evil-twin')) {
 		return emit(tx, { type: 'game-over', winner: 'evil', reason: `The good twin, ${s.seats[id].name}, was executed.` });
+	}
+	if (s.day?.goblins?.includes(id) && abilityWorks(s, id, 'goblin')) {
+		return emit(tx, { type: 'game-over', winner: s.seats[id].alignment, reason: `${s.seats[id].name}, the Goblin, was executed.` });
 	}
 	const v = seat(tx.state, id);
 	if (!v.alive && !v.undead) return; // executing the dead kills no one
@@ -1533,6 +1581,9 @@ function endDay(tx: Tx) {
 	}
 	if (tx.state.phase.kind !== 'over' && tx.state.day?.executed === null && vortoxWorks(tx.state)) {
 		emit(tx, { type: 'game-over', winner: 'evil', reason: 'No one was executed while the Vortox lives.' });
+	}
+	if (tx.state.phase.kind !== 'over' && !tx.state.mastermind && day.n >= LEVIATHAN_DAYS && leviathanWorks(tx.state)) {
+		emit(tx, { type: 'game-over', winner: 'evil', reason: 'The fifth day is over, and the Leviathan lives.' });
 	}
 	if (tx.state.phase.kind !== 'over') emit(tx, { type: 'night-began', n: day.n + 1 });
 }

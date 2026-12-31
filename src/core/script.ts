@@ -33,6 +33,8 @@ function officialOrder(script: Script): Script {
 
 export const SCRIPTS: Record<string, Script> = Object.fromEntries([troubleBrewing, badMoonRising, sectsAndViolets].map((s) => [s.id, officialOrder({ ...s, travellers: TRAVELLERS[s.id] ?? [] })]));
 
+/** On the night sheet for the Storyteller's sake, though nobody wakes for it: it is told at dawn, or on the Minions' pages. */
+const UNWOKEN: readonly CharacterId[] = ['leviathan', 'damsel'];
 /**
  * Every character the app knows, for custom scripts. The three scripts' own
  * definitions (their abilities are modelled); the experimental ones wake when
@@ -40,7 +42,7 @@ export const SCRIPTS: Record<string, Script> = Object.fromEntries([troubleBrewin
  */
 export const CATALOG: CharacterDef[] = [
 	...[troubleBrewing, badMoonRising, sectsAndViolets].flatMap((sc) => sc.characters),
-	...EXPERIMENTAL.filter((c) => c.team !== 'traveller').map((c) => ({ ...c, firstNight: firstNightOrder(c.id), otherNight: otherNightOrder(c.id) }))
+	...EXPERIMENTAL.filter((c) => c.team !== 'traveller').map((c) => (UNWOKEN.includes(c.id) ? c : { ...c, firstNight: firstNightOrder(c.id), otherNight: otherNightOrder(c.id) }))
 ];
 const ALL_TRAVELLERS: CharacterDef[] = [
 	...Object.values(TRAVELLERS).flat(),
@@ -56,7 +58,7 @@ SCRIPTS['laissez-un-faire'] = officialOrder({
 });
 
 /** The experimental characters whose abilities the engine does run. */
-const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shugenja', 'high-priestess', 'balloonist', 'village-idiot', 'marionette'];
+const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shugenja', 'high-priestess', 'balloonist', 'village-idiot', 'marionette', 'leviathan', 'goblin', 'damsel'];
 /** A character modelled by the engine (the three scripts, their Travellers and a few more), or only known (resolved by hand). */
 export const isModelled = (id: CharacterId) => MODELLED_TOO.includes(id) || [troubleBrewing, badMoonRising, sectsAndViolets].some((sc) => sc.characters.some((c) => c.id === id)) || Object.values(TRAVELLERS).flat().some((c) => c.id === id);
 

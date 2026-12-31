@@ -104,6 +104,8 @@ export interface DayState {
 	deaths: SeatId[];
 	/** The Gossip's statements today, and whether each was true. */
 	gossip: { by: SeatId; true: boolean }[];
+	/** Who has said today that they are the Goblin. */
+	goblins?: SeatId[];
 }
 
 export interface NightState {
@@ -250,6 +252,8 @@ export interface GameState {
 	news?: News[];
 	/** The twins' pages show each other's names only, not their characters (the Storyteller's choice, the same for both). */
 	twinNamesOnly?: boolean;
+	/** With a Leviathan on the script: the good players executed so far, each once. */
+	goodExecuted?: SeatId[];
 }
 
 // ---- information a player is given at night -------------------------------
@@ -329,6 +333,10 @@ export type GameEvent =
 	  }
 	| { type: 'executed'; seat: SeatId }
 	| { type: 'slayer-shot'; by: SeatId; target: SeatId; hit: boolean }
+	/** Nominated today, and says they are the Goblin (true or not). */
+	| { type: 'goblin-claimed'; seat: SeatId }
+	/** A public guess at the Damsel. `right`: the first guess by a Minion, and it finds a working Damsel. */
+	| { type: 'damsel-guessed'; by: SeatId; target: SeatId; right: boolean }
 	| { type: 'nominations-opened' }
 	| { type: 'seats-swapped'; a: SeatId; b: SeatId }
 	/** The Storyteller moving tokens by hand, outside the rules. */

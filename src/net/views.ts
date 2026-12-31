@@ -35,6 +35,8 @@ export interface Pick {
 	prompt: string;
 	/** Seats they may choose (the Monk and Butler cannot choose themselves). */
 	allowed: SeatId[];
+	/** A character is chosen in place of a player, from these; or none, tonight (the Philosopher, with nobody to tell it to). */
+	characters?: CharacterId[];
 }
 
 export interface GrimoireLine {
@@ -88,6 +90,12 @@ export interface PublicView {
 	travellers?: number;
 	/** The Sentinel is among the Fabled, which the table is told: the Outsiders may be one out. */
 	sentinel?: boolean;
+	/** A Leviathan is in play, as everyone is told: evil wins when day 5 ends, or when two good players have been executed. */
+	leviathan?: boolean;
+	/** Who has said today, on being nominated, that they are the Goblin. */
+	goblins?: SeatId[];
+	/** Who has publicly guessed at the Damsel. */
+	guessers?: SeatId[];
 }
 
 export interface CharacterCard {
@@ -195,7 +203,10 @@ export function publicView(state: GameState): PublicView {
 		// (from what the room can see only: never whether the Voudon is drunk or poisoned)
 		...(state.seats.some((s) => s.traveller && s.character === 'voudon' && !deadAtDusk(state, s.id)) ? { freeDeadVotes: true } : {}),
 		...(state.seats.some((s) => s.traveller) ? { travellers: state.seats.filter((s) => s.traveller).length } : {}),
-		...(state.fabled?.some((f) => f.id === 'sentinel') ? { sentinel: true } : {})
+		...(state.fabled?.some((f) => f.id === 'sentinel') ? { sentinel: true } : {}),
+		...(p.kind !== 'setup' && state.seats.some((s) => s.character === 'leviathan' && !deadAtDusk(state, s.id)) ? { leviathan: true } : {}),
+		...(state.day?.goblins?.length ? { goblins: [...state.day.goblins] } : {}),
+		...(state.spent.some((x) => x.endsWith(':damsel-guess')) ? { guessers: state.spent.filter((x) => x.endsWith(':damsel-guess')).map((x) => Number(x.split(':')[0])) } : {})
 	};
 }
 
@@ -260,6 +271,16 @@ export function cardFor(state: GameState, seat: SeatId): CharacterCard | null {
 
 /** What the evil team learns of each other on the first night (7+ players). */
 function evilKnowledge(state: GameState, kind: string, seat: SeatId | null): Section[] {
+	return [...evilTeam(state, kind, seat), ...damselWord(state, kind, seat)];
+}
+/** The Minions know that there is a Damsel, at any size of table: on their first wake, or the night somebody becomes one. (Not the Marionette, who thinks they are good.) */
+function damselWord(state: GameState, kind: string, seat: SeatId | null): Section[] {
+	if (seat === null || !G.wakesPlayer(kind) || G.teamOf(state, state.seats[seat].character) !== 'minion' || state.seats[seat].character === 'marionette') return [];
+	const d = state.seats.find((x) => x.character === 'damsel');
+	if (!d || !(state.night?.n === 1 || state.night?.changed?.some((c) => c.seat === d.id))) return [];
+	return [{ title: 'A Damsel is in play', lines: ['By day, a Minion may say aloud who it is. If the first guess is right, you win. A wrong one is wasted.'], style: 'note' }];
+}
+function evilTeam(state: GameState, kind: string, seat: SeatId | null): Section[] {
 	const demon = state.seats.filter((x) => G.teamOf(state, x.character) === 'demon');
 	const minions = state.seats.filter((x) => G.teamOf(state, x.character) === 'minion');
 	// The Demon alone knows the Marionette; the other Minions do not, and the Marionette itself thinks it is good.
@@ -343,9 +364,10 @@ function grimoire(state: GameState): Wake['grimoire'] {
 
 /**
  * The pages for the next wake. `answer` is the information the Storyteller
- * has settled on, if any (for roles that learn something).
+ * has settled on, if any (for roles that learn something); `characters`,
+ * whom one who names a character may choose from on their own phone.
  */
-export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null = null): Wake {
+export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null = null, characters: CharacterId[] = []): Wake {
 	const kind = step.kind;
 	// A character that changed and has not been told yet: this wake tells it, whatever else the wake is for.
 	const changed = step.seat !== null && kind !== G.NEW_DEMON && G.wakesPlayer(kind) ? G.changeNews(state, step.seat) : null;
@@ -381,6 +403,7 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		};
 		if (G.stepAction(kind) === 'tell') wake.followUp = true;
 	}
+	if (!need && !answer && characters.length && step.seat !== null && G.pickSpec(state, kind, step.seat).character === 'instead') wake.pick = { count: 0, prompt: 'Choose the character whose ability you take, once a game; or keep it for another night.', allowed: [], characters };
 	if (answer) wake.info = infoSections(state, kind, answer);
 	// Twins learn each other: on their wakes of the first night, and on the wake that gives them a new pairing.
 	if (step.seat !== null && G.wakesPlayer(kind) && (state.night?.n === 1 || G.hasNews(state, step.seat))) {

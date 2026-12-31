@@ -14,7 +14,7 @@ import * as V from '../../src/net/views.ts';
 import type { HostMsg, PlayerMsg, VoteView } from '../../src/net/protocol.ts';
 import { Table, gather } from '../../src/bots/table.ts';
 import type { Level } from '../../src/bots/cast.ts';
-import { answer, dealFor, rule, turn } from '../../src/teller/teller.ts';
+import { answer, dealFor, offered, rule, tell as says, turn } from '../../src/teller/teller.ts';
 import type { Scheme } from '../../src/teller/teller.ts';
 
 export interface Game { state: GameState; table: Table; winner: 'good' | 'evil' | null; days: number; executed: number; problems: string[]; ms: number }
@@ -58,7 +58,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			if (step.seat === null) { if (!act(action === 'acknowledge' ? { type: 'acknowledge' } : { type: 'skip', reason: 'nobody' }).ok) { act({ type: 'skip', reason: 'x' }); } continue; }
 			if (scheme && !G.wakesPlayer(step.kind)) { const t = turn(st, undefined, [], scheme, r, () => 0); if (t.do === 'act') { if (!act(t.cmd).ok) act({ type: 'skip', reason: 'x' }); continue; } }
 			const seat = step.seat, need = V.playerPicks(step.kind, st, seat);
-			const wake = V.wakeFor(st, step, action === 'tell' && !need ? best([]) : null);
+			const wake = V.wakeFor(st, step, action === 'tell' && !need ? best([]) : null, scheme ? offered(st, step.kind) : []);
 			answers.length = 0;
 			send(seat, { t: 'wake', wake, send: String(k) });
 			run(() => answers.some((a) => seatOf(a.peer) === seat && (a.m.t === 'answer' || a.m.t === 'done')), 20000);
@@ -66,7 +66,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			if (action === 'acknowledge') { answerable({ type: 'acknowledge' }, step.kind); continue; }
 			if (action === 'choose') {
 				const picks = a?.m.t === 'answer' ? a.m.picks : [], said = table.save.log.at(-1)?.say, spec = G.pickSpec(st, step.kind, seat);
-				const character = said?.k === 'use' ? said.character : undefined;
+				const character = wake.pick?.characters ? (a?.m.t === 'answer' ? a.m.character : undefined) : said?.k === 'use' ? said.character : undefined;
 				if (wake.pick && !a && !spec.noneAllowed && !character) problems.push(`no choice from ${st.seats[seat].name} (${step.kind}), allowed ${wake.pick.allowed.length}`);
 				if (tell && picks.length) tell(`  [${st.seats[seat].name} (${step.kind}) chooses ${picks.map((p) => st.seats[p].name).join(', ')}]`);
 				const cmd: Command = picks.length || character ? { type: 'choose', targets: picks, ...(character && spec.character ? { character } : {}) } : { type: 'choose', none: true };
@@ -79,7 +79,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			if (need) { send(seat, { t: 'wake', wake: V.wakeFor(st, step, info), send: `${k}b` }); run(() => answers.some((x) => seatOf(x.peer) === seat && x.m.t === 'done'), 20000); }
 			if (tell) tell(`  [${st.seats[seat].name} (${step.kind}) is told ${JSON.stringify(info)}]`);
 			(told_[seat] ??= []).push(info);
-			if (!act({ type: 'tell', info }).ok) { problems.pop(); act({ type: 'tell', info, override: true }); }
+			if (!act(scheme ? says(st, info) : { type: 'tell', info }).ok) { problems.pop(); act({ type: 'tell', info, override: true }); }
 		}
 		if (st.phase.kind === 'night') act({ type: 'end-night' });
 	};
@@ -93,9 +93,12 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 		problems.push(`${kind} ${cmd.type}: ${last}`);
 		act({ type: 'skip', reason: 'could not rule' });
 	};
-	const uses = () => {
+	/** `up`: somebody is nominated, and only the Goblin has anything to say. */
+	const uses = (up = false) => {
 		for (const u of table.save.log.slice(seen)) {
-			if (u.say.k !== 'use' || !u.open) continue;
+			if (u.say.k !== 'use' || !u.open || st.phase.kind !== 'day') continue;
+			if (up) { if (u.say.role === 'goblin') { act({ type: 'claim-goblin', by: u.by }); tell?.(`  [${st.seats[u.by].name} claims to be the Goblin]`); } continue; }
+			if (u.say.role === 'damsel' && u.say.who !== undefined) { tell?.(`  [${st.seats[u.by].name} guesses ${st.seats[u.say.who].name}]`); act({ type: 'guess-damsel', by: u.by, target: u.say.who }); }
 			if (u.say.role === 'slayer' && u.say.who !== undefined && st.seats[u.by].character === 'slayer') { act({ type: 'slay', by: u.by, target: u.say.who }); tell?.(`  [the Slayer shoots ${st.seats[u.say.who].name}]`); }
 		}
 		seen = table.save.log.length;
@@ -120,7 +123,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			const order = G.voteOrder(st, nominee);
 			vote = { nominator: by, nominee, voting: false, order, at: null, counted: [], raised: [] };
 			const up = new Set<SeatId>(), listen = () => { for (const x of answers.splice(0)) if (x.m.t === 'hand') { if (x.m.up) up.add(seatOf(x.peer)); else up.delete(seatOf(x.peer)); } };
-			push(); run(() => false, 9000); listen();
+			push(); run(() => false, 3400); uses(true); run(() => false, 5600); listen();
 			vote = { ...vote, voting: true, raised: [...up] };
 			for (const s of order) { vote = { ...vote!, at: s, raised: [...up] }; push(); run(() => false, 1200); listen(); if (up.has(s) && (st.seats[s].alive || st.seats[s].ghostVote)) vote = { ...vote!, counted: [...vote!.counted, s] }; }
 			const voters = vote!.counted;

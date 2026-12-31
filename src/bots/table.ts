@@ -267,7 +267,7 @@ export class Table {
 				if (picks.length < w.pick!.count || character) this.tellSt(s, { k: 'use', role: w.role, ...(picks.length ? { who: picks[0] } : {}), ...(character ? { character } : {}) });
 				const next = picks.map((id) => ({ ms: 800 + this.r() * 700, run: () => { picked.push(id); turn('pick'); } }));
 				// (a Fortune Teller waits, their pages open, for the answer; the rest see it is sent and close them)
-				if (picks.length === w.pick!.count) next.push({ ms: 1300, run: () => { turn(w.followUp ? 'wait' : 'pick', true); if (w.followUp) s.wake = null; this.emit(s.peer, { t: 'answer', wakeId: w.id, picks }); } });
+				if (picks.length === w.pick!.count) next.push({ ms: 1300, run: () => { turn(w.followUp ? 'wait' : 'pick', true); if (w.followUp) s.wake = null; this.emit(s.peer, { t: 'answer', wakeId: w.id, picks, ...(w.pick!.characters && character ? { character } : {}) }); } });
 				if (!w.followUp || picks.length !== w.pick!.count) next.push({ ms: 1900, run: shut });
 				k.left.push(...next);
 			});
@@ -362,7 +362,7 @@ export class Table {
 		const a = this.bySeat(by), b = this.bySeat(who);
 		this.nomAsked = null;
 		if (a) this.after(500, () => this.say(a, a.mind.accuse(who), null));
-		if (b) this.after(2600, () => this.say(b, b.mind.defend(), null));
+		if (b) this.after(2600, () => this.say(b, b.mind.goblinSay() ?? b.mind.defend(), null));
 		[...this.sitters].sort(() => this.r() - 0.5).slice(0, 3).forEach((s, i) => { if (s !== a && s !== b) this.after(4300 + i * 1200, () => { const x = s.mind.comment(who); if (x) this.say(s, x, null); }); });
 	}
 	private hands() {

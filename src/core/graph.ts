@@ -61,6 +61,7 @@ export function interactions(events: GameEvent[]): Edge[] {
 				break;
 			case 'kill-redirected': add(e.from, e.to, 'redirected'); break;
 			case 'slayer-shot': add(e.by, e.target, 'slayed'); break;
+			case 'damsel-guessed': add(e.by, e.target, 'read'); break;
 		}
 	});
 	return edges;

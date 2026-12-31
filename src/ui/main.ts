@@ -60,7 +60,7 @@ import { roomful } from './figure.ts';
 import { cleanLook } from '../town/avatar.ts';
 import type { Mix } from '../bots/cast.ts';
 import { cleanTap } from '../bots/tap.ts';
-import { SCHEMES, SCHEME_KEYS, dealFor, lending, limits, onLoan, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
+import { SCHEMES, SCHEME_KEYS, dealFor, lending, limits, offered, onLoan, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
 import type { Scheme } from '../teller/teller.ts';
 import { looksText } from './botlooks.ts';
 import { Pace } from '../town/chat.ts';
@@ -269,7 +269,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) void 
 type Tab = 'grimoire' | 'talk' | 'log' | 'ties' | 'settings' | 'options' | 'phones';
 /** In a village game the grimoire is a drawer over the town; these are its tabs. */
 type DrawerTab = Tab | 'actions';
-type DayMode = 'none' | 'nominate' | 'slay';
+type DayMode = 'none' | 'nominate' | 'slay' | 'damsel';
 
 const ui = {
 	tab: 'grimoire' as Tab,
@@ -2790,7 +2790,7 @@ function withNote(w: V.Wake, step: G.NightStep): V.Wake {
 
 /** Send a night step to the player's own phone; in the village, the Storyteller goes to them. */
 function wakePhone(step: G.NightStep, phone: string, withAnswer: boolean) {
-	const w = withNote(V.wakeFor(state, step, withAnswer ? ui.draftInfo : null), step);
+	const w = withNote(V.wakeFor(state, step, withAnswer ? ui.draftInfo : null, telling() ? offered(state, step.kind) : []), step);
 	// (each sending its own mark, so a phone can tell a new one from the same one sent again)
 	const send = Math.random().toString(36).slice(2, 10);
 	ui.told = '';
@@ -3473,6 +3473,7 @@ function dayPanel(): Row[] {
 				accusing
 					? btn('On to the defence', toDefence, { style: 'primary' })
 					: btn('Begin the vote', startVote, { style: 'primary' }),
+				...goblinButton(nom.nominee),
 				btn('Withdraw', () => { undo(); }, { style: 'quiet' })
 			]));
 			return rows;
@@ -3487,7 +3488,7 @@ function dayPanel(): Row[] {
 			rows.push(blank(), ...buttonRows([
 				btn('Open nominations', openNominations, { style: 'primary' }),
 				btn('Ring the bell', callBack, { style: 'quiet' }),
-				...slayerButton()
+				...slayerButton(), ...damselButton()
 			]));
 	} else {
 		rows.push(rubric('Nominations'), timerRow('nom', 'Time left'), ...timerControls('nom'));
@@ -3502,7 +3503,7 @@ function dayPanel(): Row[] {
 		} else {
 			rows.push(...buttonRows([
 				btn('Nominate', () => { ui.dayMode = 'nominate'; clearPicks(); render(); }, { disabled: day.executed !== null, style: 'primary' }),
-				...slayerButton(),
+				...slayerButton(), ...damselButton(),
 				btn('End the day', () => act({ type: 'end-day' }), { style: 'danger' })
 			]));
 		}
@@ -3523,6 +3524,17 @@ function dayPanel(): Row[] {
 function slayerButton(): Button[] {
 	if (!script().characters.some((c) => c.id === 'slayer')) return [];
 	return [btn('Slayer shot', () => { ui.dayMode = 'slay'; clearPicks(); render(); })];
+}
+
+/** A Minion's public guess at the Damsel: anyone may make one. */
+function damselButton(): Button[] {
+	if (!script().characters.some((c) => c.id === 'damsel')) return [];
+	return [btn('Damsel guess', () => { ui.dayMode = 'damsel'; clearPicks(); render(); })];
+}
+/** Nominated, they say they are the Goblin. */
+function goblinButton(id: SeatId): Button[] {
+	if (!script().characters.some((c) => c.id === 'goblin') || state.day?.goblins?.includes(id)) return [];
+	return [btn(`${name(id)} claims Goblin`, () => { act({ type: 'claim-goblin', by: id }); }, { style: 'quiet' })];
 }
 
 /**
@@ -3718,6 +3730,7 @@ function juggleRows(day: boolean): Row[] {
  */
 function canPick(id: SeatId): boolean {
 	const noms = state.day!.nominations, nominating = ui.dayMode === 'nominate';
+	if (ui.dayMode === 'damsel') return ui.picks.length > 0 || !state.spent.includes(`${id}:damsel-guess`);
 	if (ui.picks.length === 0) return state.seats[id].alive && (!nominating || !noms.some((n) => n.nominator === id));
 	return !nominating || !noms.some((n) => n.nominee === id);
 }
@@ -3741,23 +3754,23 @@ function nameGrid(names: Button[]): Row[] {
 
 function dayPicker(): Row[] {
 	const day = state.day!;
-	const nominating = ui.dayMode === 'nominate';
+	const nominating = ui.dayMode === 'nominate', damsel = ui.dayMode === 'damsel', does = nominating ? 'nominates' : damsel ? 'says the Damsel is' : 'shoots at';
 	const [first, second] = ui.picks;
 	const order = state.order;
 	const can = canPick;
 	const whom = (id: SeatId) => (id === first ? 'themselves' : name(id));
 	const prompt = first === undefined
-		? (nominating ? 'Who nominates?' : 'Who takes the shot?')
+		? (nominating ? 'Who nominates?' : damsel ? 'Who is guessing?' : 'Who takes the shot?')
 		: second === undefined
-			? (nominating ? `${name(first)} nominates... (tap them again for themselves)` : `${name(first)} shoots at... (tap them again for themselves)`)
-			: (nominating ? `${name(first)} nominates ${whom(second)}.` : `${name(first)} shoots at ${whom(second)}.`);
+			? `${name(first)} ${does}... (tap them again for themselves)`
+			: `${name(first)} ${does} ${whom(second)}.`;
 	const confirm = () => {
 		const [a, b] = ui.picks;
 		if (nominating) void act({ type: 'nominate', nominator: a, nominee: b });
-		else void act({ type: 'slay', by: a, target: b });
+		else void act({ type: damsel ? 'guess-damsel' : 'slay', by: a, target: b });
 	};
 	return [
-		rubric(nominating ? 'Nomination' : 'The Slayer\u2019s shot'),
+		rubric(nominating ? 'Nomination' : damsel ? 'A guess at the Damsel' : 'The Slayer\u2019s shot'),
 		...prose(prompt, 'gold'),
 		...nameGrid(order.map((id) => btn(state.seats[id].name, () => tapSeat(id), { width: 10, disabled: !can(id) && id !== first, style: pickLook(id) }))),
 		...buttonRows([
@@ -4053,6 +4066,8 @@ function describe(e: GameEvent): string | null {
 		case 'nominated': return `${name(e.nominator)} nominates ${name(e.nominee)}`;
 		case 'vote-tallied': return `  ${e.votes} of ${e.needed} for ${name(e.nominee)}: ${e.outcome.replace(/-/g, ' ')}`;
 		case 'executed': return `${name(e.seat)} is executed`;
+		case 'goblin-claimed': return `${name(e.seat)} claims to be the Goblin`;
+		case 'damsel-guessed': return `${name(e.by)} guesses ${name(e.target)} is the Damsel: ${e.right ? 'right' : 'nothing happens'}`;
 		case 'slayer-shot': return `${name(e.by)} shoots ${name(e.target)}: ${e.hit ? 'hit' : 'nothing happens'}`;
 		case 'adjusted': return `By hand: ${name(e.seat)}${e.alive !== undefined ? (e.alive ? ' revived' : ' killed') : ''}${e.character ? ` made the ${charName(e.character)}` : e.alignment ? ` now ${e.alignment}` : ''}${e.ghostVote !== undefined ? (e.ghostVote ? ' given a vote' : ' vote spent') : ''}`;
 		case 'cannibal-told': return e.character ? `The Cannibal ${name(e.seat)} is shown the ${charName(e.character)}'s ability (poisoned)` : `The Cannibal ${name(e.seat)} is shown nothing`;
@@ -4936,7 +4951,7 @@ const telling = () => (demoOnly ? null : saved.net?.teller ?? null);
 let own: OwnSeat | null = null, ownMenu = false, ownSure = false;
 let tellerTimer: ReturnType<typeof setInterval> | null = null, tellerAt = 0, wokenAt = 0, tellerFor = '', tellerStuck = 0, tellerSaw = 0, tellerKey = '', tellerKeyAt = 0;
 /** What the player woken for this step has done on their pages (`null`: closed them). */
-let tellerHeard: { step: string; picks: SeatId[] | null; told?: boolean } | null = null;
+let tellerHeard: { step: string; picks: SeatId[] | null; character?: string; told?: boolean } | null = null;
 const tellerReady = new Set<SeatId>(), tellerSaid = new Map<string, string>();
 const playedByBot = (id: SeatId) => !!bots?.bySeat(id);
 /** Real players with their pages open. */
@@ -5002,6 +5017,8 @@ function tellerHears(peer: string, msg: PlayerMsg): boolean {
 	const by = seatOfPeer(peer);
 	if (msg.t === 'ready') { if (by !== null) { if (msg.yes) tellerReady.add(by); else tellerReady.delete(by); sayTeller(); } return true; }
 	if (msg.t === 'slay') { if (by !== null && maySlay(by) && state.seats[msg.target]) shoot(by, msg.target); return true; }
+	if (msg.t === 'goblin') { if (by !== null && mayGoblin(by)) act({ type: 'claim-goblin', by }); return true; }
+	if (msg.t === 'damsel') { if (by !== null && mayGuess(by) && state.seats[msg.target] && act({ type: 'guess-damsel', by, target: msg.target })) tellerAt = Date.now() + 2500; return true; }
 	if (msg.t !== 'answer' && msg.t !== 'done') return false;
 	if (msg.t === 'done' && ui.shown && msg.wakeId === ui.shown.wakeId && by === ui.shown.seat) pagesClosed();
 	const step = state.phase.kind === 'night' ? G.nextStep(state) : null;
@@ -5009,12 +5026,16 @@ function tellerHears(peer: string, msg: PlayerMsg): boolean {
 	const t = telling()!, told = t.telling?.step === step.id && !ui.remote.wake.pick;
 	if (msg.t === 'answer' && !ui.remote.wake.pick) return true;
 	const before = tellerHeard?.step === step.id ? tellerHeard.picks : null;
-	tellerHeard = { step: step.id, picks: msg.t === 'answer' ? [...msg.picks] : before, told: msg.t === 'done' && (told || t.telling?.step === step.id) };
+	const named = msg.t === 'answer' && msg.character && ui.remote.wake.pick?.characters?.includes(msg.character) ? msg.character : undefined;
+	tellerHeard = { step: step.id, picks: msg.t === 'answer' ? [...msg.picks] : before, ...(named ? { character: named } : {}), told: msg.t === 'done' && (told || t.telling?.step === step.id) };
 	ui.remote = null;
 	tellerAt = Date.now() + 500;
 	return true;
 }
 const maySlay = (id: SeatId) => state.phase.kind === 'day' && !openNomination() && !!state.seats[id]?.alive && script().characters.some((c) => c.id === 'slayer') && !telling()?.shot?.includes(id);
+const onScript = (id: string) => script().characters.some((c) => c.id === id);
+const mayGoblin = (id: SeatId) => { const nom = openNomination(); return !!nom && nom.nominee === id && !flow().vote && onScript('goblin') && !state.day?.goblins?.includes(id); };
+const mayGuess = (id: SeatId) => state.phase.kind === 'day' && !openNomination() && onScript('damsel') && !state.spent.includes(`${id}:damsel-guess`);
 /** Somebody says they are the Slayer, and shoots: true or not, everyone hears the same. */
 function shoot(by: SeatId, target: SeatId) {
 	const t = telling()!, cmd = botRule(state, { type: 'slay', by, target }, t.scheme, Math.random);
@@ -5040,7 +5061,7 @@ function tellerDoes(cmd: Command) {
 function sayTeller() {
 	const ask = tellerAsk(), people = tellerPeople(), ready = people.filter((id) => tellerReady.has(id)).length;
 	for (const id of people) {
-		const peer = peerOfSeat(id)!, m: HostMsg = { t: 'teller', ask, said: tellerReady.has(id), ready, of: people.length, slay: maySlay(id) }, now = JSON.stringify(m);
+		const peer = peerOfSeat(id)!, m: HostMsg = { t: 'teller', ask, said: tellerReady.has(id), ready, of: people.length, slay: maySlay(id), ...(mayGoblin(id) ? { goblin: true } : {}), ...(mayGuess(id) ? { damsel: true } : {}) }, now = JSON.stringify(m);
 		if (tellerSaid.get(peer) !== now) { tellerSaid.set(peer, now); sendTo(peer, m); }
 	}
 }
@@ -5107,7 +5128,7 @@ function tellerNight(t: Telling, now: number, r: () => number) {
 		tellerAt = now + nightPause(r);
 		return;
 	}
-	const next = turn(state, h ? h.picks : undefined, step?.seat != null ? t.told?.[step.seat] ?? [] : [], t.scheme, r, (k, seat) => playerPicks(k, state, seat));
+	const next = turn(state, h ? h.picks : undefined, step?.seat != null ? t.told?.[step.seat] ?? [] : [], t.scheme, r, (k, seat) => playerPicks(k, state, seat), h?.character);
 	if (next.do === 'act') { tellerDoes(next.cmd); tellerHeard = null; tellerAt = now + nightPause(r); return; }
 	const phone = peerOfSeat(next.seat);
 	if (!phone) { tellerFor = 'Somebody\u2019s phone has gone. Waiting for it.'; tellerAt = now + 1000; return; }
@@ -5119,9 +5140,14 @@ function tellerNight(t: Telling, now: number, r: () => number) {
 }
 
 function tellerDay(t: Telling, now: number) {
-	// One of the bots says it is the Slayer, and shoots.
+	// One of the bots uses an ability aloud: the Slayer's shot, the Goblin's word, a guess at the Damsel.
 	const log = bots?.save.log ?? [];
-	for (const u of log) if (u.n > tellerSaw) { const old = !tellerSaw; tellerSaw = u.n; if (!old && u.open && u.say.k === 'use' && u.say.role === 'slayer' && u.say.who !== undefined && maySlay(u.by) && playedByBot(u.by)) return shoot(u.by, u.say.who); }
+	for (const u of log) if (u.n > tellerSaw) { const old = !tellerSaw; tellerSaw = u.n; if (!old && u.open && u.say.k === 'use' && u.say.role === 'slayer' && u.say.who !== undefined && maySlay(u.by) && playedByBot(u.by)) return shoot(u.by, u.say.who);
+		if (!old && u.open && u.say.k === 'use' && playedByBot(u.by)) {
+			if (u.say.role === 'goblin' && mayGoblin(u.by)) return void act({ type: 'claim-goblin', by: u.by });
+			if (u.say.role === 'damsel' && u.say.who !== undefined && mayGuess(u.by)) { if (act({ type: 'guess-damsel', by: u.by, target: u.say.who })) tellerAt = now + 2500; return; }
+		}
+	}
 	const f = flow(), nom = openNomination(), people = tellerPeople(), since = now - tellerKeyAt;
 	const ready = people.length > 0 && people.every((id) => tellerReady.has(id)), out = (c: T.Timer | null | undefined) => !!c && T.remaining(c, now) <= 0;
 	if (nom && f.vote) {

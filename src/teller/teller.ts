@@ -25,9 +25,11 @@ export const SCHEME_KEYS = Object.keys(SCHEMES) as Scheme[];
  * Those it cannot run: they talk to the Storyteller in words, name a character aloud at night, or do something in the
  * middle of the day that only a person can hear. It deals round them.
  */
-const NEEDS_EARS = new Set(['savant', 'artist', 'fisherman', 'amnesiac', 'juggler', 'gossip', 'moonchild', 'klutz', 'mutant', 'cerenovus', 'philosopher', 'courtier', 'pit-hag', 'gambler', 'cannibal', 'harpy', 'wizard', 'alsaahir', 'general', 'psychopath', 'goblin', 'golem', 'damsel', 'princess', 'nightwatchman', 'huntsman']);
+const NEEDS_EARS = new Set(['savant', 'artist', 'fisherman', 'amnesiac', 'juggler', 'gossip', 'moonchild', 'klutz', 'mutant', 'cerenovus', 'courtier', 'pit-hag', 'gambler', 'cannibal', 'harpy', 'wizard', 'alsaahir', 'general', 'psychopath', 'golem', 'princess', 'nightwatchman', 'huntsman']);
 /** The script as it deals it. */
 export function dealable(sc: Script): Script { return { ...sc, characters: sc.characters.filter((c) => !NEEDS_EARS.has(c.id) && G.isModelled(c.id)) }; }
+/** Whom one who names a character by night may name, on their own phone: those it could run for them. */
+export const offered = (s: GameState, kind: string): CharacterId[] => (kind === 'philosopher' ? dealable(G.getScript(s.scriptId)).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !['philosopher', 'drunk', 'lunatic', 'marionette'].includes(c.id)).map((c) => c.id) : []);
 /** Whom it leaves out of this script, if anybody. */
 export const leftOut = (sc: Script) => sc.characters.filter((c) => c.team !== 'traveller' && (NEEDS_EARS.has(c.id) || !G.isModelled(c.id))).map((c) => c.name);
 
@@ -99,6 +101,8 @@ export function dealFor(sc: Script, players: number, scheme: Scheme, seed: numbe
 		if (!fits(d)) continue;
 		// (nor, having asked for a side, one who would be told the other)
 		if (mine && (G.teamAlignment(G.charDef(sc, d.characters[mine.seat]).team) !== mine.side || ['marionette', 'lunatic'].includes(d.characters[mine.seat]))) continue;
+		// (nor is anyone wrongly told they are the Philosopher: that their choice did nothing would give it away)
+		if (d.drunkBelieves === 'philosopher' || d.marionetteBelieves === 'philosopher') continue;
 		// (a big table can leave too few to bluff: those it does not deal are bluffs as good as any)
 		if (d.bluffs.length < 3 && G.evilLearnEachOther(players)) d = { ...d, bluffs: [...d.bluffs, ...sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && c.id !== 'drunk' && !d.characters.includes(c.id) && !d.bluffs.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id)].slice(0, 3) };
 		// (a kind one leaves the Drunk out as often as not)
@@ -120,6 +124,8 @@ export function dealFor(sc: Script, players: number, scheme: Scheme, seed: numbe
 export function comfort(s: GameState): number {
 	if (s.phase.kind === 'over') return s.phase.winner === 'good' ? 20 : -20;
 	const live = s.seats.filter((x) => x.alive && !x.traveller), evil = live.filter((x) => x.alignment === 'evil').length;
+	// (nobody dies by night of a Leviathan: it is the days that run out, and the one mistake)
+	if (s.seats.some((x) => x.alive && x.character === 'leviathan')) return 0.9 - (s.goodExecuted?.length ?? 0) - 0.3 * ((s.day?.n ?? s.night?.n ?? 1) - 1);
 	return (live.length - 3) / 2 - evil * 0.85 + 0.15 * s.seats.filter((x) => !x.alive && x.alignment === 'evil').length;
 }
 
@@ -186,8 +192,8 @@ export function rule(s: GameState, cmd: Command, scheme: Scheme, r: () => number
 
 /** What it does with a night step: settles it alone, or wakes the player (for a choice; or to tell them; or only to be seen). */
 export type Turn = { do: 'act'; cmd: Command } | { do: 'wake'; seat: SeatId; info: Info | null };
-/** `heard`: what the player did on their pages: the players they picked, or closed them (`null`); undefined, not woken yet. `asleep`: theirs is settled without waking them. */
-export function turn(s: GameState, heard: SeatId[] | null | undefined, before: Info[], scheme: Scheme, r: () => number, need: (kind: string, seat: SeatId) => number): Turn {
+/** `heard`: what the player did on their pages: the players they picked, or closed them (`null`); undefined, not woken yet. `character`: one they named. `asleep`: theirs is settled without waking them. */
+export function turn(s: GameState, heard: SeatId[] | null | undefined, before: Info[], scheme: Scheme, r: () => number, need: (kind: string, seat: SeatId) => number, character?: CharacterId): Turn {
 	const step = G.nextStep(s), out = (cmd: Command | null): Turn => ({ do: 'act', cmd: cmd ?? { type: 'skip', reason: 'The bot had nothing to do here' } });
 	if (!step) return { do: 'act', cmd: { type: 'end-night' } };
 	const action = G.stepAction(step.kind), seat = step.seat;
@@ -199,6 +205,7 @@ export function turn(s: GameState, heard: SeatId[] | null | undefined, before: I
 	}
 	if (action === 'acknowledge') return out(rule(s, { type: 'acknowledge' }, scheme, r));
 	if (action === 'choose') {
+		if (character) { const c = rule(s, { type: 'choose', targets: [], character }, scheme, r); if (c) return out(c); }
 		if (heard?.length) { const c = rule(s, { type: 'choose', targets: heard }, scheme, r); if (c) return out(c); }
 		return out(rule(s, { type: 'choose', none: true }, scheme, r) ?? (wakes ? null : settle(s, scheme, r)));
 	}
@@ -212,5 +219,13 @@ function settle(s: GameState, scheme: Scheme, r: () => number): Command | null {
 	return ways.length ? ways[Math.floor(r() * ways.length)] : null;
 }
 /** Telling them, once they have seen it. */
-export const tell = (s: GameState, info: Info): Command => { const c: Command = { type: 'tell', info }; return G.perform(s, c).ok ? c : { ...c, override: true }; };
+export function tell(s: GameState, info: Info): Command {
+	const c: Command = { type: 'tell', info }, x = G.perform(s, c);
+	if (x.ok) return c;
+	if (x.decision !== 'redHerring') return { ...c, override: true };
+	// (a Philosopher who took the Fortune Teller's place: somebody good is their red herring from now on, whoever fits what they are told)
+	const good = s.seats.filter((q) => q.alignment === 'good').map((q) => q.id), from = good.length ? (s.seats.length * 7 + (s.night?.n ?? 0) * 3) % good.length : 0;
+	const turned = [...good.slice(from), ...good.slice(0, from)], fit = turned.find((id) => G.perform(s, { ...c, redHerring: id }).ok);
+	return { ...c, redHerring: fit ?? turned[0], ...(fit === undefined ? { override: true } : {}) };
+}
 export type { CharacterId };
