@@ -34,6 +34,9 @@ export function executionDay(s: GameState): number | null {
 	return s.day ? s.day.n : s.night && s.phase.kind === 'night' ? s.night.n - 1 : null;
 }
 
+/** A character come to anew has whatever it can do once a game still to do. (The Fang Gu's jump is once a game for the whole game.) */
+const fresh = (s: GameState, id: number, c: string) => { if (c !== 'fang-gu') s.spent = s.spent.filter((x) => x !== `${id}:${c}`); };
+
 export function reduce(prev: GameState, e: GameEvent): GameState {
 	const s = structuredClone(prev);
 	switch (e.type) {
@@ -56,6 +59,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			s.redHerring = e.redHerring;
 			s.bluffs = [...e.bluffs];
 			if (script.characters.some((c) => c.id === 'xaan')) s.xaan = e.seats.filter((a) => charDef(script, a.character).team === 'outsider').length;
+			if (e.puppetLater) s.puppetLater = true;
 			if (e.fabled?.length) s.fabled = e.fabled.map((f) => ({ ...f }));
 			break;
 		}
@@ -156,7 +160,10 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			seat.believes = e.believes;
 			delete seat.quiet;
 			delete seat.gained; // (what a Plague Doctor's death gave them went with who they were)
-			if (s.night && s.phase.kind === 'night') (s.night.changed ??= []).push({ seat: e.seat, at: e.at ?? 0 });
+			fresh(s, e.seat, e.character);
+			// (the Kazali's Minions, made before anybody woke, are as if dealt so)
+			if (e.by === 'kazali' && e.character === 'xaan') s.xaan = s.seats.filter((x) => charDef(getScript(s.scriptId), x.character).team === 'outsider').length;
+			if (e.by !== 'kazali' && s.night && s.phase.kind === 'night') (s.night.changed ??= []).push({ seat: e.seat, at: e.at ?? 0 });
 			// What they did as their old character, and that ends with them, ends (a Poisoner turned into something else).
 			{
 				const lost = s.effects.filter((x) => x.kind === 'keeps-ability' && x.by === e.seat && x.role !== e.character && !s.seats[x.target as number].alive).map((x) => x.target);
@@ -173,6 +180,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			seat.believes = e.character;
 			delete seat.quiet;
 			delete seat.gained;
+			fresh(s, e.seat, e.character);
+			if (e.undead && !seat.alive) seat.undead = true;
 			// A new character changes no one's side (`keeps`), but for the Fang Gu's jump, which makes the Outsider evil.
 			// (Games saved before this was recorded: evil, as they were played.)
 			if (!e.keeps) seat.alignment = 'evil';
@@ -182,9 +191,11 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			if (s.news) s.news = s.news.flatMap((x) => (x.seat !== e.seat ? [x] : x.twin || x.sees || x.words ? [{ seat: x.seat, ...(x.twin ? { twin: true } : {}), ...(x.sees ? { sees: x.sees } : {}), ...(x.words ? { words: x.words } : {}), ...(x.at === undefined ? {} : { at: x.at }) }] : []));
 			if (s.night && s.phase.kind === 'night') {
 				s.night.demonMadeTonight = e.seat;
-				(s.night.made ??= []).push({ seat: e.seat, at: e.at ?? 0 });
+				(s.night.made ??= []).push({ seat: e.seat, at: e.at ?? 0, ...(e.via === 'summoner' ? { acts: true } : {}) });
 			}
-			if (s.night && s.phase.kind === 'night' && e.via === 'pit-hag') s.night.arbitrary = true;
+			// (the official jinxes: a second living Demon summoned, and tonight's deaths are the Storyteller's)
+			const another = s.seats.some((x) => x.id !== e.seat && (x.alive || x.undead) && charDef(getScript(s.scriptId), x.character).team === 'demon');
+			if (s.night && s.phase.kind === 'night' && (e.via === 'pit-hag' || (e.via === 'summoner' && another))) s.night.arbitrary = true;
 			// A Poisoner who becomes the Demon is no longer the Poisoner.
 			s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === e.seat && x.role !== e.character));
 			break;
@@ -192,6 +203,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 
 		case 'day-began':
 			s.phase = { kind: 'day', n: e.n };
+			delete s.party;
 			s.night = null;
 			s.day = { n: e.n, stage: 'discussion', nominations: [], block: null, highest: 0, executed: null, deaths: [], gossip: [] };
 			// Dawn: whatever lasts "tonight" wears off (the Monk's protection).
@@ -299,7 +311,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 		}
 
 		case 'chose':
-			if (s.night && s.phase.kind === 'night' && s.seats[e.by].alignment === 'evil' && !s.seats[e.by].lent) (s.night.seen ??= []).push({ by: e.by, role: e.role, targets: [...e.targets], ...(e.character ? { character: e.character } : {}) });
+			if (s.night && s.phase.kind === 'night' && s.seats[e.by].alignment === 'evil' && s.seats[e.by].lent?.character !== e.role) (s.night.seen ??= []).push({ by: e.by, role: e.role, targets: [...e.targets], ...(e.character ? { character: e.character } : {}) });
 			break;
 
 		case 'wraith-guessed':
@@ -360,6 +372,9 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 		case 'puzzle-guessed':
 			s.spent.push(`${e.by}:puzzlemaster`);
 			break;
+
+		case 'tea-party': s.party = true; break;
+		case 'summoner-lent': s.seats[e.seat].lent = { character: 'summoner', night: s.night?.n ?? 0, at: -1 }; break;
 
 		case 'cannibal-gained': {
 			const seat = s.seats[e.seat];

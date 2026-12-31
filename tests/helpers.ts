@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-	emptyState, perform, performAll, nextStep, stepAction, getScript, teamAlignment, charDef, evilLearnEachOther, pickSpec, infoCandidates
+	emptyState, perform, performAll, nextStep, stepAction, getScript, teamAlignment, charDef, evilLearnEachOther, pickSpec, nameable, infoCandidates
 } from '../src/core/index.ts';
 import type { Command, GameEvent, GameState, NightStep, SeatId } from '../src/core/index.ts';
 import { suggestInfo, plagueOptions, plagueSeats } from '../src/core/index.ts';
@@ -118,7 +118,12 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 		else if (stepAction(step.kind) === 'acknowledge') cmd = { type: 'acknowledge', mayorRedirect: null };
 		else if (stepAction(step.kind) === 'choose') {
 			const spec = pickSpec(s, step.kind, step.seat);
-			if (spec.character === 'instead' && !spec.noneAllowed) {
+			// Who somebody is to be (the Kazali's Minions, the Summoner's Demon): the first it can be, for the first it suits.
+			const named = nameable(s, step.kind, step.seat);
+			if (named && !spec.noneAllowed) {
+				const who = [...s.seats].sort((a, b) => Number(b.alive) - Number(a.alive)).filter((x) => x.id !== step.seat && !x.traveller && !['minion', 'demon'].includes(charDef(getScript(s.scriptId), x.character).team));
+				cmd = named.flatMap((character) => (spec.count ? who.map((x) => x.id) : [null]).map((t) => ({ type: 'choose', ...(t === null ? {} : { targets: [t] }), character, summonWho: who[0].id, typhonMinion: getScript(s.scriptId).characters.find((c) => c.team === 'minion' && !s.seats.some((x) => x.character === c.id))?.id, evilTwin: s.seats.find((x) => x.alignment === 'good' && x.id !== t)?.id }) as Command)).find((c) => performAll(s, [c]).ok) ?? { type: 'choose', none: true };
+			} else if (spec.character === 'instead' && !spec.noneAllowed) {
 				// The Ojo: whoever stands first and is no Demon, by their character.
 				const first = s.seats.find((x) => x.alive && charDef(getScript(s.scriptId), x.character).team !== 'demon' && x.id !== step.seat)!;
 				cmd = { type: 'choose', character: first.character, ojoDies: first.id };

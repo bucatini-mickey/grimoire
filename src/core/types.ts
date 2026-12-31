@@ -170,7 +170,7 @@ export interface NightState {
 	/** How far through the night order tonight has got (the place of the latest step resolved). */
 	reached?: number;
 	/** Everyone who became a Demon tonight, and the place in the night it happened: each is told just after, and does not act tonight. */
-	made?: { seat: SeatId; at: number }[];
+	made?: { seat: SeatId; at: number; /** They act tonight all the same (the Summoner's). */ acts?: boolean }[];
 	/** The Pit-Hag made a Demon tonight: tonight's deaths are the Storyteller's choice. */
 	arbitrary?: boolean;
 	/** The wakes tonight that only told a player their news, with the place each was done. */
@@ -268,6 +268,8 @@ export interface News {
 	twin?: boolean;
 	/** Their own character, as they are to know it (`Seat.believes`), has changed. */
 	character?: boolean;
+	/** They were dealt this, and the Kazali made them a Minion before they ever woke. */
+	dealt?: CharacterId;
 	/** Their alignment changed with it, so the page states it. */
 	alignment?: boolean;
 	/** Players they are to be shown, and what those are (the Nightwatchman who chose them; the King, to the Demon). */
@@ -329,6 +331,10 @@ export interface GameState {
 	boom?: { seat: SeatId; survivors: SeatId[] };
 	/** The Viziers everyone has been told of. */
 	viziers?: SeatId[];
+	/** The Hatter died today or tonight, with their ability. */
+	party?: boolean;
+	/** The Marionette is to come with the Demon (the Summoner). */
+	puppetLater?: boolean;
 	/** The Xaan's night: how many Outsiders were dealt. */
 	xaan?: number;
 	/** With a Leviathan on the script: the good players executed so far, each once. */
@@ -385,6 +391,8 @@ export type GameEvent =
 			redHerring: SeatId | null;
 			bluffs: CharacterId[];
 			fabled?: { id: string; character?: CharacterId }[];
+			/** The Marionette comes with the Demon the Summoner makes (the official jinx). */
+			puppetLater?: boolean;
 	  }
 	| { type: 'night-began'; n: number }
 	| { type: 'role-shown'; to: SeatId }
@@ -397,7 +405,7 @@ export type GameEvent =
 	| { type: 'kill-prevented'; target: SeatId; reason: string }
 	| { type: 'kill-redirected'; from: SeatId; to: SeatId }
 	| { type: 'died'; seat: SeatId; cause: DeathCause; by?: SeatId }
-	| { type: 'became-demon'; seat: SeatId; character: CharacterId; via: 'starpass' | 'scarlet-woman' | 'snake-charmer' | 'fang-gu' | 'pit-hag'; at?: number; keeps?: boolean }
+	| { type: 'became-demon'; seat: SeatId; character: CharacterId; via: 'starpass' | 'scarlet-woman' | 'snake-charmer' | 'fang-gu' | 'pit-hag' | 'summoner'; at?: number; keeps?: boolean; /** Summoned dead, the Zombuul has already died once. */ undead?: boolean }
 	| { type: 'step-done'; step: string; order?: number }
 	| { type: 'step-skipped'; step: string; reason: string; order?: number }
 	| { type: 'day-began'; n: number }
@@ -465,6 +473,10 @@ export type GameEvent =
 	| { type: 'cult-joined'; by: SeatId; seat: SeatId }
 	/** The Puzzlemaster's one guess at who is drunk, and the player they were then told is the Demon. */
 	| { type: 'puzzle-guessed'; by: SeatId; target: SeatId; right: boolean; shown: SeatId }
+	/** The Hatter died today or tonight: the Minions and the Demon may each become another. */
+	| { type: 'tea-party'; seat: SeatId }
+	/** The living Summoner lost their ability to somebody: the Storyteller has it (the official jinxes). */
+	| { type: 'summoner-lent'; seat: SeatId }
 	| { type: 'cannibal-gained'; seat: SeatId; character: CharacterId }
 	/** A player's alignment changes (the Goon, ...). Their character stays. */
 	| { type: 'alignment-changed'; seat: SeatId; alignment: Alignment; /** They are not told. */ quiet?: boolean }

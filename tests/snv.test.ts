@@ -136,14 +136,15 @@ test('SNV-PIT-HAG: a character not in play; a new Demon makes tonight’s deaths
 	// 0 no-dashii, 1 pit-hag, 2 dreamer, 3 clockmaker, 4 oracle, 5 sage, 6 mutant
 	const chars = ['no-dashii', 'pit-hag', 'dreamer', 'clockmaker', 'oracle', 'sage', 'mutant'];
 	const s = autoNight(night2(chars), {}, 'pit-hag');
-	refused(s, { type: 'choose', target: 4, character: 'dreamer' }, /not in play/);
+	const same = ok(s, { type: 'choose', target: 4, character: 'dreamer' });
+	assert.equal(same.seats[4].character, 'oracle', 'in play already: nothing happens');
 	const t = ok(s, { type: 'choose', target: 4, character: 'savant' });
 	assert.equal(t.seats[4].character, 'savant');
 	const d = ok(s, { type: 'choose', target: 4, character: 'vortox' });
 	assert.equal(d.seats[4].character, 'vortox');
 	assert.ok(d.night!.arbitrary);
 	ok(d, { type: 'storyteller-kill', seat: 2 });
-	refused(t, { type: 'storyteller-kill', seat: 2 }, /Pit-Hag made a Demon/);
+	refused(t, { type: 'storyteller-kill', seat: 2 }, /made another Demon/);
 });
 
 test('SNV-FANG-GU: the first Outsider chosen becomes the Fang Gu; the old one dies instead', () => {

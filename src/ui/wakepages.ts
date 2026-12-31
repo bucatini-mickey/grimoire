@@ -18,7 +18,7 @@ import { COLS, as, blank, btn, center, centredButtons, endPanel, hasPortrait, he
 import { groundOf } from './backdrop.ts';
 import type { Announcement } from '../net/protocol.ts';
 import type { Button, Plain, Row, Tone, Worn } from './ascii.ts';
-import { ALL_CHARACTERS, CATALOG } from '../core/index.ts';
+import { ALL_CHARACTERS, CATALOG, several, whole as wholeSet } from '../core/index.ts';
 import type { SeatId } from '../core/index.ts';
 import { NO } from '../net/protocol.ts';
 import { bluffsOf } from '../net/views.ts';
@@ -276,16 +276,20 @@ function dear(w: Wake, picks: SeatId[], h: PageHandlers): string {
 	return gone.length ? `${gone.map(h.name).join(' and ')} ${gone.length > 1 ? 'are' : 'is'} already dead.` : '';
 }
 
+/** Is this character a Demon? */
+export const isDemon = (id: string): boolean => ALL_CHARACTERS.find((c) => c.id === id)?.team === 'demon';
 /** Choosing a character, by portrait and name: what it does is read before it is taken. */
 function rolePage(w: Wake, h: PageHandlers, made: boolean, onward: (from: Page) => Row[]): Row[] {
-	const p = w.pick!, of = (id: string) => CATALOG.find((c) => c.id === id), on = h.role ? of(h.role) : undefined;
-	const chars = p.characters!.map((id) => btn(of(id)?.name ?? id, made ? () => {} : () => h.choose?.(id), { pic: id, style: h.role === id ? 'on' : undefined, disabled: made && h.role !== id }));
+	const p = w.pick!, of = (id: string) => CATALOG.find((c) => c.id === id), on = h.role ? of(several(h.role).at(-1)!) : undefined;
+	const named = several(h.role), ready = p.minions === undefined ? !!h.role : wholeSet(h.role, p.minions, isDemon);
+	// (a character that has to sit somewhere is only shown for somebody who does)
+	const chars = p.characters!.filter((id) => !p.only?.[id] || (h.picked ?? []).every((x) => p.only![id].includes(x))).map((id) => btn(of(id)?.name ?? id, made ? () => {} : () => h.choose?.(id), { pic: id, style: named.includes(id) ? 'on' : undefined, disabled: made && !named.includes(id) }));
 	const whom = h.picked?.map(h.name).join(' and ');
 	return [blank(), heading(made ? 'Your choice' : whom ? `${whom}, the\u2026` : 'Choose a character'), ...para(p.prompt, 'dim'), blank(),
 		...whole({ k: 'buttons', buttons: chars }, centredButtons(chars, CARD_COLS, 2)),
 		...(on ? [blank(), ...para(on.ability, 'gold')] : []),
-		...(made ? [blank(), ...para(h.role || !p.optional ? 'Confirmed and sent. It cannot be changed here.' : 'You keep it for another night.', 'dim')] : []), endPanel(), blank(),
-		...(made ? onward('pick') : footPair([p.optional ? btn('Not tonight', () => h.pass?.(), { style: 'quiet' }) : btn('Someone else', () => h.picked?.forEach(h.toggle), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: !h.role })]))];
+		...(made ? [blank(), ...para(h.role || !p.optional ? 'Confirmed and sent. It cannot be changed here.' : p.keep ? 'You stay as you are.' : 'You keep it for another night.', 'dim')] : []), endPanel(), blank(),
+		...(made ? onward('pick') : footPair([p.optional ? btn(p.keep ?? 'Not tonight', () => h.pass?.(), { style: 'quiet' }) : btn('Someone else', () => h.picked?.forEach(h.toggle), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: !ready })]))];
 }
 
 export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers): Row[] {

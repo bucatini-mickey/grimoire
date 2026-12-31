@@ -135,7 +135,7 @@ const ONCE = new Set(['washerwoman', 'librarian', 'investigator', 'chef', 'clock
 const NIGHTLY = new Set(['empath', 'fortune-teller', 'undertaker', 'oracle', 'dreamer', 'flowergirl', 'town-crier', 'chambermaid', 'mathematician', 'savant', 'snake-charmer', 'exorcist', 'gambler', 'balloonist', 'general', 'king', 'village-idiot', 'high-priestess', 'bounty-hunter']);
 /** Makes good bait: a Demon who believes it wastes a night on them. */
 const BAIT = new Set(['ravenkeeper', 'soldier', 'sage', 'fool', 'grandmother', 'farmer']);
-const KILLS = new Set(['imp', 'zombuul', 'pukka', 'shabaloth', 'po', 'fang-gu', 'vigormortis', 'no-dashii', 'vortox', 'godfather', 'assassin', 'lunatic', 'legion', 'ojo', 'al-hadikhia', 'lleech', 'lil-monsta', 'yaggababble', 'kazali']);
+const KILLS = new Set(['imp', 'zombuul', 'pukka', 'shabaloth', 'po', 'fang-gu', 'vigormortis', 'no-dashii', 'vortox', 'godfather', 'assassin', 'lunatic', 'legion', 'ojo', 'al-hadikhia', 'lleech', 'lil-monsta', 'yaggababble', 'kazali', 'lord-of-typhon']);
 const HARMS = new Set(['poisoner', 'witch', 'cerenovus', 'pit-hag', 'widow', 'harpy', 'fearmonger', 'xaan', 'wizard']);
 const GUARDS = new Set(['monk', 'innkeeper', 'butler', 'professor', 'sailor', 'nightwatchman', 'tea-lady', 'ogre']);
 const LEARNS = new Set(['fortune-teller', 'ravenkeeper', 'dreamer', 'seamstress', 'chambermaid', 'gambler', 'exorcist', 'snake-charmer', 'village-idiot', 'lycanthrope']);
@@ -899,7 +899,7 @@ export class Mind {
 		const p = w.pick!;
 		if (p.choice) return { picks: [this.yes(w) ? w.seat! : NO] };
 		const out = this.chooses(w);
-		if (p.characters?.length && out.character && !p.characters.includes(out.character)) out.character = p.characters[0];
+		if (p.characters?.length && out.character && !out.character.split('+').every((c) => p.characters!.includes(c))) out.character = p.characters[0];
 		// (one they have to choose tonight, whoever else)
 		return p.must === undefined || out.picks.includes(p.must) ? out : { ...out, picks: [p.must, ...out.picks.slice(1)] };
 	}
@@ -918,6 +918,25 @@ export class Mind {
 			return [...can].sort((x, y) => rate.get(y)! - rate.get(x)!).slice(0, n);
 		};
 		const mates = new Set([this.me, ...this.m.mates]), live = (s: SeatId) => (this.alive(s) ? 0 : -8);
+		// Who somebody is to be: the Kazali's Minions, the Summoner's Demon, the Engineer's choice, and what the Hatter's death offers.
+		if (p.characters?.length && (w.as === 'hatter' || ['kazali', 'summoner', 'engineer'].includes(role))) {
+			const from = p.characters, demons = from.filter((c) => this.team(c) === 'demon');
+			if (w.as === 'hatter') return this.chance(0.65) ? { picks: [], character: this.one(from) } : { picks: [] };
+			if (role === 'engineer') {
+				if (this.m.night < 5 && this.chance(this.m.night === 1 ? 0.8 : 0.45)) return { picks: [] };
+				const minions = from.filter((c) => !demons.includes(c)), n = p.minions ?? 0;
+				if (demons.length && (this.chance(0.55) || minions.length < n || !n)) return { picks: [], character: this.one(demons) };
+				const some: CharacterId[] = [];
+				while (some.length < n) some.push(this.one(minions.filter((c) => !some.includes(c))));
+				return { picks: [], character: some.join('+') };
+			}
+			// (one that must sit somewhere, only if somebody they would choose sits there)
+			if (p.optional && this.chance(0.6)) return { picks: [] };
+			// (anybody will do for a Minion; for the Demon, somebody the table likes, and more often not one of the Minions it may already doubt)
+			const picks = p.count ? best((s) => (s === this.me ? -9 : 0) + (this.alive(s) ? 0 : -8) + (role === 'summoner' ? -b.evil[s] + (this.m.mates.includes(s) ? -0.2 : 0) + 0.6 * this.r() : this.r())) : [];
+			const fit = from.filter((c) => !p.only?.[c] || picks.every((s) => p.only![c].includes(s)));
+			return { picks, character: this.one(fit.length ? fit : from) };
+		}
 		let picks: SeatId[];
 		// (it is worth more once there is somebody to trust with it)
 		if (role === 'huntsman') {
@@ -947,9 +966,9 @@ export class Mind {
 			// The Imp in a corner: better a Minion inherits than the game ends.
 			const heir = this.m.mates.find((s) => this.alive(s));
 			if (role === 'imp' && can.includes(this.me) && heir !== undefined && this.m.level !== 'novice' && this.m.night >= 3 && town.demon[this.me] > 0.4 && town.evil[heir] < 0.45 && this.chance(0.7)) picks = [this.me];
-			else picks = best((s) => (mates.has(s) || this.m.spent.includes('host' + s) || (role === 'al-hadikhia' && s === this.me) ? -5 : 0) + live(s) + 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.25) * this.skill.craft - 0.7 * town.evil[s] - (this.m.frame.includes(s) ? 0.5 : 0) - 0.15 * (this.m.liking[s] ?? 0) - 0.6 * (this.m.marked ?? []).filter((x) => x === s).length);
+			else picks = best((s) => (mates.has(s) || this.m.spent.includes('host' + s) || (role === 'al-hadikhia' && s === this.me) ? -5 : 0) - (s === this.me ? 1.5 : 0) + live(s) + 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.25) * this.skill.craft - 0.7 * town.evil[s] - (this.m.frame.includes(s) ? 0.5 : 0) - 0.15 * (this.m.liking[s] ?? 0) - 0.6 * (this.m.marked ?? []).filter((x) => x === s).length);
 			this.m.marked = [...(this.m.marked ?? []), ...picks];
-		} else if (HARMS.has(role)) picks = best((s) => (mates.has(s) ? -5 : 0) + live(s) + (NIGHTLY.has(claims.get(s) ?? '') ? 0.8 : 0) + (this.m.night === 1 ? 0 : 0.3 * this.r()));
+		} else if (HARMS.has(role)) picks = best((s) => (mates.has(s) ? -10 : 0) + live(s) + (NIGHTLY.has(claims.get(s) ?? '') ? 0.8 : 0) + (this.m.night === 1 ? 0 : 0.3 * this.r()));
 		else if (role === 'devils-advocate') picks = best((s) => (s === this.m.demon ? 1 + this.believe(true).evil[s] : mates.has(s) ? 0.6 : 0));
 		else if (GUARDS.has(role)) picks = best((s) => (role === 'professor' ? 0 : live(s)) - b.evil[s] + 0.5 * (DREADED[claims.get(s) ?? ''] ?? 0.1) + 0.2 * (this.m.liking[s] ?? 0));
 		else if (LEARNS.has(role)) {

@@ -69,7 +69,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			if (action === 'acknowledge') { answerable({ type: 'acknowledge' }, step.kind); continue; }
 			if (action === 'choose') {
 				const picks = a?.m.t === 'answer' ? a.m.picks : [], said = table.save.log.at(-1)?.say, spec = G.pickSpec(st, step.kind, seat);
-				const character = wake.pick?.characters ? (a?.m.t === 'answer' ? a.m.character : undefined) : said?.k === 'use' ? said.character : undefined;
+				const character = wake.pick?.characters ? (a?.m.t === 'answer' ? a.m.character : undefined) : spec.character && said?.k === 'use' ? said.character : undefined;
 				if (wake.pick && !a && !spec.noneAllowed && !character) problems.push(`no choice from ${st.seats[seat].name} (${step.kind}), allowed ${wake.pick.allowed.length}`);
 				if (tell && picks.length) tell(`  [${st.seats[seat].name} (${step.kind}) chooses ${picks.map((p) => st.seats[p].name).join(', ')}]`);
 				const cmd: Command = picks.length || character ? { type: 'choose', targets: picks, ...(character && spec.character ? { character } : {}) } : { type: 'choose', none: true };
@@ -88,7 +88,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 	};
 	/** A command that may bring a question back to the Storyteller: answered plainly. */
 	const answerable = (cmd: Command, kind: string) => {
-		if (scheme) { const c = rule(st, cmd, scheme, r); if (c) { act(c); return; } if (kind !== 'pit-hag') problems.push(`${kind} ${cmd.type}: the bot could not rule`); act({ type: 'skip', reason: 'x' }); return; }
+		if (scheme) { const c = rule(st, cmd, scheme, r); if (c) { act(c); return; } problems.push(`${kind} ${cmd.type}: the bot could not rule`); act({ type: 'skip', reason: 'x' }); return; }
 		const some = st.seats.filter((s) => s.alive), minion = some.find((s) => s.alignment === 'evil' && s.character !== 'imp');
 		const tries: object[] = [{}, { mayorRedirect: null }, { newDemon: minion?.id }, { drunk: 'targets' in cmd ? cmd.targets?.[0] : undefined }, { executionSurvives: false }, { regurgitate: null }, { exorcised: 'acts' }, { gamblerRight: true }, { gamblerRight: false }, { teaLady: false }, { poisonNeighbour: some[0]?.id }, { evilTwin: some.find((s) => s.alignment === 'good')?.id }];
 		let last = '';
@@ -118,7 +118,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			const day = botUse(u.say);
 			if (day) uses_(u.by, day);
 			if (st.phase.kind !== 'day') return;
-			if (u.say.role === 'slayer' && u.say.who !== undefined && st.seats[u.by].character === 'slayer') { act({ type: 'slay', by: u.by, target: u.say.who }); tell?.(`  [the Slayer shoots ${st.seats[u.say.who].name}]`); }
+			if (u.say.role === 'slayer' && u.say.who !== undefined && st.seats[u.by].character === 'slayer' && st.seats[u.by].alive) { act({ type: 'slay', by: u.by, target: u.say.who }); tell?.(`  [the Slayer shoots ${st.seats[u.say.who].name}]`); }
 		}
 		seen = table.save.log.length;
 	};

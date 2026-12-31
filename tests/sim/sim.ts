@@ -124,6 +124,20 @@ function proposeChoice(s: GameState, kind: string, by: SeatId, r: Rand): Command
 	if (spec.onlySelf) return { type: 'choose', targets: [chance(0.97, r) ? by : pick(seats(s), r)] };
 	if (spec.upTo) return { type: 'choose', targets: seats(s).filter(() => chance(0.4, r)).slice(0, spec.count + (chance(0.05, r) ? 1 : 0)) };
 	const chars = scriptOf(s).characters.map((c) => c.id);
+	// Who somebody is to be: the Kazali's Minions, the Summoner's Demon, the Engineer's choice, the Hatter's tea.
+	const plain = kind.replace(/^hand-/, '');
+	if (/^cast-/.test(plain) || ['tea', 'engineer', 'summoner'].includes(plain)) {
+		const of = (t: string) => scriptOf(s).characters.filter((c) => c.team === t).map((c) => c.id), out = (t: string) => of(t).filter((c) => !s.seats.some((x) => x.character === c)), odd = chance(0.04, r);
+		const some = (xs: string[]) => (xs.length ? pick(xs, r) : pick(chars, r));
+		if (plain === 'tea') return { type: 'choose', character: odd ? pick(chars, r) : some(out(teamIn(s, s.seats[by].character))) };
+		if (plain === 'engineer') {
+			const n = s.seats.filter((x) => teamIn(s, x.character) === 'minion').length;
+			if (chance(0.45, r)) return { type: 'choose', character: some(of('demon')) };
+			return { type: 'choose', character: [...of('minion')].filter((c) => c !== 'marionette' || s.seats.some((x) => x.character === c)).sort(() => r() - 0.5).slice(0, odd ? n + 1 : n).join('+') };
+		}
+		const to = pick(seats(s).filter((x) => odd || (plain === 'summoner' ? chance(0.1, r) || s.seats[x].alive : x !== by && teamIn(s, s.seats[x].character) !== 'minion')).concat(odd ? [] : [pick(seats(s), r)]), r);
+		return { type: 'choose', ...(spec.count ? { targets: [to] } : {}), character: plain === 'summoner' ? (s.night!.n < 3 && !odd ? 'pukka' : some(out('demon'))) : some(out('minion')) };
+	}
 	if (spec.character === 'instead') return { type: 'choose', character: spec.mustName && chance(0.8, r) ? spec.mustName : chance(0.6, r) ? pick(s.seats, r).character : pick(chars, r) };
 	// The Pit-Hag now and then makes one of the characters that raise a question or must be told something.
 	const asking = chars.filter((c) => ['evil-twin', 'fortune-teller', 'drunk', 'lunatic', 'marionette'].includes(c) && !s.seats.some((x) => x.character === c));
@@ -351,6 +365,13 @@ function answer(cmd: Command, decision: string, s: GameState, r: Rand): Command 
 		}
 		case 'newTownsfolk':
 			return { ...cmd, newTownsfolk: chance(0.95, r) ? pick(townsfolkOutPlain(s), r) : pick(scriptOf(s).characters, r).id } as Command;
+		case 'engineered': {
+			const list = ((cmd as { character?: string }).character ?? '').split('+'), go = s.seats.filter((x) => teamIn(s, x.character) === 'minion' && !list.includes(x.character)), come = list.filter((c) => !s.seats.some((x) => x.character === c)).sort(() => r() - 0.5);
+			return { ...cmd, engineered: Object.fromEntries(go.map((x, i) => [x.id, chance(0.97, r) ? come[i] : come[0]])) } as Command;
+		}
+		case 'typhonMinion':
+			return { ...cmd, typhonMinion: pick(scriptOf(s).characters.filter((c) => c.team === 'minion'), r).id } as Command;
+		case 'summonWho': case 'puppet':
 		case 'evilTownsfolk': case 'puzzled': case 'puzzleShown':
 			return { ...cmd, [decision]: pick(seats(s), r) } as Command;
 		case 'plague': {
@@ -560,7 +581,7 @@ function guessed(s: GameState, target: SeatId, character: string | undefined): '
 }
 
 /** Woke tonight to use their own ability (drunk or not): not the evil team's first-night info, a reveal, or being told something. */
-const NOT_OWN = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'sweetheart', 'traveller-info', 'told', 'xaan', 'princess', 'life', 'mezepheles', 'yaggababble']);
+const NOT_OWN = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'sweetheart', 'traveller-info', 'told', 'xaan', 'princess', 'life', 'mezepheles', 'yaggababble', 'tea']);
 /** Steps whose named player is not woken (the Storyteller acts, or the Demon wakes for the Barber). */
 const SLEEPS = new Set(['gossip', 'moonchild', 'sweetheart', 'barber', 'xaan', 'princess', 'mezepheles', 'yaggababble']);
 const wokeForAbility = (s: GameState, id: SeatId) => (s.night?.done ?? []).some((d) => {
@@ -623,9 +644,10 @@ function trueInfo(s: GameState, to: SeatId, role: string, info: Info): boolean |
 		const n = s.order.length;
 		const dist = (a: SeatId, b: SeatId) => { const d = Math.abs(s.order.indexOf(a) - s.order.indexOf(b)); return Math.min(d, n - d); };
 		return s.seats.some((d) => {
-			if (!mayBeTeam(s, d.id, 'demon')) return false;
-			const may = s.seats.filter((m) => m.id !== d.id && mayBeTeam(s, m.id, 'minion')).map((m) => dist(d.id, m.id));
-			const must = s.seats.filter((m) => m.id !== d.id && mustBeTeam(s, m.id, 'minion')).map((m) => dist(d.id, m.id));
+			// (the official jinx: the Summoner seems to be the Demon to the Clockmaker)
+			if (!mayBeTeam(s, d.id, 'demon') && d.character !== 'summoner') return false;
+			const may = s.seats.filter((m) => m.id !== d.id && m.character !== 'summoner' && mayBeTeam(s, m.id, 'minion')).map((m) => dist(d.id, m.id));
+			const must = s.seats.filter((m) => m.id !== d.id && m.character !== 'summoner' && mustBeTeam(s, m.id, 'minion')).map((m) => dist(d.id, m.id));
 			// The nearest of whoever counts as a Minion: a distance one of them sits at, no further than one who must count.
 			return may.includes(info.value) && (!must.length || info.value <= Math.min(...must));
 		});
@@ -739,6 +761,9 @@ function sheetPlace(kind: string, firstNight: boolean, madeTonight: boolean): nu
 	if (kind === 'reveal') return firstNight ? 10_000 : -1;
 	if (kind === 'wraith') return 20_000; // (the last of all: told what they saw)
 	if (kind === 'life') return firstNight ? -1 : sheet.indexOf('al-hadikhia');
+	if (/^cast-/.test(kind)) return firstNight ? sheet.indexOf('kazali') : -1;
+	if (kind === 'tea') return firstNight ? -1 : sheet.indexOf('hatter');
+	if (kind === 'summoner-info') return firstNight ? sheet.indexOf('summoner') : -1;
 	if (kind.startsWith('hand-')) return sheet.indexOf(kind.slice(5));
 	if (kind === 'word') return Math.min(...['mezepheles', 'yaggababble'].map((c) => sheet.indexOf(c)).filter((x) => x >= 0)); // (which of the two: below)
 	if (kind === NEW_DEMON) return madeTonight ? sheet.indexOf('kazali') + 0.5 : sheet.indexOf('scarlet-woman');
@@ -781,6 +806,28 @@ export class Checker {
 	/** What the ones the Al-Hadikhia chose have said tonight. */
 	private lives: { by: number; seats: number[]; live: boolean[] } | null = null;
 	private booming = false;
+	/** The Hatters who died with their ability since the last dawn; those at the tea. */
+	private hattersLost = 0;
+	private atTea = new Set<number>();
+	/** The Storyteller summons for a living Summoner who lost the ability to the Courtier or the Preacher, or who is one no more (the official jinxes). */
+	private handSummons(b: GameState, id: number): boolean {
+		return byHand(b, id, 'summoner') || (holds(b.seats[id], 'summoner') && b.effects.some((e) => e.target === id && (e.kind === 'preached' || (e.kind === 'drunk' && e.role === 'courtier')) && e.by !== null && (reallyAlive(b, e.by) || keeps(b, e.by)) && !dp(b, e.by, 1)));
+	}
+	/** Someone becomes another character by the Kazali, the Engineer, the Hatter's death or the Summoner: only as each may. */
+	private remade(b: GameState, id: number, to: string, by: string): boolean {
+		const old = teamIn(b, b.seats[id].character), team = teamIn(b, to), kind = this.due?.kind ?? '', night = b.night?.n ?? 0, free = !this.start!.seats.some((x) => x.character === to);
+		switch (by) {
+			case 'kazali': this.hit('the Kazali makes a Minion'); return night === 1 && /^cast-/.test(kind) && b.seats[this.due!.seat!].character === 'kazali' && old !== 'minion' && old !== 'demon' && team === 'minion' && free && !b.seats[id].traveller;
+			case 'engineer': this.hit(`the Engineer makes a ${team}`); return kind === 'engineer' && working(b, this.due!.seat!, 'engineer') && old === team && (team === 'minion' || team === 'demon') && free;
+			case 'hatter': this.hit(`the Hatter's death: another ${team}`); return kind === 'tea' && this.due!.seat === id && b.seats[id].alive && old === team && (team === 'minion' || team === 'demon') && free;
+			case 'summoner': return /^(hand-)?summoner$/.test(kind) && team === 'minion' && this.events.some((x) => x.type === 'became-demon' && x.via === 'summoner') && (to === 'marionette' || this.events.some((x) => x.type === 'became-demon' && x.character === 'lord-of-typhon'));
+			default: return false;
+		}
+	}
+	/** No Demon yet, and one is to come: a Summoner alive (or the Storyteller in their place), and no Demon at the table, dead or alive. */
+	private awaited(s: GameState): boolean {
+		return !s.seats.some((x) => x.character && teamIn(s, x.character) === 'demon') && s.seats.some((x) => byHand(s, x.id, 'summoner') || (x.alive && holds(x, 'summoner'))) && (s.phase.kind === 'night' ? s.phase.n <= 3 : s.phase.kind === 'day' && s.phase.n < 3);
+	}
 	private lastDeath: { seat: SeatId; character: string; eaten?: { character: string; evil: boolean; told?: string | null }; cause: string; working: boolean; alignment: string } | null = null;
 	/** The step due when the command began (a command resolves the step it began on). */
 	private due: ReturnType<typeof nextStep> = null;
@@ -842,7 +889,7 @@ export class Checker {
 	/** A wake is over (or skipped): whatever its player is owed must have been on its pages. */
 	private wakeOver(step: NonNullable<ReturnType<typeof nextStep>>, skipped: boolean) {
 		const to = step.seat;
-		if (to === null || SLEEPS.has(step.kind) || !this.start) return;
+		if (to === null || SLEEPS.has(step.kind) || step.kind.startsWith('hand-') || !this.start) return;
 		if (step.kind === 'told') {
 			if (nightSteps(this.start).some((x) => !x.done && x.seat === to && x.kind !== 'told' && !x.kind.startsWith('hand-') && !SLEEPS.has(x.kind))) this.fail('told-twice', `${this.start.seats[to].name} was woken only to be told, with another wake of theirs still to come`);
 			this.hit('a wake only to tell a player something new');
@@ -861,7 +908,9 @@ export class Checker {
 				const them = this.start.seats[to];
 				const odd = them.character !== 'goon' && !this.quietly.has(them.id) && them.alignment !== teamAlignment(charDef(getScript(this.start.scriptId), them.believes).team);
 				const stated = (owed.alignment || odd) && !['drunk', 'lunatic', 'marionette'].includes(them.character);
-				if (!night1 && !!team !== stated) this.fail('told-of-change', `${this.start.seats[to].name}’s page ${team ? 'states a team that did not change' : 'does not state their new team'}`);
+				// (summoned as a Demon and changed again before they woke: the page tells both at once)
+				const both = this.start.night?.made?.some((m) => m.seat === to && m.acts);
+				if (!night1 && !both && !!team !== stated) this.fail('told-of-change', `${this.start.seats[to].name}’s page ${team ? 'states a team that did not change' : 'does not state their new team'}`);
 				if (!night1 && team && team !== (this.start.seats[to].alignment === 'evil' ? 'Evil' : 'Good')) this.fail('told-of-change', `${this.start.seats[to].name} is told the wrong team`);
 				this.hit(step.kind === 'told' ? 'a change told on a wake of its own' : 'a change told on the player’s own wake');
 				this.owedChange.delete(to);
@@ -928,7 +977,9 @@ export class Checker {
 		if (!due || due.seat === null || stepAction(due.kind) !== 'tell') return;
 		// A Fortune Teller with no red herring is asked for one first, whatever the answer.
 		if (due.kind === 'fortune-teller' && s.redHerring === null && s.seats[due.seat].character === 'fortune-teller') return;
-		const truth =trueInfo(s, due.seat, due.kind, cmd.info);
+		// (the Pixie is only ever shown a Townsfolk)
+		if (due.kind === 'pixie' && cmd.info.kind === 'character' && teamIn(s, cmd.info.character) !== 'townsfolk') return;
+		const truth = trueInfo(s, due.seat, due.kind, cmd.info);
 		if (mustLieTo(s, due.seat, due.kind)) return; // the truth is not allowed
 		if (truth === true) this.fail('true-info-refused', `${s.seats[due.seat].name} (${due.kind}) could not be told the truth: ${JSON.stringify(cmd.info)}`);
 		else if (truth === false && dp(s, due.seat)) this.fail('droisoned-info-refused', `${s.seats[due.seat].name} (${due.kind}, drunk or poisoned) could not be told ${JSON.stringify(cmd.info)}`);
@@ -1237,7 +1288,8 @@ export class Checker {
 			const woken = e.role !== 'gossip' && e.role !== 'lunatic' && e.role !== 'sweetheart' && e.role !== 'barber';
 			const goon = prev.seats[e.by].lent || e.role === 'yaggababble' /* (the Storyteller chooses) */ ? undefined : e.targets.find((t) => t !== e.by && working(prev, t, 'goon'));
 			const already = prev.effects.some((x) => x.kind === 'drunk' && x.role === 'goon');
-			if (woken && goon !== undefined && !already && !goonCaught(e.by) && result.phase.kind !== 'over') this.fail('goon', `${prev.seats[e.by].name} chose the Goon first tonight and was not made drunk`);
+			// (the Goon the Kazali makes a Minion is the Goon no more, and what they did is over with it)
+			if (woken && !/^cast-/.test(this.due?.kind ?? '') && goon !== undefined && !already && !goonCaught(e.by) && result.phase.kind !== 'over') this.fail('goon', `${prev.seats[e.by].name} chose the Goon first tonight and was not made drunk`);
 		}
 		// The Goon also catches those whose choosing is inside their information step (Fortune Teller, Chambermaid, Dreamer, Seamstress, Ravenkeeper).
 		for (const e of events) {
@@ -1394,6 +1446,7 @@ export class Checker {
 				if (!v.alive && !v.undead) this.fail('die-once', `${name(e.seat)} died twice`);
 				this.aliveBeforeDeath = reallyLiving(b);
 				if (night && working(b, e.seat, 'farmer')) this.farmsLost++;
+				if (e.cause !== 'left' && working(b, e.seat, 'hatter')) this.hattersLost++;
 				this.sweetheartDies(b, e.seat);
 				this.lastDeath = { seat: e.seat, character: v.character, eaten: v.eaten, cause: e.cause, working: !dp(b, e.seat), alignment: v.alignment };
 				this.deathsNow.push({ seat: e.seat, cause: e.cause });
@@ -1487,7 +1540,7 @@ export class Checker {
 				}
 				if (e.cause === 'assassin') {
 					const by = this.due?.seat;
-					if (by === undefined || by === null || this.start!.spent.includes(`${by}:assassin`) || !(b.seats[by].character === 'assassin' || byHand(b, by, 'assassin'))) this.fail('assassin', `${name(e.seat)} died to an Assassin that could not`);
+					if (by === undefined || by === null || this.start!.spent.includes(`${by}:assassin`) || !(holds(b.seats[by], 'assassin') || byHand(b, by, 'assassin'))) this.fail('assassin', `${name(e.seat)} died to an Assassin that could not`);
 				}
 				break;
 			}
@@ -1572,8 +1625,8 @@ export class Checker {
 				// Their alignment no longer follows their character (the Barber, the Pit-Hag).
 				this.turned.add(e.seat);
 				// They are told what they now are, unless they chose it themself (or are made the Marionette, and must not know).
-				const unaware = e.by === 'plague-doctor' && e.character === 'marionette' && e.believes === b.seats[e.seat].believes;
-				if (!unaware && !((e.by === 'philosopher' || (e.by === 'pit-hag' && this.due?.seat === e.seat)) && e.believes === e.character)) this.owe(b, e.seat, e.by === 'snake-charmer' && b.seats.some((x) => x.character === 'snake-charmer' && x.alignment !== b.seats[e.seat].alignment));
+				const unaware = ['plague-doctor', 'kazali', 'summoner'].includes(e.by) && e.character === 'marionette' && e.believes === b.seats[e.seat].believes;
+				if (!unaware && !((e.by === 'philosopher' || e.by === 'hatter' || (e.by === 'pit-hag' && this.due?.seat === e.seat)) && e.believes === e.character)) this.owe(b, e.seat, (['kazali', 'summoner'].includes(e.by) && b.seats[e.seat].alignment !== 'evil') || e.by === 'snake-charmer' && b.seats.some((x) => holds(x, 'snake-charmer') && x.alignment !== b.seats[e.seat].alignment));
 				// A new Drunk, Lunatic or Marionette believes what the Storyteller said.
 				if (!unaware && ['drunk', 'lunatic', 'marionette'].includes(e.character) && (cmd as { beliefs?: Record<number, string> }).beliefs?.[e.seat] !== e.believes) this.fail('belief-asked', `${name(e.seat)} became the ${e.character} believing ${e.believes}, which the Storyteller did not say`);
 				if (e.by === 'pit-hag' && this.start!.seats.some((x) => x.character === e.character)) this.fail('pit-hag', `the Pit-Hag made ${name(e.seat)} the ${e.character}, already in play`);
@@ -1584,7 +1637,7 @@ export class Checker {
 				}
 				const ok = (e.by === 'plague-doctor' && this.events.some((x) => x.type === 'plague-gained' && x.how === 'becomes' && (x.character === 'baron' ? teamIn(b, b.seats[e.seat].character) === 'townsfolk' && teamIn(b, e.character) === 'outsider' && !b.seats.some((q) => q.character === e.character) : x.to === e.seat && x.character === e.character)))
 					|| (e.by === 'al-hadikhia' && e.character === 'scarlet-woman' && teamIn(b, b.seats[e.seat].character) === 'demon' && this.events.some((x) => x.type === 'revived' && x.by === 'al-hadikhia' && teamIn(b, b.seats[x.seat].character) === 'demon') && this.allEvents.some((x) => x.type === 'became-demon' && x.via === 'scarlet-woman' && x.seat === e.seat))
-					|| e.by === 'farmer' || e.by === 'pit-hag' || e.by === 'barber' || (e.by === 'apprentice' && b.seats[e.seat].traveller && b.seats[e.seat].character === 'apprentice') || (e.by === 'huntsman' && b.seats[e.seat].character === 'damsel' && this.due?.kind === 'huntsman' && working(b, this.due.seat!, 'huntsman') && teamIn(b, e.character) === 'townsfolk') || (e.by === 'philosopher' && holds(b.seats[e.seat], 'philosopher')) || (e.by === 'snake-charmer' && teamIn(b, b.seats[e.seat].character) === 'demon');
+					|| this.remade(b, e.seat, e.character, e.by) || e.by === 'farmer' || e.by === 'pit-hag' || e.by === 'barber' || (e.by === 'apprentice' && b.seats[e.seat].traveller && b.seats[e.seat].character === 'apprentice') || (e.by === 'huntsman' && b.seats[e.seat].character === 'damsel' && this.due?.kind === 'huntsman' && working(b, this.due.seat!, 'huntsman') && teamIn(b, e.character) === 'townsfolk') || (e.by === 'philosopher' && holds(b.seats[e.seat], 'philosopher')) || (e.by === 'snake-charmer' && teamIn(b, b.seats[e.seat].character) === 'demon');
 				if (!ok) this.fail('character-change', `${name(e.seat)} became the ${e.character} by ${e.by}`);
 				break;
 			}
@@ -1615,6 +1668,7 @@ export class Checker {
 				else if (e.quiet && b.seats[e.seat].character === 'marionette' && e.alignment === 'evil' && this.events.some((x) => x.type === 'plague-gained' && x.character === 'marionette' && x.to === e.seat)) this.hit('the Plague Doctor makes a Marionette');
 				else if (cmd.type === 'assign' && a.seats.some((x) => x.character === 'bounty-hunter') && teamIn(a, a.seats[e.seat].character) === 'townsfolk' && e.alignment === 'evil') this.hit('one Townsfolk is evil');
 				else if (holds(b.seats[e.seat], 'politician') && !dp(b, e.seat) && (cmd as { politicianBlame?: boolean }).politicianBlame && this.events.some((x) => x.type === 'game-over' && x.winner === e.alignment)) this.hit('the Politician changes sides');
+				else if (/^(cast-\d+|(hand-)?summoner)$/.test(this.due?.kind ?? '') && (e.alignment === 'evil' ? this.events.some((x) => x.type === 'character-changed' && x.seat === e.seat && (x.by === 'kazali' || x.by === 'summoner')) : this.start!.seats.some((x) => x.character === 'bounty-hunter'))) this.hit('chosen, and evil');
 				else if (!holds(b.seats[e.seat], 'goon') && !holds(b.seats[e.seat], 'snake-charmer') && !this.events.some((x) => x.type === 'became-demon' && x.via === 'snake-charmer' && x.seat === e.seat)) this.fail('alignment', `${name(e.seat)} changed alignment`);
 				this.turned.add(e.seat);
 				break;
@@ -1637,10 +1691,16 @@ export class Checker {
 				this.quietly.delete(e.seat);
 				this.turned.add(e.seat); // a red herring made or passed the Demon is evil, rightly
 				// A new character changes no one's side; the Fang Gu's jump alone makes the Outsider evil (the Snake Charmer's swap is checked apart).
-				if (e.via === 'fang-gu' ? a.seats[e.seat].alignment !== 'evil' : a.seats[e.seat].alignment !== v.alignment) this.fail('alignment', `${name(e.seat)} is on the wrong side as the new Demon`);
-				if (!v.alive) this.fail('dead-stay-dead', `${name(e.seat)} became the Demon while dead`);
+				if (e.via === 'fang-gu' || e.via === 'summoner' ? a.seats[e.seat].alignment !== 'evil' : a.seats[e.seat].alignment !== v.alignment) this.fail('alignment', `${name(e.seat)} is on the wrong side as the new Demon`);
+				if (e.via === 'summoner') {
+					const by = this.due!.seat!, n = b.night?.n ?? 0;
+					if (!/^(hand-)?summoner$/.test(this.due!.kind) || !(this.handSummons(b, by) || working(b, by, 'summoner')) || !(n === 3 || (n === 2 && e.character === 'pukka')) || (this.start!.seats.some((x) => x.character === e.character) && scriptOf(b).characters.some((c) => c.team === 'demon' && !this.start!.seats.some((x) => x.character === c.id)))) this.fail('summoner', `${name(e.seat)} became the ${e.character} on night ${n}`);
+					if (demonsAlive(this.start!)) this.pitHagDemon = true;
+					this.hit(this.handSummons(b, by) ? 'the Storyteller summons' : 'the Summoner summons');
+				}
+				else if (!v.alive) this.fail('dead-stay-dead', `${name(e.seat)} became the Demon while dead`);
 				// A Minion catches it (starpass, Scarlet Woman); the Snake Charmer swaps; the Fang Gu jumps to an Outsider; the Pit-Hag makes anyone one.
-				const from = e.via === 'snake-charmer' ? 'snake-charmer' : e.via === 'fang-gu' ? 'outsider' : e.via === 'pit-hag' ? 'any' : 'minion';
+				const from = e.via === 'snake-charmer' ? 'snake-charmer' : e.via === 'fang-gu' ? 'outsider' : e.via === 'pit-hag' || e.via === 'summoner' ? 'any' : 'minion';
 				if (from === 'minion' && teamIn(b, v.character) !== 'minion') this.fail('only-minions-become-demon', `${name(e.seat)} became the Demon`);
 				if (from === 'outsider' && teamIn(b, v.character) !== 'outsider') this.fail('fang-gu', `${name(e.seat)} caught the Fang Gu without being an Outsider`);
 				if (from === 'snake-charmer' && !holds(v, 'snake-charmer')) this.fail('snake-charmer', `${name(e.seat)} swapped with the Demon without being the Snake Charmer`);
@@ -1664,11 +1724,12 @@ export class Checker {
 					this.fail('sweetheart', `${name(e.by)} died sober and no one became drunk`);
 				}
 				// (A Cannibal who ate a good player has that player's ability too.)
-				const effective = byHand(b, e.by, e.role) || !dp(b, e.by) && (v.character === e.role || (v.alive && v.gained?.character === e.role) || ((v.character === 'cannibal' || v.character === 'pixie') && !!v.eaten && !v.eaten.evil && v.eaten.character === e.role));
+				const lentSummoner = e.role === 'summoner' && this.handSummons(b, e.by);
+				const effective = byHand(b, e.by, e.role) || lentSummoner || e.role === 'hatter' || (e.role === 'kazali' && b.night?.n === 1) || !dp(b, e.by) && (v.character === e.role || (v.alive && v.gained?.character === e.role) || ((v.character === 'cannibal' || v.character === 'pixie') && !!v.eaten && !v.eaten.evil && v.eaten.character === e.role));
 				if (e.effective !== effective) this.fail('droisoned-abilities-fail', `${name(e.by)} as ${e.role}: effective ${e.effective}, should be ${effective}`);
 				if (e.role === 'nightwatchman') { if (e.targets.length && this.watched.has(e.by)) this.fail('nightwatchman', `${name(e.by)} used the Nightwatchman twice`); if (e.targets.length) this.watched.add(e.by); }
 				if ((['monk', 'butler', 'nightwatchman', 'ogre'].includes(e.role)) && e.targets[0] === e.by) this.fail('choose-another', `the ${e.role} chose themselves`);
-				const asWho = e.role === 'lunatic' ? 'lunatic' : v.believes;
+				const asWho = e.role === 'lunatic' ? 'lunatic' : e.role === 'hatter' && this.due?.kind === 'tea' ? 'hatter' : v.believes;
 				if (e.role !== asWho && v.lent?.character !== e.role && v.gained?.character !== e.role && !(e.role === 'lunatic' && v.character === 'lunatic') && !cannibalHolds(v, e.role)) this.fail('wake-as-yourself', `${name(e.by)} chose as ${e.role} but believes ${v.believes}`);
 				if (e.role === 'monk' && e.effective) this.monkTonight.add(e.targets[0]);
 				if (e.role === 'monk' && !e.effective && a.effects.some((x) => x.kind === 'safe-from-demon' && x.by === e.by)) this.fail('monk', 'a drunk or poisoned Monk protected someone');
@@ -1703,6 +1764,8 @@ export class Checker {
 					if (this.events.some((x) => x.type === 'red-herring-set')) this.hit('the red herring is asked before the first answer');
 				}
 				if (e.role === 'seamstress') {
+					// (made a real Seamstress again after thinking they were one: a new ability)
+					if (this.events.length && this.allEvents.slice(this.allEvents.map((x) => x.type === 'info-given' && x.to === e.to && x.role === 'seamstress' && x !== e).lastIndexOf(true)).some((x) => x.type === 'character-changed' && x.seat === e.to)) this.seamstressUsed.delete(e.to);
 					if (this.seamstressUsed.has(e.to)) this.fail('seamstress', `${name(e.to)} used the Seamstress twice`);
 					this.seamstressUsed.add(e.to);
 				}
@@ -1867,6 +1930,8 @@ export class Checker {
 					let place = want.kind === NEW_DEMON && madeNow ? this.sheetAt : sheetPlace(want.kind, n.n === 1, madeNow);
 					if (want.kind === 'word') place = sheetPlace(holds(this.start!.seats[want.seat!], 'yaggababble') ? 'yaggababble' : 'mezepheles', n.n === 1, false);
 					if (n.n === 1 && EVIL_TEAM.includes(want.kind) && this.start!.seats.some((x) => x.believes === 'poisoner')) place = afterPoisoner(want.kind);
+					// (the Engineer made the Poisoner somebody else after the evil team's own time had passed)
+					if (n.n === 1 && EVIL_TEAM.includes(want.kind) && place < this.sheetAt && this.allEvents.some((x) => x.type === 'character-changed' && x.by === 'engineer')) place = this.sheetAt;
 					// A Cannibal acting on the ability they ate: at its place on other nights, or, if it only wakes the first night, early (the Philosopher's place) the night after.
 					if (want.seat !== null && want.kind !== 'cannibal' && cannibalHolds(this.start!.seats[want.seat], want.kind)) place = OTHER_SHEET.includes(want.kind) && !['grandmother', 'tinker'].includes(want.kind) ? OTHER_SHEET.indexOf(want.kind) : OTHER_SHEET.indexOf('philosopher'); // (the Grandmother is on the other nights' sheet, but only as a note for the Storyteller)
 					// Back from the dead with a first-night ability: it acts just after the Professor.
@@ -1884,7 +1949,7 @@ export class Checker {
 					// The Moonchild's curse is resolved whenever the Moonchild has chosen, not at a wake.
 					if (want.kind === 'moonchild' || want.kind === 'told') { /* no place on the sheet to keep */ }
 					// Woken by a death that came after their place: straight away.
-					else if (['sage', 'ravenkeeper', 'sweetheart', 'barber', 'apprentice', 'undertaker'].includes(want.kind) && place < this.sheetAt) { /* late, allowed (the Undertaker: a madness execution at night after their place) */ }
+					else if (['sage', 'ravenkeeper', 'sweetheart', 'barber', 'apprentice', 'undertaker', 'tea'].includes(want.kind) && place < this.sheetAt) { /* late, allowed (the Undertaker: a madness execution at night after their place) */ }
 					// An evil Traveller learns the Demon first thing; a Traveller's first night (the Apprentice) comes early.
 					else if (want.kind === 'traveller-info' || (want.seat !== null && this.start!.seats[want.seat].traveller && (place < 0 || (firstOnly && teamIn(this.start!, this.start!.seats[want.seat].character) !== 'traveller')))) { /* allowed: a Traveller turned into another character by the Pit-Hag acts at its early place (a rules question, see INBOX) */ }
 					else if (place < 0) this.fail('official-night-order', `${want.kind} woke on night ${n.n}, which it never does`);
@@ -2008,13 +2073,20 @@ export class Checker {
 				this.blockSeat = null; this.blockVotes = 0; this.blockKnown = true; this.tiedToday = false;
 				if (b.phase.kind !== 'night' || b.phase.n !== e.n) this.fail('phase-sequence', `day ${e.n} after ${JSON.stringify(b.phase)}`);
 				const nt = b.night!;
+				const guests = b.seats.filter((x) => x.alive && x.character !== 'marionette' && ['minion', 'demon'].includes(teamIn(b, x.character)) && this.start!.seats[x.id].character === x.character && scriptOf(b).characters.some((c) => c.team === teamIn(b, x.character) && c.id !== 'marionette' && !b.seats.some((q) => q.character === c.id)));
+				if (this.hattersLost) for (const x of guests) if (!nt.done.includes(`tea:${x.id}`) && !(nt.changed ?? []).some((c) => c.seat === x.id) && !(nt.made ?? []).some((c) => c.seat === x.id)) this.fail('hatter', `the Hatter died, and ${name(x.id)} was not offered another character`);
+				if (!this.hattersLost && nt.done.some((x) => x.startsWith('tea:'))) this.fail('hatter', 'tea with no Hatter dead');
+				this.hattersLost = 0;
+				if (e.n === 1 && b.seats.some((x) => x.character === 'kazali') && !this.allEvents.some((x) => x.type === 'step-skipped' && x.step.startsWith('cast-')) && b.seats.filter((x) => teamIn(b, x.character) === 'minion').length < Math.min(baseComposition(b.seats.filter((x) => !x.traveller).length).minion, scriptOf(b).characters.filter((c) => c.team === 'minion').length)) this.fail('kazali', 'too few Minions by the first morning');
 				// Every step tonight resolved; each player woke at most once (a new Demon is told separately).
 				if (nightSteps(b).some((st) => !st.done)) this.fail('everyone-wakes', 'day began with someone still to wake');
 				for (const [to] of this.owedChange) this.fail('told-of-change', `day began and ${name(to)} was never told what they now are`);
 				for (const [to, partner] of this.owedTwin) this.fail('twins-told', `day began and ${name(to)} was never shown their twin ${name(partner)}`);
 				const wakes = new Map<number, number>();
 				for (const id of nt.done) {
-					if (id.startsWith(NEW_DEMON + ':') || id.startsWith('exorcised:') || id.startsWith('traveller-info:') || id.startsWith('told:') || /^(life|wraith|hand-[a-z-]+):/.test(id) || SLEEPS.has(id.split(':')[0])) continue;
+					// (the Kazali: once to choose, and once with everybody's Demon, for the bluffs)
+					if (id.startsWith('demon-info:') && nt.done.includes('cast-1:' + id.split(':')[1])) continue;
+					if (id.startsWith(NEW_DEMON + ':') || id.startsWith('exorcised:') || id.startsWith('traveller-info:') || id.startsWith('told:') || /^(cast-[2-9]|tea|life|wraith|hand-[a-z-]+):/.test(id) || SLEEPS.has(id.split(':')[0])) continue;
 					const seat = Number(id.split(':')[1]);
 					if (Number.isInteger(seat)) wakes.set(seat, (wakes.get(seat) ?? 0) + 1);
 				}
@@ -2022,7 +2094,7 @@ export class Checker {
 				for (const [seat, n] of wakes) if (n > 1 && !nt.done.includes(`philosopher:${seat}`) && !b.seats[seat].gained && !nt.revived.includes(seat) && !(nt.changed ?? []).some((c) => c.seat === seat) && !(nt.made ?? []).some((c) => c.seat === seat)) this.fail('wake-once', `${name(seat)} woke ${n} times on night ${e.n}`);
 				// A kept Minion wakes each night its ability wakes it (not the Godfather's, which depends on the day; nor the Witch with three alive).
 				for (const k of this.keptAtDusk) {
-					if (!OTHER_SHEET.includes(k.character) || k.character === 'godfather' || k.character === 'xaan' || k.character === 'mezepheles' || k.character === 'scarlet-woman' || (k.character === 'witch' && livingIds(b).length <= 3)) continue;
+					if (!OTHER_SHEET.includes(k.character) || k.character === 'godfather' || k.character === 'xaan' || k.character === 'mezepheles' || k.character === 'summoner' || k.character === 'scarlet-woman' || (k.character === 'witch' && livingIds(b).length <= 3)) continue;
 					if (b.seats[k.seat].character !== k.character || (k.character === 'assassin' && b.spent.includes(`${k.seat}:assassin`)) || !b.effects.some((x) => x.kind === 'keeps-ability' && x.target === k.seat)) continue;
 					if (!nt.done.includes(`${k.character}:${k.seat}`)) this.fail('vigormortis', `${name(k.seat)}, a dead ${k.character} the Vigormortis kept, never woke`);
 				}
@@ -2032,7 +2104,7 @@ export class Checker {
 				}
 				for (const sage of this.sagesTonight) if (b.seats[sage].character === 'sage' && !nt.done.includes(`sage:${sage}`)) this.fail('sage', `${name(sage)}, a Sage killed by the Demon, never woke`);
 				this.sagesTonight = [];
-				if (e.n === 1) for (const s of b.seats) if (!wakes.has(s.id)) this.fail('first-night-everyone', `${name(s.id)} never woke on the first night`);
+				if (e.n === 1) for (const s of b.seats) if (!wakes.has(s.id) && !nt.done.some((d) => d.startsWith(`told:${s.id}`))) this.fail('first-night-everyone', `${name(s.id)} never woke on the first night`);
 				break;
 			}
 			case 'game-over': {
@@ -2104,6 +2176,18 @@ export class Checker {
 		// When the characters are first dealt, the Marionette sits beside the Demon (seating is s.order).
 		if (!prev.seats.some((x) => x.character) && s.seats.some((x) => x.character)) {
 			const m = s.seats.find((x) => x.character === 'marionette');
+			// The Lord of Typhon sits in a line of evil, a Minion each side; the Kazali and the Summoner's first deal.
+			const team = (x: number) => teamIn(s, s.seats[x].character), bad = s.order.filter((x) => ['minion', 'demon'].includes(team(x))), has = (c: string) => s.seats.find((x) => x.character === c);
+			const lord = has('lord-of-typhon'), table = s.order.length, base = baseComposition(s.seats.filter((x) => !x.traveller).length).minion;
+			const script_ = (q: GameState, t: string) => scriptOf(q).characters.filter((c) => c.team === t).length;
+			if (lord) {
+				const at = s.order.indexOf(lord.id), runs = s.order.filter((x, i) => bad.includes(x) && !bad.includes(s.order[(i + 1) % table])).length;
+				if (runs > 1 || [1, table - 1].some((d) => team(s.order[(at + d) % table]) !== 'minion') || bad.length !== Math.min(base + 1, script_(s, 'minion')) + 1) this.fail('lord-of-typhon', `dealt ${s.order.map((x) => s.seats[x].character).join(', ')}`);
+				this.hit('the Lord of Typhon is dealt');
+			}
+			if (has('kazali') && bad.length !== 1) this.fail('kazali', `dealt with ${bad.length - 1} Minions`);
+			if (has('summoner') && bad.some((x) => team(x) === 'demon')) this.fail('summoner', 'dealt with a Demon');
+			if (!has('summoner') && bad.filter((x) => team(x) === 'demon').length !== 1) this.fail('one-demon', 'not dealt one Demon');
 			if (m) {
 				const at = s.order.indexOf(m.id), n = s.order.length;
 				const sides = [s.order[(at + 1) % n], s.order[(at + n - 1) % n]];
@@ -2119,7 +2203,7 @@ export class Checker {
 			}
 		}
 		if ((s.phase.kind === 'night' || s.phase.kind === 'day') && !s.mastermind) {
-			if (demonsAlive(s) < 1 && !twinsHold(s)) this.fail('one-demon', 'no living Demon and the game goes on');
+			if (demonsAlive(s) < 1 && !twinsHold(s) && !this.awaited(s)) this.fail('one-demon', 'no living Demon and the game goes on');
 			if (demonsAlive(s) > 1 && !this.pitHagDemon) this.fail('one-demon', `${demonsAlive(s)} living Demons`);
 			if (reallyLiving(s) < 3) this.fail('two-left-evil-wins', `${reallyLiving(s)} alive and the game goes on`);
 		}
@@ -2141,7 +2225,7 @@ export class Checker {
 		// Nothing secret: scramble every character, belief, alignment, effect, bluff and the red herring, and the room's view must not change.
 		// (that votes are taken with eyes closed everyone is told: an Organ Grinder at work stays as they are)
 		const dark = s.phase.kind === 'day' && s.seats.some((x) => working(s, x.id, 'organ-grinder'));
-		const scrambled: GameState = { ...s, seats: s.seats.map((x) => ({ ...x, character: x.traveller || x.character === 'leviathan' || (dark && holds(x, 'organ-grinder')) ? x.character : 'x', believes: 'x', alignment: x.alignment === 'good' ? 'evil' : 'good', undead: false })), effects: dark || s.seats.some((x) => holds(x, 'organ-grinder') || x.lent?.character === 'organ-grinder') ? s.effects : [], bluffs: [], redHerring: null, spent: s.spent.filter((x) => x.endsWith(':damsel-guess')), fabled: undefined };
+		const scrambled: GameState = { ...s, seats: s.seats.map((x) => ({ ...x, character: x.traveller || x.character === 'leviathan' || (dark && (holds(x, 'organ-grinder') || s.effects.some((q) => q.by === x.id))) ? x.character : 'x', believes: 'x', alignment: x.alignment === 'good' ? 'evil' : 'good', undead: false })), effects: dark || s.seats.some((x) => holds(x, 'organ-grinder') || x.lent?.character === 'organ-grinder') ? s.effects : [], bluffs: [], redHerring: null, spent: s.spent.filter((x) => x.endsWith(':damsel-guess')), fabled: undefined };
 		if (JSON.stringify(publicView(scrambled)) !== view) this.fail('public-view-hides-secrets', 'the public view changes with the characters, alignments, effects or bluffs');
 		for (const x of s.seats) {
 			if (x.character && x.character !== 'leviathan' && view.includes(`"${x.character}"`)) this.fail('public-view-hides-characters', `the public view mentions ${x.character}`);
@@ -2176,14 +2260,15 @@ function deepFreeze<T>(o: T): T {
  * table: at least the setup's own counts, with three Townsfolk to spare (the setup abilities, the
  * Drunk's belief) and four Outsiders to spare (the Baron, Godfather and Fang Gu add them).
  */
-export function mixScript(seed: number, players = 5): string {
+export function mixScript(seed: number, players = 5, always: string[] = []): string {
 	const r = rng(seed * 104729 + 7);
 	const pool = (team: string) => CATALOG.filter((c) => c.team === team && isModelled(c.id)).map((c) => c.id);
 	const take = (team: string, lo: number, hi: number) => {
 		const ids = pool(team);
 		const n = Math.min(ids.length, lo + Math.floor(r() * (hi - lo + 1)));
 		for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-		return ids.slice(0, n);
+		ids.sort((a, b) => Number(always.includes(b)) - Number(always.includes(a)));
+		return ids.slice(0, Math.max(n, ids.filter((c) => always.includes(c)).length));
 	};
 	const need = baseComposition(players);
 	const atLeast = (team: string, lo: number, hi: number, n: number) => take(team, Math.max(lo, n), Math.max(hi, n));
@@ -2195,7 +2280,8 @@ export function play(seed: number, scriptArg?: string, forcedPlayers?: number): 
 	const r = rng(seed * 7919 + 13);
 	const rolled = 5 + Math.floor(r() * 11);
 	const players = forcedPlayers ?? rolled;
-	const scriptId = scriptArg === 'mix' ? mixScript(seed, players) : scriptArg ?? SIM_SCRIPTS[seed % SIM_SCRIPTS.length];
+	// (`mix:kazali,hatter`: these always on the script)
+	const scriptId = scriptArg === 'mix' ? mixScript(seed, players) : scriptArg?.startsWith('mix:') ? mixScript(seed, players, scriptArg.slice(4).split(',')) : scriptArg ?? SIM_SCRIPTS[seed % SIM_SCRIPTS.length];
 	const script: Script = getScript(scriptId);
 	const checker = new Checker();
 	const stats: Record<string, number> = {};

@@ -8,7 +8,8 @@
  */
 import type { SeatId } from '../core/index.ts';
 import type { Wake } from '../net/views.ts';
-import { nextPage } from './wakepages.ts';
+import { tapInto, whole } from '../core/words.ts';
+import { isDemon, nextPage } from './wakepages.ts';
 import type { Page } from './wakepages.ts';
 
 /** One page as it was shown: which page, and the sending of the wake it is drawn from. */
@@ -56,20 +57,23 @@ export function tickSeat(t: Trail, id: SeatId): Trail {
 	if (page !== 'pick' || t.made || !wake.pick?.allowed.includes(id)) return t;
 	// One more than the ability takes pushes the first one out.
 	const picks = t.picks.includes(id) ? t.picks.filter((p) => p !== id) : [...t.picks, id].slice(-wake.pick.count);
-	return { ...t, picks };
+	// (another player: a character that had to sit where the last one does is chosen again)
+	return { ...t, picks, ...(wake.pick.only ? { role: null } : {}) };
 }
 
 /** Choose a character (again: none), where the page asks for one. */
 export function tickRole(t: Trail, id: string | null): Trail {
 	const { page, wake } = here(t);
 	if (page !== 'pick' || t.made || (id !== null && !wake.pick?.characters?.includes(id))) return t;
+	if (id !== null && wake.pick?.only?.[id] && !t.picks.every((x) => wake.pick!.only![id].includes(x))) return t;
+	if (id !== null && wake.pick?.minions !== undefined) return { ...t, role: tapInto(t.role, id, wake.pick.minions, isDemon) };
 	return { ...t, role: t.role === id ? null : id };
 }
 
 /** Confirm: the choice is made, once. The same trail back means there was nothing to send. */
 export function confirmPick(t: Trail): Trail {
 	const { page, wake, send } = here(t);
-	if (page !== 'pick' || t.made || !wake.pick || t.picks.length !== wake.pick.count || (wake.pick.must !== undefined && !t.picks.includes(wake.pick.must)) || (wake.pick.characters && !wake.pick.optional && !t.role)) return t;
+	if (page !== 'pick' || t.made || !wake.pick || t.picks.length !== wake.pick.count || (wake.pick.must !== undefined && !t.picks.includes(wake.pick.must)) || (wake.pick.characters && !wake.pick.optional && !t.role) || (wake.pick.minions !== undefined && t.role && !whole(t.role, wake.pick.minions, isDemon))) return t;
 	const after: Leaf = { page: wake.followUp ? 'wait' : nextPage(wake, 'pick'), wake, send };
 	return { ...t, made: true, leaves: [...t.leaves.slice(0, t.at + 1), after], at: t.at + 1 };
 }

@@ -42,6 +42,12 @@ export interface Pick {
 	optional?: boolean;
 	/** A yes or a no instead of a player: their own seat is the yes, NO the no. */
 	choice?: { yes: string; no: string };
+	/** Several at once: one Demon, or so many Minions (as one string: see `several`). */
+	minions?: number;
+	/** Characters that suit only somebody sitting in these seats. */
+	only?: Record<string, SeatId[]>;
+	/** What it says to choose nobody. */
+	keep?: string;
 	/** One who has to be among those they choose. */
 	must?: SeatId;
 }
@@ -191,6 +197,8 @@ export function pickAllowed(state: GameState, stepKind: string, by: SeatId | nul
 	const spec = G.pickSpec(state, kind, by);
 	const t = state.seats[target];
 	if (spec.notSelf && target === by) return false;
+	if (spec.notMinion && (t.traveller || G.teamOf(state, t.character) === 'minion')) return false;
+	if (kind === 'summoner' && t.traveller) return false;
 	if (spec.onlySelf && target !== by) return false;
 	if (spec.good && t.alignment !== 'good') return false;
 	if (spec.must !== undefined && spec.count === 1 && target !== spec.must) return false;
@@ -213,15 +221,20 @@ export function pickPrompt(state: GameState, kind: string, seat: SeatId | null):
 const WITH_NAME: Record<string, string> = {
 	gambler: 'Guess a player\u2019s character. If you are wrong, you die.',
 	cerenovus: 'Choose a player, and the good character they must claim to be tomorrow, or they might be executed.',
+	[G.CAST]: 'Choose a player, and the Minion they are. They are evil with you, and nobody has told them anything else yet.',
+	summoner: 'Choose a player, and the Demon they become. They are evil from now on, and act tonight.',
 	'pit-hag': 'Choose a player, and the character they become. If it is already in play, nothing happens.'
 };
 
 /** The character a step is about: the evil-team and reveal steps are about the player's own. */
 export function stepRole(state: GameState, stepKind: string, seat: SeatId | null): CharacterId {
 	const kind = G.byHand(stepKind);
-	if (stepKind !== kind) return kind;
+	if (stepKind.startsWith(G.HAND)) return kind;
 	if (kind === G.NEW_DEMON) return seat !== null ? state.seats[seat].character : 'imp';
 	if (kind === G.GODFATHER_INFO) return 'godfather';
+	if (kind === G.SUMMONER_INFO) return 'summoner';
+	if (kind === G.CAST) return 'kazali';
+	if (kind === G.TEA) return seat !== null ? state.seats[seat].believes : 'hatter';
 	if (seat !== null && (kind === G.WORD || kind === G.LIFE || kind === G.TOLD || kind === G.REVEAL || kind === G.MINION_INFO || kind === G.DEMON_INFO || kind === G.EXORCISED || kind === G.LUNATIC_INFO || kind === G.LUNATIC || kind === G.TRAVELLER_INFO)) return state.seats[seat].believes;
 	// (another Minion's ability, that a Plague Doctor's death gave them)
 	if (seat !== null && state.seats[seat].gained?.character === kind && kind !== state.seats[seat].character) return state.seats[seat].believes;
@@ -336,7 +349,7 @@ function evilKnowledge(state: GameState, kind: string, seat: SeatId | null): Sec
 function snitched(state: GameState, kind: string, seat: SeatId | null): Section[] {
 	if (seat === null || state.night?.n !== 1 || !G.wakesPlayer(kind) || kind === G.DEMON_INFO || !state.bluffs.length) return [];
 	const c = state.seats[seat].character;
-	if (G.teamOf(state, c) !== 'minion' || c === 'marionette' || !state.seats.some((x) => G.abilityWorks(state, x.id, 'snitch'))) return [];
+	if (kind !== G.SUMMONER_INFO && (G.teamOf(state, c) !== 'minion' || c === 'marionette' || !state.seats.some((x) => G.abilityWorks(state, x.id, 'snitch')))) return [];
 	return [{ title: 'Not in play', lines: state.bluffs.map((b) => charName(state, b)), style: 'big', roles: [...state.bluffs] }];
 }
 /** The Minions know that there is a Damsel, at any size of table: on their first wake, or the night somebody becomes one. (Not the Marionette, who thinks they are good.) */
@@ -369,8 +382,9 @@ function evilTeam(state: GameState, kind: string, seat: SeatId | null): Section[
 	const learn = (state.night?.n === 1 && !dark && big) || late;
 	if (!learn || seat === null || G.teamOf(state, state.seats[seat].character) !== 'minion' || state.seats[seat].character === 'marionette') return [];
 	const others = minions.filter((m) => m.id !== seat && m.character !== 'marionette');
+	const alone = !demon.length && !tricks.length;
 	return [
-		{ title: 'Your Demon', lines: withTricks(demon).map((d) => d.name), style: 'big' },
+		alone ? { title: 'There is no Demon yet', lines: [state.seats[seat].character === 'summoner' ? 'You make one, on the third night.' : 'One of you, the Summoner, makes one on the third night.'], style: 'note' } : { title: 'Your Demon', lines: withTricks(demon).map((d) => d.name), style: 'big' },
 		...(others.length ? [{ title: 'Fellow Minions', lines: others.map((m) => m.name), style: 'big' as const }] : [])
 	];
 }
@@ -470,10 +484,16 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 	const extra = step.seat !== null && !changed && state.seats[step.seat].gained?.character === kind && kind !== state.seats[step.seat].character;
 	if (extra) sections.push({ title: 'This is for', lines: [`Your other ability: the ${charName(state, kind)}.`], style: 'note' });
 	if (kind === G.LIFE && state.night?.hadikhia) sections.push({ title: 'The Al-Hadikhia chose', lines: state.night.hadikhia.seats.map((x) => nameOf(state, x)), style: 'big' });
+	if (kind === G.CAST && step.seat !== null) {
+		const have = state.seats.filter((x) => G.teamOf(state, x.character) === 'minion');
+		if (have.length) sections.push({ title: 'Your Minions so far', lines: have.map((x) => `${x.name}, the ${charName(state, x.character)}`), style: 'text' });
+	}
+	if (kind === G.TEA) sections.push({ title: 'The Hatter is dead', lines: ['You may become another ' + (G.teamOf(state, state.seats[step.seat!].character) === 'demon' ? 'Demon' : 'Minion') + ', with all it can do, or stay as you are.'], style: 'note' });
+	if (changed?.dealt) sections.push({ title: 'The Kazali chose you', lines: [`You were dealt the ${charName(state, changed.dealt)}. Nobody is, now, so you may well say you are.`], style: 'note' });
 	if (kind === 'wraith' && step.seat !== null) {
 		const saw = G.wraithSees(state, step.seat);
 		sections.push(saw.length ? { title: 'Awake tonight', lines: saw.map((x) => nameOf(state, x.seat)), style: 'big' } : { title: 'Awake tonight', lines: ['You did not see anybody wake.'], style: 'note' });
-		const chose = saw.flatMap((x) => x.chose.map((c) => `${nameOf(state, x.seat)} chose ${[...c.targets.map((t) => (t === x.seat ? 'themself' : nameOf(state, t))), ...(c.character ? [`the ${charName(state, c.character)}`] : [])].join(' and ') || 'nobody'}.`));
+		const chose = saw.flatMap((x) => x.chose.map((c) => `${nameOf(state, x.seat)} chose ${[...c.targets.map((t) => (t === x.seat ? 'themself' : nameOf(state, t))), ...(c.character ? G.several(c.character).map((x) => `the ${charName(state, x)}`) : [])].join(' and ') || 'nobody'}.`));
 		if (chose.length) sections.push({ title: '', lines: chose, style: 'text' });
 	}
 	const fears = step.seat !== null && G.wakesPlayer(kind) ? state.news?.find((q) => q.seat === step.seat)?.fears : undefined;
@@ -489,11 +509,13 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		sections.push({ title: 'Your ability', lines: [def.ability], style: 'text' });
 		// Otherwise a team is stated only where the change itself changed it, and never to one who does not know what they are.
 		if ((changed.alignment || odd) && !G.isMisled(state.seats[changed.seat].character)) sections.push(team);
-	} else if (kind === G.NEW_DEMON && odd) sections.push(team);
+	} else if (kind === G.NEW_DEMON && state.night?.made?.some((m) => m.seat === step.seat && m.acts)) sections.push({ title: 'The Summoner chose you', lines: ['You are the Demon now. The other evil players are not told who you are, nor you who they are.'], style: 'note' }, { title: 'Your ability', lines: [def.ability], style: 'text' }, team);
+	else if (kind === G.NEW_DEMON && odd) sections.push(team);
 	sections.push(...evilKnowledge(state, kind, step.seat));
 	const wake: Wake = { id: `${state.night?.n ?? 0}:${step.id}`, seat: step.seat, role, sections };
 	if (extra) wake.as = kind;
 	if ((role === 'cannibal' || role === 'pixie') && kind !== role && G.CATALOG.some((c) => c.id === kind)) wake.as = kind;
+	if (kind === G.TEA) wake.as = 'hatter';
 	const need = playerPicks(kind, state, step.seat);
 	if (need && !answer) {
 		wake.pick = {
@@ -513,8 +535,17 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 	const asks = kind === G.LUNATIC && step.seat !== null ? state.seats[step.seat].believes : kind;
 	const named = names ? G.pickSpec(state, kind, step.seat!).mustName : undefined;
 	if (names === 'instead' && asks === 'ojo') wake.pick = { count: 0, prompt: PICK_PROMPT.ojo + (named ? `. The Magician found the Wraith out: tonight it must be the ${G.charDef(G.getScript(state.scriptId), named).name}` : ''), allowed: [], characters: named ? [named] : characters };
+	else if (names === 'instead' && (kind === G.TEA || kind === 'engineer' || kind === 'summoner')) {
+		const n = G.pickSpec(state, kind, step.seat).minions, early = kind === 'summoner' && G.pickSpec(state, kind, step.seat).noneAllowed;
+		wake.pick = { count: 0, allowed: [], characters, ...(kind === 'summoner' && !early ? {} : { optional: true }), ...(n === undefined ? {} : { minions: n }), ...(kind === G.TEA ? { keep: 'Stay as I am' } : {}),
+			prompt: kind === G.TEA ? 'Choose who you become, or stay as you are.' : kind === 'summoner' ? 'The Poppy Grower lives, so you choose the Demon, but not who it is.' : `Once a game: choose the Demon there is to be, or ${n === 1 ? 'the Minion' : `all ${n} Minions`}. The players stay evil; who they are changes. Or keep it for another night.` };
+	}
 	else if (names === 'instead') wake.pick = { count: 0, prompt: kind === 'courtier' ? 'Choose a character, once a game: whoever has it is drunk for three nights and three days. Or keep it for another night.' : 'Choose the character whose ability you take, once a game; or keep it for another night.', allowed: [], characters, optional: true };
-	else if (names === 'required' && wake.pick) Object.assign(wake.pick, { characters, prompt: WITH_NAME[kind] ?? wake.pick.prompt });
+	else if (names === 'required' && wake.pick) Object.assign(wake.pick, { characters, prompt: kind === 'summoner' && wake.pick.optional ? 'The Pukka may be summoned a night early. Choose a player and the Pukka, or wait for the third night.' : WITH_NAME[G.byHand(kind)] ?? wake.pick.prompt });
+	if (wake.pick?.characters && step.seat !== null) {
+		const only = Object.fromEntries(wake.pick.characters.flatMap((c) => { const at = G.suits(state, step.kind, step.seat, c); return at ? [[c, at] as const] : []; }));
+		if (Object.keys(only).length) wake.pick.only = only;
+	}
 	if (answer) wake.info = infoSections(state, kind, answer);
 	// Twins learn each other: on their wakes of the first night, and on the wake that gives them a new pairing.
 	if (step.seat !== null && G.wakesPlayer(kind) && (state.night?.n === 1 || G.hasNews(state, step.seat))) {

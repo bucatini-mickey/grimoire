@@ -18,7 +18,8 @@
  */
 import type { Alignment, CharacterId, Effect, GameEvent, GameState, Info, Seat, SeatId } from './types.ts';
 import { reduce } from './state.ts';
-import { charDef, charactersOfTeam, getScript, teamAlignment } from './script.ts';
+import { MIN_PLAYERS, baseComposition, charDef, charactersOfTeam, getScript, teamAlignment } from './script.ts';
+import { otherNightOrder } from './scripts/night-order.ts';
 
 export function seat(state: GameState, id: SeatId): Seat {
 	const s = state.seats[id];
@@ -85,6 +86,29 @@ export function wraithSees(state: GameState, id: SeatId): { seat: SeatId; chose:
 	const woke = new Set(state.night.done.filter((d) => d.includes(':') && !d.startsWith('hand-') && !unseen.has(d.split(':')[0])).map((d) => Number(d.split(':')[1])));
 	return state.order.filter((x) => x !== id && woke.has(x) && state.seats[x].alignment === 'evil').map((x) => ({ seat: x, chose: (state.night!.seen ?? []).filter((q) => q.by === x && !unseen.has(q.role)).map((q) => ({ targets: q.targets, ...(q.character ? { character: q.character } : {}) })) }));
 }
+/** The third night, when the Summoner makes a Demon. */
+export const SUMMON_NIGHT = 3;
+/** Lost to the Courtier or the Preacher, the living Summoner's ability is the Storyteller's (the official jinxes). */
+export const summonsByHand = (state: GameState, id: SeatId): boolean => !!state.seats[id].lent || state.effects.some((e) => e.target === id && inForce(state, e) && (e.kind === 'preached' || (e.kind === 'drunk' && e.role === 'courtier')));
+/** There has been no Demon yet, and there may be one still: a living Summoner (or the Storyteller for them) has the third night to come. */
+export function summonComes(state: GameState): boolean {
+	const p = state.phase, n = p.kind === 'night' || p.kind === 'day' ? p.n : 0;
+	if (state.seats.some((x) => teamOf(state, x.character) === 'demon')) return false;
+	const later = p.kind === 'night' ? n < SUMMON_NIGHT || (n === SUMMON_NIGHT && (state.night?.reached ?? -Infinity) < otherNightOrder('summoner')!) : n < SUMMON_NIGHT;
+	return later && state.seats.some((x) => (x.lent?.character === 'summoner' || (x.alive && x.character === 'summoner')) && !state.spent.includes(`${x.id}:summoner`));
+}
+/** The Demons a Summoner may choose from: those nobody is, if there are any. */
+export function summonable(state: GameState): CharacterId[] {
+	const all = charactersOfTeam(getScript(state.scriptId), 'demon').map((c) => c.id), free = all.filter((c) => !state.seats.some((x) => x.character === c));
+	return free.length ? free : all;
+}
+/** How many Minions the Kazali is to choose. */
+export const kazaliMinions = (state: GameState): number => Math.min(baseComposition(Math.max(MIN_PLAYERS, state.seats.filter((x) => !x.traveller).length)).minion, charactersOfTeam(getScript(state.scriptId), 'minion').length);
+/** The players beside this one in the circle, dead or alive, clockwise first. */
+export const beside = (state: GameState, id: SeatId): SeatId[] => { const o = state.order, i = o.indexOf(id), n = o.length; return n < 2 ? [] : [o[(i + 1) % n], o[(i + n - 1) % n]]; };
+/** What a Minion or a Demon may choose to become at the Hatter's death: another of their kind that nobody is. (The Leviathan never after day 5: the official jinx.) */
+export const hattable = (state: GameState, id: SeatId): CharacterId[] => charactersOfTeam(getScript(state.scriptId), teamOf(state, state.seats[id].character)).map((c) => c.id)
+	.filter((c) => !isMisled(c) && !state.seats.some((x) => x.character === c) && !(c === 'leviathan' && (state.night?.n ?? 0) > 5));
 /** Whom each Harpy made mad today, and about whom, while there is something to be done about it. */
 export const harpied = (state: GameState): { by: SeatId; mad: SeatId; about: SeatId }[] => state.effects.filter((e) => e.kind === 'harpied' && e.by !== null && inForce(state, e) && !state.day?.harpies?.includes(e.by)).map((e) => ({ by: e.by!, mad: e.target, about: Number(e.note) }));
 
@@ -202,7 +226,7 @@ export function vortoxWorks(state: GameState): boolean {
 }
 
 /** Ability kinds a player wakes for that are not their own ability (the Chambermaid does not count these). */
-export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'mezepheles', 'yaggababble']);
+export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'tea', 'mezepheles', 'yaggababble']);
 
 /** Did this player wake tonight to use their own ability (drunk or not)? */
 export function wokeTonight(state: GameState, id: SeatId): boolean {
@@ -627,9 +651,10 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			const n = state.order.length;
 			const dist = (a: SeatId, b: SeatId) => { const d = Math.abs(state.order.indexOf(a) - state.order.indexOf(b)); return Math.min(d, n - d); };
 			const ok = new Set<number>();
-			for (const d of state.seats.filter((x) => canRegisterAsTeam(state, x.id, 'demon'))) {
-				const may = state.seats.filter((m) => m.id !== d.id && canRegisterAsTeam(state, m.id, 'minion')).map((m) => dist(d.id, m.id));
-				const must = state.seats.filter((m) => m.id !== d.id && mustRegisterAsTeam(state, m.id, 'minion')).map((m) => dist(d.id, m.id));
+			// (the official jinx: the Summoner counts as the Demon)
+			for (const d of state.seats.filter((x) => x.character === 'summoner' || canRegisterAsTeam(state, x.id, 'demon'))) {
+				const may = state.seats.filter((m) => m.id !== d.id && m.character !== 'summoner' && canRegisterAsTeam(state, m.id, 'minion')).map((m) => dist(d.id, m.id));
+				const must = state.seats.filter((m) => m.id !== d.id && m.character !== 'summoner' && mustRegisterAsTeam(state, m.id, 'minion')).map((m) => dist(d.id, m.id));
 				if (!may.length) continue;
 				const hi = must.length ? Math.min(...must) : Math.max(...may);
 				// Only a distance some such player really sits at: nothing in between.

@@ -36,14 +36,19 @@ export const SCRIPTS: Record<string, Script> = Object.fromEntries([troubleBrewin
 /** On the night sheet for the Storyteller's sake, though nobody wakes for it: it is told at dawn, or on the Minions' pages. */
 const UNWOKEN: readonly CharacterId[] = ['leviathan', 'damsel', 'fisherman', 'snitch', 'farmer', 'xaan', 'princess', 'magician', 'poppy-grower', 'banshee', 'vizier', 'plague-doctor', 'wraith'];
 /** The sheet has the Storyteller do something for them the first night (the Demon is told who the King is), and they do not wake for it. */
-const UNWOKEN_AT_FIRST: readonly CharacterId[] = ['king'];
+const UNWOKEN_AT_FIRST: readonly CharacterId[] = ['king', 'kazali', 'lord-of-typhon'];
 /** What an experimental character changes at the deal. */
 const oneWay = (n: number) => ({ outsider: n, townsfolk: -n });
 const SETUPS: Record<CharacterId, Pick<CharacterDef, 'setup' | 'setupOptions'>> = {
 	// (as many Outsiders as the Xaan's night, which the Storyteller sets)
 	xaan: { setupOptions: [-2, -1, 0, 1, 2, 3, 4].map(oneWay) },
 	// (the Damsel takes another Outsider's place, or a Townsfolk's)
-	huntsman: { setupOptions: [oneWay(0), oneWay(1)] }
+	huntsman: { setupOptions: [oneWay(0), oneWay(1)] },
+	// (no Demon until the third night: a Townsfolk in its place)
+	summoner: { setup: { demon: -1, townsfolk: 1 } },
+	// (as many Outsiders as the Storyteller likes; no Minions are dealt with the Kazali: see `fixedChanges`)
+	kazali: { setupOptions: [0, 1, -1, 2, -2, 3, 4].map(oneWay) },
+	'lord-of-typhon': { setup: { minion: 1, townsfolk: -1 }, setupOptions: [0, 1, -1, 2, -2, 3, 4].map(oneWay) }
 };
 /** Who brings whom: with the one in play, so is the other. */
 export const BRINGS: Record<CharacterId, CharacterId> = { huntsman: 'damsel', choirboy: 'king' };
@@ -74,7 +79,8 @@ const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shu
 	'widow', 'xaan', 'lleech', 'ojo', 'preacher', 'lycanthrope', 'acrobat', 'huntsman', 'choirboy', 'princess', 'heretic',
 	'magician', 'poppy-grower', 'bounty-hunter', 'pixie', 'puzzlemaster', 'cult-leader', 'politician', 'zealot', 'banshee',
 	'harpy', 'fearmonger', 'psychopath', 'boomdandy', 'alsaahir', 'vizier',
-	'mezepheles', 'yaggababble', 'plague-doctor', 'wraith', 'organ-grinder', 'al-hadikhia'];
+	'mezepheles', 'yaggababble', 'plague-doctor', 'wraith', 'organ-grinder', 'al-hadikhia',
+	'hatter', 'engineer', 'summoner', 'kazali', 'lord-of-typhon'];
 /** A character modelled by the engine (the three scripts, their Travellers and a few more), or only known (resolved by hand). */
 export const isModelled = (id: CharacterId) => MODELLED_TOO.includes(id) || [troubleBrewing, badMoonRising, sectsAndViolets].some((sc) => sc.characters.some((c) => c.id === id)) || Object.values(TRAVELLERS).flat().some((c) => c.id === id);
 
@@ -203,6 +209,8 @@ function fixedChanges(script: Script, players: number, chosen: CharacterId[]): C
 		c.minion += mod.minion ?? 0;
 		c.demon += mod.demon ?? 0;
 	}
+	// The Kazali chooses who the Minions are on the first night: until then they are good.
+	if (chosen.includes('kazali')) { c.townsfolk += c.minion; c.minion = 0; }
 	return c;
 }
 

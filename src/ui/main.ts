@@ -85,7 +85,7 @@ import type { GameMeta } from '../net/record.ts';
 import { newVisit, visitDue, visitLine, visitors, visitRows, type Desk, type Visit } from './visits.ts';
 import { emptyDraft as emptyOwn, formOf, made, type Draft as OwnDraft } from './compose.ts';
 import type { Extra, StActions, VillageHost } from '../town/village.ts';
-import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, nextPage, note, revealRows, shownRows, wakeRows } from './wakepages.ts';
+import { CARD_COLS, CARD_INNER, big, cardButtons, handBackRows, handOverRows, isDemon, nextPage, note, revealRows, shownRows, wakeRows } from './wakepages.ts';
 import { recallRows, startRecall } from './recallflow.ts';
 import { SECTION_EMBLEMS, scriptEmblem } from './emblem.ts';
 import { showCover } from './cover.ts';
@@ -312,6 +312,8 @@ const ui = {
 	/** The Alsaahir's guess, as it is said. */
 	/** What a dead Plague Doctor gives the Storyteller, as it is being chosen. */
 	plague: null as null | G.Plague,
+	/** Which Minion becomes which, as the Storyteller is saying so (the Engineer). */
+	engineered: {} as Record<number, CharacterId>,
 	accuse: null as null | { by: SeatId | null; minions: SeatId[]; demons: SeatId[] },
 	message: '',
 	pending: null as Command | null,
@@ -631,7 +633,7 @@ function syncFlow() {
 // ---- words ------------------------------------------------------------------------
 
 const script = (): Script => G.getScript(state.scriptId || 'trouble-brewing');
-const charName = (id: string | null | undefined) => (id ? G.charDef(script(), id).name : '?');
+const charName = (id: string | null | undefined) => (id ? G.several(id).map((c) => G.charDef(script(), c).name).join(' and ') : '?');
 const name = (id: SeatId) => state.seats[id]?.name ?? '?';
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI'];
 const roman = (n: number) => ROMAN[n] ?? String(n);
@@ -1924,7 +1926,7 @@ function draftCounts(d: Draft) {
 /** The Marionette always sits beside the Demon: whatever moves, it follows. */
 function keepMarionette(d: Draft) {
 	const sc = script();
-	d.placed = G.seatMarionette(d.placed, state.order.length ? state.order : state.seats.map((x) => x.id), (c) => G.charDef(sc, c!).team === 'demon');
+	d.placed = G.seatEvil(sc, d.placed, state.order.length ? state.order : state.seats.map((x) => x.id));
 }
 
 function tapDraftSeat(id: SeatId) {
@@ -2678,6 +2680,8 @@ const WAKE_NOTE: Record<string, string> = {
 	[G.LUNATIC_INFO]: ' (thinks they are the Demon)',
 	[G.LUNATIC]: ' (the Lunatic, choosing as the Demon)',
 	[G.NEW_DEMON]: ' (is now the Demon)',
+	[G.SUMMONER_INFO]: ' (learns three bluffs)',
+	[G.TEA]: ' (the Hatter is dead: may become another)',
 	'evil-twin': ' (learns their twin)',
 	[G.TOLD]: ' (to be told something new)'
 };
@@ -2762,7 +2766,11 @@ function nightPanel(): Row[] {
 		if (kind === 'sweetheart') rows.push(...prose('The Sweetheart does not wake: you choose who is drunk from now on.', 'evil'));
 		if (kind === 'mezepheles') rows.push(...prose(`The Mezepheles does not wake. ${state.turning?.filter((x) => x.by === who.id).map((x) => name(x.seat)).join('') || 'Somebody'} said the word: if the Mezepheles is sober and healthy they turn evil now, and you tell them next.`, 'evil'));
 		if (kind === 'yaggababble') { const n = state.night?.phrases?.find((x) => x.by === who.id)?.times ?? 0; rows.push(...prose(`The Yaggababble does not wake. They said their phrase ${n === 1 ? 'once' : `${n} times`} today: you may kill ${n === 1 ? 'a player' : `up to ${n} players`}, or nobody.`, 'evil')); }
-		if (kind.startsWith(G.HAND)) rows.push(...prose(`Nobody wakes. ${who.name}, the Plague Doctor, is dead, so this ability is yours: you choose.`, 'evil'));
+		if (kind.startsWith(G.HAND)) rows.push(...prose(G.byHand(kind) === 'summoner' ? `Nobody wakes. ${who.name}, the Summoner, has lost the ability, so it is yours: you choose who becomes the Demon, and which.` : `Nobody wakes. ${who.name}, the Plague Doctor, is dead, so this ability is yours: you choose.`, 'evil'));
+		if (G.byHand(kind) === G.CAST) { const n = G.kazaliMinions(state); rows.push(...prose(`The Kazali points at a player and names a Minion for them${n > 1 ? ` (${Number(kind.split('-')[1])} of ${n})` : ''}. That player is told when they wake.`, 'gold')); }
+		if (kind === G.TEA) rows.push(...prose(`The Hatter is dead. ${who.name} may become another ${G.teamOf(state, who.character) === 'demon' ? 'Demon' : 'Minion'} that nobody is, or stay as they are.`, 'gold'));
+		if (kind === 'summoner') rows.push(...prose(state.night!.n < G.SUMMON_NIGHT ? 'The Pukka may be summoned tonight; any other Demon waits for the third night.' : 'The third night: whoever they choose becomes an evil Demon, and acts tonight.', 'gold'));
+		if (kind === 'engineer') rows.push(...prose('Once a game: the Demon there is to be, or every Minion. Whoever is changed is told it on their next wake.', 'dim'));
 		if (kind === G.LIFE) rows.push(...prose(`The Al-Hadikhia chose ${state.night!.hadikhia!.seats.map(name).join(', ')}: say so aloud. ${who.name} nods to live, or shakes their head to die. If all three live, all three die.`, 'gold'));
 		if (kind === 'organ-grinder') rows.push(...prose('Nod: drunk until dusk, and tomorrow\u2019s votes are open. Shake: everybody votes with their eyes closed.', 'gold'));
 		const held = heldFor(step);
@@ -3008,8 +3016,10 @@ function whichPage(step: G.NightStep): Row[] {
 	const rows: Row[] = [...keptHead('Which character?', 'Back', close), ...prose(`${step.seat === null ? '' : `${name(step.seat)}, the ${charName(stepRole(step.kind, step.seat))}`}${ui.picks.length ? `, chose ${ui.picks.map(name).join(', ')}` : ''}. Ask them, and tap it.`, 'dim')];
 	for (const [label, team] of teams) {
 		// (the Philosopher takes a good character's ability only)
-		const of = step.kind === 'philosopher' && G.teamAlignment(team) !== 'good' ? [] : script().characters.filter((c) => c.team === team);
-		if (of.length) rows.push(rubric(label), ...buttonRows(of.map((c) => ofChar(c.id, btn(c.name, () => { ui.charPick = c.id; if (villageGame() && heldFor(step)) ui.drawer = null; close(); }, { style: ui.charPick === c.id ? 'on' : undefined })))));
+		const few = G.nameable(state, step.kind, step.seat), n = G.pickSpec(state, step.kind, step.seat).minions;
+		const tap = (id: CharacterId) => { ui.charPick = n === undefined ? id : G.tapInto(ui.charPick, id, n, isDemon); if (n !== undefined && !G.whole(ui.charPick, n, isDemon)) return render(); if (villageGame() && heldFor(step)) ui.drawer = null; close(); };
+		const of = few ? script().characters.filter((c) => c.team === team && few.includes(c.id) && (!ui.picks.length || !G.suits(state, step.kind, step.seat, c.id) || ui.picks.every((x) => G.suits(state, step.kind, step.seat, c.id)!.includes(x)))) : step.kind === 'philosopher' && G.teamAlignment(team) !== 'good' ? [] : script().characters.filter((c) => c.team === team);
+		if (of.length) rows.push(rubric(label), ...buttonRows(of.map((c) => ofChar(c.id, btn(c.name, () => tap(c.id), { style: G.several(ui.charPick).includes(c.id) ? 'on' : undefined })))));
 	}
 	return [...rows, footButtons(backWay(close))];
 }
@@ -3346,6 +3356,24 @@ function decisionRows(): Row[] {
 			rows.push(...buttonRows((held.length ? held : state.seats.filter((x) => x.alive)).map((x) => btn(x.name, () => resubmit({ ojoDies: x.id })))));
 			break;
 		}
+		case 'engineered': {
+			const cmd = p as { character?: string }, list = G.several(cmd.character), go = state.seats.filter((x) => G.teamOf(state, x.character) === 'minion' && !list.includes(x.character)), come = list.filter((c) => !state.seats.some((x) => x.character === c));
+			const who = go.find((x) => !(x.id in ui.engineered)), left = come.filter((c) => !Object.values(ui.engineered).includes(c));
+			for (const [id, c] of Object.entries(ui.engineered)) rows.push(...prose(`${name(Number(id))} becomes the ${charName(c)}.`, 'gold'));
+			if (who) rows.push(...prose(`${who.name}, the ${charName(who.character)}, becomes the\u2026`), ...buttonRows(left.map((c) => ofChar(c, btn(charName(c), () => {
+				const all = { ...ui.engineered, [who.id]: c }, rest = go.filter((x) => !(x.id in all)), last = come.filter((x) => !Object.values(all).includes(x));
+				if (rest.length > 1) { ui.engineered = all; return render(); }
+				ui.engineered = {}; resubmit({ engineered: { ...all, ...(rest.length ? { [rest[0].id]: last[0] } : {}) } });
+			})))));
+			break;
+		}
+		case 'typhonMinion':
+			rows.push(...buttonRows(script().characters.filter((c) => c.team === 'minion' && !G.isMisled(c.id) && !state.seats.some((x) => x.character === c.id)).map((c) => ofChar(c.id, btn(c.name, () => resubmit({ typhonMinion: c.id }))))));
+			break;
+		case 'summonWho':
+		case 'puppet':
+			rows.push(...buttonRows(state.order.filter((id) => !state.seats[id].traveller && (ui.decision !== 'puppet' || state.seats[id].alignment === 'good')).map((id) => btn(name(id), () => resubmit({ [ui.decision!]: id })))));
+			break;
 		case 'newTownsfolk':
 			rows.push(...buttonRows(G.townsfolkOut(state).map((c) => ofChar(c, btn(charName(c), () => resubmit({ newTownsfolk: c }))))));
 			break;
@@ -3433,7 +3461,7 @@ function decisionRows(): Row[] {
 			rows.push(...buttonRows([btn('Yes, they die', () => resubmit({ targetIsDemon: true }), { style: 'danger' }), btn('No', () => resubmit({ targetIsDemon: false }))]));
 			break;
 	}
-	rows.push(...buttonRows([btn('Cancel', () => { ui.pending = null; ui.decision = null; clearPicks(); restoreHeld(); render(); }, { style: 'quiet' })]));
+	rows.push(...buttonRows([btn('Cancel', () => { ui.pending = null; ui.decision = null; ui.engineered = {}; clearPicks(); restoreHeld(); render(); }, { style: 'quiet' })]));
 	return rows;
 }
 
@@ -4233,7 +4261,9 @@ function describe(e: GameEvent): string | null {
 	switch (e.type) {
 		case 'night-began': return `Night ${roman(e.n)}`;
 		case 'day-began': return `Day ${roman(e.n)}`;
-		case 'chose': return `${name(e.by)} (${charName(e.role)}) chose ${e.targets.map((id) => `${name(id)} (${charName(state.seats[id]?.character)})`).join(' and ') || 'no one'}${e.targets.length ? CHOSE_TO[e.role] ?? '' : ''}${e.effective ? '' : ': no effect'}`;
+		case 'chose': if (e.role === 'hatter') return e.character ? `${name(e.by)} becomes the ${charName(e.character)}, the Hatter being dead` : `${name(e.by)} stays as they are, the Hatter being dead`;
+			if (e.character && ['kazali', 'summoner', 'engineer'].includes(e.role)) return `${name(e.by)} (${charName(e.role)}) chose ${e.targets.length ? `${e.targets.map(name).join(' and ')} to be ` : ''}the ${G.several(e.character).map(charName).join(' and the ')}${e.effective ? '' : ': no effect'}`;
+			return `${name(e.by)} (${charName(e.role)}) chose ${e.targets.map((id) => `${name(id)} (${charName(state.seats[id]?.character)})`).join(' and ') || 'no one'}${e.targets.length ? CHOSE_TO[e.role] ?? '' : ''}${e.effective ? '' : ': no effect'}`;
 		case 'info-given': return `${name(e.to)} (${charName(e.role)}): ${infoText(e.info, e.role)}${e.truthful ? '' : e.override ? ' [FALSE, overridden]' : ' [false]'}`;
 		case 'role-shown': return `${name(e.to)} shown their character`;
 		case 'evil-info-shown': return e.as === 'minion' ? `${name(e.to)} shown their Demon` : `${name(e.to)} shown their Minions and bluffs`;
@@ -4260,6 +4290,8 @@ function describe(e: GameEvent): string | null {
 		case 'secret-said': return e.by === e.whose ? `${name(e.by)} says their phrase` : `${name(e.by)} says ${name(e.whose)}\u2019s word`;
 		case 'hadikhia-chose': return `The Al-Hadikhia ${name(e.by)} chose ${e.seats.map(name).join(', ')}`;
 		case 'life-chosen': return `${name(e.seat)} chooses to ${e.live ? 'live' : 'die'}`;
+		case 'tea-party': return `${name(e.seat)}, the Hatter, is dead: tonight the Minions and the Demon may each become another`;
+		case 'summoner-lent': return `${name(e.seat)} is the Summoner no more: the third night is yours`;
 		case 'plague-gained': return e.how === 'acts' ? `${name(e.seat)}, the Plague Doctor, is dead: you have the ${charName(e.character)}\u2019s ability` : `${name(e.seat)}, the Plague Doctor, is dead: ${e.to === undefined ? '' : name(e.to) + (e.how === 'gains' ? ' gains ' : ' becomes ')}the ${charName(e.character)}${e.how === 'gains' ? '\u2019s ability' : ''}`;
 		case 'wraith-guessed': return `${name(e.by)} guesses ${name(e.target)} is the Wraith: ${e.right ? 'right' : 'nothing happens'}`;
 		case 'evil-guessed': return `${name(e.by)} names the evil team (Minions: ${e.minions.map(name).join(', ') || 'none'}; Demon: ${e.demons.map(name).join(', ') || 'none'}): ${e.right ? 'right' : 'nothing happens'}`;
@@ -4900,7 +4932,7 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			hold(step, msg.picks);
 			if (G.stepAction(step.kind) === 'choose') {
 				ui.remote = null;
-				if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...msg.picks]; ui.charPick = bots?.spoken(step.seat!) ?? ui.charPick; return render(); }
+				if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...msg.picks]; ui.charPick = msg.character ?? bots?.spoken(step.seat!) ?? ui.charPick; return render(); }
 				act(msg.picks.length ? { type: 'choose', targets: [...msg.picks] } : { type: 'choose', none: true });
 				return;
 			}
@@ -5235,7 +5267,7 @@ function tellerHears(peer: string, msg: PlayerMsg): boolean {
 	const t = telling()!, told = t.telling?.step === step.id && !ui.remote.wake.pick;
 	if (msg.t === 'answer' && !ui.remote.wake.pick) return true;
 	const before = tellerHeard?.step === step.id ? tellerHeard.picks : null;
-	const named = msg.t === 'answer' && msg.character && ui.remote.wake.pick?.characters?.includes(msg.character) ? msg.character : undefined;
+	const named = msg.t === 'answer' && msg.character && G.several(msg.character).every((c) => ui.remote!.wake.pick?.characters?.includes(c)) ? msg.character : undefined;
 	tellerHeard = { step: step.id, picks: msg.t === 'answer' ? [...msg.picks] : before, ...(named ? { character: named } : {}), told: msg.t === 'done' && (told || t.telling?.step === step.id) };
 	ui.remote = null;
 	tellerAt = Date.now() + 500;

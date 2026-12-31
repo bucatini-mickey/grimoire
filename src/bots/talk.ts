@@ -136,7 +136,7 @@ export function words(s: Say, f: Folk, n: Names, r: () => number): string {
 
 /** An ability used aloud, said so that the Storyteller knows what to do. */
 function use(s: Extract<Say, { k: 'use' }>, n: Names): string {
-	const w = s.who === undefined ? '' : n.seat(s.who), c = s.character ? n.char(s.character) : '';
+	const w = s.who === undefined ? '' : n.seat(s.who), c = s.character ? s.character.split('+').map((x) => n.char(x)).join(' and the ') : '';
 	switch (s.role) {
 		case 'slayer': return `Storyteller, I am the Slayer, and I choose ${w}.`;
 		case 'goblin': return 'I am the Goblin. Go on: execute me.';

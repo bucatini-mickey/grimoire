@@ -47,6 +47,38 @@ export function seatMarionette<C extends CharacterId | null>(placed: C[], order:
 	return out;
 }
 
+/**
+ * The Lord of Typhon's evil characters sit in a line with it in the middle: moved together, if they do not, around where
+ * it sits. Returns the placing unchanged when there is nothing to do.
+ */
+export function seatLine<C extends CharacterId | null>(placed: C[], order: SeatId[], isEvil: (c: C) => boolean): C[] {
+	const at = placed.indexOf('lord-of-typhon' as C);
+	if (at < 0 || inLine(placed, order, isEvil)) return placed;
+	const n = order.length, others = order.filter((id) => id !== at && placed[id] !== null && isEvil(placed[id]));
+	// (the Marionette beside it)
+	others.sort((a, b) => Number(placed[b] === 'marionette') - Number(placed[a] === 'marionette'));
+	const out = [...placed], mine = order.indexOf(at);
+	others.forEach((_, i) => {
+		const to = order[(mine + (i % 2 ? -1 : 1) * (Math.floor(i / 2) + 1) + n) % n], want = placed[others[i]], from = out.indexOf(want);
+		[out[from], out[to]] = [out[to], out[from]];
+	});
+	return out;
+}
+/** Does every evil character sit in one line, with the Lord of Typhon between two of them (if there are two)? */
+export function inLine<C extends CharacterId | null>(placed: C[], order: SeatId[], isEvil: (c: C) => boolean): boolean {
+	const n = order.length, evil = order.map((id) => placed[id] !== null && isEvil(placed[id])), k = evil.filter(Boolean).length, at = order.findIndex((id) => placed[id] === 'lord-of-typhon');
+	if (k >= n) return true;
+	const start = evil.findIndex((e, i) => e && !evil[(i + n - 1) % n]);
+	if (!evil.every((e, i) => e === ((i - start + n) % n < k))) return false;
+	const place = (at - start + n) % n;
+	return k < 3 || (place > 0 && place < k - 1);
+}
+/** Wherever the setup says who sits by whom: the Marionette beside the Demon, the Lord of Typhon's evil in a line. */
+export const seatEvil = <C extends CharacterId | null>(script: Script, placed: C[], order: SeatId[]): C[] => {
+	const team = (c: C) => (c === null ? null : charDef(script, c).team);
+	return seatLine(seatMarionette(placed, order, (c) => team(c) === 'demon'), order, (c) => team(c) === 'demon' || team(c) === 'minion');
+};
+
 export function randomDeal(script: Script, players: number, seed: number): Extract<Command, { type: 'assign' }> {
 	const rand = rng(seed);
 	const ids = (team: Team) => shuffle(charactersOfTeam(script, team).map((c) => c.id), rand);
@@ -60,8 +92,13 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		const fits = (c: CharacterId) => comp.outsider + (charDef(script, c).setup?.outsider ?? 0) <= room;
 		return [...pool.filter(fits), ...pool.filter((c) => !fits(c))];
 	};
-	const demon = fitsFirst(ids('demon')).slice(0, comp.demon);
-	const minions = fitsFirst(ids('minion')).slice(0, comp.minion);
+	let demon = fitsFirst(ids('demon')).slice(0, comp.demon);
+	const pool = fitsFirst(ids('minion'));
+	if (demon.includes('lord-of-typhon')) { comp.minion++; comp.townsfolk--; }
+	const minions = demon.includes('kazali') ? [] : pool.slice(0, comp.minion);
+	comp.townsfolk += comp.minion - minions.length; comp.minion = minions.length;
+	// The Summoner: no Demon yet. (Its own changes are made here, and not again below.)
+	if (minions.includes('summoner')) { if (demon.includes('lord-of-typhon') && minions.length > baseComposition(players).minion) { minions.pop(); comp.minion--; comp.townsfolk++; if (!minions.includes('summoner')) minions[0] = 'summoner'; } demon = []; comp.demon = 0; comp.townsfolk++; }
 	for (const m of [...minions, ...demon]) {
 		const def = charDef(script, m);
 		// A fixed change (the Baron), or one of the Storyteller's options (the Godfather), at random.
@@ -69,7 +106,9 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		const options = (def.setupOptions ?? []).filter((o) => comp.outsider + (o.outsider ?? 0) >= 0 && comp.townsfolk + (o.townsfolk ?? 0) >= 0);
 		// (a Xaan's night is one of the first four)
 		if (m === 'xaan') { const some = options.filter((o) => { const n = comp.outsider + (o.outsider ?? 0); return n >= 1 && n <= Math.min(4, room); }); if (some.length) options.splice(0, options.length, ...some); }
-		const mod = def.setup ?? (options.length ? options[Math.floor(rand() * options.length)] : undefined);
+		// (the Kazali's and the Lord of Typhon's Outsiders: one more or fewer than usual, or as usual)
+		if (m === 'kazali' || m === 'lord-of-typhon') { const near = options.filter((o) => Math.abs(o.outsider ?? 0) <= 1); options.splice(0, options.length, ...near); }
+		const mod = (m === 'summoner' || m === 'lord-of-typhon' ? undefined : def.setup) ?? (options.length ? options[Math.floor(rand() * options.length)] : undefined);
 		comp.townsfolk += mod?.townsfolk ?? 0;
 		comp.outsider += mod?.outsider ?? 0;
 	}
@@ -79,6 +118,9 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	// Godfather's and the Vigormortis's) fall back to the first count it allows.
 	const allowed = allowedCompositions(script, players, [...demon, ...minions]);
 	if (allowed.length && !allowed.some((a) => a.townsfolk === comp.townsfolk && a.outsider === comp.outsider)) Object.assign(comp, allowed[0]);
+	// (more Townsfolk than there are to deal: another count the setup allows)
+	const folk = charactersOfTeam(script, 'townsfolk').length, fit = comp.townsfolk > folk ? allowed.find((a) => a.townsfolk <= folk && a.outsider <= room) : undefined;
+	if (fit) Object.assign(comp, fit);
 	// The Drunk needs a Townsfolk left out of play to believe they are: where a small script has
 	// none to spare, the Drunk goes last, as above.
 	const townsfolkSpare = charactersOfTeam(script, 'townsfolk').length > comp.townsfolk;
@@ -95,7 +137,8 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		if (at < 0) { const other = ids('townsfolk').find((c) => !townsfolk.includes(c) && !(c in BRINGS)); if (other) townsfolk[townsfolk.indexOf(who)] = other; continue; }
 		if (def.team === 'outsider') { townsfolk.splice(at, 1); outsiders.push(brought); } else townsfolk[at] = brought;
 	}
-	const characters = seatMarionette(shuffle([...demon, ...minions, ...outsiders, ...townsfolk], rand), Array.from({ length: players }, (_, i) => i), (c) => charDef(script, c).team === 'demon');
+	const round = Array.from({ length: players }, (_, i) => i);
+	const characters = seatEvil(script, shuffle([...demon, ...minions, ...outsiders, ...townsfolk], rand), round);
 
 	const inPlay = new Set(characters);
 	const spareTownsfolk = ids('townsfolk').filter((c) => !inPlay.has(c));
@@ -115,14 +158,16 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	);
 	// A script with too few good characters left over also offers what the Drunk or Marionette believes.
 	const believed = [drunkBelieves, marionetteBelieves].filter((c): c is CharacterId => !!c);
-	const bluffs = evilLearnEachOther(players) || inPlay.has('snitch') ? [...bluffPool, ...believed].slice(0, 3) : [];
+	const bluffs = evilLearnEachOther(players) || inPlay.has('snitch') || inPlay.has('summoner') ? [...bluffPool, ...believed].slice(0, 3) : [];
 
 	// The Evil Twin's good twin: a good player.
-	const evilTwin = characters.includes('evil-twin') ? shuffle(goodSeats, rand)[0] : undefined;
+	let evilTwin = characters.includes('evil-twin') ? shuffle(goodSeats, rand)[0] : undefined;
 	// The good player who registers as evil while there is a Lycanthrope.
 	const turned = characters.includes('bounty-hunter') ? shuffle(goodSeats.filter((i) => charDef(script, characters[i]).team === 'townsfolk' && characters[i] !== 'bounty-hunter' && i !== redHerring && i !== evilTwin), rand)[0] ?? characters.indexOf('bounty-hunter') : undefined;
 	// (whoever the Puzzlemaster's puzzle is: somebody good with something to lose by it)
 	const puzzled = characters.includes('puzzlemaster') ? shuffle(goodSeats.filter((i) => charDef(script, characters[i]).team === 'townsfolk'), rand)[0] ?? characters.findIndex((c) => c !== 'puzzlemaster') : undefined;
 	const fauxPaw = characters.includes('lycanthrope') ? shuffle(goodSeats.filter((i) => characters[i] !== 'lycanthrope' && i !== turned), rand)[0] : undefined;
+	// (the one evil Townsfolk cannot be the good twin)
+	if (evilTwin !== undefined && evilTwin === turned) evilTwin = goodSeats.find((i) => i !== turned);
 	return { type: 'assign', characters, ...(fauxPaw !== undefined ? { fauxPaw } : {}), ...(turned !== undefined ? { evilTownsfolk: turned } : {}), ...(puzzled !== undefined ? { puzzled } : {}), drunkBelieves, redHerring, bluffs, ...(evilTwin !== undefined ? { evilTwin } : {}), ...(marionetteBelieves ? { marionetteBelieves } : {}) };
 }

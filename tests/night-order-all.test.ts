@@ -36,7 +36,7 @@ test('NIGHT-SHEET: the app has the official first and other night sheets, in ord
 
 test('NIGHT-WAKES: a character wakes in the app on the nights the sheet lists it (the Storyteller acts for three)', () => {
 	// On the sheet, but never woken: the Storyteller does it unasked (the Grandmother's grandchild dying, the Tinker, the Scarlet Woman taking over).
-	const storytellerActs: Record<string, { first?: boolean; other?: boolean }> = { 'scarlet-woman': { other: true }, tinker: { other: true }, grandmother: { other: true }, leviathan: { first: true, other: true }, damsel: { first: true, other: true }, snitch: { first: true }, farmer: { other: true }, king: { first: true }, xaan: { first: true, other: true }, princess: { other: true }, magician: { first: true }, 'poppy-grower': { first: true, other: true }, banshee: { other: true }, 'plague-doctor': { other: true }, wraith: { first: true, other: true }, vizier: { first: true } };
+	const storytellerActs: Record<string, { first?: boolean; other?: boolean }> = { kazali: { first: true }, 'lord-of-typhon': { first: true }, 'scarlet-woman': { other: true }, tinker: { other: true }, grandmother: { other: true }, leviathan: { first: true, other: true }, damsel: { first: true, other: true }, snitch: { first: true }, farmer: { other: true }, king: { first: true }, xaan: { first: true, other: true }, princess: { other: true }, magician: { first: true }, 'poppy-grower': { first: true, other: true }, banshee: { other: true }, 'plague-doctor': { other: true }, wraith: { first: true, other: true }, vizier: { first: true } };
 	const seen = new Set<string>();
 	// Every character's own definition says whether it wakes...
 	const everyone = [...CATALOG, ...Object.values(SCRIPTS).flatMap((s) => [...s.characters, ...(s.travellers ?? [])])];
@@ -92,13 +92,15 @@ test('NIGHT-ORDER: on every script, at every table size, wakes follow the sheet 
 					for (const w of woke) {
 						if (OFF_SHEET.has(w.kind) || w.kind === 'wraith' || w.kind.startsWith('hand-') || w.kind === 'word' || w.seat === null) continue; // (the Wraith is told last of all; nobody wakes for the Storyteller's own hand)
 						const want = n === 1 ? firstNightOrder(w.kind) : otherNightOrder(w.kind);
-						if (want === null) continue; // a Traveller's first night, an eaten ability, and so on: other tests
+						if (want === null || want === undefined) continue; // a Traveller's first night, an eaten ability, and so on: other tests
 						const moved = ['pixie', 'cannibal'].includes(s.seats[w.seat].character) || revived.has(w.seat) || (s.night!.changed ?? []).some((c) => c.seat === w.seat) || (s.night!.made ?? []).some((m) => m.seat === w.seat) || s.seats[w.seat].traveller;
 						if (!moved && !AFTER_DEATH.has(w.kind)) assert.equal(w.order, want, `${where}, night ${n}: ${w.kind} is at its place on the sheet`);
 					}
 					// 3. Nobody wakes twice (a new Demon is told apart; a revived or changed player may act again).
 					for (const w of woke) {
-						if (w.seat === null || w.kind.startsWith('hand-') || ['told', 'wraith', 'life', 'new-demon', 'exorcised', 'traveller-info', 'xaan', 'princess'].includes(w.kind)) continue;
+						// (the Kazali's Minions, one wake for each)
+						if (/^cast-[2-9]/.test(w.kind) || (w.kind === 'demon-info' && w.seat !== null && s.seats[w.seat].character === 'kazali')) continue;
+						if (w.seat === null || w.kind.startsWith('hand-') || ['told', 'wraith', 'life', 'tea', 'new-demon', 'exorcised', 'traveller-info', 'xaan', 'princess'].includes(w.kind)) continue;
 						watchers.set(`${w.seat}`, (watchers.get(`${w.seat}`) ?? 0) + 1);
 					}
 					for (const [seat, count] of watchers) {

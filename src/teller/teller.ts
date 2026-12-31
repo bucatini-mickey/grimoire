@@ -31,6 +31,8 @@ export function dealable(sc: Script): Script { return { ...sc, characters: sc.ch
 /** Whom one who names a character by night may name, on their own phone: those it could run for them. */
 export function offered(s: GameState, kind: string): CharacterId[] {
 	const all = G.getScript(s.scriptId).characters.filter((c) => c.team !== 'traveller'), good = (c: { team: string }) => c.team === 'townsfolk' || c.team === 'outsider';
+	const step = s.phase.kind === 'night' ? G.nextStep(s) : null, few = G.nameable(s, kind, step?.seat ?? null);
+	if (few) return few.filter((c) => G.isModelled(c) && !NEEDS_EARS.has(c));
 	if (kind === G.LUNATIC) return s.phase.kind === 'night' && G.nextStep(s)?.seat != null && s.seats[G.nextStep(s)!.seat!].believes === 'ojo' ? all.map((c) => c.id) : [];
 	if (kind === 'gambler' || kind === 'courtier' || kind === 'ojo') return all.map((c) => c.id);
 	if (kind === 'cerenovus') return all.filter(good).map((c) => c.id);
@@ -112,7 +114,7 @@ export function dealFor(sc: Script, players: number, scheme: Scheme, seed: numbe
 		// (nor is anyone wrongly told they are the Philosopher: that their choice did nothing would give it away)
 		if (d.drunkBelieves === 'philosopher' || d.marionetteBelieves === 'philosopher') continue;
 		// (a big table can leave too few to bluff: those it does not deal are bluffs as good as any)
-		if (d.bluffs.length < 3 && (G.evilLearnEachOther(players) || d.characters.includes('snitch'))) d = { ...d, bluffs: [...d.bluffs, ...sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && c.id !== 'drunk' && !d.characters.includes(c.id) && !d.bluffs.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id)].slice(0, 3) };
+		if (d.bluffs.length < 3 && (G.evilLearnEachOther(players) || d.characters.includes('snitch') || d.characters.includes('summoner'))) d = { ...d, bluffs: [...d.bluffs, ...sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && c.id !== 'drunk' && !d.characters.includes(c.id) && !d.bluffs.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id)].slice(0, 3) };
 		// (a kind one leaves the Drunk out as often as not)
 		if (scheme === 'gentle' && d.characters.includes('drunk') && r() < 0.6 && k < 40) continue;
 		if (d.drunkBelieves && d.drunkBelieves !== 'fortune-teller' && (scheme === 'sly' || scheme === 'devious')) {
@@ -193,24 +195,39 @@ function options(s: GameState, key: string): unknown[] {
 			if (character === 'evil-twin') return to.slice(0, 2).flatMap((x) => G.twinOptions(s, x).slice(0, 1).map((twin) => ({ character, to: x, twin })));
 			return to.slice(0, 2).map((x) => ({ character, to: x }));
 		});
+		case 'summonWho': case 'puppet': return seats;
+		case 'typhonMinion': return G.charactersOfTeam(G.getScript(s.scriptId), 'minion').map((c) => c.id).filter((c) => !s.seats.some((x) => x.character === c));
 		case 'exorcised': return ['acts', 'idle'];
 		case 'barista': return ['sober', 'twice'];
 		case 'harlot': return ['refused', 'shown', 'both-die'];
 		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'lycanGood': case 'pixieMad': case 'politicianBlame': case 'guessRight': case 'goodVoted': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
-		case 'beliefs': return seats.flatMap((x) => chars.map((c) => ({ [x]: c })));
 		default: return [true, false, null, ...seats];
 	}
 }
 /** A command with every question it raises answered: the same command, or null if it cannot be carried out at all. */
-export function rule(s: GameState, cmd: Command, scheme: Scheme, r: () => number, deep = 0): Command | null {
+export function rule(s: GameState, cmd: Command, scheme: Scheme, r: () => number, deep = 0, asked = ''): Command | null {
 	const x = G.perform(s, cmd);
 	if (x.ok) return cmd;
-	if (!x.decision || deep > 4) return null;
+	// (asked the very same again: that was no answer to it)
+	if (!x.decision || deep > 4 || x.decision === asked) return null;
+	// Whose twin a new Evil Twin is: any good player.
+	if (x.decision.startsWith('newTwin:')) { const from = G.twinOptions(s, Number(x.decision.split(':')[1])); return from.length ? rule(s, { ...cmd, evilTwin: from[Math.floor(r() * from.length)] } as Command, scheme, r, deep + 1, x.decision) : null; }
+	// Who the Drunk, the Lunatic or the Marionette takes themself for: somebody nobody is, if there is one.
+	if (x.decision.startsWith('believes:')) {
+		const [, seat, character] = x.decision.split(':'), all = G.beliefOptions(s, Number(seat), character), free = all.filter((c) => !s.seats.some((q) => q.character === c || q.believes === c)), from = free.length ? free : all, c = from[Math.floor(r() * from.length)];
+		return rule(s, (cmd.type === 'adjust' ? { ...cmd, believes: c } : { ...cmd, beliefs: { ...(cmd as { beliefs?: object }).beliefs, [Number(seat)]: c } }) as Command, scheme, r, deep + 1, x.decision);
+	}
 	// (rock-paper-scissors is luck, whoever is behind)
-	if (x.decision === 'psychoLoses') return rule(s, { ...cmd, psychoLoses: r() < 0.5 }, scheme, r, deep + 1);
+	// (which Minion is which: any way round will do)
+	if (x.decision === 'engineered' && cmd.type === 'choose') {
+		const list = G.several(cmd.character), go = s.seats.filter((q) => G.teamOf(s, q.character) === 'minion' && !list.includes(q.character)), come = list.filter((c) => !s.seats.some((q) => q.character === c));
+		for (let i = come.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [come[i], come[k]] = [come[k], come[i]]; }
+		return rule(s, { ...cmd, engineered: Object.fromEntries(go.map((q, i) => [q.id, come[i]])) }, scheme, r, deep + 1, x.decision);
+	}
+	if (x.decision === 'psychoLoses') return rule(s, { ...cmd, psychoLoses: r() < 0.5 }, scheme, r, deep + 1, x.decision);
 	const ways: { cmd: Command; worth: number }[] = [];
 	for (const v of options(s, x.decision)) {
-		const done = rule(s, { ...cmd, [x.decision]: v } as Command, scheme, r, deep + 1);
+		const done = rule(s, { ...cmd, [x.decision]: v } as Command, scheme, r, deep + 1, x.decision);
 		if (!done) continue;
 		const y = G.perform(s, done);
 		// (the Mayor's death never ends the game by bouncing: nobody would forgive that)
@@ -273,12 +290,14 @@ function settle(s: GameState, scheme: Scheme, r: () => number): Command | null {
 function byOwnHand(s: GameState, kind: string, seat: SeatId, scheme: Scheme, r: () => number): Command | null {
 	const spec = G.pickSpec(s, kind, seat), lean = leaning(s, scheme), own = G.byHand(kind), chars = G.getScript(s.scriptId).characters, one = <T>(a: T[]): T => a[Math.floor(r() * a.length)];
 	const none: Command = { type: 'choose', none: true };
+	// (the third night's Demon, for a Summoner who has lost the ability: always, and on the third night)
+	if (own === 'summoner' && spec.noneAllowed) return none;
 	if (spec.onlySelf) return r() < (lean === 'good' ? 0.6 : 0.3) ? { type: 'choose', targets: [seat] } : none;
 	// (their phrase, said once and more: the Demon's kill for the night, and seldom all of it)
 	const most = spec.upTo ? Math.min(spec.count, lean === 'evil' ? 3 : lean === 'neutral' ? 1 : r() < 0.6 ? 1 : 0) : spec.count;
 	if (!most && spec.count) return none;
 	const from = s.seats.filter((x) => (!spec.alive || x.alive) && (spec.upTo || own === 'assassin' || own === 'godfather' ? x.alive && x.alignment === 'good' : x.alive) && !(spec.notLast && s.effects.some((e) => e.kind === 'chose-last' && e.by === seat && e.target === x.id))).map((x) => x.id);
-	const named = own === 'cerenovus' ? chars.filter((c) => c.team === 'townsfolk' || c.team === 'outsider') : own === 'pit-hag' ? dealable(G.getScript(s.scriptId)).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !G.isMisled(c.id) && !s.seats.some((x) => x.character === c.id)) : [];
+	const named = own === 'cerenovus' ? chars.filter((c) => c.team === 'townsfolk' || c.team === 'outsider') : own === 'summoner' ? chars.filter((c) => G.nameable(s, kind, seat)!.includes(c.id) && G.isModelled(c.id)) : own === 'pit-hag' ? dealable(G.getScript(s.scriptId)).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !G.isMisled(c.id) && !s.seats.some((x) => x.character === c.id)) : [];
 	const ways: { cmd: Command; worth: number; over: boolean }[] = [];
 	for (let k = 0; k < 8; k++) {
 		const pool = [...from], targets: SeatId[] = [], n = spec.upTo ? 1 + Math.floor(r() * most) : most;
