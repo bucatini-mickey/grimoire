@@ -24,6 +24,8 @@ export interface Form {
 export function formOf(state: GameState, kind: string, to: SeatId): Form {
 	const script = G.getScript(state.scriptId), ids = (of: (team: G.Team) => boolean) => script.characters.filter((c) => of(c.team)).map((c) => c.id);
 	const good = ids((t) => G.teamAlignment(t) === 'good'), evil = ids((t) => G.teamAlignment(t) === 'evil'), all = [...good, ...evil];
+	// (Travellers are not on the script, but may be executed, or chosen)
+	const withTravellers = [...new Set([...all, ...state.seats.filter((x) => x.traveller).map((x) => x.character)])];
 	const numbers = (ask: string, from: number, last: number) => ({ players: 0, values: { ask, from: Array.from({ length: Math.max(1, last - from + 1) }, (_, i) => ({ label: String(from + i), value: from + i })) } });
 	const either = (ask: string, yes = 'Yes', no = 'No') => ({ players: 0, values: { ask, from: [{ label: yes, value: true }, { label: no, value: false }] } });
 	const n = state.order.length;
@@ -53,8 +55,8 @@ export function formOf(state: GameState, kind: string, to: SeatId): Form {
 		case 'pixie': return { players: 0, chars: [{ ask: 'A Townsfolk in play: the...', from: ids((t) => t === 'townsfolk') }] };
 		case 'king': return { players: 0, chars: [{ ask: 'One of the living is the...', from: all }] };
 		case 'general': return { players: 0, values: { ask: 'Who is winning?', from: [{ label: 'Good', value: 1 }, { label: 'Neither', value: 0 }, { label: 'Evil', value: -1 }] } };
-		case 'undertaker': return { players: 0, chars: [{ ask: 'The one executed was the...', from: all }] };
-		case 'ravenkeeper': return { players: 0, chars: [{ ask: 'They are the...', from: all }] };
+		case 'undertaker': return { players: 0, chars: [{ ask: 'The one executed was the...', from: withTravellers }] };
+		case 'ravenkeeper': return { players: 0, chars: [{ ask: 'They are the...', from: withTravellers }] };
 		case 'dreamer': return { players: 0, chars: [{ ask: 'One good character', from: good }, { ask: 'One evil character', from: evil }] };
 		case 'godfather': case 'godfather-info': return { players: 0, several: { ask: 'Tap the Outsiders to show, or none', from: ids((t) => t === 'outsider') } };
 	}

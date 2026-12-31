@@ -1972,7 +1972,8 @@ function farmerFollows(tx: Tx, dead: SeatId) {
 	const s = tx.state;
 	if (s.phase.kind === 'over') return;
 	const from = farmerOptions(s);
-	if (!from.length) return;
+	// (a Spy, still evil, may pass for good: never without the Storyteller saying so, and never as the only one)
+	if (!from.some((x) => s.seats[x].alignment === 'good')) return;
 	let heir = tx.answers.newFarmer;
 	if (heir === undefined || !from.includes(heir)) {
 		// (a second Farmer lost in the same attack, the first one's heir among them: the next one round)
@@ -1983,7 +1984,7 @@ function farmerFollows(tx: Tx, dead: SeatId) {
 	changeCharacter(tx, heir!, 'farmer', 'farmer');
 }
 /** Who may become the Farmer: the living good players who are not already. */
-export const farmerOptions = (s: GameState): SeatId[] => s.seats.filter((x) => x.alive && !x.traveller && x.alignment === 'good' && x.character !== 'farmer').map((x) => x.id);
+export const farmerOptions = (s: GameState): SeatId[] => s.seats.filter((x) => x.alive && !x.traveller && (x.alignment === 'good' || (x.character === 'spy' && registrations(s, x.id).alignments.includes('good'))) && x.character !== 'farmer').map((x) => x.id);
 
 function scarletWomanCatches(s: GameState, aliveBefore: number): SeatId | null {
 	if (s.phase.kind === 'over') return null;
@@ -2981,11 +2982,14 @@ function juggle(tx: Tx, cmd: Extract<Command, { type: 'juggle' }>) {
 		validTarget(s, g.player);
 		if (!script.characters.some((c) => c.id === g.character)) refuse(`"${g.character}" is not on ${script.name}.`);
 	}
-	if (new Set(cmd.guesses.map((g) => g.player)).size !== cmd.guesses.length) refuse('One guess per player.');
+	if (new Set(cmd.guesses.map((g) => `${g.player} ${g.character}`)).size !== cmd.guesses.length) refuse('Make each guess once.');
 	emit(tx, { type: 'note', text: `${s.seats[cmd.by].name} juggles: ${cmd.guesses.map((g) => `${s.seats[g.player].name} is the ${charDef(script, g.character).name}`).join('; ')}.` });
 	emit(tx, { type: 'ability-spent', seat: cmd.by, ability: 'juggle' });
 	// Recorded for whoever believes they are the Juggler: a Drunk wakes on the night after like a real one (their answer is the Storyteller's to make up).
-	if (!uses(s, cmd.by, 'juggler')) return;
+	const me = s.seats[cmd.by], first = me.believes === 'juggler' ? me.since ?? 1 : me.gained?.character === 'juggler' ? me.gained.night : me.eaten?.character === 'juggler' ? me.eaten.day + 1 : null;
+	if (!uses(s, cmd.by, 'juggler') && !hasAbility(s, cmd.by, 'juggler')) return;
+	// (only on their first day with it: later, it is said and comes to nothing)
+	if (first !== null && s.day!.n > first) return;
 	for (const g of cmd.guesses) emit(tx, { type: 'effect-added', effect: { kind: 'juggled', target: g.player, by: cmd.by, role: 'juggler', until: 'game', note: g.character } });
 }
 

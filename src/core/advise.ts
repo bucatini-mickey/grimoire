@@ -47,6 +47,8 @@ export interface Known {
 function answers(state: GameState, role: string, to: SeatId, chosen: SeatId[]): Info[] {
 	const script = getScript(state.scriptId), others = clockwiseFrom(state, to).filter((id) => id !== to);
 	const numbers = (from: number, last: number): Info[] => Array.from({ length: Math.max(0, last - from + 1) }, (_, i) => ({ kind: 'number', value: from + i }));
+	// (a Traveller is not on the script, and is seen as what they are)
+	const named = (id: SeatId): CharacterId[] => [...new Set([...script.characters.map((c) => c.id), state.seats[id].character])];
 	const evils = state.seats.filter((s) => s.alignment === 'evil').length;
 	const good = script.characters.filter((c) => teamAlignment(c.team) === 'good').map((c) => c.id);
 	if (role in PAIR_ROLE_TEAM) {
@@ -64,8 +66,8 @@ function answers(state: GameState, role: string, to: SeatId, chosen: SeatId[]): 
 		case 'juggler': return numbers(0, Math.max(1, state.effects.filter((e) => e.kind === 'juggled' && e.by === to).length));
 		case 'mathematician': return numbers(0, Math.min(4, state.seats.length));
 		case 'fortune-teller': return chosen.length === 2 ? [true, false].map((yes): Info => ({ kind: 'fortune', players: [chosen[0], chosen[1]], yes })) : [];
-		case 'undertaker': return state.lastExecution ? script.characters.map((c): Info => ({ kind: 'character', character: c.id })) : [];
-		case 'ravenkeeper': return chosen.length === 1 ? script.characters.map((c): Info => ({ kind: 'reveal', player: chosen[0], character: c.id })) : [];
+		case 'undertaker': return state.lastExecution ? named(state.lastExecution.seat).map((c): Info => ({ kind: 'character', character: c })) : [];
+		case 'ravenkeeper': return chosen.length === 1 ? named(chosen[0]).map((c): Info => ({ kind: 'reveal', player: chosen[0], character: c })) : [];
 		case 'grandmother': return others.flatMap((player) => good.filter((c) => c !== role).map((character): Info => ({ kind: 'reveal', player, character })));
 		case 'noble': return possibleAnswers(state, role, to, chosen);
 		case 'godfather': case 'godfather-info': {

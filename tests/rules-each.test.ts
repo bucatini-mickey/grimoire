@@ -569,3 +569,32 @@ test('SNV-PHILOSOPHER: poisoned when choosing, they gain nothing, and nobody is 
 	assert.equal(s.seats[1].gained?.idle, true);
 	assert.ok(!G.hasAbility(s, 1, 'empath') && !G.isDrunk(s, 3));
 });
+test('SNV-JUGGLER: the same player may be guessed twice; guesses after the first day come to nothing', () => {
+	const { begin: deal } = kit(['imp', 'poisoner', 'juggler', 'empath']);
+	const day1 = ok(autoNight(deal(['imp', 'poisoner', 'juggler', 'artist', 'savant', 'slayer', 'fool'])), { type: 'end-night' });
+	const two: G.Command = { type: 'juggle', by: 2, guesses: [{ player: 0, character: 'imp' }, { player: 0, character: 'poisoner' }] } as never;
+	assert.equal(ok(day1, two).effects.filter((e) => e.kind === 'juggled').length, 2);
+	assert.ok(!G.perform(day1, { type: 'juggle', by: 2, guesses: [{ player: 0, character: 'imp' }, { player: 0, character: 'imp' }] } as never).ok);
+	const day2 = ok(autoNight(ok(day1, { type: 'end-day' }), { imp: pick(6) } as never), { type: 'end-night' });
+	assert.equal(ok(day2, two).effects.filter((e) => e.kind === 'juggled').length, 0);
+});
+test('EXP-FARMER: a Spy may pass for good and become the Farmer, still evil', () => {
+	const { begin: deal } = kit(['imp', 'spy', 'farmer', 'empath']);
+	let s = ok(autoNight(deal(['imp', 'spy', 'farmer', 'artist', 'savant', 'slayer', 'fool'])), [{ type: 'end-night' }, { type: 'end-day' }]);
+	s = ok(until(s, 'imp'), { type: 'choose', targets: [2], newFarmer: 1 } as never);
+	assert.deepEqual([s.seats[1].character, s.seats[1].alignment], ['farmer', 'evil']);
+});
+test('TRAVELLER-SCAPEGOAT: executed in another’s place, the Undertaker sees the Scapegoat, and it is suggested', () => {
+	const { begin: deal } = kit(['imp', 'poisoner', 'undertaker', 'empath']);
+	let s = ok(autoNight(deal(['imp', 'poisoner', 'undertaker', 'artist', 'savant', 'slayer', 'fool']), { poisoner: pick(6) } as never), { type: 'end-night' });
+	s = ok(s, [{ type: 'traveller-joins', name: 'Trav', character: 'scapegoat', alignment: 'good', after: 6 } as never]);
+	s = { ...s, lastExecution: { day: 1, seat: 7 } } as typeof s;
+	const by = G.advise(s, 'undertaker', 2, []).by;
+	assert.deepEqual([...new Set([...by.good, ...by.neutral, ...by.evil].map((c) => c.info.kind === 'character' && c.info.character))], ['scapegoat']);
+});
+test('a player brought back by hand has their dead vote again, for when they next die', () => {
+	const { begin: deal } = kit(['imp', 'poisoner', 'undertaker', 'empath']);
+	let s = ok(autoNight(deal(['imp', 'poisoner', 'undertaker', 'artist', 'savant', 'slayer', 'fool'])), { type: 'end-night' });
+	s = ok(s, [{ type: 'adjust', seat: 4, alive: false }, { type: 'adjust', seat: 4, ghostVote: false }, { type: 'adjust', seat: 4, alive: true }] as never);
+	assert.deepEqual([s.seats[4].alive, s.seats[4].ghostVote], [true, true]);
+});

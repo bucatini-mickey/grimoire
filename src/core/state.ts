@@ -297,6 +297,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			const seat = s.seats[e.seat];
 						// A new token handed out in the night, whose place on the sheet may have passed: it acts tonight only if its place is still to come (as the Pit-Hag's).
 						if (s.night && s.phase.kind === 'night' && ((e.character !== undefined && e.character !== seat.character) || (e.believes !== undefined && e.believes !== seat.believes))) (s.night.changed ??= []).push({ seat: e.seat, at: s.night.reached ?? -Infinity });
+						// (brought back by hand: with their dead vote to come again, when they next die)
+						if (e.alive && !seat.alive) { seat.ghostVote = true; seat.undead = false; }
 						if (e.alive !== undefined) seat.alive = e.alive;
 						if (e.ghostVote !== undefined) seat.ghostVote = e.ghostVote;
 			if (e.character !== undefined) {

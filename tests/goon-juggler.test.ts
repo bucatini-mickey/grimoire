@@ -39,14 +39,13 @@ test('A4 DRUNK-JUGGLER: a Drunk who thinks they are the Juggler wakes the night 
 	assert.ok(!nightSteps(s).some((x) => x.kind === 'juggler'), 'only the night after');
 });
 
-test('A4 DRUNK-JUGGLER: a Drunk who juggles on a later day wakes the night after that, not before', () => {
+test('A4 DRUNK-JUGGLER: guesses made after the first day come to nothing, for a Drunk as for a real one', () => {
 	const chars = ['imp', 'poisoner', 'drunk', 'chef', 'empath', 'monk', 'washerwoman'];
 	let s = dusk(dawn(autoNight(gameOn(SCRIPT, chars, { drunkBelieves: 'juggler' }))));
 	s = autoNight(s);
 	assert.ok(!nightSteps(s).some((x) => x.kind === 'juggler'), 'no guesses yet: nothing to answer');
-	s = ok(dawn(s), { type: 'juggle', by: 2, guesses: [{ player: 5, character: 'empath' }] });
-	s = autoNight(dusk(s), {}, 'juggler');
-	assert.equal(nextStep(s)?.id, 'juggler:2');
+	s = dusk(ok(dawn(s), { type: 'juggle', by: 2, guesses: [{ player: 5, character: 'empath' }] }));
+	assert.ok(!nightSteps(s).some((x) => x.kind === 'juggler'));
 });
 
 // ---- A5: the Goon and the information roles ---------------------------------------------------------------------

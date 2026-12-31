@@ -53,6 +53,7 @@ function watcher() {
 				case 'revived': hit(e.by, [e.seat]); st(e.seat, 'brought back'); break;
 				case 'character-changed': hit(e.by, [e.seat]); st(e.seat, 'unmade'); states.add(`${e.character}|made mid-game`); break;
 				case 'became-demon': states.add(`${a.seats[e.seat].character}|made mid-game`); st(e.seat, 'unmade'); break;
+				case 'adjusted': if (e.alive && !b.seats[e.seat].alive) st(e.seat, 'brought back'); if (e.alignment && e.character === undefined && e.alignment !== b.seats[e.seat].alignment) st(e.seat, 'turned'); break;
 				case 'alignment-changed': st(e.seat, 'turned'); break;
 			}
 		}

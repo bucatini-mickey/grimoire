@@ -571,7 +571,7 @@ export function registrations(state: GameState, id: SeatId): Registration {
 			characters.push(c.id);
 		}
 	}
-	if (working && hasAbility(state, id, 'recluse')) {
+	if ((working && hasAbility(state, id, 'recluse')) || (state.gift === 'recluse' && giftOf(state, id) === 'recluse')) {
 		alignments.push('evil');
 		for (const c of [...charactersOfTeam(script, 'minion'), ...charactersOfTeam(script, 'demon')]) {
 			characters.push(c.id);
