@@ -32,7 +32,7 @@ export function dealable(sc: Script): Script { return { ...sc, characters: sc.ch
 export function offered(s: GameState, kind: string): CharacterId[] {
 	const all = G.getScript(s.scriptId).characters.filter((c) => c.team !== 'traveller'), good = (c: { team: string }) => c.team === 'townsfolk' || c.team === 'outsider';
 	const step = s.phase.kind === 'night' ? G.nextStep(s) : null, few = G.nameable(s, kind, step?.seat ?? null);
-	if (few) return few.filter((c) => G.isModelled(c) && !NEEDS_EARS.has(c));
+	if (few) return few.filter((c) => G.isModelled(c) && !NEEDS_EARS.has(c) && (kind !== 'pit-hag' || c !== 'marionette'));
 	if (kind === G.LUNATIC) return s.phase.kind === 'night' && G.nextStep(s)?.seat != null && s.seats[G.nextStep(s)!.seat!].believes === 'ojo' ? all.map((c) => c.id) : [];
 	if (kind === 'gambler' || kind === 'courtier' || kind === 'ojo') return all.map((c) => c.id);
 	if (kind === 'cerenovus') return all.filter(good).map((c) => c.id);
@@ -152,7 +152,17 @@ export function leaning(s: GameState, scheme: Scheme): Lean {
 const ORDER: Record<Lean, Lean[]> = { good: ['good', 'neutral', 'evil'], neutral: ['neutral', 'good', 'evil'], evil: ['evil', 'neutral', 'good'] };
 
 /** What it tells a player, of all that may be said. `before`: what they have been told already. */
+/** The Atheist's game, as it is made to look to one player: a Demon and Minions among the others, the same from night to night while they live. */
+function guise(s: GameState, to: SeatId): GameState {
+	const sc = G.getScript(s.scriptId), at = s.order.map((_, i, o) => o[(i * 7 + 3 * s.seats.length + s.seats[0].name.length) % o.length]).filter((x, i, a) => a.indexOf(x) === i), all = [...at, ...s.order.filter((x) => !at.includes(x))].filter((x) => x !== to && !s.seats[x].traveller);
+	const minions = G.charactersOfTeam(sc, 'minion').map((c) => c.id).filter((c) => !['marionette', 'summoner', 'legion'].includes(c)).slice(0, G.baseComposition(s.seats.length).minion), from = [...all.filter((x) => s.seats[x].alive), ...all.filter((x) => !s.seats[x].alive)];
+	const as = new Map<SeatId, CharacterId>([[from[0], G.pretendDemon(sc)], ...minions.flatMap((c, i): [SeatId, CharacterId][] => (from[i + 1] === undefined ? [] : [[from[i + 1], c]]))]);
+	const { atheist: _, ...rest } = s;
+	return { ...rest, seats: s.seats.map((x) => (as.has(x.id) ? { ...x, character: as.get(x.id)!, believes: as.get(x.id)!, alignment: 'evil' as const, gained: undefined, eaten: undefined } : x)) };
+}
 export function answer(s: GameState, role: string, to: SeatId, chosen: SeatId[], before: Info[], scheme: Scheme, r: () => number): Info | null {
+	// (but for what makes them good or evil themselves: nobody is)
+	if (s.atheist && role !== 'cult-leader') s = guise(s, to);
 	// (who is winning, it knows best; and tells one who is drunk or poisoned what will mislead them)
 	if (role === 'general') {
 		const c = comfort(s), [low, high] = MARKS[scheme], so = c < low ? 'evil' : c > high ? 'good' : 'neither', wrong = so === 'evil' ? 'good' : so === 'good' ? 'evil' : r() < 0.5 ? 'good' : 'evil';
@@ -205,7 +215,7 @@ function options(s: GameState, key: string): unknown[] {
 		case 'exorcised': return ['acts', 'idle'];
 		case 'barista': return ['sober', 'twice'];
 		case 'harlot': return ['refused', 'shown', 'both-die'];
-		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'lycanGood': case 'pixieMad': case 'politicianBlame': case 'guessRight': case 'goodVoted': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
+		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'lycanGood': case 'pixieMad': case 'politicianBlame': case 'legionFails': case 'guessRight': case 'goodVoted': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
 		default: return [true, false, null, ...seats];
 	}
 }
@@ -267,7 +277,7 @@ export function turn(s: GameState, heard: SeatId[] | null | undefined, before: I
 	if (seat === null || (!G.wakesPlayer(step.kind) && action === 'acknowledge')) return out(rule(s, { type: 'acknowledge' }, scheme, r));
 	const wakes = G.wakesPlayer(step.kind);
 	// The Storyteller's own: a dead Plague Doctor's Minion ability, and how many the Yaggababble's phrase kills.
-	if (action === 'choose' && (step.kind.startsWith(G.HAND) || step.kind === 'yaggababble')) return out(byOwnHand(s, step.kind, seat, scheme, r));
+	if (action === 'choose' && (step.kind.startsWith(G.HAND) || ['yaggababble', 'legion', 'atheist', 'monsta-kill'].includes(step.kind))) return out(byOwnHand(s, step.kind, seat, scheme, r));
 	if (wakes && heard === undefined) {
 		if (action === 'tell' && !need(step.kind, seat)) { const info = answer(s, step.kind, seat, [], before, scheme, r); return info ? { do: 'wake', seat, info } : out(null); }
 		return { do: 'wake', seat, info: null };
@@ -295,13 +305,15 @@ function settle(s: GameState, scheme: Scheme, r: () => number): Command | null {
 function byOwnHand(s: GameState, kind: string, seat: SeatId, scheme: Scheme, r: () => number): Command | null {
 	const spec = G.pickSpec(s, kind, seat), lean = leaning(s, scheme), own = G.byHand(kind), chars = G.getScript(s.scriptId).characters, one = <T>(a: T[]): T => a[Math.floor(r() * a.length)];
 	const none: Command = { type: 'choose', none: true };
+	// (who minds Lil' Monsta, with the Magician about: any of them)
+	if (own === 'lil-monsta') return spec.only?.length ? { type: 'choose', targets: [one([...spec.only])] } : null;
 	// (the third night's Demon, for a Summoner who has lost the ability: always, and on the third night)
 	if (own === 'summoner' && spec.noneAllowed) return none;
 	if (spec.onlySelf) return r() < (lean === 'good' ? 0.6 : 0.3) ? { type: 'choose', targets: [seat] } : none;
 	// (their phrase, said once and more: the Demon's kill for the night, and seldom all of it)
-	const most = spec.upTo ? Math.min(spec.count, lean === 'evil' ? 3 : lean === 'neutral' ? 1 : r() < 0.6 ? 1 : 0) : spec.count;
+	const most = spec.upTo ? Math.min(spec.count, lean === 'evil' ? 3 : lean === 'neutral' || own === 'legion' ? 1 : r() < 0.6 ? 1 : 0) : spec.count;
 	if (!most && spec.count) return none;
-	const from = s.seats.filter((x) => (!spec.alive || x.alive) && (spec.upTo || own === 'assassin' || own === 'godfather' ? x.alive && x.alignment === 'good' : x.alive) && !(spec.notLast && s.effects.some((e) => e.kind === 'chose-last' && e.by === seat && e.target === x.id))).map((x) => x.id);
+	const from = s.seats.filter((x) => (!spec.alive || x.alive) && (spec.upTo || own === 'assassin' || own === 'godfather' ? x.alive && (x.alignment === 'good' || (own === 'legion' && lean === 'good')) : x.alive) && !(spec.notLast && s.effects.some((e) => e.kind === 'chose-last' && e.by === seat && e.target === x.id))).map((x) => x.id);
 	const named = own === 'cerenovus' ? chars.filter((c) => c.team === 'townsfolk' || c.team === 'outsider') : own === 'summoner' ? chars.filter((c) => G.nameable(s, kind, seat)!.includes(c.id) && G.isModelled(c.id)) : own === 'pit-hag' ? dealable(G.getScript(s.scriptId)).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !G.isMisled(c.id) && !s.seats.some((x) => x.character === c.id)) : [];
 	const ways: { cmd: Command; worth: number; over: boolean }[] = [];
 	for (let k = 0; k < 8; k++) {
@@ -314,6 +326,8 @@ function byOwnHand(s: GameState, kind: string, seat: SeatId, scheme: Scheme, r: 
 	const open = ways.filter((x) => !x.over).sort((a, b) => a.worth - b.worth);
 	// (once a game: not before it is wanted)
 	if (own === 'assassin' && lean !== 'evil') return none;
+	// (a death that ends the game is not the Storyteller's to deal: but a table that can only go round and round is put out of it)
+	if (!open.length && ['legion', 'atheist', 'monsta-kill'].includes(own) && !s.night?.dayDeaths?.length && s.seats.filter((x) => x.alive).length <= 4) { const any = s.seats.filter((x) => x.alive).map((x) => rule(s, { type: 'choose', targets: [x.id] }, scheme, r)).filter((c): c is Command => { const y = c && G.perform(s, c); return !!y && y.ok && y.state.seats.some((x) => !x.alive && s.seats[x.id].alive); }); if (any.length) return one(any); }
 	if (!open.length) return spec.noneAllowed ? none : ways[0]?.cmd ?? null;
 	return (lean === 'evil' ? open[0] : lean === 'good' ? open[open.length - 1] : one(open)).cmd;
 }

@@ -1655,7 +1655,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 	if (circle) {
 		grounded();
 		g.fill({ x: 0, y: 0, w: g.cols, h: g.rows }, ' ', 3, 0);
-		stageNominee(named?.name, v?.nominee ?? -1);
+		stageNominee(named?.name ?? (v?.nominee === -1 ? 'The Storyteller' : undefined), v?.nominee ?? -1);
 		if (table && !glazed('council')) councilTable(g, (table.x - b.left) / cw, (table.y - b.top) / lh, table.rx / cw, table.ry / lh, c && c.total > 0 ? 1 - c.left / c.total : 0);
 		paintFolk([], [], { w: lh, d: lh });
 		return true;

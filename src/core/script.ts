@@ -49,6 +49,8 @@ const SETUPS: Record<CharacterId, Pick<CharacterDef, 'setup' | 'setupOptions'>> 
 	// (as many Outsiders as the Storyteller likes; no Minions are dealt with the Kazali: see `fixedChanges`)
 	// (one Outsider fewer, or not)
 	hermit: { setupOptions: [0, -1].map(oneWay) },
+	// (nobody is dealt Lil' Monsta: another Minion in the Demon's place, and none of the Demon)
+	'lil-monsta': { setup: { demon: -1, minion: 1 } },
 	kazali: { setupOptions: [0, 1, -1, 2, -2, 3, 4].map(oneWay) },
 	'lord-of-typhon': { setup: { minion: 1, townsfolk: -1 }, setupOptions: [0, 1, -1, 2, -2, 3, 4].map(oneWay) }
 };
@@ -82,7 +84,7 @@ const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shu
 	'magician', 'poppy-grower', 'bounty-hunter', 'pixie', 'puzzlemaster', 'cult-leader', 'politician', 'zealot', 'banshee',
 	'harpy', 'fearmonger', 'psychopath', 'boomdandy', 'alsaahir', 'vizier',
 	'mezepheles', 'yaggababble', 'plague-doctor', 'wraith', 'organ-grinder', 'al-hadikhia',
-	'hatter', 'engineer', 'summoner', 'kazali', 'lord-of-typhon', 'alchemist', 'boffin', 'hermit'];
+	'hatter', 'engineer', 'summoner', 'kazali', 'lord-of-typhon', 'alchemist', 'boffin', 'hermit', 'lil-monsta', 'legion', 'riot', 'atheist'];
 /** A character modelled by the engine (the three scripts, their Travellers and a few more), or only known (resolved by hand). */
 export const isModelled = (id: CharacterId) => MODELLED_TOO.includes(id) || [troubleBrewing, badMoonRising, sectsAndViolets].some((sc) => sc.characters.some((c) => c.id === id)) || Object.values(TRAVELLERS).flat().some((c) => c.id === id);
 
@@ -213,8 +215,16 @@ function fixedChanges(script: Script, players: number, chosen: CharacterId[]): C
 	}
 	// The Kazali chooses who the Minions are on the first night: until then they are good.
 	if (chosen.includes('kazali')) { c.townsfolk += c.minion; c.minion = 0; }
+	// No evil characters with the Atheist.
+	if (chosen.includes('atheist')) { c.townsfolk += c.minion + c.demon; c.minion = c.demon = 0; }
 	return c;
 }
+
+/** Which Demon somebody thinks they are, with none in play: one who wakes and chooses. */
+export const pretendDemon = (script: Script): CharacterId => { const all = charactersOfTeam(script, 'demon'); return (all.find((c) => !['legion', 'lil-monsta', 'riot'].includes(c.id)) ?? all[0]).id; };
+
+/** How many Legion a table may have: more than half. */
+export const legionCounts = (players: number): number[] => Array.from({ length: Math.max(1, players - 1 - Math.floor(players / 2)) }, (_, i) => Math.floor(players / 2) + 1 + i);
 
 /**
  * Every team count the setup allows. Most characters change it one fixed way
@@ -222,6 +232,11 @@ function fixedChanges(script: Script, players: number, chosen: CharacterId[]): C
  * fewer Outsider), so there may be several right answers.
  */
 export function allowedCompositions(script: Script, players: number, chosen: CharacterId[], fabled: string[] = []): Composition[] {
+	// Most players are Legion: the others are Townsfolk and Outsiders, as the Storyteller likes.
+	if (chosen.includes('legion')) {
+		const most = charactersOfTeam(script, 'outsider').length, folk = charactersOfTeam(script, 'townsfolk').length, usual = [Math.floor(players / 2) + 1 + Math.floor((players - 5) / 4)];
+		return [...usual, ...legionCounts(players).filter((x) => !usual.includes(x))].flatMap((demon) => Array.from({ length: Math.min(most, players - demon) + 1 }, (_, outsider) => ({ townsfolk: players - demon - outsider, outsider, minion: 0, demon }))).filter((c) => c.townsfolk <= folk);
+	}
 	// The changes may be taken in turn (the fixed ones first, stopping at no Outsiders, then the
 	// Storyteller's) or all together (the Godfather's one more cancelling the Vigormortis's one
 	// fewer at a table with no Outsiders): both are answers.

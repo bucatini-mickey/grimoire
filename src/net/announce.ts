@@ -8,7 +8,7 @@
  * (tests/sim) as well as the Storyteller's screen and the players' phones.
  */
 import type { GameEvent, GameState, SeatId } from '../core/index.ts';
-import { charDef, getScript } from '../core/index.ts';
+import { STORYTELLER, charDef, getScript } from '../core/index.ts';
 import type { Announcement } from './protocol.ts';
 
 /** The Leviathan is known to everyone: what it means the first day, and after that how long is left. */
@@ -20,7 +20,7 @@ function leviathanWord(s: GameState, day: number): string[] {
 /** `inkOf`: a seat's colour by its place in the circle, for a death written large (the screens pass theirs). */
 export function announce(prev: GameState, events: GameEvent[], next: GameState, inkOf: (place: number) => number = () => 6): Announcement[] | null {
 	const out: Announcement[] = [];
-	const nm = (id: SeatId) => next.seats[id]?.name ?? '?';
+	const nm = (id: SeatId) => (id === STORYTELLER ? 'The Storyteller' : next.seats[id]?.name ?? '?');
 	// A death is written large in the dead player's own colour; the winners in their team's ink.
 	const named = (id: SeatId) => ({ text: nm(id), ink: inkOf(Math.max(0, next.order.indexOf(id))) });
 	for (const e of events) {
@@ -42,6 +42,16 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 				for (const w of wails) out.push({ title: 'The Banshee', lines: [`${nm(w)} was the Banshee, and the Demon killed them.`, 'From now on they may nominate twice a day, and their vote counts twice.'], big: [named(w)] });
 				break;
 			}
+			case 'nominated': {
+				// A riot: no vote, and they die where they stand (or are still there: why is never said).
+				if (!e.riot) break;
+				const gone = !next.seats[e.nominee].alive;
+				out.push({ title: 'A riot', lines: [`${nm(e.nominator)} nominates ${nm(e.nominee)}.`, gone ? `${nm(e.nominee)} dies. There is no vote.` : `${nm(e.nominee)} lives on. There is no vote.`, ...(next.phase.kind === 'over' || next.day?.riot?.over ? [] : [`${nm(e.nominee)} nominates somebody alive, now.`])], ...(gone ? { big: [named(e.nominee)] } : {}) });
+				break;
+			}
+			case 'storyteller-executed':
+				out.push({ title: 'Execution', lines: ['The Storyteller is executed.'], big: [{ text: 'The Storyteller', ink: 8 }] });
+				break;
 			case 'vote-tallied': {
 				if (e.secret) { out.push({ title: `The vote on ${nm(e.nominee)} is over`, lines: ['Everyone\u2019s eyes were closed. Nobody is told how it went.'] }); break; }
 				const block = next.day?.block ?? null;

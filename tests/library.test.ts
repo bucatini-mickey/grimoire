@@ -41,7 +41,7 @@ test('SHORT-OF-MINIONS: their places are Townsfolk, and the table can begin', ()
 	for (const [id, minions] of [['lib:high-stakes-betting', 0], ['lib:the-academy', 1]] as const) {
 		const sc = getScript(id), deal = randomDeal(sc, 12, 1);
 		const of = (team: string) => deal.characters.filter((c) => sc.characters.find((x) => x.id === c)!.team === team).length;
-		assert.deepEqual([of('minion'), of('demon'), of('townsfolk') + of('outsider')], [minions, 1, 11 - minions], id);
+		assert.deepEqual([of('minion'), of('demon'), of('townsfolk') + of('outsider')], deal.monsta ? [minions, 0, 12 - minions] : [minions, 1, 11 - minions], id); // (Lil\u2019 Monsta is nobody\u2019s character)
 	}
 });
 

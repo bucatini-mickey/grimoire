@@ -87,14 +87,20 @@ export type Phase =
 	| { kind: 'day'; n: number }
 	| { kind: 'over'; winner: Alignment; reason: string };
 
+/** Put up for execution as if a player: the Storyteller, where there may be an Atheist. */
+export const STORYTELLER: SeatId = -1;
+
 export interface Nomination {
 	nominator: SeatId;
+	/** (`STORYTELLER`, too) */
 	nominee: SeatId;
 	/** null until the vote has been counted. */
 	votes: number | null;
 	voters: SeatId[];
 	/** Taken with everyone's eyes closed (the Organ Grinder): nobody is told how it went. */
 	secret?: boolean;
+	/** In a riot: nobody voted, and they died. */
+	riot?: true;
 }
 
 export interface DayState {
@@ -124,11 +130,15 @@ export interface DayState {
 	guessedWraith?: SeatId[];
 	/** The Harpies dealt with today. */
 	harpies?: SeatId[];
+	/** Under Riot, on the third day: every nominee dies and nominates at once. Whom the Monk, the Innkeeper or the Exorcist chose the night before (the official jinxes). */
+	riot?: { guarded: SeatId[]; /** No Riot is left alive: nominations are as usual again. */ over?: true };
 	/** Cults asked for today, and who has joined each. */
 	cults?: { by: SeatId; joined: SeatId[] }[];
 }
 
 export interface NightState {
+	/** Chosen by Riot tonight: they have their ability as if the Demon had killed them. */
+	stirred?: SeatId[];
 	n: number;
 	/** Wake steps already resolved, by step id. */
 	done: string[];
@@ -179,7 +189,7 @@ export interface NightState {
 
 export type DeathCause = 'demon' | 'execution' | 'slayer' | 'starpass'
 	| 'assassin' | 'godfather' | 'gambler' | 'gossip' | 'moonchild' | 'grandmother' | 'tinker' | 'storyteller'
-	| 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer' | 'golem' | 'lycanthrope' | 'acrobat' | 'lleech' | 'harpy' | 'psychopath' | 'boomdandy';
+	| 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer' | 'golem' | 'lycanthrope' | 'acrobat' | 'lleech' | 'harpy' | 'psychopath' | 'boomdandy' | 'riot';
 
 /**
  * A lasting effect of an ability: poisoned, drunk, safe, a Butler's master...
@@ -289,6 +299,12 @@ export interface News {
 }
 
 export interface GameState {
+	/** Lil' Monsta, and who minds it (nobody, before the first night's choice). `keeps`: the Scarlet Woman, for the rest of the game. */
+	monsta?: { seat: SeatId | null; night?: number; keeps?: boolean };
+	/** The Atheist's game: no evil characters were dealt. */
+	atheist?: boolean;
+	/** Whom Riot has chosen by night. */
+	riotChose?: SeatId[];
 	scriptId: string;
 	seats: Seat[];
 	/** Who sits where, clockwise from the Storyteller's left. */
@@ -394,6 +410,10 @@ export type GameEvent =
 			seats: { character: CharacterId; believes: CharacterId }[];
 			redHerring: SeatId | null;
 			bluffs: CharacterId[];
+			/** Lil' Monsta is about: nobody is dealt the Demon. */
+			monsta?: boolean;
+			/** The Atheist's game: no evil characters, and the Storyteller may break the rules. */
+			atheist?: boolean;
 			fabled?: { id: string; character?: CharacterId }[];
 			/** The Marionette comes with the Demon the Summoner makes (the official jinx). */
 			puppetLater?: boolean;
@@ -413,7 +433,13 @@ export type GameEvent =
 	| { type: 'step-done'; step: string; order?: number }
 	| { type: 'step-skipped'; step: string; reason: string; order?: number }
 	| { type: 'day-began'; n: number }
-	| { type: 'nominated'; nominator: SeatId; nominee: SeatId }
+	| { type: 'nominated'; nominator: SeatId; nominee: SeatId; /** Under Riot: no vote. */ riot?: true }
+	/** Who minds Lil' Monsta, and so is the Demon; `keeps`: the Scarlet Woman, for good. */
+	| { type: 'monsta-gone' }
+	| { type: 'monsta-minded'; seat: SeatId; keeps?: boolean }
+	/** Riot, with the Banshee, Farmer, Ravenkeeper or Sage about: a good player chosen, who has their ability as if killed. */
+	| { type: 'riot-chose'; by: SeatId; seat: SeatId }
+	| { type: 'storyteller-executed'; atheist: boolean }
 	| { type: 'ability-spent'; seat: SeatId; ability: CharacterId }
 	/** A dead player regains their ability (the Bone Collector): every once-per-game ability they used is unused again. */
 	| { type: 'abilities-restored'; seat: SeatId }

@@ -60,6 +60,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			s.bluffs = [...e.bluffs];
 			if (script.characters.some((c) => c.id === 'xaan')) s.xaan = e.seats.filter((a) => charDef(script, a.character).team === 'outsider').length;
 			if (e.puppetLater) s.puppetLater = true;
+			if (e.monsta) s.monsta = { seat: null };
+			if (e.atheist) s.atheist = true;
 			if (e.fabled?.length) s.fabled = e.fabled.map((f) => ({ ...f }));
 			break;
 		}
@@ -86,6 +88,14 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			s.effects = s.effects.filter((x) => x.until !== 'dusk' && !(typeof x.until === 'object' && x.until.dusk <= e.n));
 			break;
 
+		case 'monsta-gone': delete s.monsta; break;
+		case 'monsta-minded': s.monsta = { seat: e.seat, ...(s.night ? { night: s.night.n } : {}), ...(e.keeps ? { keeps: true } : {}) }; break;
+		case 'riot-chose':
+			(s.riotChose ??= []).push(e.seat);
+			if (s.night) { (s.night.stirred ??= []).push(e.seat); (s.night.demonKillers ??= {})[e.seat] = e.by; }
+			break;
+		case 'storyteller-executed': break;
+
 		case 'effect-added':
 			s.effects.push({ ...e.effect });
 			break;
@@ -108,6 +118,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			const seat = s.seats[e.seat];
 			seat.alive = false;
 			seat.undead = false;
+			if (s.day?.riot && !s.seats.some((x) => x.alive && x.character === 'riot')) s.day.riot.over = true;
 			if (s.night) s.night.deaths.push(e.seat);
 			if (s.night && s.phase.kind === 'night' && e.cause === 'demon') (s.night.demonKills ??= []).push(e.seat);
 			if (s.night && s.phase.kind === 'night' && e.type === 'died' && e.by !== undefined) (s.night.demonKillers ??= {})[e.seat] = e.by;
@@ -178,6 +189,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			const seat = s.seats[e.seat];
 			seat.character = e.character;
 			seat.believes = e.character;
+			// (a Scarlet Woman takes the last Riot's place: it goes on)
+			if (e.character === 'riot' && s.day?.riot) delete s.day.riot.over;
 			delete seat.quiet;
 			delete seat.gained;
 			fresh(s, e.seat, e.character);
@@ -206,12 +219,14 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			delete s.party;
 			s.night = null;
 			s.day = { n: e.n, stage: 'discussion', nominations: [], block: null, highest: 0, executed: null, deaths: [], gossip: [] };
+			// (the third day, and Riot: the nominees die, one after another)
+			if (e.n >= 3 && s.seats.some((x) => x.alive && x.character === 'riot')) s.day.riot = { guarded: s.effects.filter((x) => ['safe-from-demon', 'safe-tonight', 'exorcised'].includes(x.kind)).map((x) => x.target) };
 			// Dawn: whatever lasts "tonight" wears off (the Monk's protection).
 			s.effects = s.effects.filter((x) => x.until !== 'dawn');
 			break;
 
 		case 'nominated':
-			s.day?.nominations.push({ nominator: e.nominator, nominee: e.nominee, votes: null, voters: [] });
+			s.day?.nominations.push({ nominator: e.nominator, nominee: e.nominee, votes: e.riot ? 0 : null, voters: [], ...(e.riot ? { riot: true as const } : {}) });
 			break;
 
 		case 'ability-spent':
@@ -272,6 +287,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			if (e.character !== undefined) {
 				// A dead Minion's kept ability (the Vigormortis) was that Minion's: it ends, as when an ability changes them.
 				if (e.character !== seat.character) s.effects = s.effects.filter((x) => !(x.kind === 'keeps-ability' && x.target === e.seat));
+				// (a side they were never told of was the old character's secret: with a new one, they are told where they stand)
+				if (e.character !== seat.character) delete seat.quiet;
 				seat.character = e.character;
 				// (games saved before the side was recorded: the new character's usual one, as they were played)
 				if (e.alignment === undefined) seat.alignment = teamAlignment(charDef(getScript(s.scriptId), e.character).team);

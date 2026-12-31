@@ -17,6 +17,7 @@
  * legitimate Storyteller choice open, and rules out everything else.
  */
 import type { Alignment, CharacterId, Effect, GameEvent, GameState, Info, Seat, SeatId } from './types.ts';
+import { STORYTELLER } from './types.ts';
 import { reduce } from './state.ts';
 import { MIN_PLAYERS, baseComposition, charDef, charactersOfTeam, getScript, teamAlignment } from './script.ts';
 import { otherNightOrder } from './scripts/night-order.ts';
@@ -107,6 +108,8 @@ export const banshee = (state: GameState, id: SeatId) => !state.seats[id].alive 
 /** Whether this player may still nominate today, as far as life and number go. */
 export function mayNominate(state: GameState, id: SeatId): boolean {
 	const made = (state.day?.nominations ?? []).filter((n) => n.nominator === id).length;
+	// (the riot: whoever was nominated last nominates, dead as they are)
+	if (rioting(state)) { const next = rioter(state); return next === null || next === STORYTELLER ? state.seats[id].alive || !!state.day!.nominations.some((n) => n.nominee === id) : next === id; }
 	return banshee(state, id) ? made < 2 : state.seats[id].alive && made < 1;
 }
 /** The players this Bounty Hunter has been shown, the last one last. */
@@ -152,7 +155,7 @@ export function summonComes(state: GameState): boolean {
 }
 /** The Demons a Summoner may choose from: those nobody is, if there are any. */
 export function summonable(state: GameState): CharacterId[] {
-	const all = charactersOfTeam(getScript(state.scriptId), 'demon').map((c) => c.id), free = all.filter((c) => !state.seats.some((x) => x.character === c));
+	const all = charactersOfTeam(getScript(state.scriptId), 'demon').map((c) => c.id).filter((c) => !NEVER_MADE.has(c)), free = all.filter((c) => !state.seats.some((x) => x.character === c));
 	return free.length ? free : all;
 }
 /** How many Minions the Kazali is to choose. */
@@ -161,7 +164,8 @@ export const kazaliMinions = (state: GameState): number => Math.min(baseComposit
 export const beside = (state: GameState, id: SeatId): SeatId[] => { const o = state.order, i = o.indexOf(id), n = o.length; return n < 2 ? [] : [o[(i + 1) % n], o[(i + n - 1) % n]]; };
 /** What a Minion or a Demon may choose to become at the Hatter's death: another of their kind that nobody is. (The Leviathan never after day 5: the official jinx.) */
 export const hattable = (state: GameState, id: SeatId): CharacterId[] => charactersOfTeam(getScript(state.scriptId), teamOf(state, state.seats[id].character)).map((c) => c.id)
-	.filter((c) => !isMisled(c) && !state.seats.some((x) => x.character === c) && !(c === 'leviathan' && (state.night?.n ?? 0) > 5));
+	// (the official jinx: with Legion in play the Hatter has no ability)
+	.filter((c) => !isMisled(c) && !NEVER_MADE.has(c) && !state.seats.some((x) => x.character === 'legion') && !state.seats.some((x) => x.character === c) && !(c === 'leviathan' && (state.night?.n ?? 0) > 5));
 /** Whom each Harpy made mad today, and about whom, while there is something to be done about it. */
 export const harpied = (state: GameState): { by: SeatId; mad: SeatId; about: SeatId }[] => state.effects.filter((e) => e.kind === 'harpied' && e.by !== null && inForce(state, e) && !state.day?.harpies?.includes(e.by)).map((e) => ({ by: e.by!, mad: e.target, about: Number(e.note) }));
 
@@ -279,7 +283,7 @@ export function vortoxWorks(state: GameState): boolean {
 }
 
 /** Ability kinds a player wakes for that are not their own ability (the Chambermaid does not count these). */
-export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'tea', 'mezepheles', 'yaggababble']);
+export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'tea', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'atheist', 'riot-rise', 'lil-monsta', 'riot']);
 
 /** Did this player wake tonight to use their own ability (drunk or not)? */
 export function wokeTonight(state: GameState, id: SeatId): boolean {
@@ -478,9 +482,28 @@ export function living(state: GameState): Seat[] {
 	return state.seats.filter((s) => s.alive);
 }
 
+/** Is this player the Demon: by their character, or minding Lil' Monsta? */
+export const isDemon = (state: GameState, id: SeatId): boolean => teamOf(state, state.seats[id].character) === 'demon' || state.monsta?.seat === id;
+/** Is there a Legion with their ability (they may be poisoned, not all of them)? */
+export const legionWorks = (state: GameState): boolean => state.seats.some((x) => abilityWorks(state, x.id, 'legion'));
+/** Has the riot begun: the third day, with a Riot alive? */
+export const rioting = (state: GameState): boolean => !!state.day?.riot && !state.day.riot.over && state.phase.kind === 'day' && state.seats.some((x) => x.alive && x.character === 'riot');
+/** Under Riot, who has to nominate now: whoever was nominated last. Nobody yet: anybody may. */
+export const rioter = (state: GameState): SeatId | null => (rioting(state) ? state.day!.nominations.at(-1)?.nominee ?? null : null);
+/** The night deaths of a Demon who chooses nobody: the Storyteller's. By the character, and on whose behalf. */
+export const NIGHT_HANDS: ReadonlySet<CharacterId> = new Set(['legion', 'monsta-kill', 'atheist']);
+/** Those whose ability the Riot wakes by choosing them, since it does not kill by night (the official jinxes). */
+export const RIOT_STIRS: readonly CharacterId[] = ['banshee', 'farmer', 'ravenkeeper', 'sage'];
+/** May the Storyteller be put up for execution: is the Atheist on the script? */
+export const mayTryStoryteller = (state: GameState): boolean => getScript(state.scriptId).characters.some((c) => c.id === 'atheist');
+/** Nobody is made one of these in the middle of a game: they are the whole table's setup. */
+export const NEVER_MADE: ReadonlySet<CharacterId> = new Set(['lil-monsta']);
+/** The Minions who may mind Lil' Monsta. */
+export const minders = (state: GameState): SeatId[] => state.order.filter((id) => state.seats[id].alive && state.seats[id].character !== 'marionette' && teamOf(state, state.seats[id].character) === 'minion');
+
 /** Demons still in the game (a Zombuul that seems dead is one). */
 export function livingDemons(state: GameState): Seat[] {
-	return state.seats.filter((s) => (s.alive || s.undead) && teamOf(state, s.character) === 'demon');
+	return state.seats.filter((s) => (s.alive || s.undead) && isDemon(state, s.id));
 }
 
 export interface Registration {
@@ -499,6 +522,8 @@ export function registrations(state: GameState, id: SeatId): Registration {
 	const characters = [s.character];
 	const alignments: Alignment[] = [s.alignment];
 	const working = !isDroisoned(state, id);
+	// Whoever minds Lil' Monsta is the Demon as well; Legion is a Minion as well.
+	if (state.monsta?.seat === id) characters.push('lil-monsta');
 	if (working && s.character === 'spy') {
 		alignments.push('good');
 		for (const c of [...charactersOfTeam(script, 'townsfolk'), ...charactersOfTeam(script, 'outsider')]) {
@@ -521,10 +546,13 @@ export function canRegisterAs(state: GameState, id: SeatId, character: Character
 }
 
 export function canRegisterAsTeam(state: GameState, id: SeatId, team: string): boolean {
+	if (team === 'minion' && state.seats[id].character === 'legion' && !isDroisoned(state, id)) return true;
 	return registrations(state, id).characters.some((c) => teamOf(state, c) === team);
 }
 
 export function mustRegisterAsTeam(state: GameState, id: SeatId, team: string): boolean {
+	// (both at once, and always: the Demon who is a Minion too)
+	if ((team === 'demon' || team === 'minion') && (state.monsta?.seat === id || (state.seats[id].character === 'legion' && !isDroisoned(state, id)))) return team === 'demon' || state.seats[id].character === 'legion' || teamOf(state, state.seats[id].character) === 'minion';
 	return registrations(state, id).characters.every((c) => teamOf(state, c) === team);
 }
 
@@ -665,7 +693,8 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			if (!validSeat(a) || !validSeat(b) || a === b) return bad('Choose two different players.');
 			if (a === to || b === to) return bad('Do not show the player themselves.');
 			const def = script.characters.find((c) => c.id === info.character);
-			if (!def || def.team !== team) return bad(`The character shown must be a ${team}.`);
+			// (Legion is a Minion too: shown as the Legion)
+			if (!def || (def.team !== team && !(role === 'investigator' && def.id === 'legion'))) return bad(`The character shown must be a ${team}.`);
 			const ok = canRegisterAs(state, a, info.character) || canRegisterAs(state, b, info.character);
 			return verdict(ok, `Neither ${name(a)} nor ${name(b)} can register as the ${def.name}.`);
 		}
@@ -843,7 +872,7 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			if (!validSeat(a) || !validSeat(b) || a === b) return bad('Show two different players.');
 			// "It is 1 of 2 players": the Demon that killed them, not another (or a Recluse registering as the Demon).
 			const killer = state.night?.demonKillers?.[to];
-			const known = killer !== undefined && teamOf(state, state.seats[killer].character) === 'demon';
+			const known = killer !== undefined && isDemon(state, killer);
 			const counts = (p: SeatId) => canRegisterAsTeam(state, p, 'demon') && (!known || p === killer || teamOf(state, state.seats[p].character) !== 'demon');
 			return verdict(counts(a) || counts(b), known ? 'Neither is the Demon that killed them.' : 'Neither is the Demon.');
 		}
@@ -878,7 +907,8 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
  * last. Every seat is listed, dead or alive; whether each may vote is for the caller (see canVote).
  */
 export function voteOrder(state: GameState, nominee: SeatId): SeatId[] {
-	return [...clockwiseFrom(state, nominee), nominee];
+	// (the Storyteller on trial has no hand to raise)
+	return nominee === STORYTELLER ? [...state.order] : [...clockwiseFrom(state, nominee), nominee];
 }
 
 export function canVote(state: GameState, id: SeatId): boolean {

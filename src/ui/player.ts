@@ -11,7 +11,7 @@
 import { handKey } from './votehand.ts';
 import { clockRow, navRow, portraitOf, tabStrip } from './ascii.ts';
 import type { Worn } from './ascii.ts';
-import { picked } from '../net/protocol.ts';
+import { STORYTELLER, picked } from '../net/protocol.ts';
 import { bluffsOf, toldEvil } from '../net/views.ts';
 import type { Known } from '../net/views.ts';
 import { CLOCK_PLACES } from './clock.ts';
@@ -322,7 +322,7 @@ function villageButtons(): Extra[] {
 }
 
 /** I may nominate now. */
-const mayNominate = () => { const v = P.view; return !!v && v.phase === 'day' && !P.vote && !!v.seats.find((s) => s.id === P.seat && (s.alive || s.wails)) && v.executed === null && v.nominations.filter((n) => n.nominator === P.seat).length < (v.seats.find((s) => s.id === P.seat)!.wails ? 2 : 1); };
+const mayNominate = () => { const v = P.view; return !!v && v.phase === 'day' && !P.vote && (v.riot && v.riot.next !== null ? v.riot.next === P.seat : !!v.seats.find((s) => s.id === P.seat && (s.alive || s.wails))) && v.executed === null && (v.riot || v.nominations.filter((n) => n.nominator === P.seat).length < (v.seats.find((s) => s.id === P.seat)!.wails ? 2 : 1)); };
 
 /** My vote on the nomination being counted: still mine to change, taken as the hand went by, or none to give. */
 function ballot(): 'open' | 'taken' | 'none' {
@@ -343,7 +343,7 @@ let village: ReturnType<typeof villageOnPhone> | null = null;
 let root: HTMLElement;
 let cardRoot: HTMLElement;
 
-const nameOf = (id: SeatId) => P.view?.seats.find((s) => s.id === id)?.name ?? P.seats.find((s) => s.id === id)?.name ?? '?';
+const nameOf = (id: SeatId) => id === STORYTELLER ? 'the Storyteller' : P.view?.seats.find((s) => s.id === id)?.name ?? P.seats.find((s) => s.id === id)?.name ?? '?';
 const buzz = (pattern: number[]) => { try { navigator.vibrate?.(pattern); } catch { /* no buzzer */ } };
 // A phone lets a page make a sound only once it has been touched: wake the sound on each tap, for the bell later.
 if (inFrame) mainPhone();
@@ -775,7 +775,7 @@ function tellerRows(): Row[] {
 		...powerButtons().map((b) => btn(b.label, b.act, b.mine ? {} : { style: 'quiet' as const }))]), ...(t.heard ?? []).slice(-3).flatMap((l) => said(l, 'dim'))];
 }
 /** Abilities used by day: mine by name, and one door to those I might pretend to. */
-const POWER_WORDS: Record<string, string> = { alchemist: 'Guess at my Minion', klutz: 'I am the Klutz', moonchild: 'I am the Moonchild', juggler: 'I am the Juggler', gossip: 'Gossip aloud', savant: 'Ask for my two statements', artist: 'Ask my question', fisherman: 'Ask for my advice', 'cult-leader': 'Ask them to join my cult', puzzlemaster: 'Guess who is drunk', psychopath: 'Strike as the Psychopath', alsaahir: 'Name the whole evil team', vizier: 'Have them executed now', boomdandy: 'Point at a player', magician: 'Guess at the Wraith', yaggababble: 'Say your phrase', mezepheles: 'Somebody said my word' };
+const POWER_WORDS: Record<string, string> = { alchemist: 'Guess at my Minion', klutz: 'I am the Klutz', moonchild: 'I am the Moonchild', juggler: 'I am the Juggler', gossip: 'Gossip aloud', savant: 'Ask for my two statements', artist: 'Ask my question', fisherman: 'Ask for my advice', 'cult-leader': 'Ask them to join my cult', puzzlemaster: 'Guess who is drunk', psychopath: 'Strike as the Psychopath', alsaahir: 'Name the whole evil team', vizier: 'Have them executed now', boomdandy: 'Point at a player', magician: 'Guess at the Wraith', yaggababble: 'Say your phrase', mezepheles: 'Somebody said my word', mayor: 'Stop the riot' };
 function powerButtons(): { label: string; act: () => void; mine: boolean }[] {
 	const all = P.teller?.powers ?? [], mine = all.filter((p) => p.mine), tries = all.filter((p) => p.tries), open = (role: string | null) => () => { P.direct = false; P.power = role === null ? null : { role, who: null, guesses: [] }; P.menu = 'power'; render(); };
 	return [...mine.filter((p) => p.joins !== undefined).map((p) => ({ label: `Join ${nameOf(p.joins!)}\u2019s cult`, mine: true, act: () => P.link?.send({ t: 'power', use: { role: p.role, who: p.joins } }) })), ...mine.filter((p) => p.joins === undefined).map((p) => ({ label: POWER_WORDS[p.role] ?? p.role, mine: true, act: p.role === 'savant' ? () => P.link?.send({ t: 'power', use: { role: p.role } }) : open(p.role) })),
@@ -809,6 +809,7 @@ function powerRows(shut: () => void): Row[] {
 			choices(v.order.filter((id) => id !== P.seat).map((id) => btn(nameOf(id) + (as_(id) ? as_(id) === 'demon' ? ': Demon' : ': Minion' : ''), next(id), { of: dress(id), style: as_(id) === 'demon' ? 'danger' : as_(id) ? 'on' : undefined }))),
 			...(of('demon').length ? sure('Everyone hears it.', 'Name them', { minions: of('minion'), demons: of('demon') }) : []), never];
 	}
+	if (w.role === 'mayor') return [...said('You may stop the riot. If only one Riot is left alive, good wins; if there are more, evil does.', 'gold'), ...sure('It ends the game, one way or the other.', 'Stop the riot', {}), never];
 	if (w.role === 'cult-leader') return [...said('Everyone is asked, aloud, to join your cult. If every good player does, your team wins.', 'gold'), choices([btn('Ask them', send({}), { style: 'primary', key: 'enter' })]), never];
 	if (w.role === 'puzzlemaster') return [...said('One guess, once a game: who is the one who is drunk? If you are right you learn who the Demon is, and if not you are told wrong.', 'gold'), people(v.order.filter((id) => id !== P.seat), (id) => set({ ...w, who: id })),
 		...(w.who === null ? [] : sure('You guess once.', `Guess ${nameOf(w.who)}`, { who: w.who })), never];
@@ -852,7 +853,7 @@ function mainScreen(): Row[] {
 	if (P.view?.phase === 'over' && !inFrame) rows.push(...said('The lobby stays open: the next game begins on this same page.', 'dim'), endPanel(), ...lobbyTalk());
 	if (P.view?.phase === 'day' && P.view.nominations.length) {
 		rows.push(rubric('Today'));
-		for (const n of P.view.nominations) rows.push(...said(`${nameOf(n.nominator)} nominated ${nameOf(n.nominee)}: ${n.votes === null ? 'voting now' : n.secret ? 'a secret vote' : n.votes + (n.votes === 1 ? ' vote' : ' votes')}`));
+		for (const n of P.view.nominations) rows.push(...said(`${nameOf(n.nominator)} nominated ${nameOf(n.nominee)}: ${n.riot ? 'a riot, no vote' : n.votes === null ? 'voting now' : n.secret ? 'a secret vote' : n.votes + (n.votes === 1 ? ' vote' : ' votes')}`));
 		rows.push(endPanel());
 	}
 	if (!inFrame) rows.push(buttonBlock([btn('Not me: change seat', () => { P.link?.send({ t: 'leave-seat' }); P.seat = null; P.card = null; render(); }, { style: 'quiet' })]));
@@ -1065,7 +1066,7 @@ function whoGrid(id: SeatId, key: 'claim' | 'guess', then: Menu): Button[] {
 function whomRows(what: 'nominate' | 'slay' | 'damsel', shut: () => void): Row[] {
 	const v = P.view!, sure = P.sure?.startsWith(what + ' ') ? Number(P.sure.slice(what.length + 1)) : null, shot = what === 'slay';
 	const never = choices([btn('Never mind', () => { P.sure = null; shut(); }, { style: 'quiet', key: 'escape' })]);
-	if (what === 'nominate') return [...said('Whom do you nominate?', 'gold'), choices(v.order.filter((id) => !v.nominations.some((n) => n.nominee === id)).map((id) => btn(id === P.seat ? 'Me' : nameOf(id), () => { P.link?.send({ t: 'nominate', nominee: id }); shut(); }, { of: dress(id) }))), never];
+	if (what === 'nominate') return [...said(v.riot ? 'It is for you to nominate, at once: whoever you name dies.' : 'Whom do you nominate?', 'gold'), choices([...v.order.filter((id) => (v.riot ? v.seats.find((s) => s.id === id)?.alive : !v.nominations.some((n) => n.nominee === id))), ...(P.chars.some((c) => c.id === 'atheist') && (v.riot || !v.nominations.some((n) => n.nominee === STORYTELLER)) ? [STORYTELLER] : [])].map((id) => btn(id === STORYTELLER ? 'The Storyteller' : id === P.seat ? 'Me' : nameOf(id), () => { P.link?.send({ t: 'nominate', nominee: id }); shut(); }, { of: dress(id) }))), never];
 	return [...said(shot ? 'Whom do you shoot? If they are the Demon, they die.' : 'Who is the Damsel? If a Minion guesses right, evil wins.', 'gold'),
 		choices(v.order.filter((id) => id !== P.seat && v.seats.find((s) => s.id === id)?.alive !== false).map((id) => btn(nameOf(id), () => { P.sure = what + ' ' + id; render(); }, { of: dress(id), style: sure === id ? 'on' : undefined }))),
 		...(sure === null ? [] : [as({ k: 'warn', text: shot ? 'One shot a game, and everyone hears it.' : 'Everyone hears it, and only the first guess by a Minion counts.', button: btn(shot ? `Shoot ${nameOf(sure)}` : `Say it is ${nameOf(sure)}`, () => { P.sure = null; P.link?.send({ t: what, target: sure }); shut(); }, { style: 'danger', key: 'enter' }) }, blank())]), never];

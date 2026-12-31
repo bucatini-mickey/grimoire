@@ -32,6 +32,8 @@ export interface ClockView {
 /** A nomination under way, as the players' phones need it: whose hands are up, where the count is. */
 /** Among the picks of a yes-or-no page: the no. (Never sent: to the Storyteller it is choosing nobody.) */
 export const NO: SeatId = -1;
+/** Nominated where a player might be: the Storyteller, on trial. */
+export const STORYTELLER: SeatId = -1;
 /** What was picked, as it is sent. */
 export const picked = (picks: readonly SeatId[]): SeatId[] => picks.filter((x) => x !== NO);
 

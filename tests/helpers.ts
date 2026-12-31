@@ -130,7 +130,7 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 			} else if (spec.noneAllowed || spec.character === 'instead') cmd = { type: 'choose', none: true };
 			else {
 				// Never the Demon or the Goon, so a default night changes as little as it can.
-				const ok = (x: { id: SeatId; alive: boolean }) => x.id !== step.seat && (!spec.alive || x.alive) && (!spec.dead || !x.alive)
+				const ok = (x: { id: SeatId; alive: boolean }) => spec.only || spec.onlySelf ? (spec.only?.includes(x.id) ?? x.id === step.seat) : x.id !== step.seat && (!spec.alive || x.alive) && (!spec.dead || !x.alive)
 					&& charDef(getScript(s.scriptId), s.seats[x.id].character).team !== 'demon' && s.seats[x.id].character !== 'goon'
 					&& !(spec.notLast && s.effects.some((e) => e.kind === 'chose-last' && e.by === step.seat && e.role === step.kind && e.target === x.id));
 				const targets = s.seats.filter(ok).slice(0, spec.count).map((x) => x.id);
@@ -161,6 +161,8 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 		cmd = { pixieMad: true, politicianBlame: false, psychoLoses: true, ...cmd } as Command;
 		const asked = perform(s, cmd);
 		if (!asked.ok && asked.decision === 'newFarmer') cmd = s.seats.map((x) => ({ ...cmd, newFarmer: x.id }) as Command).find((c) => perform(s, c).ok) ?? cmd;
+		// A No Dashii made by night: the first neighbour it may be.
+		if (!asked.ok && asked.decision === 'poisonNeighbour') cmd = s.seats.map((x) => ({ ...cmd, poisonNeighbour: x.id }) as Command).find((c) => perform(s, c).ok) ?? cmd;
 		// A Plague Doctor lost: the first ability to be had that somebody need not be named for.
 		if (!asked.ok && asked.decision === 'plague') cmd = plagueOptions(s).flatMap((character) => [{ character }, ...(plagueSeats(s, character) ?? []).flatMap((to) => [{ character, to }, ...s.seats.map((x) => ({ character, to, twin: x.id }))])]).map((plague) => ({ ...cmd, plague }) as Command).find((c) => perform(s, c).ok) ?? cmd;
 		s = ok(s, cmd);

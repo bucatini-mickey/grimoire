@@ -60,7 +60,7 @@ import { CAST, company, difficulty, folkOf } from '../bots/cast.ts';
 import { roomful } from './figure.ts';
 import { cleanLook } from '../town/avatar.ts';
 import type { Mix } from '../bots/cast.ts';
-import { broke, whispers, harpyDue, harpyWords, pointed, KIND_WORDS, madToday, madWords, overdue, powersOf, useIt, wakeUp, botUse, type Memo, type PowerUse, type Told } from '../teller/aloud.ts';
+import { broke, whispers, riotDue, harpyDue, harpyWords, pointed, KIND_WORDS, madToday, madWords, overdue, powersOf, useIt, wakeUp, botUse, type Memo, type PowerUse, type Told } from '../teller/aloud.ts';
 import { cleanTap } from '../bots/tap.ts';
 import { SCHEMES, SCHEME_KEYS, dealFor, lending, limits, offered, onLoan, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
 import type { Scheme } from '../teller/teller.ts';
@@ -149,6 +149,8 @@ interface VoteRound {
 /** The setup being built before it is committed with `assign`. */
 interface Draft {
 	selected: CharacterId[];
+	/** The Demon is Lil' Monsta: nobody's character, and one more Minion. */
+	monsta?: boolean;
 	placed: (CharacterId | null)[];
 	drunkBelieves: CharacterId | null;
 	/** The good character the Marionette is told they are. */
@@ -640,7 +642,7 @@ function syncFlow() {
 
 const script = (): Script => G.getScript(state.scriptId || 'trouble-brewing');
 const charName = (id: string | null | undefined) => (id ? G.several(id).map((c) => G.charDef(script(), c).name).join(' and ') : '?');
-const name = (id: SeatId) => state.seats[id]?.name ?? '?';
+const name = (id: SeatId) => (id === G.STORYTELLER ? 'the Storyteller' : state.seats[id]?.name ?? '?');
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI'];
 const roman = (n: number) => ROMAN[n] ?? String(n);
 const ORDINAL = ['', 'First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth', 'Eleventh', 'Twelfth', 'Thirteenth', 'Fourteenth', 'Fifteenth'];
@@ -1924,7 +1926,8 @@ function draftCounts(d: Draft) {
 	const have = { townsfolk: 0, outsider: 0, minion: 0, demon: 0 };
 	for (const c of d.selected) have[G.charDef(sc, c).team as keyof typeof have]++;
 	const brew = d.selected.includes('alchemist') ? d.brew : null;
-	const options = G.allowedCompositions(sc, state.seats.length, brew && !G.UNBREWED.has(brew) ? [...d.selected, brew] : d.selected);
+	if (d.monsta) have.demon = 1;
+	const options = G.allowedCompositions(sc, state.seats.length, [...d.selected, ...(brew && !G.UNBREWED.has(brew) ? [brew] : []), ...(d.monsta ? ['lil-monsta'] : [])]).map((c) => (d.monsta ? { ...c, demon: 1 } : c));
 	const off = (c: typeof have) => Math.abs(c.townsfolk - have.townsfolk) + Math.abs(c.outsider - have.outsider) + Math.abs(c.minion - have.minion) + Math.abs(c.demon - have.demon);
 	const want = options.reduce((a, b) => (off(b) < off(a) ? b : a));
 	return { want, have };
@@ -1951,16 +1954,48 @@ function tapDraftSeat(id: SeatId) {
 	render();
 }
 
+/** Those chosen who have no seat yet (there are many of a Legion). */
+function unseated(d: Draft): CharacterId[] {
+	const left = [...d.placed];
+	return d.selected.filter((c) => { const at = left.indexOf(c); if (at < 0) return true; left[at] = null; return false; });
+}
+/** How many of the table are Legion: most of it. */
+function legionCount(d: Draft, n: number) {
+	const good = d.selected.filter((c) => c !== 'legion');
+	d.selected = [...good, ...Array.from({ length: n }, () => 'legion')];
+	d.placed = state.seats.map(() => null);
+	save(); render();
+}
 function tapDraftCharacter(c: CharacterId) {
 	const d = flow().draft!;
 	const seat = ui.picks[0];
-	if (seat !== undefined) {
+	// Nobody is dealt Lil' Monsta: it is in the game or not, in the Demon's place.
+	if (c === 'lil-monsta') {
+		d.monsta = !d.monsta;
+		if (d.monsta) { d.selected = d.selected.filter((x) => G.charDef(script(), x).team !== 'demon' && x !== 'atheist' && x !== 'summoner'); d.placed = d.placed.map((p) => (p && d.selected.includes(p) ? p : null)); d.bluffs = []; }
+		save(); return render();
+	}
+	// Most of the table is Legion, and there are no Minions.
+	if (c === 'legion' && !(seat !== undefined && d.selected.includes(c))) {
+		if (d.selected.includes(c)) { d.selected = d.selected.filter((x) => x !== c); d.placed = d.placed.map((p) => (p === c ? null : p)); save(); return render(); }
+		d.monsta = false;
+		d.selected = d.selected.filter((x) => G.teamAlignment(G.charDef(script(), x).team) === 'good' && x !== 'atheist');
+		return legionCount(d, G.allowedCompositions(script(), state.seats.length, ['legion'])[0].demon);
+	}
+	// With the Atheist nobody is evil.
+	if (c === 'atheist' && !d.selected.includes(c)) { d.monsta = false; d.selected = d.selected.filter((x) => G.teamAlignment(G.charDef(script(), x).team) === 'good'); d.placed = d.placed.map((p) => (p && d.selected.includes(p) ? p : null)); d.bluffs = []; }
+	if (seat !== undefined && c === 'legion') {
+		// (another of them moves here, and whoever was here goes there)
+		const from = d.placed.findIndex((p, i) => p === c && i !== seat), old = d.placed[seat];
+		if (old !== c) { if (!unseated(d).includes(c) && from >= 0) d.placed[from] = old; d.placed[seat] = c; }
+		ui.picks = [];
+	} else if (seat !== undefined) {
 		// Put this token on the chosen seat (taking it off anyone else).
 		if (!d.selected.includes(c)) d.selected.push(c);
 		d.placed = d.placed.map((p) => (p === c ? null : p));
 		const old = d.placed[seat];
 		d.placed[seat] = c;
-		if (old && !d.placed.includes(old)) d.selected = d.selected.filter((x) => x !== old);
+		if (old && old !== 'legion' && !d.placed.includes(old)) d.selected = d.selected.filter((x) => x !== old);
 		ui.picks = [];
 	} else if (d.selected.includes(c)) {
 		d.selected = d.selected.filter((x) => x !== c);
@@ -1987,6 +2022,7 @@ function randomDraft() {
 	const deal = G.randomDeal(script(), state.seats.length, ++ui.seed);
 	flow().draft = {
 		selected: [...deal.characters],
+		...(deal.monsta ? { monsta: true } : {}),
 		placed: [...deal.characters],
 		drunkBelieves: deal.drunkBelieves ?? null,
 		marionetteBelieves: deal.marionetteBelieves ?? null,
@@ -2066,7 +2102,13 @@ function draftCharacters(back: [string, () => void]): Row[] {
 		const of = G.charactersOfTeam(sc, team);
 		if (!of.length) continue;
 		rows.push(row(txt(label, 'dim')));
-		rows.push(...tickGrid(of.map((c) => ({ label: c.name, pic: c.id, on: d.selected.includes(c.id), act: () => tapDraftCharacter(c.id) }))));
+		rows.push(...tickGrid(of.map((c) => ({ label: c.name, pic: c.id, on: d.selected.includes(c.id) || (c.id === 'lil-monsta' && !!d.monsta), act: () => tapDraftCharacter(c.id) }))));
+		if (team === 'demon' && d.monsta) rows.push(...prose('Nobody is Lil\u2019 Monsta. Each night the Minions choose which of them minds it, and that Minion is the Demon. One Minion more than usual.', 'dim'));
+		if (team === 'demon' && d.selected.includes('legion')) {
+			const now = have.demon, may = G.legionCounts(n);
+			rows.push(...prose(`${now} of the ${n} are Legion, all evil; everybody else is good. A vote with only evil hands counts for nothing, and each night you may kill somebody.`, 'dim'), ...buttonRows([btn('One fewer', () => legionCount(d, now - 1), { disabled: !may.includes(now - 1) }), btn('One more', () => legionCount(d, now + 1), { disabled: !may.includes(now + 1) })]));
+		}
+		if (team === 'townsfolk' && d.selected.includes('atheist')) rows.push(...prose('With the Atheist nobody is evil: you play the evil team yourself, killing by night and telling what you like. Good wins if they execute you.', 'dim'));
 	}
 	rows.push(...buttonRows([btn('Random set', randomDraft), btn('Clear', () => { flow().draft = emptyDraft(); save(); render(); }, { style: 'quiet' }), btn('What they do', () => { ui.reading = true; render(); }, { style: 'quiet' })]));
 
@@ -2101,7 +2143,7 @@ function draftCharacters(back: [string, () => void]): Row[] {
 		const ready = have.townsfolk === want.townsfolk && have.outsider === want.outsider && have.minion === want.minion && have.demon === want.demon;
 	rows.push(onward(ready ? 'Next: the seats' : 'Counts not yet right', () => {
 		// The Demon's bluffs start as a random three (changed on the seats page if wanted).
-		if (!d.bluffs.length && (G.evilLearnEachOther(n) || d.selected.includes('snitch') || fab.some((x) => x.id === 'toymaker'))) {
+		if (!d.bluffs.length && !d.monsta && !d.selected.includes('atheist') && (G.evilLearnEachOther(n) || d.selected.includes('snitch') || fab.some((x) => x.id === 'toymaker'))) {
 			const rand = G.rng(++ui.seed);
 			d.bluffs = sc.characters.filter((c) => G.teamAlignment(c.team) === 'good' && !d.selected.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id).sort(() => rand() - 0.5).slice(0, 3);
 			save();
@@ -2127,7 +2169,7 @@ function draftSeats(): Row[] {
 	}, [], ''));
 	rows.push(...prose(ui.picks.length ? `${name(ui.picks[0])}: tap another seat to swap the two, or a character below.` : 'Shuffle the characters onto the seats, or place them by hand: tap a seat, then a character. Tap two seats to swap.', 'dim'));
 	rows.push(...buttonRows([btn('Shuffle onto seats', shuffleDraft, { disabled: d.selected.length !== n, style: d.placed.some((c) => !c) ? 'primary' : undefined })]));
-	const unplaced = d.selected.filter((c) => !d.placed.includes(c));
+	const unplaced = unseated(d);
 	if (unplaced.length) {
 		rows.push(...prose('Not yet seated:', 'gold'));
 		rows.push(...buttonRows(unplaced.map((c) => btn(charName(c), () => tapDraftCharacter(c)))));
@@ -2163,7 +2205,7 @@ function draftSeats(): Row[] {
 	}
 
 	const fab = d.fabled ?? [];
-	if (G.evilLearnEachOther(n) || d.selected.includes('snitch') || fab.some((x) => x.id === 'toymaker')) {
+	if (!d.monsta && !d.selected.includes('atheist') && (G.evilLearnEachOther(n) || d.selected.includes('snitch') || fab.some((x) => x.id === 'toymaker'))) {
 		const pool = sc.characters.filter((c) => G.teamAlignment(c.team) === 'good' && !d.selected.includes(c.id));
 		// Three, unless a small script leaves fewer good characters out of play.
 		rows.push(blank(), rubric(`The Demon's bluffs ${d.bluffs.length}/${Math.min(3, pool.length)}`));
@@ -2186,6 +2228,7 @@ function draftSeats(): Row[] {
 	const assign = (allowNonstandard: boolean): Command => ({
 		type: 'assign',
 		characters: d.placed.map((c) => c ?? ''),
+		...(d.monsta ? { monsta: true } : {}),
 		drunkBelieves: d.drunkBelieves ?? undefined,
 		marionetteBelieves: d.selected.includes('marionette') ? d.marionetteBelieves ?? undefined : undefined,
 		lunaticBelieves: d.selected.includes('lunatic') ? d.lunaticBelieves ?? undefined : undefined,
@@ -2198,7 +2241,7 @@ function draftSeats(): Row[] {
 		fauxPaw: d.selected.includes('lycanthrope') ? d.fauxPaw ?? undefined : undefined,
 		...(d.fabled?.length ? { fabled: d.fabled } : {}),
 		redHerring: d.redHerring,
-		bluffs: d.bluffs,
+		bluffs: d.monsta || d.selected.includes('atheist') ? [] : d.bluffs,
 		allowNonstandard
 	});
 	const begin = (ns: boolean) => {
@@ -2771,7 +2814,7 @@ function nightPanel(): Row[] {
 	// (waking for an ability they have besides their own)
 	const extra = who ? V.wakeFor(state, step).as : undefined;
 	rows.push(rubric('Next to wake'), progress);
-	rows.push(...(who ? [whoRow(who.id, stepRole(kind, who.id), extra ? `, with the ${charName(extra)}\u2019s ability` : WAKE_NOTE[kind] ?? '')] : prose(groupLabel(kind), 'gold')));
+	rows.push(...(who ? [whoRow(who.id, stepRole(kind, who.id), extra === 'lil-monsta' ? ' and the other Minions' : extra ? `, with the ${charName(extra)}\u2019s ability` : kind === G.DEMON_INFO && state.seats[who.id].character === 'legion' ? ' (learns who else is Legion, and bluffs)' : WAKE_NOTE[kind] ?? '')] : prose(groupLabel(kind), 'gold')));
 	rows.push(...peekRows());
 	// (what is said about the one waking: for a role that is told something it goes under the buttons, which
 	// must be on the page's first leaf however full the table)
@@ -2794,8 +2837,14 @@ function nightPanel(): Row[] {
 		if (kind === 'princess') rows.push(...prose('The Princess does not wake. Whom they nominated was executed today: the Demon kills no one tonight.', 'dim'));
 		if (kind === 'sweetheart') rows.push(...prose('The Sweetheart does not wake: you choose who is drunk from now on.', 'evil'));
 		if (kind === 'mezepheles') rows.push(...prose(`The Mezepheles does not wake. ${state.turning?.filter((x) => x.by === who.id).map((x) => name(x.seat)).join('') || 'Somebody'} said the word: if the Mezepheles is sober and healthy they turn evil now, and you tell them next.`, 'evil'));
+		if (kind === 'legion') rows.push(...prose('Legion does not wake. Somebody might die tonight: you choose who, or nobody.', 'evil'));
+		if (kind === 'atheist') rows.push(...prose('There is no Demon: the Atheist is in play, and you are the evil team. Kill somebody tonight, or nobody, as a Demon might.', 'evil'));
+		if (kind === 'monsta-kill') rows.push(...prose(`Nobody wakes. ${who.name} minds Lil\u2019 Monsta. Somebody might die tonight: you choose who, or nobody.`, 'evil'));
+		if (kind === 'lil-monsta') rows.push(...prose(G.poppies(state) ? `With the Poppy Grower alive the Minions wake one by one, until one of them takes Lil\u2019 Monsta. ${who.name}: do they?` : 'Wake every Minion together. They choose, without a word, which of them minds Lil\u2019 Monsta tonight: that one is the Demon.', 'gold'));
+		if (kind === 'riot') rows.push(...prose('Riot kills nobody by night. They choose a good player: a Banshee, a Farmer, a Ravenkeeper or a Sage among them uses their ability.', 'dim'));
+		if (kind === 'riot-rise') rows.push(...prose('The third day comes, and every Minion becomes Riot. Each is told when you go on.', 'gold'));
 		if (kind === 'yaggababble') { const n = state.night?.phrases?.find((x) => x.by === who.id)?.times ?? 0; rows.push(...prose(`The Yaggababble does not wake. They said their phrase ${n === 1 ? 'once' : `${n} times`} today: you may kill ${n === 1 ? 'a player' : `up to ${n} players`}, or nobody.`, 'evil')); }
-		if (kind.startsWith(G.HAND)) rows.push(...prose(G.byHand(kind) === 'summoner' ? `Nobody wakes. ${who.name}, the Summoner, has lost the ability, so it is yours: you choose who becomes the Demon, and which.` : `Nobody wakes. ${who.name}, the Plague Doctor, is dead, so this ability is yours: you choose.`, 'evil'));
+		if (kind.startsWith(G.HAND)) rows.push(...prose(kind === G.HAND + 'lil-monsta' ? 'With the Magician alive, you choose which Minion minds Lil\u2019 Monsta tonight: that one is the Demon. The Minions are told.' : G.byHand(kind) === 'summoner' ? `Nobody wakes. ${who.name}, the Summoner, has lost the ability, so it is yours: you choose who becomes the Demon, and which.` : `Nobody wakes. ${who.name}, the Plague Doctor, is dead, so this ability is yours: you choose.`, 'evil'));
 		if (G.byHand(kind) === G.CAST) { const n = G.kazaliMinions(state); rows.push(...prose(`The Kazali points at a player and names a Minion for them${n > 1 ? ` (${Number(kind.split('-')[1])} of ${n})` : ''}. That player is told when they wake.`, 'gold')); }
 		if (kind === G.TEA) rows.push(...prose(`The Hatter is dead. ${who.name} may become another ${G.teamOf(state, who.character) === 'demon' ? 'Demon' : 'Minion'} that nobody is, or stay as they are.`, 'gold'));
 		if (kind === 'summoner') rows.push(...prose(state.night!.n < G.SUMMON_NIGHT ? 'The Pukka may be summoned tonight; any other Demon waits for the third night.' : 'The third night: whoever they choose becomes an evil Demon, and acts tonight.', 'gold'));
@@ -2992,7 +3041,7 @@ function restoreHeld() {
 }
 
 /** The Demon's name, for a step where the Demon chooses for someone else. */
-const demonNames = () => state.seats.filter((s) => G.teamOf(state, s.character) === 'demon').map((d) => d.name).join(' and ');
+const demonNames = () => state.seats.filter((s) => G.isDemon(state, s.id)).map((d) => d.name).join(' and ');
 
 /**
  * A choosing step on the Storyteller's screen: the players they point at
@@ -3002,10 +3051,11 @@ function chooseRows(kind: string, seat: SeatId | null, handOver: Button): Row[] 
 	const rows: Row[] = [];
 	const spec = G.pickSpec(state, kind, seat);
 	const picks = ui.picks;
-	const storytellers = kind === 'gossip' || kind === 'yaggababble' || kind.startsWith(G.HAND);
+	const storytellers = kind === 'gossip' || kind === 'yaggababble' || kind === 'legion' || kind === 'atheist' || kind === 'monsta-kill' || kind.startsWith(G.HAND);
 	// A yes or a no.
 	if (spec.onlySelf && seat !== null) {
 		const life = kind === G.LIFE;
+		if (kind === 'lil-monsta') return [...buttonRows([handOver]), ...prose('Or do they:', 'dim'), ...buttonRows([btn('Mind Lil\u2019 Monsta', () => act({ type: 'choose', targets: [seat] })), ...(spec.noneAllowed ? [btn('Leave it to another', () => act({ type: 'choose', none: true }))] : [])])];
 		return [...(G.wakesPlayer(kind) ? buttonRows([handOver]) : []), ...prose(G.wakesPlayer(kind) ? 'Or do they:' : 'You choose:', 'dim'), ...buttonRows([
 			btn(life ? 'Live' : 'Be drunk: votes are open', () => act({ type: 'choose', targets: [seat] })), btn(life ? 'Die' : 'Be sober: votes are secret', () => act({ type: 'choose', none: true }), life ? { style: 'danger' } : {})])];
 	}
@@ -3653,7 +3703,7 @@ function dayPanel(): Row[] {
 	// (until someone is nominated there is nothing to say of the block)
 	if (day.nominations.length || day.block !== null || day.executed !== null) rows.push(rubric('The block'), row(txt('  ' + blockText, day.block !== null || day.executed !== null ? 'evil' : 'dim')));
 
-	const nom = openNomination();
+	const nom = openNomination(), riot = G.rioting(state) && day.stage === 'nominations', next = riot ? G.rioter(state) : null, turn = next === G.STORYTELLER ? null : next;
 	if (nom && f.speech) {
 		rows.push(blank(), rubric(`${name(nom.nominator)} Nominates ${name(nom.nominee)}`));
 		if (f.speech.stage === 'accusation' || f.speech.stage === 'defence') {
@@ -3682,8 +3732,10 @@ function dayPanel(): Row[] {
 				...slayerButton(), ...damselButton(), ...strikeButton()
 			]));
 	} else {
-		rows.push(rubric('Nominations'), timerRow('nom', 'Time left'), ...timerControls('nom'));
-			rows.push(...bellRows());
+		// (in a riot there is no clock to start: whoever was named goes on at once)
+		if (riot) rows.push(rubric('The Riot')); else rows.push(rubric('Nominations'), timerRow('nom', 'Time left'), ...timerControls('nom'));
+			if (!riot) rows.push(...bellRows());
+		if (riot) rows.push(...prose(`Whoever is nominated dies, with no vote, and nominates somebody alive at once. ${turn === null ? 'Anybody may begin.' : `It is for ${name(turn)} to nominate.`}`, 'evil'));
 		for (const a of validAsks()) {
 			rows.push(blank(), ...prose(`From ${name(a.by)}'s phone: ${name(a.by)} nominates ${name(a.nominee)}.`, 'gold'));
 			rows.push(...buttonRows([btn('Accept', () => acceptNomination(a), { style: 'primary' }), btn('Not now', () => declineNomination(a), { style: 'quiet' })]));
@@ -3693,7 +3745,8 @@ function dayPanel(): Row[] {
 			rows.push(...dayPicker());
 		} else {
 			rows.push(...buttonRows([
-				btn('Nominate', () => { ui.dayMode = 'nominate'; clearPicks(); render(); }, { disabled: day.executed !== null, style: 'primary' }),
+				btn(turn === null ? 'Nominate' : `${name(turn)} nominates`, () => { ui.dayMode = 'nominate'; clearPicks(); if (turn !== null) ui.picks = [turn]; render(); }, { disabled: day.executed !== null, style: 'primary' }),
+				...(riot ? state.seats.filter((x) => x.alive && G.uses(state, x.id, 'mayor')).map((x) => btn(`${x.name}, the Mayor, stops the riot`, () => act({ type: 'stop-riot', by: x.id }))) : []),
 				...slayerButton(), ...damselButton(),
 				btn('End the day', () => act({ type: 'end-day' }), { style: 'danger' })
 			]));
@@ -3704,7 +3757,7 @@ function dayPanel(): Row[] {
 	if (day.nominations.length) {
 		rows.push(blank(), rubric('Today'));
 		for (const n of day.nominations) {
-			const v = n.votes === null ? '' : `${n.votes} vote${n.votes === 1 ? '' : 's'}`;
+			const v = n.votes === null ? '' : n.riot ? 'riot' : `${n.votes} vote${n.votes === 1 ? '' : 's'}`;
 			rows.push(row(txt(pad(`${name(n.nominator)} » ${name(n.nominee)}`, 30)), txt(v, 'dim')));
 		}
 	}
@@ -3731,6 +3784,7 @@ function damselButton(): Button[] {
 /** Nominated, they say they are the Goblin. */
 function goblinButton(id: SeatId): Button[] {
 	if (!script().characters.some((c) => c.id === 'goblin') || state.day?.goblins?.includes(id)) return [];
+	if (id < 0) return [];
 	return [btn(`${name(id)} claims Goblin`, () => { act({ type: 'claim-goblin', by: id }); }, { style: 'quiet' })];
 }
 
@@ -3978,6 +4032,7 @@ function canPick(id: SeatId): boolean {
 	if (ui.dayMode === 'damsel') return ui.picks.length > 0 || !state.spent.includes(`${id}:damsel-guess`);
 	if (ui.dayMode === 'psychopath' && ui.picks.length === 0) return state.seats[id].alive && !state.day!.struck?.includes(id);
 	if (ui.picks.length === 0) return nominating ? G.mayNominate(state, id) : state.seats[id].alive;
+	if (nominating && G.rioting(state)) return state.seats[id].alive && !state.seats[id].traveller;
 	return !nominating || !noms.some((n) => n.nominee === id);
 }
 /** Who acts lit gold, their target red; one who picks themselves, half of each. */
@@ -4008,7 +4063,7 @@ function dayPicker(): Row[] {
 	const prompt = first === undefined
 		? (nominating ? 'Who nominates?' : damsel ? 'Who is guessing?' : strikes ? 'Who says they are the Psychopath?' : 'Who takes the shot?')
 		: second === undefined
-			? `${name(first)} ${does}... (tap them again for themselves)`
+			? `${name(first)} ${does}${G.rioting(state) ? ': tap who' : '... (tap them again for themselves)'}`
 			: `${name(first)} ${does} ${whom(second)}.`;
 	const confirm = () => {
 		const [a, b] = ui.picks;
@@ -4021,6 +4076,7 @@ function dayPicker(): Row[] {
 		...nameGrid(order.map((id) => btn(state.seats[id].name, () => tapSeat(id), { width: 10, disabled: !can(id) && id !== first, style: pickLook(id) }))),
 		...buttonRows([
 			...(second !== undefined ? [btn('Confirm', confirm, { style: 'primary' })] : []),
+			...(nominating && first !== undefined && second === undefined && G.mayTryStoryteller(state) && (G.rioting(state) || !day.nominations.some((n) => n.nominee === G.STORYTELLER)) ? [btn('The Storyteller', () => void act({ type: 'nominate', nominator: first, nominee: G.STORYTELLER }))] : []),
 			btn(first === undefined ? 'Cancel' : 'Back', () => { if (first === undefined) ui.dayMode = 'none'; ui.picks = ui.picks.slice(0, -1); render(); }, { style: 'quiet' })
 		])
 	];
@@ -4290,7 +4346,7 @@ function inspectRows(): Row[] {
 // ---- log, ties, options -----------------------------------------------------------------------
 
 /** What a choice was for, where the word alone does not say. */
-const CHOSE_TO: Record<string, string> = { butler: ' to vote with', monk: ' to protect', poisoner: ' to poison', imp: ' to kill', innkeeper: ' to protect', exorcist: ' to keep asleep', witch: ' to curse', widow: ' to poison' };
+const CHOSE_TO: Record<string, string> = { 'lil-monsta': ' to mind Lil\u2019 Monsta', butler: ' to vote with', monk: ' to protect', poisoner: ' to poison', imp: ' to kill', innkeeper: ' to protect', exorcist: ' to keep asleep', witch: ' to curse', widow: ' to poison' };
 
 function describe(e: GameEvent): string | null {
 	switch (e.type) {
@@ -4298,7 +4354,7 @@ function describe(e: GameEvent): string | null {
 		case 'day-began': return `Day ${roman(e.n)}`;
 		case 'chose': if (e.role === 'hatter') return e.character ? `${name(e.by)} becomes the ${charName(e.character)}, the Hatter being dead` : `${name(e.by)} stays as they are, the Hatter being dead`;
 			if (e.character && ['kazali', 'summoner', 'engineer'].includes(e.role)) return `${name(e.by)} (${charName(e.role)}) chose ${e.targets.length ? `${e.targets.map(name).join(' and ')} to be ` : ''}the ${G.several(e.character).map(charName).join(' and the ')}${e.effective ? '' : ': no effect'}`;
-			return `${name(e.by)} (${charName(e.role)}) chose ${e.targets.map((id) => `${name(id)} (${charName(state.seats[id]?.character)})`).join(' and ') || 'no one'}${e.targets.length ? CHOSE_TO[e.role] ?? '' : ''}${e.effective ? '' : ': no effect'}`;
+			return `${name(e.by)} (${charName(e.role)}) chose ${e.targets.map((id) => `${name(id)} (${charName(state.seats[id]?.character)})`).join(' and ') || 'no one'}${e.targets.length ? CHOSE_TO[e.role] ?? '' : ''}${e.effective || e.role === 'lil-monsta' ? '' : ': no effect'}`;
 		case 'info-given': return `${name(e.to)} (${charName(e.role)}): ${infoText(e.info, e.role)}${e.truthful ? '' : e.override ? ' [FALSE, overridden]' : ' [false]'}`;
 		case 'role-shown': return `${name(e.to)} shown their character`;
 		case 'evil-info-shown': return e.as === 'minion' ? `${name(e.to)} shown their Demon` : `${name(e.to)} shown their Minions and bluffs`;
@@ -4309,9 +4365,12 @@ function describe(e: GameEvent): string | null {
 		case 'died': return `${name(e.seat)} dies (${e.cause})`;
 		case 'became-demon': return `${name(e.seat)} becomes the ${charName(e.character)}`;
 		case 'character-changed': return `${name(e.seat)} becomes the ${charName(e.character)}${e.believes !== e.character ? ` (thinks: the ${charName(e.believes)})` : ''}`;
-		case 'step-skipped': return `Skipped ${e.step}`;
+		case 'step-skipped': { const [kind, who] = e.step.split(':'), at = who === undefined ? undefined : state.seats[Number(who)]; return `Skipped ${at ? at.name : 'a step'}${G.CATALOG.some((c) => c.id === kind) ? ` (${charName(kind)})` : ''}`; }
 		case 'nominations-opened': return 'Nominations open';
-		case 'nominated': return `${name(e.nominator)} nominates ${name(e.nominee)}`;
+		case 'nominated': return `${name(e.nominator)} nominates ${name(e.nominee)}${e.riot ? ', in the riot' : ''}`;
+		case 'monsta-minded': return `${name(e.seat)} minds Lil\u2019 Monsta${e.keeps ? ' from now on' : ''}: they are the Demon`;
+		case 'riot-chose': return `Riot chose ${name(e.seat)}`;
+		case 'storyteller-executed': return `The Storyteller is executed: there was ${e.atheist ? 'an' : 'no'} Atheist`;
 		case 'vote-tallied': return `  ${e.votes} of ${e.needed} for ${name(e.nominee)}: ${e.outcome.replace(/-/g, ' ')}`;
 		case 'executed': return `${name(e.seat)} is executed`;
 		case 'goblin-claimed': return `${name(e.seat)} claims to be the Goblin`;
@@ -4455,8 +4514,10 @@ function nominationProblem(by: SeatId, nominee: SeatId): string | null {
 	if (d.stage !== 'nominations') return 'Nominations are not open yet.';
 	if (openNomination()) return 'Wait: a nomination is under way.';
 	if (d.executed !== null) return 'Someone has already been executed today.';
-	if (!state.seats[by]?.alive && !G.banshee(state, by)) return 'The dead cannot nominate.';
+	if (!state.seats[by]?.alive && !G.banshee(state, by) && !G.rioting(state)) return 'The dead cannot nominate.';
 	if (!G.mayNominate(state, by)) return 'You have already nominated today.';
+	if (nominee === G.STORYTELLER && !G.mayTryStoryteller(state)) return 'The Storyteller is nominated only where there may be an Atheist.';
+	if (G.rioting(state)) { const next = G.rioter(state); return !G.mayNominate(state, by) ? `It is for ${name(next!)} to nominate.` : nominee === G.STORYTELLER || (state.seats[nominee]?.alive && !state.seats[nominee].traveller) ? null : 'In the riot, you nominate somebody alive.'; }
 	if (d.nominations.some((n) => n.nominee === nominee)) return `${name(nominee)} has already been nominated today.`;
 	return null;
 }
@@ -4664,8 +4725,9 @@ function nextActions(): StActions | null {
 			}
 			if (spec.count && !spec.character) {
 				const ready = spec.upTo ? ui.picks.length > 0 : ui.picks.length === spec.count;
+				if (spec.onlySelf && step.kind === 'lil-monsta') return { text: `${role}: do they take Lil\u2019 Monsta?${by}`, buttons: [{ label: 'They take it', act: () => void act({ type: 'choose', targets: [who!.id] }) }, ...(spec.noneAllowed ? [{ label: 'Leave it to another', act: () => void act({ type: 'choose', none: true }) }] : []), ...again, skip, grim] };
 				if (spec.onlySelf) { const life = step.kind === G.LIFE; return { text: `${role}: ${life ? 'do they live, or die?' : 'drunk until dusk (votes are open), or sober (votes are secret)?'}${by}`, buttons: [{ label: life ? 'Live' : 'Drunk', act: () => void act({ type: 'choose', targets: [who!.id] }) }, { label: life ? 'Die' : 'Sober', act: () => void act({ type: 'choose', none: true }) }, ...again, skip, grim] }; }
-				const ask = step.kind === 'gossip' || step.kind === 'yaggababble' ? 'who dies?' : step.kind.startsWith(G.HAND) ? 'the ability is yours. Whom do you choose?' : step.kind === 'barber' ? `which two does the Demon (${demonNames()}) swap?` : step.kind === 'sweetheart' ? 'who is drunk now? You choose.' : 'whom do they choose?';
+				const ask = ['gossip', 'yaggababble', 'legion', 'atheist', 'monsta-kill'].includes(step.kind) ? 'who dies?' : step.kind.startsWith(G.HAND) ? 'the ability is yours. Whom do you choose?' : step.kind === 'barber' ? `which two does the Demon (${demonNames()}) swap?` : step.kind === 'sweetheart' ? 'who is drunk now? You choose.' : 'whom do they choose?';
 				return { text: chosen || `${role}: ${ask} ${ready ? ui.picks.map(name).join(', ') : `(${ui.picks.length} of ${spec.count})`}${step.kind === 'gossip' ? '' : by}`, buttons: [
 					...(ready ? [{ label: `Confirm: ${ui.picks.map(name).join(', ')}`, primary: true, act: () => void act({ type: 'choose', targets: [...ui.picks] }) }] : []),
 					...pickFrom(spec.count),
@@ -4676,7 +4738,7 @@ function nextActions(): StActions | null {
 		if (who && action === 'acknowledge') {
 			// What an evil player learns, to say to them.
 			const { demon, minions } = evilTeam();
-			const learns = G.poppies(state) ? step.kind === G.DEMON_INFO ? ` With the Poppy Grower they do not learn their Minions. Not in play: ${state.bluffs.map(charName).join(', ')}.` : '' : step.kind === G.MINION_INFO ? ` Their Demon: ${demon.map((d) => d.name).join(', ')}.`
+			const learns = G.poppies(state) ? step.kind === G.DEMON_INFO ? ` With the Poppy Grower they do not learn their Minions. Not in play: ${state.bluffs.map(charName).join(', ')}.` : '' : step.kind === G.MINION_INFO ? state.monsta ? ' The Demon is Lil\u2019 Monsta: the Minions choose who minds it.' : ` Their Demon: ${demon.map((d) => d.name).join(', ')}.`
 				: step.kind === G.DEMON_INFO ? ` Their Minions: ${minions.map((m) => m.name).join(', ')}. Not in play: ${state.bluffs.map(charName).join(', ')}.` : '';
 			return { text: `${role}.${learns}${by}`, buttons: [{ label: 'Done', primary: true, act: () => void act({ type: 'acknowledge' }) }, skip, grim] };
 		}
@@ -5506,9 +5568,14 @@ function tellerDay(t: Telling, now: number) {
 		return;
 	}
 	const ask = state.day!.executed === null ? validAsks()[0] : undefined;
-	if (ask) { acceptNomination(ask); tellerAt = now + 600; return; }
+	if (ask) { acceptNomination(ask); if (state.day?.nominations.at(-1)?.riot) nominateAgain(); tellerAt = now + 600; return; }
 	// (ready or not, a moment for anyone who was about to speak)
-	if (state.day!.executed !== null || out(f.nomTimer) || (ready && since > 5000) || (!people.length && bots?.settled)) night();
+	if (state.day!.executed !== null || out(f.nomTimer) || (ready && since > 5000) || (!people.length && bots?.settled)) {
+		// (the riot does not stop for the clock: somebody is named for whoever does not)
+		const on = riotDue(state, Math.random);
+		if (on) { act(botRule(state, on, t.scheme, Math.random) ?? on); nominateAgain(); tellerAt = now + 2500; return; }
+		night();
+	}
 }
 
 /** The chosen script as the bot deals it to so many: with others sitting in, where it cannot run enough of it. */

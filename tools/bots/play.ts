@@ -16,7 +16,7 @@ import type { HostMsg, PlayerMsg, VoteView } from '../../src/net/protocol.ts';
 import { Table, gather } from '../../src/bots/table.ts';
 import type { Level } from '../../src/bots/cast.ts';
 import { answer, dealFor, offered, rule, tell as says, turn } from '../../src/teller/teller.ts';
-import { botUse, broke, whispers, harpyDue, harpyWords, pointed, madToday, madWords, overdue, useIt, wakeUp } from '../../src/teller/aloud.ts';
+import { botUse, broke, whispers, riotDue, harpyDue, harpyWords, pointed, madToday, madWords, overdue, useIt, wakeUp } from '../../src/teller/aloud.ts';
 import type { Memo, PowerUse } from '../../src/teller/aloud.ts';
 import type { Scheme } from '../../src/teller/teller.ts';
 
@@ -138,11 +138,15 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			answers.length = 0;
 			run(() => table.settled || answers.some((a) => a.m.t === 'nominate'), 60000);
 			const a = take(null, 'nominate');
+			const on = !a && scheme ? riotDue(st, r) : null;
+			if (on) { tell?.('  [the riot must go on]'); if (!act(rule(st, on, scheme!, r) ?? on).ok) break; push(); report(); uses(); continue; }
 			if (!a || a.m.t !== 'nominate') break;
 			const by = seatOf(a.peer), nominee = a.m.nominee;
 			const named: Command = { type: 'nominate', nominator: by, nominee };
 			if (!act((scheme && rule(st, named, scheme, r)) || named).ok) { table.refused(); continue; }
 			if (st.phase.kind !== 'day' || st.day!.executed !== null) break;
+			// (a riot: no vote, and the next nominates)
+			if (st.day!.nominations.at(-1)?.riot) { tell?.(`  [the riot: ${st.seats[by].name} nominates ${st.seats[nominee].name}]`); push(); report(); run(() => false, 1500); uses(); continue; }
 			const order = G.voteOrder(st, nominee);
 			vote = { nominator: by, nominee, voting: false, order, at: null, counted: [], raised: [] };
 			const up = new Set<SeatId>(), listen = () => { for (const x of answers.splice(0)) if (x.m.t === 'hand') { if (x.m.up) up.add(seatOf(x.peer)); else up.delete(seatOf(x.peer)); } };
@@ -153,7 +157,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			vote = { ...vote!, at: null }; push(); run(() => false, 200);
 			act({ type: 'vote', voters });
 			vote = null; push(); report();
-			tell?.(`  [${voters.length} for ${st.seats[nominee].name}: ${voters.map((x) => st.seats[x].name).join(', ')}; ${G.votesNeeded(st)} needed]`);
+			tell?.(`  [${voters.length} for ${st.seats[nominee]?.name ?? 'the Storyteller'}: ${voters.map((x) => st.seats[x].name).join(', ')}; ${G.votesNeeded(st)} needed]`);
 			uses();
 		}
 		const late = scheme && st.phase.kind === 'day' ? overdue(st, memo, r) : null;
@@ -167,7 +171,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			if (x.ok) { st = x.state; push(); } else act({ type: 'end-day', executionSurvives: false });
 			if (st.phase.kind === 'day' && st.boom) { tell?.('  [the Boomdandy: everyone points]'); pointing(); if (st.phase.kind === 'day') act({ type: 'end-day' }); }
 			if (block !== null) executed++;
-			tell?.(block === null ? '  [nobody is executed]' : `  [${st.seats[block].name} is executed]`);
+			tell?.(block === null ? '  [nobody is executed]' : `  [${st.seats[block]?.name ?? 'the Storyteller'} is executed]`);
 		}
 	};
 	for (let k = 0; k < 30 && st.phase.kind !== 'over'; k++) { if (st.phase.kind === 'night') night(); else if (st.phase.kind === 'day') day(); report(); }

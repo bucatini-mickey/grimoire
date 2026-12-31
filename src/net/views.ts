@@ -98,7 +98,7 @@ export interface PublicView {
 	seats: PublicSeat[];
 	block: { seat: SeatId; votes: number } | null;
 	executed: SeatId | null;
-	nominations: { nominator: SeatId; nominee: SeatId; votes: number | null; /** Taken in secret: `votes` says only that it is over. */ secret?: boolean }[];
+	nominations: { nominator: SeatId; nominee: SeatId; votes: number | null; /** Taken in secret: `votes` says only that it is over. */ secret?: boolean; /** In a riot: no vote was taken. */ riot?: boolean }[];
 	/** Everyone votes with their eyes closed today, and nobody is told the count. */
 	hush?: boolean;
 	winner: 'good' | 'evil' | null;
@@ -111,6 +111,8 @@ export interface PublicView {
 	sentinel?: boolean;
 	/** A Leviathan is in play, as everyone is told: evil wins when day 5 ends, or when two good players have been executed. */
 	leviathan?: boolean;
+	/** A riot, as the room has seen by a death: no votes, and this player nominates next (null: anybody). */
+	riot?: { next: SeatId | null };
 	/** Who has said today, on being nominated, that they are the Goblin. */
 	goblins?: SeatId[];
 	/** Who has asked everyone to join their cult today, and who has. */
@@ -136,7 +138,7 @@ export const bluffsOf = (w: Wake): Section | undefined => w.sections.find((s) =>
 
 const script = (s: GameState) => G.getScript(s.scriptId || 'trouble-brewing');
 const charName = (s: GameState, id: CharacterId) => G.charDef(script(s), id).name;
-const nameOf = (s: GameState, id: SeatId) => s.seats[id]?.name ?? '?';
+const nameOf = (s: GameState, id: SeatId) => id === G.STORYTELLER ? 'the Storyteller' : s.seats[id]?.name ?? '?';
 
 /** How many players the woken player chooses (with the game, exactly: the Po after a night of choosing no one picks three). */
 export function playerPicks(stepKind: string, state?: GameState, seat?: SeatId | null): number {
@@ -148,6 +150,8 @@ export function playerPicks(stepKind: string, state?: GameState, seat?: SeatId |
 }
 
 export const PICK_PROMPT: Record<string, string> = {
+	'lil-monsta': 'Choose which Minion minds Lil\u2019 Monsta tonight',
+	riot: 'Choose a good player. Riot kills nobody by night, but their ability may be woken',
 	poisoner: 'Choose a player to poison',
 	monk: 'Choose a player to protect',
 	butler: 'Choose your master',
@@ -200,6 +204,7 @@ export function pickAllowed(state: GameState, stepKind: string, by: SeatId | nul
 	if (spec.notMinion && (t.traveller || G.teamOf(state, t.character) === 'minion')) return false;
 	if (kind === 'summoner' && t.traveller) return false;
 	if (spec.onlySelf && target !== by) return false;
+	if (spec.only && !spec.only.includes(target)) return false;
 	if (spec.good && t.alignment !== 'good') return false;
 	if (spec.must !== undefined && spec.count === 1 && target !== spec.must) return false;
 	if (spec.alive && !t.alive) return false;
@@ -229,7 +234,9 @@ const WITH_NAME: Record<string, string> = {
 /** The character a step is about: the evil-team and reveal steps are about the player's own. */
 export function stepRole(state: GameState, stepKind: string, seat: SeatId | null): CharacterId {
 	const kind = G.byHand(stepKind);
-	if (stepKind.startsWith(G.HAND)) return kind;
+	if (stepKind.startsWith(G.HAND) || G.characterOf(kind) !== kind) return G.characterOf(kind);
+	// (Lil' Monsta is nobody's character: they are who they are)
+	if (kind === 'lil-monsta' && seat !== null) return state.seats[seat].believes;
 	if (kind === G.NEW_DEMON) return seat !== null ? state.seats[seat].character : 'imp';
 	if (kind === G.GODFATHER_INFO) return 'godfather';
 	if (kind === G.SUMMONER_INFO) return 'summoner';
@@ -263,7 +270,8 @@ export function publicView(state: GameState): PublicView {
 		seats: state.seats.map((s) => ({ id: s.id, name: s.name, alive: !deadAtDusk(state, s.id), ghostVote: s.ghostVote || given.includes(s.id), ...(state.banshees?.includes(s.id) && deadAtDusk(state, s.id) ? { wails: true } : {}) })),
 		block: state.day && state.day.block !== null && !secret ? { seat: state.day.block, votes: state.day.highest } : null,
 		executed: state.day?.executed ?? null,
-		nominations: (state.day?.nominations ?? []).map((n) => ({ nominator: n.nominator, nominee: n.nominee, votes: n.secret ? 0 : n.votes, ...(n.secret ? { secret: true } : {}) })),
+		nominations: (state.day?.nominations ?? []).map((n) => ({ nominator: n.nominator, nominee: n.nominee, votes: n.secret ? 0 : n.votes, ...(n.secret ? { secret: true } : {}), ...(n.riot ? { riot: true } : {}) })),
+		...(p.kind === 'day' && state.day?.riot && !state.day.riot.over && state.day.nominations.some((n) => n.riot) ? { riot: { next: ((x) => (x === undefined || x === G.STORYTELLER ? null : x))(state.day.nominations.at(-1)?.nominee) } } : {}),
 		...(hush ? { hush: true } : {}),
 		winner: p.kind === 'over' ? p.winner : null,
 		reason: p.kind === 'over' ? p.reason : '',
@@ -372,6 +380,11 @@ function evilTeam(state: GameState, kind: string, seat: SeatId | null): Section[
 	if (isDemon) {
 		// (a small table: the Marionette alone)
 		if (!big) return dark || !minions.some((m) => m.character === 'marionette') ? [] : [{ title: 'Your Minions', lines: minions.filter((m) => m.character === 'marionette').map((m) => `${m.name} (the Marionette)`), style: 'big' }];
+		// (Legion: the others of them. With the Magician about, whom they are not: the good players, but for the Magician)
+		if (seat !== null && state.seats[seat].character === 'legion') return [
+			...(dark ? [] : [tricks.length ? { title: 'These are good', lines: state.order.map((x) => state.seats[x]).filter((x) => x.alignment === 'good' && !tricks.includes(x.id)).map((x) => x.name), style: 'big' as const } : { title: 'Legion too', lines: demon.filter((x) => x.id !== seat).map((x) => x.name), style: 'big' as const }]),
+			...(late || !state.bluffs.length ? [] : [{ title: 'Not in play', lines: state.bluffs.map((b) => charName(state, b)), style: 'big' as const, roles: [...state.bluffs] }])
+		];
 		return [
 			...(dark ? [] : [{ title: 'Your Minions', lines: withTricks(minions).map((m) => m.name + (m.character === 'marionette' ? ' (the Marionette)' : '')), style: 'big' as const }]),
 			...(late || !state.bluffs.length ? [] : [{ title: 'Not in play', lines: state.bluffs.map((b) => charName(state, b)), style: 'big' as const, roles: [...state.bluffs] }])
@@ -384,7 +397,7 @@ function evilTeam(state: GameState, kind: string, seat: SeatId | null): Section[
 	const others = minions.filter((m) => m.id !== seat && m.character !== 'marionette');
 	const alone = !demon.length && !tricks.length;
 	return [
-		alone ? { title: 'There is no Demon yet', lines: [state.seats[seat].character === 'summoner' ? 'You make one, on the third night.' : state.seats.some((x) => x.character === 'summoner') ? 'One of you, the Summoner, makes one on the third night.' : 'One is made on the third night, if somebody good lives to do it.'], style: 'note' } : { title: 'Your Demon', lines: withTricks(demon).map((d) => d.name), style: 'big' },
+		state.monsta ? { title: 'The Demon is Lil\u2019 Monsta', lines: ['Nobody has the character. Each night the Minions choose who minds it, and that Minion is the Demon.'], style: 'note' } : alone ? { title: 'There is no Demon yet', lines: [state.seats[seat].character === 'summoner' ? 'You make one, on the third night.' : state.seats.some((x) => x.character === 'summoner') ? 'One of you, the Summoner, makes one on the third night.' : 'One is made on the third night, if somebody good lives to do it.'], style: 'note' } : { title: 'Your Demon', lines: withTricks(demon).map((d) => d.name), style: 'big' },
 		...(others.length ? [{ title: 'Fellow Minions', lines: others.map((m) => m.name), style: 'big' as const }] : [])
 	];
 }
@@ -475,6 +488,7 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 	if (step.seat !== null && G.wakesPlayer(kind)) for (const x of state.news?.find((q) => q.seat === step.seat)?.sees ?? []) sections.push({ title: `The ${charName(state, x.as)} is`, lines: [nameOf(state, x.seat)], style: 'big' });
 	if (step.seat !== null && G.wakesPlayer(kind)) for (const x of new Set(state.news?.find((q) => q.seat === step.seat)?.words ?? [])) {
 		if (x === 'widow') sections.push({ title: 'A Widow is in play', lines: ['They saw who everybody is, and have poisoned somebody. You are not told who they are, nor whom they poisoned.'], style: 'note' });
+		if (x === 'lil-monsta' && state.monsta?.seat != null) sections.push(state.monsta.seat === step.seat ? { title: 'You mind Lil\u2019 Monsta', lines: ['You are the Demon while you do. If you die, the Demon is dead.'], style: 'big' } : { title: 'Minding Lil\u2019 Monsta', lines: [nameOf(state, state.monsta.seat)], style: 'big' });
 		if (x === 'courtier') sections.push({ title: 'The Courtier chose the Vizier', lines: ['You have no ability for three nights and three days. You still cannot die by day.'], style: 'note' });
 		if (x === 'preacher') sections.push({ title: 'The Preacher chose you', lines: ['You have no ability while the Preacher has theirs.'], style: 'note' });
 	}
@@ -526,6 +540,7 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 	if (extra) wake.as = kind;
 	if ((role === 'cannibal' || role === 'pixie') && kind !== role && G.CATALOG.some((c) => c.id === kind)) wake.as = kind;
 	if (kind === G.TEA) wake.as = 'hatter';
+	if (kind === 'lil-monsta') wake.as = kind;
 	const foundOut = (s: GameState) => (s.effects.some((e) => e.kind === 'demon-must' && e.by !== null && s.seats[e.by].character === 'alchemist') ? 'The Alchemist guessed right' : 'The Magician found the Wraith out');
 	const need = playerPicks(kind, state, step.seat);
 	if (need && !answer) {
@@ -536,7 +551,9 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		};
 		if (G.stepAction(kind) === 'choose') {
 			const spec = G.pickSpec(state, kind, step.seat);
-			if (spec.onlySelf) { wake.pick.choice = kind === G.LIFE ? { yes: 'I live', no: 'I die' } : { yes: 'Drunk: votes are open', no: 'Sober: votes are secret' }; wake.pick.allowed.push(NO); }
+			// (the last of the Minions, where nobody else would: theirs to mind, and there is nothing to choose)
+			if (kind === 'lil-monsta' && spec.onlySelf && !spec.noneAllowed) wake.pick.prompt = 'Nobody else took Lil\u2019 Monsta: you mind it tonight. Tap yourself';
+			else if (spec.onlySelf) { wake.pick.choice = kind === 'lil-monsta' ? { yes: 'I mind it', no: 'Not I' } : kind === G.LIFE ? { yes: 'I live', no: 'I die' } : { yes: 'Drunk: votes are open', no: 'Sober: votes are secret' }; wake.pick.allowed.push(NO); }
 			if (spec.must !== undefined) { wake.pick.must = spec.must; wake.pick.prompt += `. ${foundOut(state)}: tonight ${nameOf(state, spec.must)} must be ${spec.count > 1 ? 'one of them' : 'the one'}`; }
 		}
 		if (G.stepAction(kind) === 'tell') wake.followUp = true;

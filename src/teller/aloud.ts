@@ -25,7 +25,7 @@ export interface Memo { used?: string[]; /** How far into what was said it has l
 export interface Told { role: CharacterId; lines: string[]; who?: SeatId; is?: string; yes?: boolean; says?: Said[]; mad?: CharacterId }
 export interface Outcome { /** Said in front of everybody, in these words and no others. */ says?: string; cmds: Command[]; /** For everyone. */ aloud?: { title: string; lines: string[] }; /** For whoever used it. */ told?: Told }
 
-const PUBLIC = ['klutz', 'moonchild', 'juggler', 'gossip', 'psychopath', 'alsaahir', 'vizier', 'boomdandy', 'magician', 'alchemist', 'yaggababble'], PRIVATE = ['savant', 'artist', 'fisherman', 'puzzlemaster'], EATS = ['savant', 'artist', 'fisherman'];
+const PUBLIC = ['mayor', 'klutz', 'moonchild', 'juggler', 'gossip', 'psychopath', 'alsaahir', 'vizier', 'boomdandy', 'magician', 'alchemist', 'yaggababble'], PRIVATE = ['savant', 'artist', 'fisherman', 'puzzlemaster'], EATS = ['savant', 'artist', 'fisherman'];
 export const POWERS = [...PUBLIC, ...PRIVATE];
 
 /** Each morning: who has become somebody else since the last. */
@@ -54,6 +54,7 @@ export function powersOf(s: GameState, by: SeatId, m: Memo): Power[] {
 	add('juggler', x.alive && day.n === first && !s.spent.includes(`${by}:juggle`));
 	add('cult-leader', x.alive && !day.cults?.some((c) => c.by === by));
 	if (on('cult-leader')) for (const c of day.cults ?? []) if (c.by !== by && !c.joined.includes(by)) out.push({ role: 'cult-leader', mine: true, joins: c.by });
+	if (x.believes === 'mayor' && G.hasAbility(s, by, 'mayor')) add('mayor', x.alive && G.rioting(s) && day.nominations.some((n) => n.riot));
 	add('gossip', x.alive && !used('gossip@' + day.n));
 	// (what is asked in private, nobody else sees: only for one who has it)
 	if (x.alive) for (const k of PRIVATE) if (G.uses(s, by, k) || (x.believes === 'pixie' && x.eaten?.character === k)) add(k, !used(k === 'savant' ? k + '@' + day.n : k) && !(k === 'puzzlemaster' && s.spent.includes(`${by}:puzzlemaster`)));
@@ -99,6 +100,7 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 			use('juggler');
 			return { cmds: [{ type: 'juggle', by, guesses }], aloud: { title: 'The Juggler?', lines: [`${me} claims to be the Juggler.`, ...guesses.map((g) => `${nm(g.player)} is the ${G.charDef(script, g.character).name}.`)] } };
 		}
+		case 'mayor': return { cmds: [{ type: 'stop-riot', by }], aloud: { title: 'The Mayor', lines: [`${me} is the Mayor, and stops the riot.`] } };
 		case 'psychopath': return real(u.who) ? { cmds: [{ type: 'psychopath', by, target: u.who }] } : null;
 		case 'alsaahir': {
 			const minions = (u.minions ?? []).filter(real), demons = (u.demons ?? []).filter(real), cmd = rule(s, { type: 'guess-evil', by, minions, demons }, scheme, r);
@@ -167,6 +169,13 @@ export function botUse(s: { role: CharacterId; who?: SeatId; text?: string }): P
 	if (s.role === 'alsaahir') { const [a, b] = (s.text ?? ';').split(';').map((x) => x.split(',').filter(Boolean).map(Number)); return { role: s.role, minions: a, demons: b }; }
 	if (s.role === 'juggler') return { role: s.role, guesses: (s.text ?? '').split(',').filter(Boolean).map((x) => { const [a, b] = x.split(':'); return { player: Number(a), character: b }; }) };
 	return { role: s.role, ...who, ...(s.role === 'gossip' ? { is: 'evil' } : s.role === 'artist' ? { is: 'demon' } : {}) };
+}
+
+/** A riot that has come to a stop: it must go on, so whoever's turn it is names somebody (or, where nobody has begun, somebody does). */
+export function riotDue(s: GameState, r: () => number): Command | null {
+	if (!G.rioting(s) || s.day!.stage !== 'nominations') return null;
+	const next = G.rioter(s), live = s.seats.filter((x) => x.alive && !x.traveller).map((x) => x.id), one = (a: SeatId[]) => a[Math.floor(r() * a.length)], by = next === null || next === G.STORYTELLER ? one(live) : next, others = live.filter((x) => x !== by);
+	return others.length ? { type: 'nominate', nominator: by, nominee: one(others) } : null;
 }
 
 /** A Klutz or a Moonchild who has let the day go by: the choice has to be made, so it is made for them. */
