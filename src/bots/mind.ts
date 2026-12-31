@@ -335,7 +335,7 @@ export class Mind {
 		if (!this.evil) { const b = this.believe(); return b.demon[s] + 0.35 * b.evil[s] - 0.05 * (this.m.liking[s] ?? 0) - (this.claims().get(s) === 'saint' || this.m.goblins?.includes(s) ? 0.12 : 0); }
 		if (s === this.m.demon) return this.turncoat ? 0.15 : -1;
 		if (this.m.mates.includes(s)) return this.turncoat ? 0.3 : -0.4;
-		return 0.3 + 0.5 * this.believe(true).evil[s] + (this.m.frame.includes(s) ? 0.2 : 0) + 0.25 * (DREADED[this.claims().get(s) ?? ''] ?? 0.2) - 0.1 * (this.m.liking[s] ?? 0);
+		return 0.3 + 0.5 * this.believe(true).evil[s] + (this.m.frame.includes(s) ? 0.2 : 0) + 0.25 * (DREADED[this.claims().get(s) ?? ''] ?? 0.2) - 0.1 * (this.m.liking[s] ?? 0) - (this.m.spent.includes('host' + s) ? 0.8 : 0);
 	}
 	/** An evil player whose friends are losing anyway, and who never cared for them: they would sooner be believed. */
 	private get turncoat() { return this.evil && this.m.demon !== this.me && this.folk.loyal < 0.35 && this.m.day >= 2; }
@@ -821,13 +821,34 @@ export class Mind {
 		const mates = new Set([this.me, ...this.m.mates]), live = (s: SeatId) => (this.alive(s) ? 0 : -8);
 		let picks: SeatId[];
 		// (it is worth more once there is somebody to trust with it)
+		if (role === 'huntsman') {
+			const found = [...claims].find(([s, c]) => c === 'damsel' && this.alive(s) && can.includes(s))?.[0];
+			if (found !== undefined) return { picks: [found] };
+			if (this.m.night < 4 && this.chance(this.m.night === 1 ? 0.85 : 0.6)) return { picks: [] };
+			// (whoever is cagey about who they are, and does not seem evil)
+			return { picks: best((s) => live(s) - (s === this.me ? 9 : 0) - b.evil[s] + (claims.has(s) ? (this.team(claims.get(s)!) === 'outsider' ? 0.1 : -0.4) : 0.3)) };
+		}
+		if (role === 'ojo') {
+			// (they aim at a player, by what that player says they are)
+			const town = this.believe(true), marks = this.others(true).filter((s) => !mates.has(s)), said = new Set(claims.values());
+			const at = marks.map((s) => [s, 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.1) - 0.7 * town.evil[s] + 0.5 * this.r()] as const).filter(([s]) => claims.has(s) && this.team(claims.get(s)!) !== 'demon' && !this.m.spent.includes('ojo:' + claims.get(s))).sort((x, y) => y[1] - x[1])[0];
+			const loose = this.charsOf('townsfolk').filter((c) => !this.m.bluffs.includes(c) && !said.has(c)), character = at ? claims.get(at[0])! : this.one(loose.length ? loose : this.charsOf('townsfolk'));
+			this.m.spent.push('ojo:' + character);
+			return { picks: [], character };
+		}
+		if (role === 'lleech' && /host/i.test(p.prompt)) {
+			// (somebody good, whom nobody will hurry to kill)
+			const picks = best((s) => live(s) + (mates.has(s) ? -2 : 0) - (s === this.me ? 9 : 0) + 0.4 * this.r());
+			this.m.spent.push('host' + picks[0]);
+			return { picks };
+		}
 		if (role === 'nightwatchman' && this.m.night < 3 && this.chance(this.m.night === 1 ? 0.75 : 0.4)) return { picks: [] };
 		if (KILLS.has(role)) {
 			const town = this.believe(true);
 			// The Imp in a corner: better a Minion inherits than the game ends.
 			const heir = this.m.mates.find((s) => this.alive(s));
 			if (role === 'imp' && can.includes(this.me) && heir !== undefined && this.m.level !== 'novice' && this.m.night >= 3 && town.demon[this.me] > 0.4 && town.evil[heir] < 0.45 && this.chance(0.7)) picks = [this.me];
-			else picks = best((s) => (mates.has(s) ? -5 : 0) + live(s) + 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.25) * this.skill.craft - 0.7 * town.evil[s] - (this.m.frame.includes(s) ? 0.5 : 0) - 0.15 * (this.m.liking[s] ?? 0) - 0.6 * (this.m.marked ?? []).filter((x) => x === s).length);
+			else picks = best((s) => (mates.has(s) || this.m.spent.includes('host' + s) ? -5 : 0) + live(s) + 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.25) * this.skill.craft - 0.7 * town.evil[s] - (this.m.frame.includes(s) ? 0.5 : 0) - 0.15 * (this.m.liking[s] ?? 0) - 0.6 * (this.m.marked ?? []).filter((x) => x === s).length);
 			this.m.marked = [...(this.m.marked ?? []), ...picks];
 		} else if (HARMS.has(role)) picks = best((s) => (mates.has(s) ? -5 : 0) + live(s) + (NIGHTLY.has(claims.get(s) ?? '') ? 0.8 : 0) + (this.m.night === 1 ? 0 : 0.3 * this.r()));
 		else if (role === 'devils-advocate') picks = best((s) => (s === this.m.demon ? 1 + this.believe(true).evil[s] : mates.has(s) ? 0.6 : 0));

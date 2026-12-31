@@ -151,6 +151,13 @@ export const PICK_PROMPT: Record<string, string> = {
 	shabaloth: 'Choose two players to kill',
 	po: 'Choose a player, or no one',
 	nightwatchman: 'Once a game: choose a player, who learns that you are the Nightwatchman. Or keep it for another night.',
+	widow: 'Choose a player to poison, for as long as you live',
+	preacher: 'Choose a player. A Minion you choose loses their ability, and knows it',
+	lycanthrope: 'Choose a living player. If they are good, they die, and the Demon kills no one tonight',
+	acrobat: 'Choose a player. If they are drunk or poisoned tonight, you die',
+	huntsman: 'Once a game: choose a living player. If they are the Damsel, they become a Townsfolk. Or keep it for another night.',
+	lleech: 'Choose a player to kill',
+	ojo: 'Choose a character: whoever has it dies',
 	ogre: 'Choose a player: you are on their side from now on, whichever it is. You are not told'
 };
 
@@ -173,6 +180,7 @@ export function pickAllowed(state: GameState, kind: string, by: SeatId | null, t
 export function pickPrompt(state: GameState, kind: string, seat: SeatId | null): string {
 	const k = kind === G.LUNATIC && seat !== null ? state.seats[seat].believes : kind;
 	const n = playerPicks(kind, state, seat);
+	if (k === 'lleech' && seat !== null && state.seats[seat].character === 'lleech' && G.hostOf(state, seat) === null) return 'Choose your host: they are poisoned, and you cannot die while they live';
 	if (k === 'po' && n === 3) return 'Choose three players to kill';
 	return PICK_PROMPT[k] ?? (n === 1 ? 'Choose a player' : `Choose ${n} players`);
 }
@@ -344,7 +352,7 @@ export function infoSections(state: GameState, kind: string, info: Info): Sectio
 		case 'yesno': return [{ title: 'You learn', lines: [YESNO_QUESTION[kind] ?? ''], style: 'note' }, { title: '', lines: [info.yes ? 'Yes' : 'No'], style: 'big' }];
 		case 'dream': return [{ title: 'You learn', lines: [nm(info.player)], style: 'big' }, { title: '', lines: ['is one of'], style: 'note' }, { title: '', lines: info.characters.map(cn), style: 'big', roles: [...info.characters] }];
 		case 'players': return [{ title: kind === 'knight' ? 'Neither of these is the Demon' : 'One of these is the Demon', lines: info.players.map(nm), style: 'big' }];
-		case 'seen': return [{ title: kind === 'steward' ? 'This player is good' : kind === 'high-priestess' ? 'The player to talk to' : 'You are shown', lines: [nm(info.player)], style: 'big' }];
+		case 'seen': return [{ title: kind === 'steward' ? 'This player is good' : kind === 'choirboy' ? 'The Demon that killed the King' : kind === 'high-priestess' ? 'The player to talk to' : 'You are shown', lines: [nm(info.player)], style: 'big' }];
 		case 'side': return [{ title: 'You learn', lines: [`Is ${nm(info.player)} good or evil?`], style: 'note' }, { title: '', lines: [info.good ? 'Good' : 'Evil'], style: 'big' }];
 		case 'way': return [{ title: 'You learn', lines: ['The nearest evil player to you sits'], style: 'note' }, { title: '', lines: [info.clockwise ? 'Clockwise' : 'Anticlockwise'], style: 'big' }];
 		case 'trio': return [{ title: 'One of these is evil', lines: info.players.map(nm), style: 'big' }];
@@ -405,6 +413,10 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 	}
 	if (role === 'cannibal' && !changed && kind !== 'cannibal' && G.CATALOG.some((c) => c.id === kind)) sections.push({ title: 'What you ate is at work', lines: ['You have the ability of the last player executed. Which that is, you are not told.'], style: 'note' });
 	if (step.seat !== null && G.wakesPlayer(kind)) for (const x of state.news?.find((q) => q.seat === step.seat)?.sees ?? []) sections.push({ title: `The ${charName(state, x.as)} is`, lines: [nameOf(state, x.seat)], style: 'big' });
+	if (step.seat !== null && G.wakesPlayer(kind)) for (const x of new Set(state.news?.find((q) => q.seat === step.seat)?.words ?? [])) {
+		if (x === 'widow') sections.push({ title: 'A Widow is in play', lines: ['They saw who everybody is, and have poisoned somebody. You are not told who they are, nor whom they poisoned.'], style: 'note' });
+		if (x === 'preacher') sections.push({ title: 'The Preacher chose you', lines: ['You have no ability while the Preacher has theirs.'], style: 'note' });
+	}
 	const side = step.seat === null ? G.teamAlignment(def.team) : G.knownSide(state, step.seat, def.id);
 	const team: Section = { title: 'Your team', lines: [side === 'evil' ? 'Evil' : 'Good'], style: 'big' };
 	// A side that is not the character's usual one (a good player made a Minion or the Demon) is always said.
@@ -431,7 +443,9 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		if (kind === 'seamstress' || (G.stepAction(kind) === 'choose' && G.pickSpec(state, kind, step.seat).noneAllowed)) wake.pick.optional = true;
 	}
 	const names = !answer && characters.length && step.seat !== null ? G.pickSpec(state, kind, step.seat).character : undefined;
-	if (names === 'instead') wake.pick = { count: 0, prompt: kind === 'courtier' ? 'Choose a character, once a game: whoever has it is drunk for three nights and three days. Or keep it for another night.' : 'Choose the character whose ability you take, once a game; or keep it for another night.', allowed: [], characters, optional: true };
+	const asks = kind === G.LUNATIC && step.seat !== null ? state.seats[step.seat].believes : kind;
+	if (names === 'instead' && asks === 'ojo') wake.pick = { count: 0, prompt: PICK_PROMPT.ojo, allowed: [], characters };
+	else if (names === 'instead') wake.pick = { count: 0, prompt: kind === 'courtier' ? 'Choose a character, once a game: whoever has it is drunk for three nights and three days. Or keep it for another night.' : 'Choose the character whose ability you take, once a game; or keep it for another night.', allowed: [], characters, optional: true };
 	else if (names === 'required' && wake.pick) Object.assign(wake.pick, { characters, prompt: WITH_NAME[kind] ?? wake.pick.prompt });
 	if (answer) wake.info = infoSections(state, kind, answer);
 	// Twins learn each other: on their wakes of the first night, and on the wake that gives them a new pairing.

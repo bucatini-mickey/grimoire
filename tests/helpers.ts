@@ -118,7 +118,11 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 		else if (stepAction(step.kind) === 'acknowledge') cmd = { type: 'acknowledge', mayorRedirect: null };
 		else if (stepAction(step.kind) === 'choose') {
 			const spec = pickSpec(s, step.kind, step.seat);
-			if (spec.noneAllowed || spec.character === 'instead') cmd = { type: 'choose', none: true };
+			if (spec.character === 'instead' && !spec.noneAllowed) {
+				// The Ojo: whoever stands first and is no Demon, by their character.
+				const first = s.seats.find((x) => x.alive && charDef(getScript(s.scriptId), x.character).team !== 'demon' && x.id !== step.seat)!;
+				cmd = { type: 'choose', character: first.character, ojoDies: first.id };
+			} else if (spec.noneAllowed || spec.character === 'instead') cmd = { type: 'choose', none: true };
 			else {
 				// Never the Demon or the Goon, so a default night changes as little as it can.
 				const ok = (x: { id: SeatId; alive: boolean }) => x.id !== step.seat && (!spec.alive || x.alive) && (!spec.dead || !x.alive)
@@ -127,6 +131,7 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 				const targets = s.seats.filter(ok).slice(0, spec.count).map((x) => x.id);
 				// The Sailor drinks themself; the Innkeeper's first guest is the drunk one.
 				cmd = { type: 'choose', targets, mayorRedirect: null, regurgitate: null, drunk: step.kind === 'sailor' ? step.seat! : targets[0],
+					...(step.kind === 'widow' ? { widowTold: s.seats.find((x) => x.alignment === 'good')!.id } : {}), ...(step.kind === 'lycanthrope' ? { fauxPaw: s.seats.find((x) => x.alignment === 'good' && x.id !== step.seat)!.id, lycanGood: true } : {}),
 					...(spec.character === 'required' ? { character: s.seats[targets[0]].character } : {}) };
 				// Refused (the Pit-Hag needs a character not in play; too few are left at a small table): then the Demon or the Goon too, and a Townsfolk not yet in play.
 				if (!performAll(s, [cmd]).ok) {

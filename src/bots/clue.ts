@@ -55,6 +55,7 @@ export function readWake(w: Wake, night: number, names: { id: SeatId; name: stri
 	if (lines.includes('Clockwise') || lines.includes('Anticlockwise')) return { ...base, kind: 'way', players: [], yes: lines.includes('Clockwise') };
 	if (/This player is good/.test(titles)) return { ...base, kind: 'good' };
 	if (/Neither of these is the Demon/.test(titles)) return { ...base, kind: 'not-demon' };
+	if (/The Demon that killed the King/.test(titles)) return { ...base, kind: 'one-demon' };
 	if (/The player to talk to|You are shown/.test(titles)) return { ...base, kind: 'seen' };
 	if (/The Storyteller thinks/.test(titles)) return { ...base, kind: 'winning', value: lines.includes('Good') ? 1 : lines.includes('Evil') ? -1 : 0 };
 	if (yes || no) return { ...base, kind: 'yesno', yes };

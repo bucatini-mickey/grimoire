@@ -7,7 +7,7 @@
  */
 import type { CharacterId, Script, SeatId, Team } from './types.ts';
 import type { Command } from './engine.ts';
-import { allowedCompositions, baseComposition, charactersOfTeam, evilLearnEachOther, teamAlignment, charDef, withinRoom } from './script.ts';
+import { BRINGS, allowedCompositions, baseComposition, charactersOfTeam, evilLearnEachOther, teamAlignment, charDef, withinRoom } from './script.ts';
 
 /** mulberry32: small, fast, good enough for shuffling tokens. */
 export function rng(seed: number): () => number {
@@ -67,6 +67,8 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		// A fixed change (the Baron), or one of the Storyteller's options (the Godfather), at random.
 		// Only options that leave a possible setup (no fewer than zero Outsiders).
 		const options = (def.setupOptions ?? []).filter((o) => comp.outsider + (o.outsider ?? 0) >= 0 && comp.townsfolk + (o.townsfolk ?? 0) >= 0);
+		// (a Xaan's night is one of the first four)
+		if (m === 'xaan') { const some = options.filter((o) => { const n = comp.outsider + (o.outsider ?? 0); return n >= 1 && n <= Math.min(4, room); }); if (some.length) options.splice(0, options.length, ...some); }
 		const mod = def.setup ?? (options.length ? options[Math.floor(rand() * options.length)] : undefined);
 		comp.townsfolk += mod?.townsfolk ?? 0;
 		comp.outsider += mod?.outsider ?? 0;
@@ -83,6 +85,16 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	const outsiderPool = ids('outsider');
 	const outsiders = (townsfolkSpare ? outsiderPool : [...outsiderPool.filter((c) => c !== 'drunk'), ...outsiderPool.filter((c) => c === 'drunk')]).slice(0, comp.outsider);
 	const townsfolk = ids('townsfolk').slice(0, comp.townsfolk);
+	// Who brings somebody (the Huntsman the Damsel, the Choirboy the King): they take another's place.
+	for (const [who, brought] of Object.entries(BRINGS)) {
+		const def = script.characters.find((c) => c.id === brought);
+		if (!townsfolk.includes(who) || !def || townsfolk.includes(brought) || outsiders.includes(brought)) continue;
+		if (def.team === 'outsider' && outsiders.length) { outsiders[outsiders.length - 1] = brought; continue; }
+		const at = townsfolk.findIndex((c) => !(c in BRINGS) && !Object.values(BRINGS).includes(c));
+		// (too few Townsfolk to make room: somebody else in place of the one who brings)
+		if (at < 0) { const other = ids('townsfolk').find((c) => !townsfolk.includes(c) && !(c in BRINGS)); if (other) townsfolk[townsfolk.indexOf(who)] = other; continue; }
+		if (def.team === 'outsider') { townsfolk.splice(at, 1); outsiders.push(brought); } else townsfolk[at] = brought;
+	}
 	const characters = seatMarionette(shuffle([...demon, ...minions, ...outsiders, ...townsfolk], rand), Array.from({ length: players }, (_, i) => i), (c) => charDef(script, c).team === 'demon');
 
 	const inPlay = new Set(characters);
@@ -107,5 +119,7 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 
 	// The Evil Twin's good twin: a good player.
 	const evilTwin = characters.includes('evil-twin') ? shuffle(goodSeats, rand)[0] : undefined;
-	return { type: 'assign', characters, drunkBelieves, redHerring, bluffs, ...(evilTwin !== undefined ? { evilTwin } : {}), ...(marionetteBelieves ? { marionetteBelieves } : {}) };
+	// The good player who registers as evil while there is a Lycanthrope.
+	const fauxPaw = characters.includes('lycanthrope') ? shuffle(goodSeats.filter((i) => characters[i] !== 'lycanthrope'), rand)[0] : undefined;
+	return { type: 'assign', characters, ...(fauxPaw !== undefined ? { fauxPaw } : {}), drunkBelieves, redHerring, bluffs, ...(evilTwin !== undefined ? { evilTwin } : {}), ...(marionetteBelieves ? { marionetteBelieves } : {}) };
 }

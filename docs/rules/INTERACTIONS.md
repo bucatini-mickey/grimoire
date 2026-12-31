@@ -218,23 +218,23 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-BOUNTY-HUNTER: learns players, never characters; a new evil player each time the last one dies; never the same one twice; when drunk may be shown a good player; with it in play at setup, one Townsfolk is evil (and may be the one shown).
 - EXP-HIGH-PRIESTESS / EXP-GENERAL: the Storyteller's judgment, made when they wake (alive or dead, good or evil; good, evil or neither).
 - EXP-BALLOONIST: each night a player of a different type from the last (not told the type; alive or dead); drunk, the type may repeat; may add an Outsider at setup.
-- EXP-PREACHER: a chosen non-Minion is unaffected; may choose the dead; a preached Minion has no ability while the Preacher is sober and healthy (it comes back while they are drunk or poisoned).
+- EXP-PREACHER **tested** (tests/eleven.test.ts, the simulator): a chosen non-Minion is unaffected; may choose the dead; a preached Minion has no ability while the Preacher is sober and healthy (it comes back while they are drunk or poisoned).
 - EXP-VILLAGE-IDIOT: one to three in play whatever the player count, replacing Townsfolk; with more than one, exactly one is drunk (and may still be told the truth); made mid-game, only one.
 - EXP-KING: the Demon learns the King (made mid-game: that night); once the dead equal or outnumber the living, the King learns one living character a night (either team, repeats allowed).
 - EXP-CULT-LEADER: takes a living neighbour's alignment each night; once a day may publicly form a cult; if every good player joins (no vote token used), the game ends and the Cult Leader's team wins.
-- EXP-ACROBAT: may choose anyone, dead or alive, themself too; dies if the chosen player is drunk or poisoned at any point that night (the Drunk counts); a drunk Acrobat cannot die this way; not told why.
-- EXP-LYCANTHROPE: must choose a living player; a good one dies and the Demon kills no one tonight; an evil one, or a good one who survives, and the Demon still kills; one good player registers as evil while the Lycanthrope lives (cannot be the one killed; still wins with good).
+- EXP-ACROBAT **tested** (tests/eleven.test.ts, the simulator): may choose anyone, dead or alive, themself too; dies if the chosen player is drunk or poisoned at any point that night (the Drunk counts); a drunk Acrobat cannot die this way; not told why.
+- EXP-LYCANTHROPE **tested** (tests/eleven.test.ts, the simulator): must choose a living player; a good one dies and the Demon kills no one tonight; an evil one, or a good one who survives, and the Demon still kills; one good player registers as evil while the Lycanthrope lives (cannot be the one killed; still wins with good).
 - EXP-ALSAAHIR: must name every Minion and every Demon (dead Demons too) by type, not character; a Legion-like Minion-and-Demon counts as a Demon; bluffers' guesses are played along with.
 - EXP-ENGINEER: changes which characters the evil players have, not who is evil; choosing an in-play character changes nothing (and the ability is still spent); only characters on the script; the right number of Minions.
 - EXP-NIGHTWATCHMAN: chooses the night; the chosen player wakes separately and learns who the Nightwatchman is.
 - EXP-HUNTSMAN / EXP-DAMSEL: one night guess; a right guess turns the Damsel (even drunk) into a Townsfolk not in play (the Storyteller's choice, and the Damsel learns it). The Minions together get one public guess by day; right, and evil wins; wrong, and it is spent.
 - EXP-FISHERMAN: advice, not facts; a drunk Fisherman may get bad advice.
-- EXP-PRINCESS: their first day only, their own nominee executed (dying not needed; exiles do not count); their state at night decides; the Demon still chooses and the rest of its ability works, but no one dies to it.
+- EXP-PRINCESS **tested** (tests/eleven.test.ts, the simulator): their first day only, their own nominee executed (dying not needed; exiles do not count); their state at night decides; the Demon still chooses and the rest of its ability works, but no one dies to it.
 - EXP-ALCHEMIST: still a good Townsfolk (registers as such); learns the Minion ability on the first night; does not learn the evil team; setup changes of that Minion still happen; may be told to choose again.
 - EXP-CANNIBAL: gains the ability of the last player executed who died (not told which); loses it at the next such death; an evil one leaves the Cannibal poisoned (thinking they have it) until a good one dies by execution; "even if dead" abilities stay after the Cannibal dies. Modelled (tests/cannibal.test.ts): a good eaten ability wakes at its own place in the night (a first-night one once, early, the night after) and counts for passive and day abilities (the Slayer, the Virgin); an evil one poisons the Cannibal, who does not wake, until a good player dies by execution. A poisoned Cannibal may be shown any good character's ability by the Storyteller (cannibal-tell; it wakes as that character, with false information) or nothing; a new execution clears it. Not yet: once-per-game abilities eaten twice start fresh; "even if dead" abilities after the Cannibal dies.
 - EXP-AMNESIAC: the ability is the Storyteller's invention; may wake or be passive; daily private guesses answered cold, warm or hot.
 - EXP-FARMER: dying at night (not by day) makes a living good player a Farmer, chain included; the new Farmer is told; a Farmer turned evil still passes it on; Townsfolk turned evil cannot receive it.
-- EXP-CHOIRBOY: only the Demon's own kill of the King counts (not an execution, not a Minion); a failed attack does not; learns the player, not the character.
+- EXP-CHOIRBOY **tested** (tests/eleven.test.ts, the simulator): only the Demon's own kill of the King counts (not an execution, not a Minion); a failed attack does not; learns the player, not the character.
 - EXP-BANSHEE: killed by the Demon (only), everyone learns it; dead, may nominate twice a day and vote twice on any nomination without a vote token.
 - EXP-MAGICIAN: the Demon is shown the Magician as one of its Minions, the Minions see two Demons, in any order; the Magician does not wake; also applies when the Poppy Grower's death reveals the team later.
 - EXP-POPPY-GROWER: the evil team does not learn each other until the Poppy Grower dies (sober and healthy at that moment), then as on a first night; an evil Traveller still learns the Demon on joining.
@@ -248,15 +248,15 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-ZEALOT: with five or more alive (Travellers count) must vote on every nomination (not exiles), even if possibly drunk; dead, votes normally; their own responsibility.
 - EXP-DAMSEL: one Minion guess in total (a wrong one spends it for all; the Demon bluffing a guess does not count); a dead Damsel can no longer be guessed.
 - EXP-SNITCH: each Minion gets three bluffs (the Demon's or others; each Minion may differ).
-- EXP-HERETIC: reverses every win, whatever ended the game, even while dead, but not while drunk or poisoned.
+- EXP-HERETIC **tested** (tests/eleven.test.ts, the simulator): reverses every win, whatever ended the game, even while dead, but not while drunk or poisoned.
 - EXP-PUZZLEMASTER: one player is drunk for good (even after the Puzzlemaster dies); one guess (public or private): right, told the Demon player; wrong, told a false one; not told which; a dead Puzzlemaster cannot guess.
 - EXP-MEZEPHELES: the first good player heard saying the word turns evil that night (told then; the Mezepheles is not); it depends on the Mezepheles being sober and healthy at night.
 - EXP-HARPY: the effect lasts until the next choice; the Storyteller may kill one, both or neither; a dead choice means only the living one can die.
 - EXP-FEARMONGER: everyone learns when a new player is chosen (not who); executing the current choice on the Fearmonger's own nomination ends the game, that player's team losing, even if they survive the execution.
 - EXP-PSYCHOPATH: may kill once a day before nominations (optional); executed, they play rock-paper-scissors with the nominator and die only if they lose; still the day's execution; other deaths are ordinary.
 - EXP-WIZARD: the wish may be announced later; any price and any public clue are the Storyteller's; whether it outlives the Wizard depends on the wish.
-- EXP-WIDOW: the poison lasts until the Widow dies; one good player learns a Widow is in play (not who, nor who is poisoned).
-- EXP-XAAN: the poison night is the Outsider count at setup (usually 1 to 4, overriding other setup changes), even if the count changes; the Xaan must be alive.
+- EXP-WIDOW **tested** (tests/eleven.test.ts, the simulator): the poison lasts until the Widow dies; one good player learns a Widow is in play (not who, nor who is poisoned).
+- EXP-XAAN **tested** (tests/eleven.test.ts, the simulator): the poison night is the Outsider count at setup (usually 1 to 4, overriding other setup changes), even if the count changes; the Xaan must be alive.
 - EXP-MARIONETTE: sits next to the Demon, who knows them; does not wake with the evil team and the Minions do not learn them; their pretend good ability works as the Drunk's does (not at all).
 - EXP-WRAITH: may peek or open their eyes; woken whenever other evil players are (the Demon's kill, an evil Traveller, ...); open-eyed evil players may signal; being seen has no effect.
 - EXP-SUMMONER: no Demon until night 3, when the chosen player becomes a Demon and acts that night (the team does not learn each other); if the Summoner cannot make one (dead, drunk on night 3), good wins.
@@ -267,11 +267,11 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-BOFFIN: the Demon keeps the good ability while drunk; it pauses while the Boffin is drunk; a new Demon gets one too (maybe different); only one living Demon has it.
 - EXP-YAGGABABBLE: each saying of the phrase lets the Storyteller kill one player, any time until dawn; the Storyteller chooses who.
 - EXP-LIL-MONSTA: the babysitter "is the Demon" (registers as one; good if a good player holds it); the babysitter dying, or a dead babysitter, ends it as the Demon's death; Minions babysitting keep their ability.
-- EXP-OJO: may name evil characters; with duplicates, one dies; a character not in play: the Storyteller picks (almost always a living good player).
+- EXP-OJO **tested** (tests/eleven.test.ts, the simulator): may name evil characters; with duplicates, one dies; a character not in play: the Storyteller picks (almost always a living good player).
 - EXP-KAZALI: picks the Minions' characters during the first night's setup (from the script, no duplicates); their old good characters may be bluffs.
 - EXP-LEGION: the rest are Townsfolk or Outsiders; a nomination only evil voted for counts as no votes; each Legion registers as Minion and Demon; night deaths are the Storyteller's.
 - EXP-LORD-OF-TYPHON: every evil character sits in a line at setup with the Lord of Typhon flanked by evil on both sides (evil Travellers and Townsfolk may join the line); one more Minion.
-- EXP-LLEECH: the host is poisoned; while the host lives the Lleech cannot die (executed, the group hears only that they live); the host dying kills the Lleech (good wins even with two left); made mid-game, picks a living host that night.
+- EXP-LLEECH **tested** (tests/eleven.test.ts, the simulator): the host is poisoned; while the host lives the Lleech cannot die (executed, the group hears only that they live); the host dying kills the Lleech (good wins even with two left); made mid-game, picks a living host that night.
 - EXP-AL-HADIKHIA: chosen players (announced, silence kept) each nod to live or shake to die, the dead may live again; if every chosen player lives, all die; choosing no one, nothing happens.
 - EXP-RIOT: on day 3 the Minions become Riot; each nominee dies and must nominate at once (counted down); the Storyteller nominates first if no one does; good wins when every Riot is dead, even with two left.
 - EXP-LEVIATHAN: everyone knows it is in play; a second good player executed (alignment at the time; any execution, even survived or the Virgin's) and evil wins; if the Leviathan lives into night 6, evil wins.

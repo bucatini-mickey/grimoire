@@ -34,9 +34,19 @@ function officialOrder(script: Script): Script {
 export const SCRIPTS: Record<string, Script> = Object.fromEntries([troubleBrewing, badMoonRising, sectsAndViolets].map((s) => [s.id, officialOrder({ ...s, travellers: TRAVELLERS[s.id] ?? [] })]));
 
 /** On the night sheet for the Storyteller's sake, though nobody wakes for it: it is told at dawn, or on the Minions' pages. */
-const UNWOKEN: readonly CharacterId[] = ['leviathan', 'damsel', 'fisherman', 'snitch', 'farmer'];
+const UNWOKEN: readonly CharacterId[] = ['leviathan', 'damsel', 'fisherman', 'snitch', 'farmer', 'xaan', 'princess'];
 /** The sheet has the Storyteller do something for them the first night (the Demon is told who the King is), and they do not wake for it. */
 const UNWOKEN_AT_FIRST: readonly CharacterId[] = ['king'];
+/** What an experimental character changes at the deal. */
+const oneWay = (n: number) => ({ outsider: n, townsfolk: -n });
+const SETUPS: Record<CharacterId, Pick<CharacterDef, 'setup' | 'setupOptions'>> = {
+	// (as many Outsiders as the Xaan's night, which the Storyteller sets)
+	xaan: { setupOptions: [-2, -1, 0, 1, 2, 3, 4].map(oneWay) },
+	// (the Damsel takes another Outsider's place, or a Townsfolk's)
+	huntsman: { setupOptions: [oneWay(0), oneWay(1)] }
+};
+/** Who brings whom: with the one in play, so is the other. */
+export const BRINGS: Record<CharacterId, CharacterId> = { huntsman: 'damsel', choirboy: 'king' };
 /**
  * Every character the app knows, for custom scripts. The three scripts' own
  * definitions (their abilities are modelled); the experimental ones wake when
@@ -44,7 +54,7 @@ const UNWOKEN_AT_FIRST: readonly CharacterId[] = ['king'];
  */
 export const CATALOG: CharacterDef[] = [
 	...[troubleBrewing, badMoonRising, sectsAndViolets].flatMap((sc) => sc.characters),
-	...EXPERIMENTAL.filter((c) => c.team !== 'traveller').map((c) => (UNWOKEN.includes(c.id) ? c : { ...c, firstNight: UNWOKEN_AT_FIRST.includes(c.id) ? null : firstNightOrder(c.id), otherNight: otherNightOrder(c.id) }))
+	...EXPERIMENTAL.filter((c) => c.team !== 'traveller').map((c) => ({ ...c, ...(SETUPS[c.id] ?? {}) })).map((c) => (UNWOKEN.includes(c.id) ? c : { ...c, firstNight: UNWOKEN_AT_FIRST.includes(c.id) ? null : firstNightOrder(c.id), otherNight: otherNightOrder(c.id) }))
 ];
 const ALL_TRAVELLERS: CharacterDef[] = [
 	...Object.values(TRAVELLERS).flat(),
@@ -60,7 +70,8 @@ SCRIPTS['laissez-un-faire'] = officialOrder({
 });
 
 /** The experimental characters whose abilities the engine does run. */
-const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shugenja', 'high-priestess', 'balloonist', 'village-idiot', 'marionette', 'leviathan', 'goblin', 'damsel', 'fisherman', 'cannibal', 'general', 'farmer', 'golem', 'snitch', 'nightwatchman', 'king', 'ogre'];
+const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shugenja', 'high-priestess', 'balloonist', 'village-idiot', 'marionette', 'leviathan', 'goblin', 'damsel', 'fisherman', 'cannibal', 'general', 'farmer', 'golem', 'snitch', 'nightwatchman', 'king', 'ogre',
+	'widow', 'xaan', 'lleech', 'ojo', 'preacher', 'lycanthrope', 'acrobat', 'huntsman', 'choirboy', 'princess', 'heretic'];
 /** A character modelled by the engine (the three scripts, their Travellers and a few more), or only known (resolved by hand). */
 export const isModelled = (id: CharacterId) => MODELLED_TOO.includes(id) || [troubleBrewing, badMoonRising, sectsAndViolets].some((sc) => sc.characters.some((c) => c.id === id)) || Object.values(TRAVELLERS).flat().some((c) => c.id === id);
 

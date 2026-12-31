@@ -55,6 +55,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			});
 			s.redHerring = e.redHerring;
 			s.bluffs = [...e.bluffs];
+			if (script.characters.some((c) => c.id === 'xaan')) s.xaan = e.seats.filter((a) => charDef(script, a.character).team === 'outsider').length;
 			if (e.fabled?.length) s.fabled = e.fabled.map((f) => ({ ...f }));
 			break;
 		}
@@ -69,6 +70,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 				dayExecuted: s.day?.executed ?? null,
 				dayOutsiderDied: (s.day?.deaths ?? []).some((d) => charDef(getScript(s.scriptId), s.seats[d].character).team === 'outsider'),
 				dayVoters: [...new Set((s.day?.nominations ?? []).flatMap((x) => x.voters ?? []))],
+				...(s.day && s.day.executed !== null && s.day.block === s.day.executed ? { dayExecutedBy: s.day.nominations.find((x) => x.nominee === s.day!.executed)?.nominator } : {}),
 				dayNominators: (s.day?.nominations ?? []).map((x) => x.nominator),
 				demonKills: [],
 				changed: [],
@@ -169,7 +171,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			if (!e.keeps) seat.alignment = 'evil';
 			s.newDemon = { seat: e.seat, during: s.phase.kind === 'night' ? 'night' : 'day' };
 			// The new Demon's own step tells them what they are now.
-			if (s.news) s.news = s.news.flatMap((x) => (x.seat !== e.seat ? [x] : x.twin || x.sees ? [{ seat: x.seat, ...(x.twin ? { twin: true } : {}), ...(x.sees ? { sees: x.sees } : {}), ...(x.at === undefined ? {} : { at: x.at }) }] : []));
+			if (s.news) s.news = s.news.flatMap((x) => (x.seat !== e.seat ? [x] : x.twin || x.sees || x.words ? [{ seat: x.seat, ...(x.twin ? { twin: true } : {}), ...(x.sees ? { sees: x.sees } : {}), ...(x.words ? { words: x.words } : {}), ...(x.at === undefined ? {} : { at: x.at }) }] : []));
 			if (s.night && s.phase.kind === 'night') {
 				s.night.demonMadeTonight = e.seat;
 				(s.night.made ??= []).push({ seat: e.seat, at: e.at ?? 0 });
@@ -289,6 +291,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			// Changed twice before being told: what they know is still the first.
 			if (old?.was !== undefined) merged.was = old.was;
 			if (old?.sees && news.sees) merged.sees = [...old.sees, ...news.sees];
+			if (old?.words && news.words) merged.words = [...old.words, ...news.words];
 			for (const x of news.sees ?? []) if (x.as === 'king') s.kings = [...(s.kings ?? []), `${e.seat}:${x.seat}`];
 			s.news = [...(s.news ?? []).filter((x) => x.seat !== e.seat), merged];
 			break;

@@ -31,6 +31,7 @@ export function setupModifiers(script: Script): { name: string; change: string }
 	const out: { name: string; change: string }[] = [];
 	for (const c of script.characters as CharacterDef[]) {
 		if (c.setup) out.push({ name: c.name, change: change(c.setup) });
+		else if (c.setupOptions && /\[(.+)\]/.test(c.ability)) out.push({ name: c.name, change: /\[(.+)\]/.exec(c.ability)![1] });
 		else if (c.setupOptions) out.push({ name: c.name, change: c.setupOptions.map(change).join(' or ') });
 	}
 	return out;
@@ -60,7 +61,8 @@ export function setupFacts(ids: CharacterId[], players: number, sentinel = false
 	const changes: { name: string; text: string }[] = [];
 	for (const c of on as CharacterDef[]) {
 		const noted = /\[(.+)\]/.exec(c.ability)?.[1];
-		if (c.setup || c.setupOptions) changes.push({ name: c.name, text: say(c.setup ? [c.setup] : c.setupOptions!) });
+		if (noted && c.setupOptions) changes.push({ name: c.name, text: noted });
+		else if (c.setup || c.setupOptions) changes.push({ name: c.name, text: say(c.setup ? [c.setup] : c.setupOptions!) });
 		else if (noted) changes.push({ name: c.name, text: noted });
 	}
 	if (sentinel) changes.push({ name: 'Sentinel', text: 'maybe one more or one fewer Outsider' });

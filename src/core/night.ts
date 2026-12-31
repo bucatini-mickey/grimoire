@@ -11,7 +11,7 @@
  */
 import type { Effect, GameState, SeatId } from './types.ts';
 import { charDef, evilLearnEachOther, getScript } from './script.ts';
-import { changeNews, hasNews } from './rules.ts';
+import { changeNews, hasNews, hostOf } from './rules.ts';
 import { firstNightOrder, otherNightOrder } from './scripts/night-order.ts';
 
 export type StepKind = string; // a character id, or one of the specials below
@@ -49,7 +49,7 @@ const EVIL_TEAM_STEPS = [MINION_INFO, 'lunatic-info', DEMON_INFO];
 /** A wake only to tell a player their news (a changed character, a new twin), when no other wake of theirs is still to come tonight. */
 export const TOLD = 'told';
 /** Steps the player named in them is not woken for: the Storyteller acts, or (the Barber) the Demon wakes. */
-const NOT_WOKEN = new Set(['gossip', 'moonchild', 'sweetheart', 'barber']);
+const NOT_WOKEN = new Set(['gossip', 'moonchild', 'sweetheart', 'barber', 'xaan', 'princess']);
 /** Is the player of this step woken, and so told whatever news they have? */
 export const wakesPlayer = (kind: StepKind): boolean => !NOT_WOKEN.has(kind);
 /** The place news from before tonight is given: at the start. */
@@ -108,7 +108,15 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'apprentice':
 		case 'nightwatchman':
 		case 'ogre':
+		case 'widow':
+		case 'lleech':
+		case 'ojo':
+		case 'preacher':
+		case 'lycanthrope':
+		case 'acrobat':
+		case 'huntsman':
 			return 'choose';
+		case 'choirboy':
 		case 'noble':
 		case 'steward':
 		case 'knight':
@@ -263,14 +271,20 @@ export function nightSteps(state: GameState): NightStep[] {
 				case 'fang-gu':
 				case 'vigormortis':
 				case 'no-dashii':
+				case 'ojo':
 				// A dead Demon does not wake to kill, even with an ability regained (the Bone Collector).
 				case 'vortox': applies = s.alive && !made.some((m) => m.seat === s.id) && !has('exorcised', s.id); break;
 				case 'courtier':
 				case 'professor':
 				case 'assassin':
 				case 'seamstress':
+				case 'huntsman':
 				case 'nightwatchman':
 				case 'philosopher': applies = applies && !spent(s.id, def.id); break;
+				// (one made tonight, with its place still to come, takes a host at once)
+				case 'lleech': applies = s.alive && (!made.some((m) => m.seat === s.id) || hostOf(state, s.id) === null) && !has('exorcised', s.id); break;
+				// The Demon killed the King tonight.
+				case 'choirboy': applies = applies && (night.demonKills ?? []).some((k) => state.seats[k].character === 'king'); break;
 				// As many dead as living, or more.
 				case 'king': applies = applies && state.seats.filter((x) => x.alive).length * 2 <= state.seats.length; break;
 				case 'juggler': applies = applies && !spent(s.id, 'juggler') && state.effects.some((e) => e.kind === 'juggled' && e.by === s.id); break;
@@ -294,6 +308,16 @@ export function nightSteps(state: GameState): NightStep[] {
 			}
 			add(def.id, s.id, order, applies);
 		}
+	}
+
+	// The Storyteller's own: the Xaan's night, and the night after the Princess's nominee was executed.
+	for (const s of state.seats) {
+		const xaan = s.character === 'xaan' && state.xaan === n, princess = s.character === 'princess' && n === 2 && night.dayExecutedBy === s.id;
+		if (!xaan && !princess) continue;
+		const kind = xaan ? 'xaan' : 'princess', order = (n === 1 ? firstNightOrder(kind) : otherNightOrder(kind))!;
+		if ((night.changed ?? []).some((c) => c.seat === s.id && c.at >= order)) continue;
+		const kept = state.effects.some((e) => e.kind === 'keeps-ability' && e.target === s.id);
+		add(kind, s.id, order, (s.alive || kept) && order >= (night.reached ?? -Infinity));
 	}
 
 	// An evil Traveller learns who the Demon is, at the start of their first night.

@@ -36,7 +36,7 @@ test('NIGHT-SHEET: the app has the official first and other night sheets, in ord
 
 test('NIGHT-WAKES: a character wakes in the app on the nights the sheet lists it (the Storyteller acts for three)', () => {
 	// On the sheet, but never woken: the Storyteller does it unasked (the Grandmother's grandchild dying, the Tinker, the Scarlet Woman taking over).
-	const storytellerActs: Record<string, { first?: boolean; other?: boolean }> = { 'scarlet-woman': { other: true }, tinker: { other: true }, grandmother: { other: true }, leviathan: { first: true, other: true }, damsel: { first: true, other: true }, snitch: { first: true }, farmer: { other: true }, king: { first: true } };
+	const storytellerActs: Record<string, { first?: boolean; other?: boolean }> = { 'scarlet-woman': { other: true }, tinker: { other: true }, grandmother: { other: true }, leviathan: { first: true, other: true }, damsel: { first: true, other: true }, snitch: { first: true }, farmer: { other: true }, king: { first: true }, xaan: { first: true, other: true }, princess: { other: true } };
 	const seen = new Set<string>();
 	// Every character's own definition says whether it wakes...
 	const everyone = [...CATALOG, ...Object.values(SCRIPTS).flatMap((s) => [...s.characters, ...(s.travellers ?? [])])];
@@ -78,6 +78,7 @@ test('NIGHT-ORDER: on every script, at every table size, wakes follow the sheet 
 					const woke: { id: string; kind: string; seat: number | null; order: number }[] = [];
 					const watchers = new Map<string, number>();
 					s = autoNight(s, {}, undefined, (st, step) => { woke.push({ id: step.id, kind: step.kind, seat: step.seat, order: step.order }); void st; });
+					if (s.phase.kind !== 'night') break; // (a small table can end in one night)
 					nights++;
 					const n = s.night!.n;
 					// 1. In order (a step a death calls up may come late, straight after what caused it).
@@ -97,7 +98,7 @@ test('NIGHT-ORDER: on every script, at every table size, wakes follow the sheet 
 					}
 					// 3. Nobody wakes twice (a new Demon is told apart; a revived or changed player may act again).
 					for (const w of woke) {
-						if (w.seat === null || ['told', 'new-demon', 'exorcised', 'traveller-info'].includes(w.kind)) continue;
+						if (w.seat === null || ['told', 'new-demon', 'exorcised', 'traveller-info', 'xaan', 'princess'].includes(w.kind)) continue;
 						watchers.set(`${w.seat}`, (watchers.get(`${w.seat}`) ?? 0) + 1);
 					}
 					for (const [seat, count] of watchers) {

@@ -281,7 +281,7 @@ export class Table {
 				k.left.push(...next);
 			});
 		} else {
-			if (w.role && ['philosopher', 'courtier'].includes(w.role) && !w.info) then(1500, () => { const { character } = s.mind.choose({ ...w, pick: { count: 0, prompt: '', allowed: [] } }); if (character) this.tellSt(s, { k: 'use', role: w.role, character }); });
+			if (w.role && ['philosopher', 'courtier', 'ojo'].includes(w.role) && !w.info) then(1500, () => { const { character } = s.mind.choose({ ...w, pick: { count: 0, prompt: '', allowed: [] } }); if (character) this.tellSt(s, { k: 'use', role: w.role, character }); });
 			for (; (page = nextPage(w, page)) !== 'done';) { const p = page; then(2000 + this.r() * 900, () => turn(p)); }
 			then(2600 + this.r() * 900, shut);
 		}

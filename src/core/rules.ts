@@ -53,8 +53,23 @@ const cannibalPoisoned = (state: GameState, id: SeatId) => {
 	return s.character === 'cannibal' && !!s.eaten?.evil;
 };
 
+/** The Xaan's night: every Townsfolk is poisoned until dusk. */
+const xaanPoisons = (state: GameState, id: SeatId, depth: number) => depth < 4 && isTownsfolk(state, id) && state.effects.some((e) => e.kind === 'xaan-night' && inForce(state, e, depth));
+
+/** A Minion the Preacher chose has no ability while the Preacher has theirs. */
+const preachedAt = (state: GameState, id: SeatId, depth: number) => state.effects.some((e) => e.kind === 'preached' && e.target === id && inForce(state, e, depth)) && getScript(state.scriptId).characters.find((c) => c.id === state.seats[id].character)?.team === 'minion';
+export const isPreached = (state: GameState, id: SeatId): boolean => preachedAt(state, id, 0);
+
+/** The Lleech's host, if it has one. */
+export const hostOf = (state: GameState, lleech: SeatId): SeatId | null => state.effects.find((e) => e.kind === 'host' && e.by === lleech)?.target ?? null;
+/** A Lleech with its ability cannot die while its host lives. */
+export function hostKeeps(state: GameState, id: SeatId): boolean {
+	const h = hostOf(state, id);
+	return h !== null && reallyAlive(state, h) && abilityWorks(state, id, 'lleech');
+}
+
 function poisonedAt(state: GameState, id: SeatId, depth: number): boolean {
-	return cannibalPoisoned(state, id) || state.effects.some((e) => e.kind === 'poisoned' && e.target === id && inForce(state, e, depth)) || noDashiiPoisons(state, id, depth);
+	return cannibalPoisoned(state, id) || state.effects.some((e) => e.kind === 'poisoned' && e.target === id && inForce(state, e, depth)) || noDashiiPoisons(state, id, depth) || xaanPoisons(state, id, depth);
 }
 
 const isTownsfolk = (state: GameState, id: SeatId) => getScript(state.scriptId).characters.find((c) => c.id === state.seats[id].character)?.team === 'townsfolk';
@@ -90,6 +105,7 @@ function drunkAt(state: GameState, id: SeatId, depth: number): boolean {
 }
 
 function droisonedAt(state: GameState, id: SeatId, depth: number): boolean {
+	if (preachedAt(state, id, depth)) return true;
 	// The Barista's choice is sober and healthy until dusk, whatever else.
 	if (state.effects.some((e) => e.kind === 'sober' && e.target === id && inForce(state, e, depth))) return false;
 	return drunkAt(state, id, depth) || poisonedAt(state, id, depth);
@@ -143,7 +159,7 @@ export function vortoxWorks(state: GameState): boolean {
 }
 
 /** Ability kinds a player wakes for that are not their own ability (the Chambermaid does not count these). */
-export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told']);
+export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess']);
 
 /** Did this player wake tonight to use their own ability (drunk or not)? */
 export function wokeTonight(state: GameState, id: SeatId): boolean {
@@ -165,7 +181,7 @@ export function twinsOf(state: GameState, id: SeatId): SeatId[] {
 
 /** Is there something this player has yet to be told? (A twin pairing that has since ended is not.) */
 export function hasNews(state: GameState, id: SeatId): boolean {
-	return !!state.news?.some((x) => x.seat === id && (x.character || !!x.sees?.length || (x.twin && twinsOf(state, id).length > 0)));
+	return !!state.news?.some((x) => x.seat === id && (x.character || !!x.sees?.length || !!x.words?.length || (x.twin && twinsOf(state, id).length > 0)));
 }
 
 /** The change to this player's own character that they have yet to be told, if any. */
@@ -257,6 +273,12 @@ export function reminders(state: GameState, id: SeatId): string[] {
 		if (e.kind === 'vote-x3') out.push('votes x3');
 		if (e.kind === 'vote-minus') out.push('votes -1');
 		if (e.kind === 'sober') out.push('sober');
+		if (e.kind === 'preached' && inForce(state, e)) out.push('no ability');
+		if (e.kind === 'host') out.push('host');
+		if (e.kind === 'registers-evil' && inForce(state, e)) out.push('seems evil');
+		if (e.kind === 'no-demon-kill') out.push('no Demon kill');
+		if (e.kind === 'acrobat') out.push('Acrobat chose');
+		if (e.kind === 'xaan-night') out.push('Townsfolk poisoned');
 	}
 	if (state.redHerring === id) out.push('red herring');
 	if (state.spent.includes(`${id}:slayer`)) out.push('shot used');
@@ -265,7 +287,7 @@ export function reminders(state: GameState, id: SeatId): string[] {
 }
 
 export function isDroisoned(state: GameState, id: SeatId): boolean {
-	return isDrunk(state, id) || isPoisoned(state, id);
+	return isDrunk(state, id) || isPoisoned(state, id) || isPreached(state, id);
 }
 
 /**
@@ -353,6 +375,8 @@ export function registrations(state: GameState, id: SeatId): Registration {
 			characters.push(c.id);
 		}
 	}
+	// The Lycanthrope's one good player registers as evil, and as nothing else.
+	if (state.effects.some((e) => e.kind === 'registers-evil' && e.target === id && inForce(state, e))) return { characters, alignments: ['evil'] };
 	return { characters, alignments };
 }
 
@@ -619,6 +643,13 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			if (info.kind !== 'seen' || !validSeat(info.player)) return bad('The Steward learns one player.');
 			if (info.player === to) return bad('Do not show the player themselves.');
 			return verdict(registrations(state, info.player).alignments.includes('good'), `${name(info.player)} is evil.`);
+		}
+		case 'choirboy': {
+			if (info.kind !== 'seen' || !validSeat(info.player)) return bad('The Choirboy learns one player.');
+			// The Demon that killed the King, not another (or one who may register as it).
+			const killers = Object.entries(state.night?.demonKillers ?? {}).filter(([v]) => state.seats[Number(v)].character === 'king').map(([, k]) => k).filter((k) => teamOf(state, state.seats[k].character) === 'demon');
+			const p = info.player;
+			return verdict(canRegisterAsTeam(state, p, 'demon') && (!killers.length || killers.includes(p) || teamOf(state, state.seats[p].character) !== 'demon'), `${name(p)} is not the Demon that killed the King.`);
 		}
 		case 'high-priestess':
 		case 'balloonist': {

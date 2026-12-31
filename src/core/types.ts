@@ -133,6 +133,8 @@ export interface NightState {
 	/** Who voted and who nominated the day before (the Flowergirl, the Town Crier). */
 	dayVoters?: SeatId[];
 	dayNominators?: SeatId[];
+	/** Who nominated the player executed today, if a nomination was what did it. */
+	dayExecutedBy?: SeatId;
 	/** Players the Demon killed tonight (the Sage). */
 	demonKills?: SeatId[];
 	/** Which Demon killed each of them, by the victim's seat. */
@@ -151,7 +153,7 @@ export interface NightState {
 
 export type DeathCause = 'demon' | 'execution' | 'slayer' | 'starpass'
 	| 'assassin' | 'godfather' | 'gambler' | 'gossip' | 'moonchild' | 'grandmother' | 'tinker' | 'storyteller'
-	| 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer' | 'golem';
+	| 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer' | 'golem' | 'lycanthrope' | 'acrobat' | 'lleech';
 
 /**
  * A lasting effect of an ability: poisoned, drunk, safe, a Butler's master...
@@ -194,7 +196,19 @@ export type EffectKind =
 	/** The Thief's choice: their votes count minus one today. */
 	| 'vote-minus'
 	/** The Barista's choice: sober and healthy, with true information, until dusk. */
-	| 'sober';
+	| 'sober'
+	/** A Minion the Preacher chose: no ability while the Preacher has theirs. */
+	| 'preached'
+	/** The Lleech's host: it cannot die while they live, and dies with them. */
+	| 'host'
+	/** The good player who registers as evil while the Lycanthrope has their ability. */
+	| 'registers-evil'
+	/** The Demon kills nobody tonight (the Lycanthrope, the Princess). */
+	| 'no-demon-kill'
+	/** Whom the Acrobat chose tonight: drunk or poisoned before dawn, and the Acrobat dies. */
+	| 'acrobat'
+	/** The Xaan's night has come: every Townsfolk is poisoned until dusk. */
+	| 'xaan-night';
 export interface Effect {
 	kind: EffectKind;
 	target: SeatId;
@@ -222,6 +236,8 @@ export interface News {
 	alignment?: boolean;
 	/** Players they are to be shown, and what those are (the Nightwatchman who chose them; the King, to the Demon). */
 	sees?: { seat: SeatId; as: CharacterId }[];
+	/** Whose doing they are to hear of, though not who that is (the Preacher who chose them; that a Widow is in play). */
+	words?: CharacterId[];
 	/** What they still think they are: their card shows it until they are told. */
 	was?: CharacterId;
 	/** The place in tonight's order it happened; absent: before tonight (by day, or at setup). */
@@ -258,6 +274,8 @@ export interface GameState {
 	twinNamesOnly?: boolean;
 	/** The Demons told of a King, each once: `demon:king`. */
 	kings?: string[];
+	/** The Xaan's night: how many Outsiders were dealt. */
+	xaan?: number;
 	/** With a Leviathan on the script: the good players executed so far, each once. */
 	goodExecuted?: SeatId[];
 }

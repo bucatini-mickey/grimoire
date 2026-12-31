@@ -25,13 +25,14 @@ export const SCHEME_KEYS = Object.keys(SCHEMES) as Scheme[];
  * Those it cannot run yet: what they do is a person's to hear or to make up. It deals round them. (What is said by day, it
  * hears by taps: aloud.ts.)
  */
-const NEEDS_EARS = new Set(['amnesiac', 'harpy', 'wizard', 'alsaahir', 'psychopath', 'princess', 'huntsman']);
+const NEEDS_EARS = new Set(['amnesiac', 'harpy', 'wizard', 'alsaahir', 'psychopath']);
 /** The script as it deals it. */
 export function dealable(sc: Script): Script { return { ...sc, characters: sc.characters.filter((c) => !NEEDS_EARS.has(c.id) && G.isModelled(c.id)) }; }
 /** Whom one who names a character by night may name, on their own phone: those it could run for them. */
 export function offered(s: GameState, kind: string): CharacterId[] {
 	const all = G.getScript(s.scriptId).characters.filter((c) => c.team !== 'traveller'), good = (c: { team: string }) => c.team === 'townsfolk' || c.team === 'outsider';
-	if (kind === 'gambler' || kind === 'courtier') return all.map((c) => c.id);
+	if (kind === G.LUNATIC) return s.phase.kind === 'night' && G.nextStep(s)?.seat != null && s.seats[G.nextStep(s)!.seat!].believes === 'ojo' ? all.map((c) => c.id) : [];
+	if (kind === 'gambler' || kind === 'courtier' || kind === 'ojo') return all.map((c) => c.id);
 	if (kind === 'cerenovus') return all.filter(good).map((c) => c.id);
 	// (whoever is already in play is offered too: that nothing comes of it is theirs to find out)
 	if (kind === 'pit-hag') return dealable(G.getScript(s.scriptId)).characters.filter((c) => c.team !== 'traveller' && c.id !== 'marionette').map((c) => c.id);
@@ -93,7 +94,7 @@ export const lending = (l: Loan | null): string => {
 const TELLING = ['empath', 'undertaker', 'investigator', 'washerwoman', 'oracle', 'chef', 'clockmaker', 'flowergirl', 'librarian'];
 
 /** Those who make what others hear doubtful, or pass for what they are not. */
-const MUDDLES = new Set(['drunk', 'recluse', 'spy', 'poisoner', 'scarlet-woman', 'baron', 'sweetheart', 'philosopher', 'no-dashii', 'vortox', 'widow', 'puzzlemaster', 'marionette', 'lunatic', 'pukka', 'godfather', 'evil-twin', 'witch']);
+const MUDDLES = new Set(['drunk', 'recluse', 'spy', 'poisoner', 'scarlet-woman', 'baron', 'sweetheart', 'philosopher', 'no-dashii', 'vortox', 'widow', 'puzzlemaster', 'marionette', 'lunatic', 'pukka', 'godfather', 'evil-twin', 'witch', 'xaan', 'lleech', 'lycanthrope']);
 /** How many deals it looks at, to take the most muddled of them. */
 const LOOKS: Record<Scheme, number> = { gentle: 1, fair: 1, sly: 2, devious: 3 };
 
@@ -174,11 +175,14 @@ function options(s: GameState, key: string): unknown[] {
 	const seats = s.seats.map((x) => x.id), chars = G.getScript(s.scriptId).characters.map((c) => c.id);
 	switch (key) {
 		case 'mayorRedirect': case 'regurgitate': return [null, ...seats];
-		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': return seats;
+		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'widowTold': case 'fauxPaw': return seats;
+		// (what falls to the Storyteller of the Ojo's kills falls on somebody good)
+		case 'ojoDies': { const good = seats.filter((x) => s.seats[x].alive && s.seats[x].alignment === 'good'); return good.length ? [...good, ...seats.filter((x) => s.seats[x].character !== '' && s.seats[x].alignment === 'evil' && s.seats.filter((q) => q.character === s.seats[x].character).length > 1)] : seats; }
+		case 'newTownsfolk': return G.townsfolkOut(s);
 		case 'exorcised': return ['acts', 'idle'];
 		case 'barista': return ['sober', 'twice'];
 		case 'harlot': return ['refused', 'shown', 'both-die'];
-		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
+		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'lycanGood': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
 		case 'beliefs': return seats.flatMap((x) => chars.map((c) => ({ [x]: c })));
 		default: return [true, false, null, ...seats];
 	}
@@ -248,9 +252,11 @@ function settle(s: GameState, scheme: Scheme, r: () => number): Command | null {
 	return some[Math.floor(r() * some.length)].cmd;
 }
 /** Telling them, once they have seen it. */
-export function tell(s: GameState, info: Info): Command {
+export function tell(s: GameState, info: Info, scheme: Scheme = 'fair'): Command {
 	const c: Command = { type: 'tell', info }, x = G.perform(s, c);
 	if (x.ok) return c;
+	// (somebody dies of what they were told, and that raises a question: the Acrobat, whose choice the Goon has just made drunk)
+	if (x.decision && x.decision !== 'redHerring') return rule(s, c, scheme, () => 0.5) ?? { ...c, override: true };
 	if (x.decision !== 'redHerring') return { ...c, override: true };
 	// (a Philosopher who took the Fortune Teller's place: somebody good is their red herring from now on, whoever fits what they are told)
 	const good = s.seats.filter((q) => q.alignment === 'good').map((q) => q.id), from = good.length ? (s.seats.length * 7 + (s.night?.n ?? 0) * 3) % good.length : 0;

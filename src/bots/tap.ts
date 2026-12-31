@@ -40,6 +40,7 @@ export const FORMS: Record<CharacterId, Form> = {
 	'village-idiot': { kind: 'side', players: 1, yes: ['Good', 'Evil'], ask: 'Whom did you choose?' },
 	'high-priestess': { kind: 'seen', players: 1, ask: 'Whom should you talk to?' },
 	balloonist: { kind: 'seen', players: 1, ask: 'Whom were you shown?' },
+	choirboy: { kind: 'one-demon', players: 1, once: true, ask: 'Who is the Demon?' },
 	noble: { kind: 'trio', players: 3, once: true, ask: 'Which three were you shown?' },
 	flowergirl: { kind: 'yesno', players: 0, yes: ['The Demon voted', 'It did not'], ask: 'Yesterday:' },
 	'town-crier': { kind: 'yesno', players: 0, yes: ['A Minion nominated', 'None did'], ask: 'Yesterday:' }

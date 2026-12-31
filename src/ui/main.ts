@@ -156,6 +156,8 @@ interface Draft {
 	lunaticBelieves?: CharacterId | null;
 	/** The Evil Twin's good twin. */
 	evilTwin?: SeatId | null;
+	/** The good player who registers as evil while there is a Lycanthrope. */
+	fauxPaw?: SeatId | null;
 	/** The Fabled announced for this game (the Storm Catcher names a character). */
 	fabled?: { id: string; character?: CharacterId }[];
 	redHerring: SeatId | null;
@@ -665,7 +667,7 @@ function infoText(i: Info, role = ''): string {
 		case 'yesno': return i.yes ? 'YES' : 'NO';
 		case 'dream': return `${name(i.player)} is the ${charName(i.characters[0])} or the ${charName(i.characters[1])}`;
 		case 'players': return role === 'knight' ? `neither ${name(i.players[0])} nor ${name(i.players[1])} is the Demon` : `${name(i.players[0])} or ${name(i.players[1])} is the Demon`;
-		case 'seen': return role === 'steward' ? `${name(i.player)} is good` : role === 'high-priestess' ? `talk to ${name(i.player)}` : name(i.player);
+		case 'seen': return role === 'steward' ? `${name(i.player)} is good` : role === 'choirboy' ? `${name(i.player)} is the Demon` : role === 'high-priestess' ? `talk to ${name(i.player)}` : name(i.player);
 		case 'side': return `${name(i.player)} is ${i.good ? 'good' : 'evil'}`;
 		case 'way': return i.clockwise ? 'clockwise' : 'anticlockwise';
 		case 'winning': return i.side === 'neither' ? 'neither team is winning' : `${i.side} is winning`;
@@ -1947,6 +1949,9 @@ function tapDraftCharacter(c: CharacterId) {
 		d.placed = d.placed.map((p) => (p === c ? null : p));
 	} else {
 		d.selected.push(c);
+		// (the Huntsman brings the Damsel, the Choirboy the King)
+		const too = G.BRINGS[c];
+		if (too && !d.selected.includes(too) && script().characters.some((x) => x.id === too)) d.selected.push(too);
 	}
 	if (!d.selected.includes('drunk')) d.drunkBelieves = null;
 	if (d.drunkBelieves && d.selected.includes(d.drunkBelieves)) d.drunkBelieves = null;
@@ -1965,6 +1970,7 @@ function randomDraft() {
 		drunkBelieves: deal.drunkBelieves ?? null,
 		marionetteBelieves: deal.marionetteBelieves ?? null,
 		evilTwin: deal.evilTwin ?? null,
+		fauxPaw: deal.fauxPaw ?? null,
 		redHerring: deal.redHerring ?? null,
 		bluffs: [...deal.bluffs]
 	};
@@ -2098,6 +2104,12 @@ function draftSeats(): Row[] {
 		const good = state.seats.filter((x) => d.placed[x.id] && G.teamAlignment(G.charDef(sc, d.placed[x.id]!).team) === 'good');
 		rows.push(...buttonRows(good.map((x) => btn(x.name, () => { d.evilTwin = x.id; save(); render(); }, { style: d.evilTwin === x.id ? 'on' : undefined }))));
 	}
+	if (d.selected.includes('lycanthrope')) {
+		rows.push(blank(), rubric('Seems evil'));
+		rows.push(...prose('With a Lycanthrope in play, one good player registers as evil.', 'dim'));
+		const good = state.seats.filter((x) => d.placed[x.id] && d.placed[x.id] !== 'lycanthrope' && G.teamAlignment(G.charDef(sc, d.placed[x.id]!).team) === 'good');
+		rows.push(...buttonRows(good.map((x) => btn(x.name, () => { d.fauxPaw = x.id; save(); render(); }, { style: d.fauxPaw === x.id ? 'on' : undefined }))));
+	}
 	if (d.selected.includes('fortune-teller') || d.drunkBelieves === 'fortune-teller' || d.marionetteBelieves === 'fortune-teller') {
 		rows.push(blank(), rubric('The red herring'));
 		rows.push(...prose('A good player the Fortune Teller sees as the Demon.', 'dim'));
@@ -2134,6 +2146,7 @@ function draftSeats(): Row[] {
 		marionetteBelieves: d.selected.includes('marionette') ? d.marionetteBelieves ?? undefined : undefined,
 		lunaticBelieves: d.selected.includes('lunatic') ? d.lunaticBelieves ?? undefined : undefined,
 		evilTwin: d.selected.includes('evil-twin') ? d.evilTwin ?? undefined : undefined,
+		fauxPaw: d.selected.includes('lycanthrope') ? d.fauxPaw ?? undefined : undefined,
 		...(d.fabled?.length ? { fabled: d.fabled } : {}),
 		redHerring: d.redHerring,
 		bluffs: d.bluffs,
@@ -2142,6 +2155,10 @@ function draftSeats(): Row[] {
 	const begin = (ns: boolean) => {
 		if (d.placed.some((c) => !c)) {
 			ui.message = 'Every seat needs a character.';
+			return render();
+		}
+		if (d.selected.includes('lycanthrope') && (d.fauxPaw == null || G.teamAlignment(G.charDef(sc, d.placed[d.fauxPaw]!).team) !== 'good')) {
+			ui.message = 'Choose the good player who registers as evil while there is a Lycanthrope.';
 			return render();
 		}
 		ui.nonstandard = !actAll([assign(ns), { type: 'begin' }]) && /expects/.test(ui.message);
@@ -2651,7 +2668,8 @@ function newsText(step: G.NightStep): string {
 	const team = changed && said && state.night?.n !== 1 ? ` Their team: ${said}.` : '';
 	const you = changed ? ` Tell them: you are ${w.sections[0].lines[0]}.${team}` : '';
 	const sees = (G.wakesPlayer(step.kind) && state.news?.find((x) => x.seat === step.seat)?.sees) || [];
-	return you + sees.map((x) => ` Show them ${name(x.seat)}: the ${charName(x.as)}.`).join('') + (w.twin ? ` Their twin: ${w.twin.flatMap((x) => x.lines).join(', ')}.` : '');
+	const words = new Set((G.wakesPlayer(step.kind) && state.news?.find((x) => x.seat === step.seat)?.words) || []);
+	return you + (words.has('widow') ? ' Tell them: a Widow is in play.' : '') + (words.has('preacher') ? ' Tell them: the Preacher chose them, and they have no ability.' : '') + sees.map((x) => ` Show them ${name(x.seat)}: the ${charName(x.as)}.`).join('') + (w.twin ? ` Their twin: ${w.twin.flatMap((x) => x.lines).join(', ')}.` : '');
 }
 
 /** A command that settles something on the way through a step: the players already pointed at stay picked. */
@@ -2715,6 +2733,8 @@ function nightPanel(): Row[] {
 		if (kind === 'gossip') rows.push(...prose('The Gossip does not wake. Their statement today was true: you choose who dies.', 'evil'));
 		if (kind === 'moonchild') rows.push(...prose('The Moonchild chose earlier: if that player is good, they die now.', 'dim'));
 		if (kind === 'barber') rows.push(...prose(`The Barber does not wake: the Demon (${demonNames()}) may choose two players, who swap characters.`, 'evil'));
+		if (kind === 'xaan') rows.push(...prose('The Xaan does not wake. Tonight is their night: every Townsfolk is poisoned from now until dusk.', 'evil'));
+		if (kind === 'princess') rows.push(...prose('The Princess does not wake. Whom they nominated was executed today: the Demon kills no one tonight.', 'dim'));
 		if (kind === 'sweetheart') rows.push(...prose('The Sweetheart does not wake: you choose who is drunk from now on.', 'evil'));
 		const held = heldFor(step);
 		if (held && G.stepAction(kind) === 'choose') rows.push(...prose(held.picks.length ? `${who.name} chose ${held.picks.map(name).join(' and ')}.` : `${who.name} has read their pages: ask what they choose.`, 'gold'));
@@ -3239,6 +3259,17 @@ function decisionRows(): Row[] {
 			rows.push(...prose('Tap the Minion who becomes the Imp.', 'dim'));
 			rows.push(...buttonRows([btn(pick === undefined ? 'Choose...' : `${name(pick)} is the Imp`, () => resubmit({ newDemon: pick }), { disabled: pick === undefined, style: 'primary' })]));
 			break;
+		case 'widowTold': case 'fauxPaw':
+			rows.push(...buttonRows(state.seats.filter((x) => x.alignment === 'good' && x.id !== G.nextStep(state)?.seat).map((x) => btn(x.name, () => resubmit({ [ui.decision!]: x.id })))));
+			break;
+		case 'ojoDies': {
+			const named = (p as Extract<Command, { type: 'choose' }>).character, held = state.seats.filter((x) => x.alive && x.character === named);
+			rows.push(...buttonRows((held.length ? held : state.seats.filter((x) => x.alive)).map((x) => btn(x.name, () => resubmit({ ojoDies: x.id })))));
+			break;
+		}
+		case 'newTownsfolk':
+			rows.push(...buttonRows(G.townsfolkOut(state).map((c) => ofChar(c, btn(charName(c), () => resubmit({ newTownsfolk: c }))))));
+			break;
 		case 'newFarmer':
 			rows.push(...buttonRows(G.farmerOptions(state).map((id) => btn(name(id), () => resubmit({ newFarmer: id })))));
 			break;
@@ -3309,6 +3340,9 @@ function decisionRows(): Row[] {
 			break;
 		case 'ogreEvil':
 			rows.push(...buttonRows([btn('As evil: so is the Ogre', () => resubmit({ ogreEvil: true }), { style: 'danger' }), btn('As good', () => resubmit({ ogreEvil: false }))]));
+			break;
+		case 'lycanGood':
+			rows.push(...buttonRows([btn('As good: they die', () => resubmit({ lycanGood: true }), { style: 'danger' }), btn('As evil', () => resubmit({ lycanGood: false }))]));
 			break;
 		case 'gamblerRight':
 			rows.push(...buttonRows([btn('Right', () => resubmit({ gamblerRight: true }), { style: 'primary' }), btn('Wrong', () => resubmit({ gamblerRight: false }), { style: 'danger' })]));
@@ -4058,7 +4092,7 @@ function inspectRows(): Row[] {
 // ---- log, ties, options -----------------------------------------------------------------------
 
 /** What a choice was for, where the word alone does not say. */
-const CHOSE_TO: Record<string, string> = { butler: ' to vote with', monk: ' to protect', poisoner: ' to poison', imp: ' to kill', innkeeper: ' to protect', exorcist: ' to keep asleep', witch: ' to curse' };
+const CHOSE_TO: Record<string, string> = { butler: ' to vote with', monk: ' to protect', poisoner: ' to poison', imp: ' to kill', innkeeper: ' to protect', exorcist: ' to keep asleep', witch: ' to curse', widow: ' to poison' };
 
 function describe(e: GameEvent): string | null {
 	switch (e.type) {

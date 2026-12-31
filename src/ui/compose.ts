@@ -73,7 +73,7 @@ export function made(kind: string, players: SeatId[], d: Draft): Info | null {
 		case 'flowergirl': case 'town-crier': return yes !== undefined ? { kind: 'yesno', yes } : null;
 		case 'chambermaid': return b !== undefined && num !== undefined ? { kind: 'woke', players: [a, b], value: num } : null;
 		case 'noble': return c !== undefined ? G.trio(a, b, c) : null;
-		case 'steward': case 'high-priestess': case 'balloonist': return a !== undefined ? { kind: 'seen', player: a } : null;
+		case 'choirboy': case 'steward': case 'high-priestess': case 'balloonist': return a !== undefined ? { kind: 'seen', player: a } : null;
 		case 'village-idiot': return a !== undefined && yes !== undefined ? { kind: 'side', player: a, good: yes } : null;
 		case 'shugenja': return yes !== undefined ? { kind: 'way', clockwise: yes } : null;
 		case 'knight': case 'sage': return b !== undefined ? { kind: 'players', players: [a, b] } : null;

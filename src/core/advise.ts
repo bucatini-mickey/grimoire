@@ -168,6 +168,7 @@ function weigh(state: GameState, role: string, to: SeatId, info: Info, truthful:
 		case 'woke': return { score: truthful ? 1 : -1, does: truthful ? 'It is how the night went.' : 'What those two claim will not fit.' };
 		case 'seen': {
 			const p = info.player;
+			if (role === 'choirboy') return teamOf(state, seat(p).character) === 'demon' ? { score: 2.6, does: `${name(p)} is the Demon.` } : evil(p) ? { score: 0.6, does: `${name(p)} is a Minion, not the Demon.` } : { score: -2, does: `It frames ${name(p)}, who is good.` };
 			if (role === 'steward') return evil(p) ? { score: -1.8 * worth(p), does: `It clears ${name(p)}, who is evil.` } : { score: worth(p), does: `${name(p)} can be trusted.` };
 			if (role === 'high-priestess') return evil(p) ? { score: 1.2 * matters(p), does: `${name(p)} is evil: a talk may show it.` } : { score: seat(p).alive ? 0.2 : -0.2, does: `${name(p)} is good.` };
 			return { score: 0, does: `${name(p)} is of the ${teamOf(state, seat(p).character)} kind.` };

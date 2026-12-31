@@ -252,7 +252,8 @@ export function revealRows(items: Announcement[]): Row[] {
 
 /** The page after this one. */
 export function nextPage(w: Wake, from: Page): Page {
-	const order: Page[] = ['who', 'pick', 'info', 'bluffs', 'twin', 'grimoire', 'done'];
+	// (the Widow reads the grimoire before she chooses)
+	const order: Page[] = w.role === 'widow' && w.pick ? ['who', 'bluffs', 'twin', 'grimoire', 'pick', 'info', 'done'] : ['who', 'pick', 'info', 'bluffs', 'twin', 'grimoire', 'done'];
 	for (let i = order.indexOf(from) + 1; i < order.length; i++) {
 		const p = order[i];
 		if (p === 'bluffs' && !bluffsOf(w)) continue;

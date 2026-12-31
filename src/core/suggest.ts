@@ -118,6 +118,7 @@ export function possibleAnswers(state: GameState, role: string, to: SeatId, chos
 			const [a, b] = chosen.length === 2 ? chosen : others.slice(0, 2);
 			return [{ kind: 'same', players: [a, b], yes: true }, { kind: 'same', players: [a, b], yes: false }];
 		}
+		case 'choirboy':
 		case 'steward':
 		case 'high-priestess':
 		case 'balloonist':
