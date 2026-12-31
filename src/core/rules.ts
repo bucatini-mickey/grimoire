@@ -377,8 +377,8 @@ export function beliefOptions(state: GameState, id: SeatId, character: Character
 
 /** Whom the Storyteller may name as the twin of a player who has just become the Evil Twin: any other good player. */
 export function twinOptions(state: GameState, evil: SeatId): SeatId[] {
-	// (an opposing player: evil ones, for a good Alchemist with the ability)
-	const side = state.seats[evil]?.character === 'alchemist' && state.seats[evil].alignment === 'good' ? 'evil' : 'good';
+	// (an opposing player: evil ones, for whoever is good and has the ability)
+	const side = state.seats[evil]?.alignment === 'good' ? 'evil' : 'good';
 	return state.seats.filter((x) => x.id !== evil && x.alignment === side).map((x) => x.id);
 }
 

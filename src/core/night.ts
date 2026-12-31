@@ -376,8 +376,8 @@ export function nightSteps(state: GameState): NightStep[] {
 				case 'chambermaid': applies = applies && state.seats.filter((x) => x.alive && x.id !== s.id).length >= 2; break;
 				case 'sage': applies = (night.demonKills ?? []).includes(s.id) || (!!night.stirred?.includes(s.id) && hasWorkingAbility(state, s.id, 'sage')); break;
 				// The Storyteller acts for a dead Sweetheart; the Demon wakes for a dead Barber.
-				case 'sweetheart': applies = !s.alive && !spent(s.id, 'sweetheart') && !spent(s.id, SWEETHEART_WASTED); break;
-				case 'barber': applies = !s.alive && !spent(s.id, 'barber') && (night.dayDeaths.includes(s.id) || night.deaths.includes(s.id)); break;
+				case 'sweetheart': applies = !s.alive && !s.bornDead && !spent(s.id, 'sweetheart') && !spent(s.id, SWEETHEART_WASTED); break;
+				case 'barber': applies = !s.alive && !s.bornDead && !spent(s.id, 'barber') && (night.dayDeaths.includes(s.id) || night.deaths.includes(s.id)); break;
 				// (A player brought back after her place has passed does not make her wake late: she was a Witch with three alive.)
 				case 'witch': applies = applies && state.seats.filter((x) => x.alive).length > 3 && (order >= (night.reached ?? -Infinity) || night.done.includes(`witch:${s.id}`)); break;
 				case 'bone-collector': applies = applies && !spent(s.id, def.id); break;
@@ -459,7 +459,7 @@ export function nightSteps(state: GameState): NightStep[] {
 	}
 	// The Storyteller's own: the Xaan's night, and the night after the Princess's nominee was executed.
 	for (const s of state.seats) {
-		const xaan = (s.character === 'xaan' || s.gained?.character === 'xaan') && state.xaan === n, princess = s.character === 'princess' && n === 2 && night.dayExecutedBy === s.id;
+		const xaan = (s.character === 'xaan' || s.gained?.character === 'xaan') && state.xaan === n, princess = s.character === 'princess' && (s.since ?? 1) === n - 1 && night.dayExecutedBy === s.id && night.dayExecuted !== s.id;
 		if (!xaan && !princess) continue;
 		const kind = xaan ? 'xaan' : 'princess', order = (n === 1 ? firstNightOrder(kind) : otherNightOrder(kind))!;
 		if ((night.changed ?? []).some((c) => c.seat === s.id && c.at >= order)) continue;

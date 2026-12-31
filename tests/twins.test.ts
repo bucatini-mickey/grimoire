@@ -85,24 +85,24 @@ test('B5: "Remind me" replays the twin page for the two twins, and has it for no
 const HAG = ['no-dashii', 'pit-hag', 'dreamer', 'clockmaker', 'soldier', 'monk', 'mutant'];
 const nightTwo = () => ok(autoNight(gameOn(SCRIPT, HAG)), [{ type: 'end-night' }, { type: 'end-day' }]);
 
-test('B5: a Pit-Hag’s new Evil Twin: the Storyteller names the good twin, and both are told, once each', () => {
+test('B5: a Pit-Hag’s new Evil Twin: still good, so the Storyteller names an evil player as the twin, and both are told, once each', () => {
 	const s = autoNight(nightTwo(), {}, 'pit-hag');
 	const cmd: Command = { type: 'choose', target: 4, character: 'evil-twin' };
 	const q = perform(s, cmd);
 	assert.ok(!q.ok);
 	assert.equal(q.decision, 'newTwin:4');
-	assert.equal(perform(s, { ...cmd, evilTwin: 0 }).ok, false, 'an evil player cannot be the good twin');
+	assert.equal(perform(s, { ...cmd, evilTwin: 6 }).ok, false, 'the twin is on the other side');
 	assert.equal(perform(s, { ...cmd, evilTwin: 4 }).ok, false, 'nor can they be their own');
-	const after = ok(s, { ...cmd, evilTwin: 6 });
-	assert.deepEqual(twinsOf(after, 4), [6]);
+	const after = ok(s, { ...cmd, evilTwin: 0 });
+	assert.deepEqual(twinsOf(after, 4), [0]);
 	const { s: dawn, seen } = wakes(after, { monk: { type: 'choose', target: 3 }, 'no-dashii': { type: 'choose', target: 3 } });
-	for (const seat of [4, 6]) {
+	for (const seat of [4, 0]) {
 		const mine = seen.filter((x) => x.seat === seat && x.w.twin);
 		assert.equal(mine.length, 1, `seat ${seat} is told once`);
-		assert.deepEqual(twinLines(mine[0].w), seat === 4 ? ['Gwen', 'Mutant'] : ['Esme', 'Evil Twin']);
+		assert.deepEqual(twinLines(mine[0].w), seat === 4 ? ['Ada', 'No Dashii'] : ['Esme', 'Evil Twin']);
 	}
-	assert.ok(seen.every((x) => x.seat === 4 || x.seat === 6 || !x.w.twin));
-	assert.ok(!hasNews(dawn, 4) && !hasNews(dawn, 6));
+	assert.ok(seen.every((x) => x.seat === 4 || x.seat === 0 || !x.w.twin));
+	assert.ok(!hasNews(dawn, 4) && !hasNews(dawn, 0));
 });
 
 test('B5: made by hand by day, both are told that night; the pairing ends if the Evil Twin is changed again', () => {

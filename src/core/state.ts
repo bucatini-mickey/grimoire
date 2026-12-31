@@ -37,7 +37,10 @@ export function executionDay(s: GameState): number | null {
 /** A character come to anew has whatever it can do once a game still to do. (The Fang Gu's jump is once a game for the whole game.) */
 /** Somebody else now: what was made for them as an Amnesiac goes. */
 const unriddled = (s: GameState, id: number) => { if (s.riddles) { s.riddles = s.riddles.filter((x) => x.seat !== id); if (!s.riddles.length) delete s.riddles; } };
-const fresh = (s: GameState, id: number, c: string) => { unriddled(s, id); if (c !== 'fang-gu') s.spent = s.spent.filter((x) => x !== `${id}:${c}`); };
+const fresh = (s: GameState, id: number, c: string) => {
+	const x = s.seats[id];
+	if (s.phase.kind === 'night' || s.phase.kind === 'day') x.since = s.phase.n;
+	if (x.alive) delete x.bornDead; else x.bornDead = true; unriddled(s, id); if (c !== 'fang-gu') s.spent = s.spent.filter((x) => x !== `${id}:${c}`); };
 
 export function reduce(prev: GameState, e: GameEvent): GameState {
 	const s = structuredClone(prev);
@@ -120,6 +123,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			const seat = s.seats[e.seat];
 			seat.alive = false;
 			seat.undead = false;
+			delete seat.bornDead;
 			if (s.day?.riot && !s.seats.some((x) => x.alive && x.character === 'riot')) s.day.riot.over = true;
 			if (s.night) s.night.deaths.push(e.seat);
 			if (s.night && s.phase.kind === 'night' && e.cause === 'demon') (s.night.demonKills ??= []).push(e.seat);

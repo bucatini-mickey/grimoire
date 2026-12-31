@@ -82,6 +82,10 @@ export interface Seat {
 	quiet?: boolean;
 	/** `night`: the night it was eaten in, if the execution was made at night (madness), not by day. */
 	eaten?: { character: CharacterId; evil: boolean; day: number; night?: number; told?: CharacterId | null };
+	/** Made who they are after the game began: which day is their first as this character (the Princess's). */
+	since?: number;
+	/** Made who they are when dead already: what this character does on dying never happens (the Barber, the Sweetheart). */
+	bornDead?: boolean;
 	/** The dead Plague Doctor: the Minion ability the Storyteller has for them, whatever becomes of them. `at`: the place in that night it came. */
 	lent?: { character: CharacterId; night: number; at: number };
 	/** A Minion who has another Minion's ability besides, by a Plague Doctor's death (the official jinxes). */
@@ -451,7 +455,7 @@ export type GameEvent =
 	| { type: 'kill-prevented'; target: SeatId; reason: string }
 	| { type: 'kill-redirected'; from: SeatId; to: SeatId }
 	| { type: 'died'; seat: SeatId; cause: DeathCause; by?: SeatId }
-	| { type: 'became-demon'; seat: SeatId; character: CharacterId; via: 'starpass' | 'scarlet-woman' | 'snake-charmer' | 'fang-gu' | 'pit-hag' | 'summoner'; at?: number; keeps?: boolean; /** Summoned dead, the Zombuul has already died once. */ undead?: boolean }
+	| { type: 'became-demon'; seat: SeatId; character: CharacterId; via: 'starpass' | 'scarlet-woman' | 'snake-charmer' | 'fang-gu' | 'pit-hag' | 'summoner' | 'barber'; at?: number; keeps?: boolean; /** Summoned dead, the Zombuul has already died once. */ undead?: boolean }
 	| { type: 'step-done'; step: string; order?: number }
 	| { type: 'step-skipped'; step: string; reason: string; order?: number }
 	| { type: 'day-began'; n: number }

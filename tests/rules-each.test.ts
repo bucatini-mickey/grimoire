@@ -522,3 +522,30 @@ test('EXP-VILLAGE-IDIOT: the drunk one is chosen, stays drunk when dead, and one
 	assert.deepEqual([2, 3, 4].map((x) => G.isDrunk(s, x)), [false, true, false]);
 	assert.throws(() => deal(['imp', 'poisoner', 'village-idiot', 'village-idiot', 'village-idiot', 'village-idiot', 'savant'], { drunkIdiot: 3 }), /three/);
 });
+
+const at2 = (sheet: string[], cast: string[], c: string, seat: number) => {
+	const { begin: deal } = kit(sheet);
+	let s = ok(autoNight(deal(cast), { 'pit-hag': { type: 'choose', none: true } } as never), [{ type: 'end-night' }, { type: 'end-day' }]);
+	s = ok(until(s, 'pit-hag'), { type: 'choose', targets: [seat], character: c } as never);
+	return s;
+};
+test('SNV-BARBER: one who dies and is made the Barber afterwards gives no swap', () => {
+	const { begin: deal } = kit(['imp', 'pit-hag', 'barber', 'empath']);
+	let s = execute(ok(autoNight(deal(['imp', 'pit-hag', 'empath', 'artist', 'savant', 'slayer', 'fool'])), { type: 'end-night' }), 3);
+	s = ok(until(s, 'pit-hag'), { type: 'choose', targets: [3], character: 'barber' } as never);
+	assert.ok(!steps(s).some((x) => x.startsWith('barber')), String(steps(s)));
+});
+test('EXP-PRINCESS: made mid-game, her first day is the day after', () => {
+	let s = at2(['imp', 'pit-hag', 'princess', 'empath'], ['imp', 'pit-hag', 'empath', 'artist', 'savant', 'slayer', 'fool'], 'princess', 2);
+	s = ok(autoNight(s, { imp: pick(6) } as never), { type: 'end-night' });
+	s = execute(s, 3, 2);
+	assert.ok(steps(s).includes('princess:2'), String(steps(s)));
+});
+test('SNV-EVIL-TWIN: twins who come to be on one side: the Evil Twin has another', () => {
+	const { begin: deal } = kit(['imp', 'evil-twin', 'empath']);
+	const s = ok(autoNight(deal(['imp', 'evil-twin', 'empath', 'artist', 'savant', 'slayer', 'fool'], { evilTwin: 2 })), { type: 'end-night' });
+	const q = G.perform(s, { type: 'adjust', seat: 2, alignment: 'evil' });
+	assert.equal(!q.ok && q.decision, 'newTwin:1');
+	const t = ok(s, { type: 'adjust', seat: 2, alignment: 'evil', evilTwin: 4 });
+	assert.deepEqual(t.effects.filter((e) => e.kind === 'twin').map((e) => [e.by, e.target]), [[1, 4]]);
+});

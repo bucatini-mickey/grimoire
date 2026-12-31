@@ -221,7 +221,10 @@ test('SNV-BARBER: the Barber died today: the Demon may swap two players’ chara
 	const chars = ['no-dashii', 'barber', 'dreamer', 'witch', 'oracle', 'sage', 'clockmaker'];
 	let s = execute(dawn(autoNight(gameOn(SNV, chars))), 1, 2);
 	s = autoNight(s, { 'no-dashii': { type: 'choose', target: 5 } }, 'barber');
-	refused(s, { type: 'choose', targets: [0, 4] }, /Demon/);
+	// (the Demon may be one of the two: the other is the Demon now, still on their own side)
+	const swap = ok(s, { type: 'choose', targets: [0, 4] });
+	assert.deepEqual([swap.seats[0].character, swap.seats[0].alignment, swap.seats[4].character, swap.seats[4].alignment], ['oracle', 'evil', 'no-dashii', 'good']);
+	assert.equal(swap.phase.kind, 'night', 'the game goes on');
 	s = ok(s, { type: 'choose', targets: [3, 4] });
 	assert.equal(s.seats[3].character, 'oracle');
 	assert.equal(s.seats[3].alignment, 'evil', 'alignments stay');

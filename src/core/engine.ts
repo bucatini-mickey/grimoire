@@ -361,6 +361,13 @@ export function perform(state: GameState, cmd: Command): Result {
 		for (const e of tx.state.effects.filter((x) => x.kind === 'twin' && x.by !== null && !hasAbility(tx.state, x.by, 'evil-twin'))) {
 			emit(tx, { type: 'effects-ended', match: { kind: 'twin', by: e.by } });
 		}
+		// Twins who have come to be on one side: the Evil Twin has another.
+		for (const e of tx.state.effects.filter((x) => x.kind === 'twin' && x.by !== null)) {
+			const [one, two] = [tx.state.seats[e.by!], tx.state.seats[e.target]];
+			if (tx.state.phase.kind === 'over' || one.alignment !== two.alignment || !one.alive || !two.alive) continue;
+			emit(tx, { type: 'effects-ended', match: { kind: 'twin', by: e.by } });
+			newEvilTwin(tx, one.id, 'evilTwin' in cmd ? cmd.evilTwin : undefined);
+		}
 		acrobatFalls(tx);
 		lleechFollows(tx);
 		puzzleSet(tx);
@@ -896,7 +903,7 @@ function newEvilTwin(tx: Tx, evil: SeatId, good: SeatId | undefined) {
 	const name = tx.state.seats[evil].name;
 	if (!options.length) return emit(tx, { type: 'note', text: `${name} is the Evil Twin, with no good player to be their twin.` });
 	if (good === undefined || !options.includes(good)) {
-		refuse(`${name} is now the Evil Twin. Which good player is their twin? Both of them are told.`, `newTwin:${evil}`);
+		refuse(`${name} is now the Evil Twin. Which player of the other side is their twin? Both of them are told.`, `newTwin:${evil}`);
 	}
 	pairTwins(tx, evil, good!);
 }
@@ -1456,11 +1463,13 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			return;
 		}
 		case 'barber': {
-			// The Demon chooses, for the dead Barber: two players (no Demon) swap characters; alignments stay.
+			// The Demon chooses, for the dead Barber: two players swap characters; alignments stay. It may be one of them itself, but no other Demon may.
 			emit(tx, { type: 'ability-spent', seat: by, ability: 'barber' });
 			if (cmd.none || !works(tx, by, kind)) return;
-			if (targets.some((t) => teamOf(s, s.seats[t].character) === 'demon')) refuse('The Barber\u2019s swap cannot include a Demon.');
-			const [a, b] = targets;
+			const fiends = targets.filter((t) => teamOf(s, s.seats[t].character) === 'demon');
+			if (fiends.length > 1 || fiends.some((t) => !reallyAlive(s, t))) refuse('The Demon may be one of the two themself, but may not choose another Demon.');
+			// (whoever becomes the Demon first, so that there is always one)
+			const a = targets.find((t) => t !== fiends[0])!, b = targets.find((t) => t !== a)!;
 			const ca = s.seats[a].character, cb = s.seats[b].character;
 			changeCharacter(tx, a, cb, 'barber', cmd.beliefs);
 			changeCharacter(tx, b, ca, 'barber', cmd.beliefs);
@@ -2025,7 +2034,7 @@ function tellChange(tx: Tx, t: SeatId, was: CharacterId, alignment: boolean) {
 function changeCharacter(tx: Tx, t: SeatId, character: CharacterId, by: CharacterId, beliefs?: Record<number, CharacterId>, own = false) {
 	const s = tx.state;
 	if (teamOf(s, character) === 'demon' && teamOf(s, s.seats[t].character) !== 'demon' && s.seats[t].alive) {
-		emit(tx, { type: 'became-demon', seat: t, character, via: 'pit-hag', at: tx.place, keeps: true });
+		emit(tx, { type: 'became-demon', seat: t, character, via: by === 'barber' ? 'barber' : 'pit-hag', at: tx.place, keeps: true });
 		return;
 	}
 	const was = s.seats[t].believes;
@@ -2863,7 +2872,7 @@ function carryOut(tx: Tx, id: SeatId) {
 	}
 	// (any Evil Twin of theirs with the ability: one may be dead, and another made since)
 	// (a good Alchemist with the ability is the good twin of the two)
-	if (s.effects.some((e) => e.kind === 'twin' && e.by !== null && abilityWorks(s, e.by, 'evil-twin') && (s.seats[e.by].character === 'alchemist' && s.seats[e.by].alignment === 'good' ? e.by === id : e.target === id))) {
+	if (s.effects.some((e) => e.kind === 'twin' && e.by !== null && abilityWorks(s, e.by, 'evil-twin') && (s.seats[e.by].alignment === 'good' ? e.by === id : e.target === id))) {
 		return emit(tx, { type: 'game-over', winner: 'evil', reason: `The good twin, ${s.seats[id].name}, was executed.` });
 	}
 	if (s.day?.goblins?.includes(id) && abilityWorks(s, id, 'goblin') && !(s.seats[id].alignment === 'good' && twinsHold(s))) {
