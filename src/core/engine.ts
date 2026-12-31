@@ -80,6 +80,8 @@ export interface Rulings {
 	/** Legion: only evil voted, but for somebody who might register as evil. */
 	legionFails?: boolean;
 	puzzled?: SeatId;
+	/** With two or three Village Idiots: which of them is drunk. */
+	drunkIdiot?: SeatId;
 	/** The player the Puzzlemaster is told is the Demon. */
 	puzzleShown?: SeatId;
 	/** The Pixie has pretended well enough to have the ability of the one who died. */
@@ -105,7 +107,7 @@ export interface Rulings {
 	/** The Townsfolk the Damsel becomes when the Huntsman finds her. */
 	newTownsfolk?: CharacterId;
 }
-const RULINGS = ['teaLady', 'moonchildGood', 'klutzEvil', 'gamblerRight', 'nomineeIsDemon', 'ogreEvil', 'newFarmer', 'widowTold', 'ojoDies', 'fauxPaw', 'newTownsfolk', 'lycanGood', 'evilTownsfolk', 'legionFails', 'puzzled', 'puzzleShown', 'pixieMad', 'politicianBlame', 'psychoLoses', 'boomSurvivors', 'guessRight', 'goodVoted', 'plague', 'engineered', 'summonWho', 'typhonMinion', 'puppet', 'brew', 'gift', 'wishGranted', 'wishPrice', 'wishClue', 'scapegoat', 'tokenShows'] as const;
+const RULINGS = ['teaLady', 'moonchildGood', 'klutzEvil', 'gamblerRight', 'nomineeIsDemon', 'ogreEvil', 'newFarmer', 'widowTold', 'ojoDies', 'fauxPaw', 'newTownsfolk', 'lycanGood', 'evilTownsfolk', 'legionFails', 'puzzled', 'drunkIdiot', 'puzzleShown', 'pixieMad', 'politicianBlame', 'psychoLoses', 'boomSurvivors', 'guessRight', 'goodVoted', 'plague', 'engineered', 'summonWho', 'typhonMinion', 'puppet', 'brew', 'gift', 'wishGranted', 'wishPrice', 'wishClue', 'scapegoat', 'tokenShows'] as const;
 
 export type Command = CommandKind & Rulings;
 
@@ -727,7 +729,9 @@ function assign(tx: Tx, cmd: Extract<Command, { type: 'assign' }>) {
 	const legion = chars.includes('legion'), monsta = !!cmd.monsta, godless = chars.includes('atheist');
 	if (chars.includes('lil-monsta')) refuse('Nobody is dealt Lil\u2019 Monsta: the Minions mind it.');
 	if (monsta && !script.characters.some((d) => d.id === 'lil-monsta')) refuse('Lil\u2019 Monsta is not on this script.');
-	if (new Set(chars.filter((c) => c !== 'legion')).size !== chars.filter((c) => c !== 'legion').length) refuse('A character is dealt twice.');
+	const once = chars.filter((c) => c !== 'legion' && c !== 'village-idiot'), idiots = chars.flatMap((c, i) => (c === 'village-idiot' ? [i] : []));
+	if (new Set(once).size !== once.length) refuse('A character is dealt twice.');
+	if (idiots.length > 3) refuse('There are at most three Village Idiots.');
 
 	const counts: Composition = { townsfolk: 0, outsider: 0, minion: 0, demon: 0 };
 	for (const c of chars) counts[charDef(script, c).team as keyof Composition]++;
@@ -857,6 +861,12 @@ function assign(tx: Tx, cmd: Extract<Command, { type: 'assign' }>) {
 		bluffs: wantBluffs === 0 ? [] : [...bluffs],
 		...(fabled.length ? { fabled: fabled.map((f) => ({ ...f })) } : {})
 	});
+	// Two or three Village Idiots: one of them is drunk, and nobody is told.
+	if (idiots.length > 1) {
+		const who = tx.answers.drunkIdiot;
+		if (who === undefined || !idiots.includes(who)) refuse('With more than one Village Idiot, one of them is drunk. Which?', 'drunkIdiot');
+		emit(tx, { type: 'effect-added', effect: { kind: 'drunk', target: who!, by: who!, role: 'village-idiot', until: 'game', endsWithSource: true } });
+	}
 	if (twinSeat >= 0) pairTwins(tx, twinSeat, cmd.evilTwin!);
 	if (wolf >= 0 && cmd.fauxPaw !== undefined) markFauxPaw(tx, wolf, cmd.fauxPaw);
 	// With a Bounty Hunter dealt, one Townsfolk is evil (and is told so with their character).

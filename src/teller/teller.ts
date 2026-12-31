@@ -192,7 +192,7 @@ function options(s: GameState, key: string): unknown[] {
 		case 'wishGranted': return [true];
 		case 'wishPrice': return ['none', 'life', 'sleep'];
 		case 'mayorRedirect': case 'regurgitate': return [null, ...seats];
-		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'widowTold': case 'fauxPaw': case 'evilTownsfolk': case 'puzzled': case 'puzzleShown': return seats;
+		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'widowTold': case 'fauxPaw': case 'evilTownsfolk': case 'puzzled': case 'drunkIdiot': case 'puzzleShown': return seats;
 // (the Demon and two more: a dozen of the ways, spread about the table, or it would think for minutes)
 		case 'boomSurvivors': {
 			const live = s.order.filter((x) => s.seats[x].alive), demon = live.find((x) => G.teamOf(s, s.seats[x].character) === 'demon') ?? live[0], rest = live.filter((x) => x !== demon), all: SeatId[][] = [];

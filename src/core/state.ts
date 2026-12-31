@@ -140,7 +140,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			// The dead have no ability: effects that live on their source end (the Poisoner's poison).
 			// A dead Minion the Vigormortis kept loses the ability with the Vigormortis, and what it did ends too.
 			const lost = s.effects.filter((x) => x.kind === 'keeps-ability' && x.by === e.seat && !s.seats[x.target as number].alive).map((x) => x.target);
-			s.effects = s.effects.filter((x) => !(x.endsWithSource && (x.by === e.seat || (x.by !== null && lost.includes(x.by)))));
+			s.effects = s.effects.filter((x) => !(x.endsWithSource && x.role !== 'village-idiot' && (x.by === e.seat || (x.by !== null && lost.includes(x.by)))));
 			break;
 		}
 
@@ -306,7 +306,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			}
 			if (e.alignment !== undefined) seat.alignment = e.alignment;
 			if (e.believes !== undefined) seat.believes = e.believes;
-			if (e.alive === false) s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === e.seat));
+			if (e.alive === false) s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === e.seat && x.role !== 'village-idiot'));
 			break;
 		}
 

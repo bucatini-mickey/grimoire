@@ -488,6 +488,15 @@ export function nightSteps(state: GameState): NightStep[] {
 		if (def.firstNight !== null && def.otherNight === null && state.seats[id].alive && !turnedLater) add(def.id, id, at, true);
 	}
 
+	// Made tonight a character who learns or chooses only once, at the start (the Clockmaker, the Steward, the Ogre): it acts at once.
+	for (const id of new Set((night.changed ?? []).map((c) => c.seat))) {
+		const at = Math.max(...(night.changed ?? []).filter((c) => c.seat === id).map((c) => c.at)), def = charDef(script, state.seats[id].believes);
+		const once = def.id === 'godfather' ? GODFATHER_INFO : def.id;
+		if (def.firstNight === null || (def.otherNight !== null && once === def.id) || ['evil-twin', 'marionette', 'boffin'].includes(def.id) || HAS_SECRET.has(def.id)) continue;
+		if (steps.some((x) => x.id === `${once}:${id}`) || (n === 1 && def.firstNight > at)) continue;
+		add(once, id, Math.max(at, 0) + 0.02, state.seats[id].alive);
+	}
+
 	// (the Kazali has been told who they are already, choosing)
 	for (let i = steps.length - 1; i >= 0; i--) if (steps[i].kind === REVEAL && steps.some((x) => x.seat === steps[i].seat && x.kind.startsWith(CAST + '-'))) steps.splice(i, 1);
 	// (nor is anybody woken at the end to be told what a wake for one of their other abilities told them)

@@ -179,6 +179,13 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		// (every Townsfolk there is sits down already: an Outsider)
 		else { const out = ids('outsider').find((c) => !outsiders.includes(c)); if (out) { townsfolk.splice(townsfolk.indexOf('alchemist'), 1); outsiders.push(out); odd = true; } }
 	}
+	// (every Townsfolk sits down already, and there is nobody left for the Drunk to think they are: another Outsider)
+	if (outsiders.includes('drunk') && !script.characters.some((c) => c.team === 'townsfolk' && c.id !== 'alchemist' && !townsfolk.includes(c.id))) { const out = ids('outsider').find((c) => !outsiders.includes(c)); if (out) outsiders[outsiders.indexOf('drunk')] = out; }
+	// One, two or three Village Idiots, in place of other Townsfolk.
+	if (townsfolk.includes('village-idiot')) for (let more = Math.floor(rand() * 3); more > 0; more--) {
+		const at = townsfolk.findIndex((c) => !['village-idiot', 'atheist', 'alchemist'].includes(c) && !(c in BRINGS) && !Object.values(BRINGS).includes(c));
+		if (at >= 0) townsfolk[at] = 'village-idiot';
+	}
 	const round = Array.from({ length: players }, (_, i) => i);
 	const characters = seatEvil(script, shuffle([...demon, ...minions, ...outsiders, ...townsfolk], rand), round);
 
@@ -222,9 +229,10 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	const turned = characters.includes('bounty-hunter') ? shuffle(goodSeats.filter((i) => charDef(script, characters[i]).team === 'townsfolk' && characters[i] !== 'bounty-hunter' && i !== redHerring && i !== evilTwin), rand)[0] ?? characters.indexOf('bounty-hunter') : undefined;
 	// (whoever the Puzzlemaster's puzzle is: somebody good with something to lose by it)
 	const puzzler = characters.includes('puzzlemaster') ? 'puzzlemaster' : inPlay.has('hermit') && onSheet('puzzlemaster') ? 'hermit' : gift === 'puzzlemaster' ? 'demon' : null;
+	const idiots = characters.flatMap((c, i) => (c === 'village-idiot' ? [i] : [])), drunkIdiot = idiots.length > 1 ? shuffle(idiots, rand)[0] : undefined;
 	const puzzled = puzzler ? shuffle(goodSeats.filter((i) => charDef(script, characters[i]).team === 'townsfolk'), rand)[0] ?? characters.findIndex((c) => c !== 'puzzlemaster' && c !== 'hermit' && charDef(script, c).team !== puzzler) : undefined;
 	const fauxPaw = characters.includes('lycanthrope') ? shuffle(goodSeats.filter((i) => characters[i] !== 'lycanthrope' && i !== turned), rand)[0] : undefined;
 	// (the one evil Townsfolk cannot be the good twin)
 	if (evilTwin !== undefined && evilTwin === turned) evilTwin = goodSeats.find((i) => i !== turned);
-	return { type: 'assign', characters, ...(monsta ? { monsta: true, ...(short ? { allowNonstandard: true } : {}) } : {}), ...(odd ? { allowNonstandard: true } : {}), ...(fauxPaw !== undefined ? { fauxPaw } : {}), ...(turned !== undefined ? { evilTownsfolk: turned } : {}), ...(puzzled !== undefined ? { puzzled } : {}), drunkBelieves, redHerring, bluffs, ...(evilTwin !== undefined ? { evilTwin } : {}), ...(marionetteBelieves ? { marionetteBelieves } : {}), ...(hermitBelieves ? { hermitBelieves } : {}), ...(brew ? { brew } : {}), ...(gift ? { gift } : {}) };
+	return { type: 'assign', characters, ...(monsta ? { monsta: true, ...(short ? { allowNonstandard: true } : {}) } : {}), ...(odd ? { allowNonstandard: true } : {}), ...(fauxPaw !== undefined ? { fauxPaw } : {}), ...(turned !== undefined ? { evilTownsfolk: turned } : {}), ...(puzzled !== undefined ? { puzzled } : {}), ...(drunkIdiot !== undefined ? { drunkIdiot } : {}), drunkBelieves, redHerring, bluffs, ...(evilTwin !== undefined ? { evilTwin } : {}), ...(marionetteBelieves ? { marionetteBelieves } : {}), ...(hermitBelieves ? { hermitBelieves } : {}), ...(brew ? { brew } : {}), ...(gift ? { gift } : {}) };
 }

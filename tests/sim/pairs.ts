@@ -4,17 +4,17 @@
  *   node tests/sim/pairs.ts run <dir> <worker> <seconds>    games dealt so that pairs not yet met sit down together
  *   node tests/sim/pairs.ts report <dir>                    the percentages, over what every worker has seen
  *
- * Three things are counted, of every character in the app but the Travellers:
+ * Three things are counted, of every character in the app (the Travellers' pairs are given apart):
  *   together   two characters in one game, from its first night to its end, with no rule broken
  *   touched    one's ability landed on the other: chose them, changed them, killed or saved them, or told of them
  *   states     a character while drunk, poisoned, killed by night, executed, brought back, made mid-game, unmade, turned, lent
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { CATALOG, baseComposition, customScriptId, isModelled, rng } from '../../src/core/index.ts';
+import { CATALOG, baseComposition, customScriptId, getScript, isModelled, rng } from '../../src/core/index.ts';
 import type { GameEvent, GameState } from '../../src/core/index.ts';
 import { play, shrink } from './sim.ts';
 
-const ALL = CATALOG.filter((c) => c.team !== 'traveller' && isModelled(c.id)), TEAM = new Map(ALL.map((c) => [c.id, c.team as string]));
+const EVERY = [...CATALOG, ...(getScript(customScriptId(['imp', 'chef'])).travellers ?? [])].filter((c) => isModelled(c.id)), ALL = EVERY.filter((c) => c.team !== 'traveller'), TEAM = new Map(EVERY.map((c) => [c.id, c.team as string]));
 export const STATES = ['drunk', 'poisoned', 'killed by night', 'executed', 'brought back', 'made mid-game', 'unmade', 'turned', 'lent'] as const;
 const key = (a: string, b: string) => (a < b ? `${a}+${b}` : `${b}+${a}`);
 interface Seen { games: number; bad: number; together: Record<string, number>; touched: Record<string, number>; states: Record<string, number> }
@@ -41,6 +41,7 @@ function watcher() {
 			if (a.phase.kind === 'setup' || !a.seats[0]?.character) return;
 			const now = a.seats.map((s) => s.character).concat(a.monsta ? ['lil-monsta'] : []).join();
 			if (now !== last) { last = now; const cs = [...new Set(now.split(','))]; cs.forEach((x, i) => cs.slice(i + 1).forEach((y) => together.add(key(x, y)))); }
+			for (const x of a.seats) for (const c of [x.gained?.character, x.lent?.character, x.eaten && !x.eaten.evil ? x.eaten.character : undefined]) if (c && c !== x.character) states.add(`${c}|lent`);
 			const ch = (id: number) => (b.seats[id]?.character || a.seats[id]?.character), hit = (role: string | undefined | null, ids: number[]) => { if (role && TEAM.has(role)) for (const id of ids) if (ch(id) && TEAM.has(ch(id)) && ch(id) !== role) touched.add(key(role, ch(id))); };
 			const st = (id: number, x: string) => states.add(`${ch(id)}|${x}`);
 			for (const e of events) switch (e.type) {
@@ -67,9 +68,9 @@ if (what === 'run') {
 		const n = 7 + Math.floor(r() * 9), comp = baseComposition(n), cast: string[] = [];
 		const add = (team: string, k: number) => { for (; k > 0; k--) { const from = names(team).filter((c) => !cast.includes(c)).map((c) => [cast.reduce((v, x) => v + 1 / (1 + met(key(c, x))), 0) + r() * 0.3, c] as const).sort((x, y) => y[0] - x[0]); if (from.length) cast.push(from[0][1]); } };
 		// (now and then those who make the rarer things happen: they change, turn, bring back and borrow)
-		const helpers = [['pit-hag', 'engineer'], ['barber', 'hatter'], ['summoner'], ['professor', 'shabaloth'], ['al-hadikhia', 'professor'], ['goon', 'bounty-hunter', 'cult-leader'], ['mezepheles', 'politician', 'ogre'], ['philosopher', 'cannibal', 'pixie'], ['alchemist', 'plague-doctor', 'boffin'], ['snake-charmer', 'fang-gu'], ['pit-hag', 'atheist'], ['pit-hag', 'legion'], ['riot', 'pit-hag']];
+		const helpers = [['pit-hag', 'engineer'], ['barber', 'hatter'], ['summoner'], ['professor', 'shabaloth'], ['al-hadikhia', 'professor'], ['goon', 'bounty-hunter', 'cult-leader'], ['mezepheles', 'politician', 'ogre'], ['philosopher', 'cannibal', 'pixie'], ['alchemist', 'plague-doctor', 'boffin'], ['snake-charmer', 'fang-gu'], ['pit-hag', 'atheist'], ['pit-hag', 'legion'], ['riot', 'pit-hag'], ['shabaloth', 'pit-hag', 'goon'], ['al-hadikhia', 'pit-hag', 'cult-leader'], ['ogre', 'goon', 'shabaloth']];
 		if (r() < 0.6) cast.push(...helpers[Math.floor(r() * helpers.length)]);
-		add('demon', 1); if (r() < 0.2) add('demon', 5);
+		add('demon', 1); if (r() < 0.35) { add('demon', 5); if (!cast.includes('pit-hag')) cast.push('pit-hag'); }
 		add('minion', comp.minion + 1); add('outsider', comp.outsider + 1); add('townsfolk', comp.townsfolk + 3);
 		const seed = Math.floor(r() * 1e9), w = watcher(), id = customScriptId(cast);
 		let game;
@@ -90,9 +91,13 @@ if (what === 'run') {
 	const s = readAll(), ids = ALL.map((c) => c.id), pairs = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => key(a, b))), pc = (n: number, of: number) => `${(100 * n / of).toFixed(1)}% (${n} of ${of})`;
 	console.log(`${s.games} games, ${s.bad} with something wrong; ${ids.length} characters`);
 	for (const k of ['together', 'touched'] as const) { console.log(`${k}: ${pc(pairs.filter((p) => s[k][p]).length, pairs.length)}; three times or more: ${pc(pairs.filter((p) => s[k][p] >= 3).length, pairs.length)}`); }
+	const guests = EVERY.filter((c) => c.team === 'traveller').map((c) => c.id), theirs = guests.flatMap((a, i) => [...ids, ...guests.slice(i + 1)].map((b) => key(a, b)));
+	for (const k of ['together', 'touched'] as const) console.log(`with one of the ${guests.length} Travellers, ${k}: ${pc(theirs.filter((p) => s[k][p]).length, theirs.length)}`);
 	const left = pairs.filter((p) => !s.together[p]), kinds: Record<string, number> = {};
 	for (const p of left) { const k = p.split('+').map((x) => TEAM.get(x)).sort().join('+'); kinds[k] = (kinds[k] ?? 0) + 1; }
 	console.log('not yet together:', JSON.stringify(kinds), left.filter((p) => !p.split('+').every((x) => TEAM.get(x) === 'demon')).slice(0, 40).join(' '));
-	console.log(`states: ${pc(ids.flatMap((c) => STATES.filter((x) => s.states[`${c}|${x}`])).length, ids.length * STATES.length)}`);
-	for (const x of STATES) { const no = ids.filter((c) => !s.states[`${c}|${x}`]); console.log(`  ${x}: ${pc(ids.length - no.length, ids.length)}${no.length && no.length < 40 ? ` not: ${no.join(' ')}` : ''}`); }
+	// (nobody is ever lent a Demon's ability)
+	const can = (c: string, x: string) => x !== 'lent' || TEAM.get(c) !== 'demon', all = ids.flatMap((c) => STATES.filter((x) => can(c, x)).map((x) => `${c}|${x}`));
+	console.log(`states: ${pc(all.filter((x) => s.states[x]).length, all.length)}`);
+	for (const x of STATES) { const those = ids.filter((c) => can(c, x)), no = those.filter((c) => !s.states[`${c}|${x}`]); console.log(`  ${x}: ${pc(those.length - no.length, those.length)}${no.length && no.length < 40 ? ` not: ${no.join(' ')}` : ''}`); }
 }

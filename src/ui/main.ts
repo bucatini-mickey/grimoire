@@ -168,6 +168,8 @@ interface Draft {
 	/** With a Bounty Hunter: the Townsfolk who is evil. With a Puzzlemaster: who is drunk. */
 	evilTownsfolk?: SeatId | null;
 	puzzled?: SeatId | null;
+	/** With two or three Village Idiots: which is drunk. */
+	drunkIdiot?: SeatId | null;
 	/** The Fabled announced for this game (the Storm Catcher names a character). */
 	fabled?: { id: string; character?: CharacterId }[];
 	redHerring: SeatId | null;
@@ -1972,6 +1974,14 @@ function legionCount(d: Draft, n: number) {
 	d.placed = state.seats.map(() => null);
 	save(); render();
 }
+/** One, two or three Village Idiots. */
+function idiotCount(d: Draft, n: number) {
+	d.selected = [...d.selected.filter((c) => c !== 'village-idiot'), ...Array.from({ length: n }, () => 'village-idiot')];
+	let seen = 0;
+	d.placed = d.placed.map((c) => (c === 'village-idiot' && ++seen > n ? null : c));
+	d.drunkIdiot = null;
+	save(); render();
+}
 function tapDraftCharacter(c: CharacterId) {
 	const d = flow().draft!;
 	const seat = ui.picks[0];
@@ -1990,7 +2000,7 @@ function tapDraftCharacter(c: CharacterId) {
 	}
 	// With the Atheist nobody is evil.
 	if (c === 'atheist' && !d.selected.includes(c)) { d.monsta = false; d.selected = d.selected.filter((x) => G.teamAlignment(G.charDef(script(), x).team) === 'good'); d.placed = d.placed.map((p) => (p && d.selected.includes(p) ? p : null)); d.bluffs = []; }
-	if (seat !== undefined && c === 'legion') {
+	if (seat !== undefined && (c === 'legion' || (c === 'village-idiot' && d.selected.includes(c)))) {
 		// (another of them moves here, and whoever was here goes there)
 		const from = d.placed.findIndex((p, i) => p === c && i !== seat), old = d.placed[seat];
 		if (old !== c) { if (!unseated(d).includes(c) && from >= 0) d.placed[from] = old; d.placed[seat] = c; }
@@ -2001,7 +2011,7 @@ function tapDraftCharacter(c: CharacterId) {
 		d.placed = d.placed.map((p) => (p === c ? null : p));
 		const old = d.placed[seat];
 		d.placed[seat] = c;
-		if (old && old !== 'legion' && !d.placed.includes(old)) d.selected = d.selected.filter((x) => x !== old);
+		if (old && old !== 'legion' && old !== 'village-idiot' && !d.placed.includes(old)) d.selected = d.selected.filter((x) => x !== old);
 		ui.picks = [];
 	} else if (d.selected.includes(c)) {
 		d.selected = d.selected.filter((x) => x !== c);
@@ -2039,6 +2049,7 @@ function randomDraft() {
 		fauxPaw: deal.fauxPaw ?? null,
 		evilTownsfolk: deal.evilTownsfolk ?? null,
 		puzzled: deal.puzzled ?? null,
+		drunkIdiot: deal.drunkIdiot ?? null,
 		redHerring: deal.redHerring ?? null,
 		bluffs: [...deal.bluffs]
 	};
@@ -2113,6 +2124,10 @@ function draftCharacters(back: [string, () => void]): Row[] {
 		if (team === 'demon' && d.selected.includes('legion')) {
 			const now = have.demon, may = G.legionCounts(n);
 			rows.push(...prose(`${now} of the ${n} are Legion, all evil; everybody else is good. A vote with only evil hands counts for nothing, and each night you may kill somebody.`, 'dim'), ...buttonRows([btn('One fewer', () => legionCount(d, now - 1), { disabled: !may.includes(now - 1) }), btn('One more', () => legionCount(d, now + 1), { disabled: !may.includes(now + 1) })]));
+		}
+		if (team === 'townsfolk' && d.selected.includes('village-idiot')) {
+			const now = d.selected.filter((c) => c === 'village-idiot').length;
+			rows.push(...prose(now > 1 ? `${now} Village Idiots, each in another Townsfolk\u2019s place. One of them is drunk.` : 'One Village Idiot. There may be two or three, and then one of them is drunk.', 'dim'), ...buttonRows([btn('One fewer', () => idiotCount(d, now - 1), { disabled: now < 2 }), btn('One more', () => idiotCount(d, now + 1), { disabled: now > 2 })]));
 		}
 		if (team === 'townsfolk' && d.selected.includes('atheist')) rows.push(...prose('With the Atheist nobody is evil: you play the evil team yourself, killing by night and telling what you like. Good wins if they execute you.', 'dim'));
 	}
@@ -2196,6 +2211,10 @@ function draftSeats(): Row[] {
 		rows.push(blank(), rubric(title), ...prose(text, 'dim'));
 		rows.push(...buttonRows(state.seats.filter((x) => d.placed[x.id] && d.placed[x.id] !== role && fit(d.placed[x.id]!)).map((x) => btn(x.name, () => { d[key] = x.id; save(); render(); }, { style: d[key] === x.id ? 'on' : undefined }))));
 	}
+	if (d.placed.filter((c) => c === 'village-idiot').length > 1) {
+		rows.push(blank(), rubric('The drunk Village Idiot'), ...prose('One of them is drunk, and is not told.', 'dim'));
+		rows.push(...buttonRows(state.seats.filter((x) => d.placed[x.id] === 'village-idiot').map((x) => btn(x.name, () => { d.drunkIdiot = x.id; save(); render(); }, { style: d.drunkIdiot === x.id ? 'on' : undefined }))));
+	}
 	if (d.selected.includes('lycanthrope')) {
 		rows.push(blank(), rubric('Seems evil'));
 		rows.push(...prose('With a Lycanthrope in play, one good player registers as evil.', 'dim'));
@@ -2244,6 +2263,7 @@ function draftSeats(): Row[] {
 		evilTwin: d.selected.includes('evil-twin') || (d.selected.includes('alchemist') && d.brew === 'evil-twin') ? d.evilTwin ?? undefined : undefined,
 		evilTownsfolk: d.selected.includes('bounty-hunter') ? d.evilTownsfolk ?? undefined : undefined,
 		puzzled: puzzles(d) ? d.puzzled ?? undefined : undefined,
+		drunkIdiot: d.drunkIdiot != null && d.placed[d.drunkIdiot] === 'village-idiot' && d.placed.filter((c) => c === 'village-idiot').length > 1 ? d.drunkIdiot : undefined,
 		fauxPaw: d.selected.includes('lycanthrope') ? d.fauxPaw ?? undefined : undefined,
 		...(d.fabled?.length ? { fabled: d.fabled } : {}),
 		redHerring: d.redHerring,
@@ -3418,6 +3438,7 @@ function decisionRows(): Row[] {
 			rows.push(...prose('Tap the Minion who becomes the Imp.', 'dim'));
 			rows.push(...buttonRows([btn(pick === undefined ? 'Choose...' : `${name(pick)} is the Imp`, () => resubmit({ newDemon: pick }), { disabled: pick === undefined, style: 'primary' })]));
 			break;
+		case 'drunkIdiot': break; // (chosen on the page where the seats are given out)
 		case 'evilTownsfolk': case 'puzzled': case 'puzzleShown':
 			rows.push(...buttonRows(state.seats.map((x) => btn(x.name, () => resubmit({ [ui.decision!]: x.id })))));
 			break;

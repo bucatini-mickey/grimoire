@@ -366,6 +366,8 @@ export class Mind {
 		for (const [s, c] of claims) by.set(c, [...(by.get(c) ?? []), s]);
 		const mine = own && !this.evil ? this.card?.id : null;
 		for (const [c, who] of by) {
+			// (there may be three Village Idiots)
+			if (c === 'village-idiot' && who.length + Number(mine === c && !who.includes(me)) <= 3) continue;
 			if (mine === c) for (const s of who) if (s !== me) add(evidence(W, (E) => has(E, s), 0.1));
 			if (who.length > 1) add(evidence(W, (E) => who.some((s) => has(E, s)), 0.12));
 		}
@@ -514,8 +516,8 @@ export class Mind {
 	/** Why I suspect them, in a way I can say aloud. */
 	private why(s: SeatId): { why: Why; by?: SeatId; role?: CharacterId } {
 		const claims = this.claims(), c = claims.get(s);
-		if (c && c === this.face) return { why: 'double', by: this.me, role: c };
-		const twin = c ? [...claims].find(([x, r]) => x !== s && r === c) : undefined;
+		if (c && c !== 'village-idiot' && c === this.face) return { why: 'double', by: this.me, role: c };
+		const twin = c && c !== 'village-idiot' ? [...claims].find(([x, r]) => x !== s && r === c) : undefined;
 		if (twin) return { why: 'double', by: twin[0], role: c };
 		const bit = (1 << s), points = (q: Clue, by: SeatId) => {
 			const [E, D] = [bit, bit]; // would it be explained by them?
