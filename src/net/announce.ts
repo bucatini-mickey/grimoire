@@ -28,7 +28,9 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 				// Who the room saw alive at dusk and sees dead now: not someone killed and brought back in the night (the Professor), nor someone already dead at dusk whom the night brought back and killed again.
 				const alive = new Set(prev.night?.aliveAtDusk ?? []);
 				const dead = [...new Set(prev.night?.deaths ?? [])].filter((d) => alive.has(d) && !next.seats[d].alive);
+				const wails = dead.filter((d) => next.banshees?.includes(d));
 				out.push({ title: `Day ${e.n} dawns`, lines: [...(dead.length ? dead.map((d) => `${nm(d)} died in the night.`) : ['Nobody died in the night.']), ...leviathanWord(next, e.n)], big: dead.map(named) });
+				for (const w of wails) out.push({ title: 'The Banshee', lines: [`${nm(w)} was the Banshee, and the Demon killed them.`, 'From now on they may nominate twice a day, and their vote counts twice.'], big: [named(w)] });
 				break;
 			}
 			case 'vote-tallied': {
@@ -68,6 +70,9 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 			}
 			case 'goblin-claimed':
 				out.push({ title: 'The Goblin?', lines: [`${nm(e.seat)} claims to be the Goblin.`, 'If it is true and they are executed today, their team wins.'] });
+				break;
+			case 'cult-called':
+				out.push({ title: 'A cult', lines: [`${nm(e.by)} claims to be the Cult Leader, and asks everyone to join.`, 'If every good player joins, and it is true, the Cult Leader\u2019s team wins.'] });
 				break;
 			case 'damsel-guessed':
 				out.push({ title: 'A guess at the Damsel', lines: [`${nm(e.by)} says ${nm(e.target)} is the Damsel.`, e.right ? 'They are.' : 'Nothing happens.'] });

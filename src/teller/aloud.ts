@@ -17,7 +17,7 @@ import type { Scheme } from './teller.ts';
 export const KINDS = ['evil', 'good', 'demon', 'minion', 'outsider', 'townsfolk'] as const;
 export const KIND_WORDS: Record<string, string> = { evil: 'evil', good: 'good', demon: 'the Demon', minion: 'a Minion', outsider: 'an Outsider', townsfolk: 'a Townsfolk' };
 /** One that may be used now. `mine`: it is their own, as they know themselves; else they would be pretending. */
-export interface Power { role: CharacterId; mine: boolean; /** A Cannibal's to try, in private: it may be what they ate. */ tries?: boolean }
+export interface Power { role: CharacterId; mine: boolean; /** Not to call a cult, but to join this player's. */ joins?: SeatId; /** A Cannibal's to try, in private: it may be what they ate. */ tries?: boolean }
 export interface PowerUse { role: CharacterId; who?: SeatId; is?: string; guesses?: { player: SeatId; character: CharacterId }[] }
 /** What the page keeps between one use and the next. */
 export interface Memo { used?: string[]; /** Who each player takes themselves to be, and since which day. */ since?: Record<number, [CharacterId, number]> }
@@ -25,7 +25,7 @@ export interface Memo { used?: string[]; /** Who each player takes themselves to
 export interface Told { role: CharacterId; lines: string[]; who?: SeatId; is?: string; yes?: boolean; says?: Said[]; mad?: CharacterId }
 export interface Outcome { cmds: Command[]; /** For everyone. */ aloud?: { title: string; lines: string[] }; /** For whoever used it. */ told?: Told }
 
-const PUBLIC = ['klutz', 'moonchild', 'juggler', 'gossip'], PRIVATE = ['savant', 'artist', 'fisherman'];
+const PUBLIC = ['klutz', 'moonchild', 'juggler', 'gossip'], PRIVATE = ['savant', 'artist', 'fisherman', 'puzzlemaster'], EATS = ['savant', 'artist', 'fisherman'];
 export const POWERS = [...PUBLIC, ...PRIVATE];
 
 /** Each morning: who has become somebody else since the last. */
@@ -42,11 +42,13 @@ export function powersOf(s: GameState, by: SeatId, m: Memo): Power[] {
 	for (const k of ['klutz', 'moonchild']) add(k, dead && !used(k) && !s.spent.includes(`${by}:${k}`) && !s.effects.some((e) => e.kind === 'moonchild' && e.by === by && k === 'moonchild'));
 	const first = x.believes === 'juggler' ? m.since?.[by]?.[1] ?? 1 : 1;
 	add('juggler', x.alive && day.n === first && !s.spent.includes(`${by}:juggle`));
+	add('cult-leader', x.alive && !day.cults?.some((c) => c.by === by));
+	if (on('cult-leader')) for (const c of day.cults ?? []) if (c.by !== by && !c.joined.includes(by)) out.push({ role: 'cult-leader', mine: true, joins: c.by });
 	add('gossip', x.alive && !used('gossip@' + day.n));
 	// (what is asked in private, nobody else sees: only for one who has it)
-	if (x.alive) for (const k of PRIVATE) if (x.believes === k) add(k, !used(k === 'savant' ? k + '@' + day.n : k));
+	if (x.alive) for (const k of PRIVATE) if (x.believes === k || (x.believes === 'pixie' && x.eaten?.character === k)) add(k, !used(k === 'savant' ? k + '@' + day.n : k) && !(k === 'puzzlemaster' && s.spent.includes(`${by}:puzzlemaster`)));
 	// (the Cannibal is not told whose ability they have: they may try any that is asked for, and see)
-	if (x.alive && x.believes === 'cannibal' && x.eaten) for (const k of PRIVATE) add(k, !used(tried(s, by, k)));
+	if (x.alive && x.believes === 'cannibal' && x.eaten) for (const k of EATS) add(k, !used(tried(s, by, k)));
 	return out;
 }
 
@@ -65,7 +67,7 @@ const HONEST: Record<Scheme, number> = { gentle: 0.5, fair: 0.25, sly: 0.12, dev
 const FALLS: Record<Lean, Lean[]> = { good: ['good', 'neutral', 'evil'], neutral: ['neutral', 'good', 'evil'], evil: ['evil', 'neutral', 'good'] };
 
 export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Scheme, r: () => number): Outcome | null {
-	if (!powersOf(s, by, m).some((p) => p.role === u.role)) return null;
+	if (!powersOf(s, by, m).some((p) => p.role === u.role && (u.role !== 'cult-leader' || p.joins === u.who))) return null;
 	const nm = (id: SeatId) => s.seats[id].name, me = nm(by), lean = leaning(s, scheme), use = (k: string) => { (m.used ??= []).push(`${k}:${by}`); };
 	const real = (id?: SeatId): id is SeatId => id !== undefined && !!s.seats[id], script = G.getScript(s.scriptId), char = (c?: string): c is string => !!c && script.characters.some((x) => x.id === c);
 	const saying = (is?: string): is is string => !!is && ((KINDS as readonly string[]).includes(is) || char(is));
@@ -86,6 +88,17 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 			if (!guesses.length) return null;
 			use('juggler');
 			return { cmds: [{ type: 'juggle', by, guesses }], aloud: { title: 'The Juggler?', lines: [`${me} claims to be the Juggler.`, ...guesses.map((g) => `${nm(g.player)} is the ${G.charDef(script, g.character).name}.`)] } };
+		}
+		case 'cult-leader': {
+			if (u.who === undefined) return { cmds: [{ type: 'cult', by }], aloud: { title: 'A cult', lines: [`${me} claims to be the Cult Leader, and asks everyone to join.`, 'If every good player joins, and it is true, the Cult Leader\u2019s team wins.'] } };
+			return { cmds: [{ type: 'join-cult', by: u.who, seat: by }], aloud: { title: 'A cult', lines: [`${me} joins ${nm(u.who)}\u2019s cult.`] } };
+		}
+		case 'puzzlemaster': {
+			if (!real(u.who) || !G.hasAbility(s, by, 'puzzlemaster')) return null;
+			const cmd = rule(s, { type: 'guess-puzzle', by, target: u.who }, scheme, r) as (Command & { puzzleShown?: SeatId }) | null;
+			if (!cmd || cmd.puzzleShown === undefined) return null;
+			use('puzzlemaster');
+			return { cmds: [cmd], told: { role: 'puzzlemaster', who: cmd.puzzleShown, is: 'demon', yes: true, lines: [`You say that ${nm(u.who)} is the one who is drunk. If you are right, this is the Demon:`, nm(cmd.puzzleShown)] } };
 		}
 		case 'gossip': {
 			if (!real(u.who) || !saying(u.is)) return null;

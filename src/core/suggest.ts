@@ -7,7 +7,7 @@
  */
 import type { GameState, Info, SeatId } from './types.ts';
 import { charDef, getScript } from './script.ts';
-import { chefNumbers, empathNumbers, fortuneAnswers, judgeInfo, librarianNoneIsTrue, PAIR_ROLE_TEAM, wokeTonight } from './rules.ts';
+import { bounties, chefNumbers, empathNumbers, fortuneAnswers, judgeInfo, librarianNoneIsTrue, PAIR_ROLE_TEAM, wokeTonight } from './rules.ts';
 
 /** Three seats as the Noble is shown them: in seat order, so the order says nothing. */
 export const trio = (a: SeatId, b: SeatId, c: SeatId): Info => ({ kind: 'trio', players: [a, b, c].sort((x, y) => x - y) as [SeatId, SeatId, SeatId] });
@@ -118,6 +118,12 @@ export function possibleAnswers(state: GameState, role: string, to: SeatId, chos
 			const [a, b] = chosen.length === 2 ? chosen : others.slice(0, 2);
 			return [{ kind: 'same', players: [a, b], yes: true }, { kind: 'same', players: [a, b], yes: false }];
 		}
+		case 'bounty-hunter': {
+			const known = bounties(state, to);
+			return others.filter((x) => !known.includes(x)).map((player) => ({ kind: 'seen', player }));
+		}
+		case 'cult-leader': return [true, false].map((good): Info => ({ kind: 'side', player: to, good }));
+		case 'pixie': return script.characters.filter((c) => c.team === 'townsfolk' && c.id !== 'pixie').map((c): Info => ({ kind: 'character', character: c.id }));
 		case 'choirboy':
 		case 'steward':
 		case 'high-priestess':

@@ -44,8 +44,25 @@ export function inForce(state: GameState, e: Effect, depth = 0): boolean {
 /** Has this character's ability: is it, or is the Cannibal who ate a good one. */
 export function hasAbility(state: GameState, id: SeatId, character: CharacterId): boolean {
 	const s = seat(state, id);
-	return s.character === character || (s.character === 'cannibal' && !!s.eaten && !s.eaten.evil && s.eaten.character === character);
+	return s.character === character || (borrows(s) && !!s.eaten && !s.eaten.evil && s.eaten.character === character);
 }
+
+/** One who may have somebody else's ability as well: the Cannibal's meal, the Pixie's wish. */
+export const borrows = (s: { character: CharacterId }) => s.character === 'cannibal' || s.character === 'pixie';
+
+/** A Banshee the Demon killed: dead, they may nominate twice a day, and their hand counts twice. */
+export const banshee = (state: GameState, id: SeatId) => !state.seats[id].alive && !!state.banshees?.includes(id);
+/** Whether this player may still nominate today, as far as life and number go. */
+export function mayNominate(state: GameState, id: SeatId): boolean {
+	const made = (state.day?.nominations ?? []).filter((n) => n.nominator === id).length;
+	return banshee(state, id) ? made < 2 : state.seats[id].alive && made < 1;
+}
+/** The players this Bounty Hunter has been shown, the last one last. */
+export const bounties = (state: GameState, id: SeatId): SeatId[] => state.effects.filter((e) => e.kind === 'bounty' && e.by === id).map((e) => e.target);
+/** A Poppy Grower at work: the evil team do not know each other. */
+export const poppies = (state: GameState) => state.seats.some((x) => abilityWorks(state, x.id, 'poppy-grower'));
+/** The Magicians at work: the Demon takes them for Minions, and the Minions for Demons. */
+export const magicians = (state: GameState): SeatId[] => state.seats.filter((x) => abilityWorks(state, x.id, 'magician')).map((x) => x.id);
 
 /** The Cannibal who ate an evil player: poisoned until a good player is executed (and eaten). */
 const cannibalPoisoned = (state: GameState, id: SeatId) => {
@@ -148,7 +165,7 @@ export function abilityWorks(state: GameState, id: SeatId, character: CharacterI
  */
 export function vortoxForces(state: GameState, to: SeatId, role: string): boolean {
 	// (what the Storyteller alone judges is neither true nor false)
-	if (['mathematician', 'high-priestess', 'balloonist', 'general'].includes(role) || !vortoxWorks(state)) return false;
+	if (['mathematician', 'high-priestess', 'balloonist', 'general', 'cult-leader'].includes(role) || !vortoxWorks(state)) return false;
 	if (getScript(state.scriptId).characters.find((c) => c.id === role)?.team !== 'townsfolk') return false;
 	return !isDroisoned(state, to) || teamOf(state, seat(state, to).character) === 'townsfolk';
 }
@@ -278,6 +295,8 @@ export function reminders(state: GameState, id: SeatId): string[] {
 		if (e.kind === 'registers-evil' && inForce(state, e)) out.push('seems evil');
 		if (e.kind === 'no-demon-kill') out.push('no Demon kill');
 		if (e.kind === 'acrobat') out.push('Acrobat chose');
+		if (e.kind === 'bounty') out.push('bounty');
+		if (e.kind === 'pixie') out.push('Pixie learned');
 		if (e.kind === 'xaan-night') out.push('Townsfolk poisoned');
 	}
 	if (state.redHerring === id) out.push('red herring');
@@ -665,6 +684,22 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			if (info.kind !== 'character' || !script.characters.some((c) => c.id === info.character)) return bad('The King learns a character.');
 			return verdict(state.seats.some((x) => x.alive && canRegisterAs(state, x.id, info.character)), 'No living player is that character.');
 		}
+		case 'pixie': {
+			if (info.kind !== 'character' || script.characters.find((c) => c.id === info.character)?.team !== 'townsfolk') return bad('The Pixie learns a Townsfolk.');
+			return verdict(state.seats.some((x) => x.id !== to && canRegisterAs(state, x.id, info.character)), 'No player is that character.');
+		}
+		case 'bounty-hunter': {
+			if (info.kind !== 'seen' || !validSeat(info.player) || info.player === to) return bad('The Bounty Hunter learns one other player.');
+			if (bounties(state, to).includes(info.player)) return bad(`They have been shown ${name(info.player)} already.`);
+			return verdict(registrations(state, info.player).alignments.includes('evil'), `${name(info.player)} is good.`);
+		}
+		case 'cult-leader': {
+			if (info.kind !== 'side' || info.player !== to) return bad('The Cult Leader learns which side they are on now.');
+			const side = info.good ? 'good' : 'evil', from = livingNeighbours(state, to);
+			// (not information, but what they are: it is so, or they are not told it. Drunk, poisoned or alone, nothing changes)
+			if (!abilityWorks(state, to, 'cult-leader') || !from.length) return side === state.seats[to].alignment ? { wellFormed: true, truthful: true, reason: '' } : bad(`Nothing changes tonight: they are still ${state.seats[to].alignment}.`);
+			return from.some((x) => registrations(state, x).alignments.includes(side)) ? { wellFormed: true, truthful: true, reason: '' } : bad(`Neither living neighbour is ${side}.`);
+		}
 		case 'village-idiot': {
 			if (info.kind !== 'side' || !validSeat(info.player)) return bad('The Village Idiot chooses a player and learns good or evil.');
 			return verdict(registrations(state, info.player).alignments.includes(info.good ? 'good' : 'evil'), `${name(info.player)} is ${info.good ? 'evil' : 'good'}.`);
@@ -731,7 +766,7 @@ export function canVote(state: GameState, id: SeatId): boolean {
 	const s = seat(state, id);
 	// The Voudon: only the Voudon and the dead vote, and the dead need no vote token.
 	if (voudonVoting(state)) return !s.alive || s.character === 'voudon';
-	return s.alive || s.ghostVote;
+	return s.alive || s.ghostVote || banshee(state, id);
 }
 
 /** A working Voudon changes who votes on an execution, what it costs, and how many votes are needed. */

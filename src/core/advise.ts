@@ -142,7 +142,11 @@ function weigh(state: GameState, role: string, to: SeatId, info: Info, truthful:
 			const left = state.seats.filter((x) => x.alive && !x.traveller), m = (left.length - 3) / 2 - 0.85 * left.filter((x) => evil(x.id)).length, real = m < -1 ? 'evil' : m > 0 ? 'good' : 'neither';
 			return info.side === real ? { score: 0.6, does: 'By the numbers alone, that is how it stands.' } : info.side === 'neither' ? { score: 0, does: 'It gives little away.' } : info.side === 'good' ? { score: -0.8, does: 'Good will take their time.' } : { score: 0.2, does: 'Good will feel they must act.' };
 		}
-		case 'character': if (role === 'king') {
+		case 'character': if (role === 'pixie') {
+			const held = state.seats.find((x) => x.id !== to && x.character === info.character);
+			return held ? { score: 0.4 + 0.1 * (info.character.length % 5), does: `${held.name} is that. If they die, and the Pixie has pretended well, the ability passes on.` } : { score: -0.6, does: 'Nobody is that: they will pretend for nothing.' };
+		}
+		if (role === 'king') {
 			const who = state.seats.find((x) => x.alive && x.character === info.character), foe = teamAlignment(charDef(getScript(state.scriptId), info.character).team) === 'evil';
 			if (!who) return foe ? { score: -0.6, does: `Good will look for a ${called(info.character)} who is not there.` } : { score: state.bluffs.includes(info.character) ? -2 : -1, does: `Whoever claims the ${called(info.character)} will be believed.` };
 			return foe ? { score: 1.2, does: `Good will know there is a ${called(info.character)} alive.` } : { score: who.id === to ? -0.5 : 0.8, does: who.id === to ? 'They know that already.' : `It backs ${name(who.id)}\u2019s claim.` };
@@ -168,12 +172,13 @@ function weigh(state: GameState, role: string, to: SeatId, info: Info, truthful:
 		case 'woke': return { score: truthful ? 1 : -1, does: truthful ? 'It is how the night went.' : 'What those two claim will not fit.' };
 		case 'seen': {
 			const p = info.player;
+			if (role === 'bounty-hunter') return evil(p) ? { score: worth(p), does: `${name(p)} is evil.` } : { score: -1.4 * worth(p), does: `It frames ${name(p)}, who is good.` };
 			if (role === 'choirboy') return teamOf(state, seat(p).character) === 'demon' ? { score: 2.6, does: `${name(p)} is the Demon.` } : evil(p) ? { score: 0.6, does: `${name(p)} is a Minion, not the Demon.` } : { score: -2, does: `It frames ${name(p)}, who is good.` };
 			if (role === 'steward') return evil(p) ? { score: -1.8 * worth(p), does: `It clears ${name(p)}, who is evil.` } : { score: worth(p), does: `${name(p)} can be trusted.` };
 			if (role === 'high-priestess') return evil(p) ? { score: 1.2 * matters(p), does: `${name(p)} is evil: a talk may show it.` } : { score: seat(p).alive ? 0.2 : -0.2, does: `${name(p)} is good.` };
 			return { score: 0, does: `${name(p)} is of the ${teamOf(state, seat(p).character)} kind.` };
 		}
-		case 'side': return info.good === !evil(info.player) ? { score: worth(info.player), does: 'It is how things stand.' } : { score: -1.6 * worth(info.player), does: info.good ? `It clears ${name(info.player)}, who is evil.` : `It frames ${name(info.player)}, who is good.` };
+		case 'side': if (role === 'cult-leader') return { score: info.good ? 0.5 : -0.5, does: info.good ? 'They are good now.' : 'They are evil now.' }; return info.good === !evil(info.player) ? { score: worth(info.player), does: 'It is how things stand.' } : { score: -1.6 * worth(info.player), does: info.good ? `It clears ${name(info.player)}, who is evil.` : `It frames ${name(info.player)}, who is good.` };
 		case 'way': return { score: truthful ? 0.6 : -0.6, does: truthful ? 'It is how they sit.' : 'They will look the wrong way.' };
 		case 'players': {
 			if (role === 'knight') { const { bad } = parts(info.players), demon = info.players.some((x) => teamOf(state, seat(x).character) === 'demon'); return demon ? { score: -2.2, does: 'It clears the Demon.' } : bad.length ? { score: -0.4, does: `${name(bad[0])} is a Minion, and may pass for good.` } : { score: 0.8, does: 'Both are good.' }; }

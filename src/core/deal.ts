@@ -120,6 +120,9 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	// The Evil Twin's good twin: a good player.
 	const evilTwin = characters.includes('evil-twin') ? shuffle(goodSeats, rand)[0] : undefined;
 	// The good player who registers as evil while there is a Lycanthrope.
-	const fauxPaw = characters.includes('lycanthrope') ? shuffle(goodSeats.filter((i) => characters[i] !== 'lycanthrope'), rand)[0] : undefined;
-	return { type: 'assign', characters, ...(fauxPaw !== undefined ? { fauxPaw } : {}), drunkBelieves, redHerring, bluffs, ...(evilTwin !== undefined ? { evilTwin } : {}), ...(marionetteBelieves ? { marionetteBelieves } : {}) };
+	const turned = characters.includes('bounty-hunter') ? shuffle(goodSeats.filter((i) => charDef(script, characters[i]).team === 'townsfolk' && characters[i] !== 'bounty-hunter' && i !== redHerring && i !== evilTwin), rand)[0] : undefined;
+	// (whoever the Puzzlemaster's puzzle is: somebody good with something to lose by it)
+	const puzzled = characters.includes('puzzlemaster') ? shuffle(goodSeats.filter((i) => charDef(script, characters[i]).team === 'townsfolk'), rand)[0] ?? characters.findIndex((c) => c !== 'puzzlemaster') : undefined;
+	const fauxPaw = characters.includes('lycanthrope') ? shuffle(goodSeats.filter((i) => characters[i] !== 'lycanthrope' && i !== turned), rand)[0] : undefined;
+	return { type: 'assign', characters, ...(fauxPaw !== undefined ? { fauxPaw } : {}), ...(turned !== undefined ? { evilTownsfolk: turned } : {}), ...(puzzled !== undefined ? { puzzled } : {}), drunkBelieves, redHerring, bluffs, ...(evilTwin !== undefined ? { evilTwin } : {}), ...(marionetteBelieves ? { marionetteBelieves } : {}) };
 }

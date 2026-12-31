@@ -19,7 +19,7 @@ import type { Alignment, CharacterId, Composition, DeathCause, Effect, GameEvent
 import { reduce, executionDay } from './state.ts';
 import { BRINGS, allowedCompositions, charactersOfTeam, charDef, getScript, teamAlignment, evilLearnEachOther, MIN_PLAYERS, MAX_PLAYERS } from './script.ts';
 import {
-	hasWorkingAbility, hostKeeps, hostOf, isDrunk, isDroisoned, isPoisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
+	banshee, mayNominate, poppies, hasWorkingAbility, hostKeeps, hostOf, isDrunk, isDroisoned, isPoisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
 	canRegisterAsTeam, mustRegisterAsTeam, safeFromDemon, innkeeperProtects, butlerMaster, abilityWorks, teaLady, inForce, reallyAlive,
 	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, hasNews, twinOptions, isMisled, beliefOptions, vortoxForces, voudonVoting, votesNeeded
 } from './rules.ts';
@@ -53,10 +53,20 @@ export interface Rulings {
 	ojoDies?: SeatId;
 	/** The good player who registers as evil while there is a Lycanthrope. */
 	fauxPaw?: SeatId;
+	/** With a Bounty Hunter dealt: the Townsfolk who is evil. */
+	evilTownsfolk?: SeatId;
+	/** Whom the Puzzlemaster's ability makes drunk, for good. */
+	puzzled?: SeatId;
+	/** The player the Puzzlemaster is told is the Demon. */
+	puzzleShown?: SeatId;
+	/** The Pixie has pretended well enough to have the ability of the one who died. */
+	pixieMad?: boolean;
+	/** The Politician is the most to blame for their team's loss. */
+	politicianBlame?: boolean;
 	/** The Townsfolk the Damsel becomes when the Huntsman finds her. */
 	newTownsfolk?: CharacterId;
 }
-const RULINGS = ['teaLady', 'moonchildGood', 'klutzEvil', 'gamblerRight', 'nomineeIsDemon', 'ogreEvil', 'newFarmer', 'widowTold', 'ojoDies', 'fauxPaw', 'newTownsfolk', 'lycanGood'] as const;
+const RULINGS = ['teaLady', 'moonchildGood', 'klutzEvil', 'gamblerRight', 'nomineeIsDemon', 'ogreEvil', 'newFarmer', 'widowTold', 'ojoDies', 'fauxPaw', 'newTownsfolk', 'lycanGood', 'evilTownsfolk', 'puzzled', 'puzzleShown', 'pixieMad', 'politicianBlame'] as const;
 
 export type Command = CommandKind & Rulings;
 
@@ -132,6 +142,9 @@ type CommandKind =
 	/** Nominated today, they say they are the Goblin: if so, and executed today, their team wins. */
 	| { type: 'claim-goblin'; by: SeatId }
 	/** Somebody publicly guesses who the Damsel is. Only the first guess by a Minion counts. */
+	| { type: 'guess-puzzle'; by: SeatId; target: SeatId }
+	| { type: 'cult'; by: SeatId }
+	| { type: 'join-cult'; by: SeatId; seat: SeatId }
 	| { type: 'guess-damsel'; by: SeatId; target: SeatId }
 	/** Dusk: the player on the block is executed. `executionSurvives` answers the Pacifist. */
 	| { type: 'end-day'; executionSurvives?: boolean }
@@ -217,6 +230,15 @@ function emit(tx: Tx, e: GameEvent) {
 		const h = hereticOf(tx.state);
 		if (h !== null) e = { ...e, winner: e.winner === 'good' ? 'evil' : 'good', reason: `${e.reason} But ${tx.state.seats[h].name} is the Heretic: who would have won has lost.` };
 	}
+	// The Politician, most to blame for their own team's loss, changes sides and wins (dead or alive).
+	if (e.type === 'game-over') for (const p of tx.state.seats) {
+		const s: GameState = tx.state, over: Extract<GameEvent, { type: 'game-over' }> = e;
+		if (p.alignment === over.winner || !hasAbility(s, p.id, 'politician') || isDroisoned(s, p.id)) continue;
+		if (tx.answers.politicianBlame === undefined) refuse(`${over.winner === 'good' ? 'Good' : 'Evil'} wins. Is ${p.name}, the Politician, the most to blame for ${over.winner === 'good' ? 'evil' : 'good'} losing? Then they change sides and win too.`, 'politicianBlame');
+		if (!tx.answers.politicianBlame) continue;
+		emit(tx, { type: 'alignment-changed', seat: p.id, alignment: over.winner });
+		e = { ...over, reason: `${over.reason} ${p.name}, the Politician, did the most to lose it: they change sides, and win.` };
+	}
 	tx.events.push(e);
 	tx.state = reduce(tx.state, e);
 	if (wasted) {
@@ -262,6 +284,7 @@ export function perform(state: GameState, cmd: Command): Result {
 		}
 		acrobatFalls(tx);
 		lleechFollows(tx);
+		puzzleSet(tx);
 		demonKnowsKing(tx);
 		// Some wins wait on something else changing (the Evil Twin made drunk with the Demon already dead): look again.
 		if (tx.state.phase.kind === 'day' || tx.state.phase.kind === 'night') checkWin(tx);
@@ -271,6 +294,60 @@ export function perform(state: GameState, cmd: Command): Result {
 		if (err instanceof RuleError) return { ok: false, error: err.message, decision: err.decision };
 		throw err;
 	}
+}
+
+/** The Puzzlemaster makes one player drunk, for good, as soon as there is one. */
+function puzzleSet(tx: Tx) {
+	const s = tx.state;
+	if (s.phase.kind === 'over') return;
+	for (const p of s.seats) {
+		if (p.character !== 'puzzlemaster' || s.effects.some((e) => e.role === 'puzzlemaster' && e.by === p.id)) continue;
+		const who = tx.answers.puzzled;
+		if (who === undefined || !s.seats[who] || who === p.id) refuse(`${p.name} is the Puzzlemaster: one player is drunk for the rest of the game. Who?`, 'puzzled');
+		emit(tx, { type: 'effect-added', effect: { kind: 'drunk', target: who!, by: p.id, role: 'puzzlemaster', until: 'game' } });
+	}
+}
+
+/** The Puzzlemaster's one guess at who is drunk: right, they are told the Demon; wrong, somebody else. */
+function guessPuzzle(tx: Tx, by: SeatId, target: SeatId) {
+	const s = tx.state;
+	requireDay(s);
+	validTarget(s, by);
+	validTarget(s, target);
+	const p = seat(s, by);
+	if (!p.alive || !hasAbility(s, by, 'puzzlemaster')) refuse('Only a living Puzzlemaster guesses who is drunk.');
+	if (s.spent.includes(`${by}:puzzlemaster`)) refuse(`${p.name} has made their one guess.`);
+	const right = s.effects.some((e) => e.role === 'puzzlemaster' && e.by === by && e.target === target), shown = tx.answers.puzzleShown;
+	if (shown === undefined || !s.seats[shown]) refuse(isDroisoned(s, by) ? `${p.name} is drunk or poisoned. Tell them anybody is the Demon.` : right ? `${p.name} is right. Tell them who the Demon is.` : `${p.name} is wrong. Tell them that somebody is the Demon who is not.`, 'puzzleShown');
+	if (!isDroisoned(s, by)) {
+		if (right && !canRegisterAsTeam(s, shown!, 'demon')) refuse(`${p.name} guessed right, and must be told the Demon.`, 'puzzleShown');
+		if (!right && mustRegisterAsTeam(s, shown!, 'demon')) refuse(`${p.name} guessed wrong, and must not be told the Demon.`, 'puzzleShown');
+	}
+	emit(tx, { type: 'puzzle-guessed', by, target, right, shown: shown! });
+}
+
+/** Once a day, anybody alive may say they are the Cult Leader and ask everyone to join. */
+function callCult(tx: Tx, by: SeatId) {
+	const s = tx.state, day = requireDay(s);
+	validTarget(s, by);
+	if (!seat(s, by).alive) refuse('Dead players cannot use day abilities.');
+	if (day.cults?.some((c) => c.by === by)) refuse(`${seat(s, by).name} has already asked today.`);
+	emit(tx, { type: 'cult-called', by });
+	cultWins(tx, by);
+}
+function joinCult(tx: Tx, by: SeatId, who: SeatId) {
+	const s = tx.state, day = requireDay(s), cult = day.cults?.find((c) => c.by === by);
+	validTarget(s, who);
+	if (!cult) refuse('They have not asked anyone to join a cult today.');
+	if (who === by || cult!.joined.includes(who)) refuse(`${seat(s, who).name} is in the cult already.`);
+	emit(tx, { type: 'cult-joined', by, seat: who });
+	cultWins(tx, by);
+}
+/** Every good player, dead or alive, has joined a true Cult Leader: their team wins. */
+function cultWins(tx: Tx, by: SeatId) {
+	const s = tx.state, joined = s.day!.cults!.find((c) => c.by === by)!.joined;
+	if (!hasWorkingAbility(s, by, 'cult-leader') || s.seats.some((x) => x.alignment === 'good' && x.id !== by && !joined.includes(x.id))) return;
+	emit(tx, { type: 'game-over', winner: s.seats[by].alignment, reason: `Every good player joined ${s.seats[by].name}’s cult.` });
 }
 
 /** Whom the Acrobat chose is drunk or poisoned: the Acrobat, with their ability, dies. */
@@ -347,6 +424,9 @@ function handle(tx: Tx, cmd: Command) {
 		case 'vote': return vote(tx, cmd);
 		case 'slay': return slay(tx, cmd);
 		case 'claim-goblin': return claimGoblin(tx, cmd.by);
+		case 'guess-puzzle': return guessPuzzle(tx, cmd.by, cmd.target);
+		case 'cult': return callCult(tx, cmd.by);
+		case 'join-cult': return joinCult(tx, cmd.by, cmd.seat);
 		case 'guess-damsel': return guessDamsel(tx, cmd.by, cmd.target);
 		case 'end-day': return endDay(tx);
 		case 'gossip': return gossip(tx, cmd);
@@ -474,6 +554,7 @@ export function describeStep(state: GameState, kind: string, seatId: SeatId | nu
 	if (kind === TRAVELLER_INFO) return `an evil Traveller${who}, to learn the Demon`;
 	if (kind === LUNATIC_INFO) return `the Lunatic${who}, as if they were the Demon`;
 	if (kind === LUNATIC) return `the Lunatic${who}, choosing as the Demon`;
+	if (seatId !== null && state.seats[seatId].character === 'pixie' && kind !== 'pixie' && state.seats[seatId].eaten?.character === kind) return `the Pixie${who}, with the ${charDef(getScript(state.scriptId), kind).name}’s ability`;
 	if (seatId !== null && state.seats[seatId].character === 'cannibal' && kind !== 'cannibal') return `the Cannibal${who}, with the ${charDef(getScript(state.scriptId), kind).name}’s ability (not told which)`;
 	return charDef(getScript(state.scriptId), kind).name + who;
 }
@@ -609,6 +690,12 @@ function assign(tx: Tx, cmd: Extract<Command, { type: 'assign' }>) {
 	});
 	if (twinSeat >= 0) pairTwins(tx, twinSeat, cmd.evilTwin!);
 	if (wolf >= 0 && cmd.fauxPaw !== undefined) markFauxPaw(tx, wolf, cmd.fauxPaw);
+	// With a Bounty Hunter dealt, one Townsfolk is evil (and is told so with their character).
+	if (chars.includes('bounty-hunter')) {
+		const who = tx.answers.evilTownsfolk;
+		if (who === undefined ? !cmd.allowNonstandard : !chars[who] || charDef(script, chars[who]).team !== 'townsfolk' || who === cmd.redHerring || who === cmd.evilTwin || who === cmd.fauxPaw) refuse('With a Bounty Hunter in play, one Townsfolk is evil. Who?', 'evilTownsfolk');
+		if (who !== undefined) emit(tx, { type: 'alignment-changed', seat: who, alignment: 'evil' });
+	}
 }
 
 /** The good player who registers as evil while this Lycanthrope has their ability. */
@@ -668,7 +755,8 @@ function nightCommand(tx: Tx, cmd: Extract<Command, { type: 'acknowledge' | 'cho
 		else if (kind === MINION_INFO) emit(tx, { type: 'evil-info-shown', to: who!, as: 'minion' });
 		else if (kind === DEMON_INFO || kind === LUNATIC_INFO) emit(tx, { type: 'evil-info-shown', to: who!, as: 'demon' });
 		else if (kind === NEW_DEMON) emit(tx, { type: 'demon-told', to: who! });
-		else if (kind === 'spy') emit(tx, { type: 'grimoire-shown', to: who! });
+		// (the official jinx: the Spy does not see the grimoire while the Poppy Grower has their ability)
+		else if (kind === 'spy' && !poppies(tx.state)) emit(tx, { type: 'grimoire-shown', to: who! });
 		else if (kind === 'moonchild') moonchildCurse(tx, who!);
 		else if (kind === 'xaan') { if (works(tx, who!, 'xaan')) emit(tx, { type: 'effect-added', effect: { kind: 'xaan-night', target: who!, by: who!, role: 'xaan', until: 'dusk', endsWithSource: true, whileSourceWorks: true } }); }
 		else if (kind === 'princess') { if (works(tx, who!, 'princess')) emit(tx, { type: 'effect-added', effect: { kind: 'no-demon-kill', target: who!, by: who!, role: 'princess', until: 'dawn' } }); }
@@ -1366,6 +1454,7 @@ function die(tx: Tx, t: SeatId, cause: DeathCause) {
 	const wasDemon = teamOf(s, v.character) === 'demon';
 	const demonCharacter = v.character;
 	const wasMinion = teamOf(s, v.character) === 'minion';
+	const wails = cause === 'demon' && s.phase.kind === 'night' && hasWorkingAbility(s, t, 'banshee'), grown = hasWorkingAbility(s, t, 'poppy-grower');
 	const farmed = s.phase.kind === 'night' && hasWorkingAbility(s, t, 'farmer');
 	// (a Demon kills on its own step: whose step this is says which Demon, for the Sage)
 	const by = cause === 'demon' ? tx.actor : null;
@@ -1394,6 +1483,19 @@ function die(tx: Tx, t: SeatId, cause: DeathCause) {
 	lleechFollows(tx, cause === 'execution');
 	checkWin(tx, { demonExecuted: wasDemon && cause === 'execution' });
 	if (farmed) farmerFollows(tx, t);
+	if (tx.state.phase.kind === 'over') return;
+	if (wails) emit(tx, { type: 'banshee-woken', seat: t });
+	// The Poppy Grower is dead: tonight the evil team learn who each other are, as they would have on the first night.
+	if (grown && !poppies(tx.state) && (evilLearnEachOther(tx.state.seats.filter((x) => !x.traveller).length) || tx.state.fabled?.some((f) => f.id === 'toymaker'))) {
+		for (const x of tx.state.seats) if (['minion', 'demon'].includes(teamOf(tx.state, x.character)) && x.character !== 'marionette' && reallyAlive(tx.state, x.id)) emit(tx, { type: 'news', seat: x.id, words: ['poppy-grower'], ...(tx.state.phase.kind === 'night' ? { at: tx.place } : {}) });
+	}
+	// The Pixie whose wish has died: with the ability, if they have pretended well enough.
+	for (const e of tx.state.effects.filter((x) => x.kind === 'pixie' && x.target === t && x.by !== null)) {
+		const p = tx.state.seats[e.by!];
+		if (p.character !== 'pixie' || p.eaten || !hasWorkingAbility(tx.state, p.id, 'pixie')) continue;
+		if (tx.answers.pixieMad === undefined) refuse(`${seat(tx.state, t).name} is dead. Has ${p.name}, the Pixie, made believe that they are the ${charDef(getScript(s.scriptId), e.note!).name}? Then they have the ability now.`, 'pixieMad');
+		if (tx.answers.pixieMad) emit(tx, { type: 'pixie-gained', seat: p.id, character: e.note! });
+	}
 }
 
 /** A Farmer died at night: a living good player is the Farmer now, whom the Storyteller chooses. */
@@ -1555,6 +1657,15 @@ function tell(tx: Tx, kind: string, to: SeatId, cmd: Extract<Command, { type: 't
 		refuse(`That would be false, and ${s.seats[to].name} is neither drunk nor poisoned. ${v.reason}`);
 	}
 	emit(tx, { type: 'info-given', to, role: kind, info: cmd.info, truthful: v.truthful, override: !fits && !free });
+	if (kind === 'bounty-hunter' && cmd.info.kind === 'seen') emit(tx, { type: 'effect-added', effect: { kind: 'bounty', target: cmd.info.player, by: to, role: 'bounty-hunter', until: 'game' } });
+	if (kind === 'pixie' && cmd.info.kind === 'character') {
+		const c = cmd.info.character, holder = s.seats.find((x) => x.id !== to && x.character === c);
+		if (holder) emit(tx, { type: 'effect-added', effect: { kind: 'pixie', target: holder.id, by: to, role: 'pixie', until: 'game', note: c } });
+	}
+	if (kind === 'cult-leader' && cmd.info.kind === 'side') {
+		const side = cmd.info.good ? 'good' : 'evil';
+		if (s.seats[to].alignment !== side) emit(tx, { type: 'alignment-changed', seat: to, alignment: side });
+	}
 	if (kind === 'seamstress') emit(tx, { type: 'ability-spent', seat: to, ability: 'seamstress' });
 	if (kind === 'juggler') emit(tx, { type: 'ability-spent', seat: to, ability: 'juggler' });
 	// The Grandmother's grandchild is whoever she was shown.
@@ -1597,8 +1708,8 @@ function nominate(tx: Tx, cmd: Extract<Command, { type: 'nominate' }>) {
 	if (day.executed !== null) refuse('Someone has been executed today; there are no more nominations.');
 	if (day.stage !== 'nominations') refuse('Open nominations first.');
 	if (openNomination(s)) refuse('Count the votes on the current nomination first.');
-	if (!seat(s, nominator).alive) refuse('Dead players cannot nominate.');
-	if (day.nominations.some((n) => n.nominator === nominator)) refuse(`${seat(s, nominator).name} has already nominated today.`);
+	if (!seat(s, nominator).alive && !banshee(s, nominator)) refuse('Dead players cannot nominate.');
+	if (!mayNominate(s, nominator)) refuse(`${seat(s, nominator).name} has already nominated today.`);
 	if (day.nominations.some((n) => n.nominee === nominee)) refuse(`${seat(s, nominee).name} has already been nominated today.`);
 	if (seat(s, nominee).traveller) refuse('Travellers are exiled, not executed: call for an exile instead.');
 	if (seat(s, nominator).character === 'golem' && s.spent.includes(`${nominator}:golem`)) refuse(`${seat(s, nominator).name} has already made the one nomination they have.`);
@@ -1648,7 +1759,7 @@ function vote(tx: Tx, cmd: Extract<Command, { type: 'vote' }>) {
 	for (const v of voters) {
 		validTarget(s, v);
 		const p = seat(s, v);
-		if (!voudon && !p.alive && !p.ghostVote) refuse(`${p.name} is dead and has used their vote.`);
+		if (!voudon && !p.alive && !p.ghostVote && !banshee(s, v)) refuse(`${p.name} is dead and has used their vote.`);
 	}
 	// The Butler may only raise their hand if their master does. If they vote anyway, the
 	// rules say to count it (not doing so would reveal the Butler) and have a word later.
@@ -1657,7 +1768,8 @@ function vote(tx: Tx, cmd: Extract<Command, { type: 'vote' }>) {
 	// The Bureaucrat's choice counts three times; the Thief's counts minus one.
 	const weight = (v: SeatId) => (s.effects.some((e) => e.kind === 'vote-x3' && e.target === v && inForce(s, e)) ? 3 : 1)
 		* (s.effects.some((e) => e.kind === 'vote-minus' && e.target === v && inForce(s, e)) ? -1 : 1);
-	const votes = voters.reduce((n, v) => n + weight(v), 0);
+	// (the Banshee the Demon killed votes twice)
+	const votes = voters.reduce((n, v) => n + weight(v) * (banshee(s, v) ? 2 : 1), 0);
 	const needed = votesNeeded(s);
 	let outcome: 'on-the-block' | 'tied' | 'not-enough' = 'not-enough';
 	if (votes >= needed && votes > day.highest) outcome = 'on-the-block';
@@ -1666,11 +1778,13 @@ function vote(tx: Tx, cmd: Extract<Command, { type: 'vote' }>) {
 		type: 'vote-tallied',
 		nominee: nom!.nominee,
 		voters,
-		ghostsSpent: voudon ? [] : voters.filter((v) => !seat(s, v).alive),
+		ghostsSpent: voudon ? [] : voters.filter((v) => !seat(s, v).alive && !banshee(s, v)),
 		votes,
 		needed,
 		outcome
 	});
+	// The Zealot must vote, with five or more alive: if not, a quiet word (saying so aloud would give them away).
+	if (living(s).length >= 5) for (const z of s.seats) if (z.alive && z.character === 'zealot' && !voters.includes(z.id) && !(voudon)) emit(tx, { type: 'note', text: `${z.name}, the Zealot, did not vote, and with five or more alive they must. A quiet word later.` });
 	for (const v of butlerSlips) {
 		emit(tx, { type: 'note', text: `${seat(s, v).name}, the Butler, voted without their master (${seat(s, butlerMaster(s, v)!).name}). Counted anyway; a quiet word later.` });
 	}

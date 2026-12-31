@@ -48,6 +48,9 @@ export function formOf(state: GameState, kind: string, to: SeatId): Form {
 		case 'noble': return { players: 3, askPlayers: 'Tap three players' };
 		case 'sage': return { players: 2, askPlayers: 'Tap two players' };
 		case 'grandmother': return { players: 1, askPlayers: 'Tap the grandchild', chars: [{ ask: 'They are the...', from: good }] };
+		case 'bounty-hunter': return { players: 1, askPlayers: 'Tap an evil player' };
+		case 'cult-leader': return either('Which side are they on now? That of a living neighbour.', 'Good', 'Evil');
+		case 'pixie': return { players: 0, chars: [{ ask: 'A Townsfolk in play: the...', from: ids((t) => t === 'townsfolk') }] };
 		case 'king': return { players: 0, chars: [{ ask: 'One of the living is the...', from: all }] };
 		case 'general': return { players: 0, values: { ask: 'Who is winning?', from: [{ label: 'Good', value: 1 }, { label: 'Neither', value: 0 }, { label: 'Evil', value: -1 }] } };
 		case 'undertaker': return { players: 0, chars: [{ ask: 'The one executed was the...', from: all }] };
@@ -73,13 +76,14 @@ export function made(kind: string, players: SeatId[], d: Draft): Info | null {
 		case 'flowergirl': case 'town-crier': return yes !== undefined ? { kind: 'yesno', yes } : null;
 		case 'chambermaid': return b !== undefined && num !== undefined ? { kind: 'woke', players: [a, b], value: num } : null;
 		case 'noble': return c !== undefined ? G.trio(a, b, c) : null;
-		case 'choirboy': case 'steward': case 'high-priestess': case 'balloonist': return a !== undefined ? { kind: 'seen', player: a } : null;
+		case 'cult-leader': return yes !== undefined && a !== undefined ? { kind: 'side', player: a, good: yes } : null;
+		case 'bounty-hunter': case 'choirboy': case 'steward': case 'high-priestess': case 'balloonist': return a !== undefined ? { kind: 'seen', player: a } : null;
 		case 'village-idiot': return a !== undefined && yes !== undefined ? { kind: 'side', player: a, good: yes } : null;
 		case 'shugenja': return yes !== undefined ? { kind: 'way', clockwise: yes } : null;
 		case 'knight': case 'sage': return b !== undefined ? { kind: 'players', players: [a, b] } : null;
 		case 'grandmother': case 'ravenkeeper': return a !== undefined && x ? { kind: 'reveal', player: a, character: x } : null;
 		case 'general': return num !== undefined ? { kind: 'winning', side: num > 0 ? 'good' : num < 0 ? 'evil' : 'neither' } : null;
-		case 'king': case 'undertaker': return x ? { kind: 'character', character: x } : null;
+		case 'pixie': case 'king': case 'undertaker': return x ? { kind: 'character', character: x } : null;
 		case 'dreamer': return a !== undefined && x && y ? { kind: 'dream', player: a, characters: [x, y] } : null;
 		case 'godfather': case 'godfather-info': return { kind: 'characters', characters: d.chars.filter((q): q is CharacterId => !!q) };
 	}

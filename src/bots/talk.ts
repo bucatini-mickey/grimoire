@@ -24,7 +24,7 @@ export function clueText(c: Clue, n: Names): string {
 		case 'one-demon': if (c.players.length === 1) return `${cap(p(0))} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} the Demon. The King\u2019s death told me.`; return `One of ${c.players.map((_, i) => p(i)).join(' and ')} is the Demon.`;
 		case 'good': return `${cap(p(0))} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} good. I was told so on the first night.`;
 		case 'not-demon': return `Neither ${p(0)} nor ${p(1)} is the Demon.`;
-		case 'side': return `On ${when} I asked about ${p(0)}, and was told ${c.yes ? 'good' : 'evil'}.`;
+		case 'side': if (c.role === 'bounty-hunter') return `${cap(p(0))} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} evil: that is what I hunt.`; return `On ${when} I asked about ${p(0)}, and was told ${c.yes ? 'good' : 'evil'}.`;
 		case 'way': return `The nearest evil player to me sits ${c.yes ? 'clockwise' : 'anticlockwise'}.`;
 		case 'seen': return c.role === 'high-priestess' ? `On ${when} I was told to talk to ${p(0)}.` : `On ${when} I was shown ${p(0)}.`;
 		case 'same': return `${cap(p(0))} and ${p(1)} are ${c.yes ? 'on the same side' : 'on different sides'}.`;
@@ -32,7 +32,7 @@ export function clueText(c: Clue, n: Names): string {
 		case 'woke': return `Of ${p(0)} and ${p(1)}, ${c.value === 0 ? 'neither' : c.value === 1 ? 'one' : 'both'} woke on ${when}.`;
 		case 'asked': {
 			const w = ({ evil: 'evil', good: 'good', demon: 'the Demon', minion: 'a Minion', outsider: 'an Outsider', townsfolk: 'a Townsfolk' } as Record<string, string>)[c.is!] ?? `the ${n.char(c.is!)}`;
-			return c.role === 'fisherman' ? `My advice comes to this: ${p(0)} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${w}.` : `I asked if ${p(0)} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${w}, and was told ${c.yes ? 'yes' : 'no'}.`;
+			return c.role === 'puzzlemaster' ? `I made my guess, and was shown ${p(0)} as the Demon. It is true if I guessed right.` : c.role === 'fisherman' ? `My advice comes to this: ${p(0)} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${w}.` : `I asked if ${p(0)} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${w}, and was told ${c.yes ? 'yes' : 'no'}.`;
 		}
 		case 'two': return `One of these is true: ${c.says!.map((s) => s.text.replace(/\{(\d+)\}/g, (_, x) => n.seat(Number(x)))).join(' Or: ')}`;
 		case 'winning': return `On ${when} the Storyteller thought ${c.value! > 0 ? 'good was winning' : c.value! < 0 ? 'evil was winning' : 'neither team was winning'}.`;
@@ -144,6 +144,8 @@ function use(s: Extract<Say, { k: 'use' }>, n: Names): string {
 		case 'moonchild': return `I am the Moonchild. I choose ${w}.`;
 		case 'juggler': return `I am the Juggler. ${(s.text ?? '').split(',').filter(Boolean).map((x) => { const [a, b] = x.split(':'); return `${n.seat(Number(a))} is the ${n.char(b)}`; }).join('; ')}.`;
 		case 'gossip': return w ? `My gossip for today: ${w} is ${s.text ?? 'evil'}.` : 'I have no gossip today.';
+		case 'cult-leader': return w ? `I will join ${w === 'you' ? 'your' : w + '\u2019s'} cult.` : 'I am the Cult Leader. Join me, all of you!';
+		case 'puzzlemaster': return `Storyteller, my one guess: ${w} is the drunk one.`;
 		case 'savant': return 'Storyteller, may I have my two statements?';
 		case 'artist': return w ? `Storyteller, my one question: is ${w} the Demon?` : 'Storyteller, I will keep my question.';
 		case 'fisherman': return 'Storyteller, may I have my advice?';

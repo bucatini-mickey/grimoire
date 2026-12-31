@@ -37,6 +37,7 @@ export const FORMS: Record<CharacterId, Form> = {
 	shugenja: { kind: 'way', players: 0, yes: ['Clockwise', 'Anticlockwise'], once: true, ask: 'The nearest evil player sits:' },
 	general: { kind: 'winning', players: 0, from: -1, upTo: 1, words: ['Evil', 'Neither', 'Good'], ask: 'Who was winning?' },
 	king: { kind: 'roles', players: 0, of: ANY, ask: 'Who is alive?' },
+	'bounty-hunter': { kind: 'side', players: 1, yes: ['Good', 'Evil'], ask: 'Who is evil?' },
 	'village-idiot': { kind: 'side', players: 1, yes: ['Good', 'Evil'], ask: 'Whom did you choose?' },
 	'high-priestess': { kind: 'seen', players: 1, ask: 'Whom should you talk to?' },
 	balloonist: { kind: 'seen', players: 1, ask: 'Whom were you shown?' },

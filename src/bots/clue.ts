@@ -53,6 +53,8 @@ export function readWake(w: Wake, night: number, names: { id: SeatId; name: stri
 	const titles = w.info.map((s) => s.title).join(' ');
 	if (own === 'village-idiot' && (lines.includes('Good') || lines.includes('Evil'))) return { ...base, kind: 'side', players: asked.slice(0, 1), yes: lines.includes('Good') };
 	if (lines.includes('Clockwise') || lines.includes('Anticlockwise')) return { ...base, kind: 'way', players: [], yes: lines.includes('Clockwise') };
+	if (/This player is evil/.test(titles)) return { ...base, kind: 'side', yes: false };
+	if (/From tonight/.test(titles)) return null;
 	if (/This player is good/.test(titles)) return { ...base, kind: 'good' };
 	if (/Neither of these is the Demon/.test(titles)) return { ...base, kind: 'not-demon' };
 	if (/The Demon that killed the King/.test(titles)) return { ...base, kind: 'one-demon' };
@@ -218,6 +220,7 @@ export function madeUp(role: CharacterId, by: SeatId, night: number, story: Stor
 		case 'knight': { const safe = shuffled(others.filter((s) => s !== story.demon)).slice(0, 2); return first && safe.length === 2 ? make('not-demon', { players: safe }) : null; }
 		case 'village-idiot': { if (!alive.length) return null; const x = one(alive); return make('side', { players: [x], yes: !has(E, x) }); }
 		case 'shugenja': { if (!first) return null; const [cw, back] = ways(E, by, seen.order); return make('way', { yes: cw === back ? r() < 0.5 : cw < back }); }
+		case 'bounty-hunter': { const bad = alive.filter((x) => has(E, x)); return bad.length ? make('side', { players: [one(bad)], yes: false }) : null; }
 		case 'high-priestess': case 'balloonist': return alive.length ? make('seen', { players: [one(alive)] }) : null;
 		case 'noble': {
 			if (!first || !story.evil.length || good.length < 2) return null;

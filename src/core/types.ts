@@ -108,6 +108,8 @@ export interface DayState {
 	gossip: { by: SeatId; true: boolean }[];
 	/** Who has said today that they are the Goblin. */
 	goblins?: SeatId[];
+	/** Cults asked for today, and who has joined each. */
+	cults?: { by: SeatId; joined: SeatId[] }[];
 }
 
 export interface NightState {
@@ -208,7 +210,11 @@ export type EffectKind =
 	/** Whom the Acrobat chose tonight: drunk or poisoned before dawn, and the Acrobat dies. */
 	| 'acrobat'
 	/** The Xaan's night has come: every Townsfolk is poisoned until dusk. */
-	| 'xaan-night';
+	| 'xaan-night'
+	/** An evil player the Bounty Hunter has been shown, each once. */
+	| 'bounty'
+	/** Whose character the Pixie learned (the character is the note). */
+	| 'pixie';
 export interface Effect {
 	kind: EffectKind;
 	target: SeatId;
@@ -274,6 +280,8 @@ export interface GameState {
 	twinNamesOnly?: boolean;
 	/** The Demons told of a King, each once: `demon:king`. */
 	kings?: string[];
+	/** The Banshees the Demon killed: dead, they nominate twice a day and their hand counts twice. */
+	banshees?: SeatId[];
 	/** The Xaan's night: how many Outsiders were dealt. */
 	xaan?: number;
 	/** With a Leviathan on the script: the good players executed so far, each once. */
@@ -371,6 +379,14 @@ export type GameEvent =
 	/** The Storyteller showed a Cannibal poisoned by an evil meal a good ability (or none). */
 	| { type: 'cannibal-told'; seat: SeatId; character: CharacterId | null }
 	/** A Cannibal with the Philosopher's ability has the one they chose with it, until the next meal. */
+	| { type: 'pixie-gained'; seat: SeatId; character: CharacterId }
+	/** The Demon killed the Banshee: everyone learns it at dawn. */
+	| { type: 'banshee-woken'; seat: SeatId }
+	/** The Cult Leader (or one who says so) asks everyone to join; and one who does. */
+	| { type: 'cult-called'; by: SeatId }
+	| { type: 'cult-joined'; by: SeatId; seat: SeatId }
+	/** The Puzzlemaster's one guess at who is drunk, and the player they were then told is the Demon. */
+	| { type: 'puzzle-guessed'; by: SeatId; target: SeatId; right: boolean; shown: SeatId }
 	| { type: 'cannibal-gained'; seat: SeatId; character: CharacterId }
 	/** A player's alignment changes (the Goon, ...). Their character stays. */
 	| { type: 'alignment-changed'; seat: SeatId; alignment: Alignment; /** They are not told. */ quiet?: boolean }

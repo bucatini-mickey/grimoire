@@ -11,7 +11,7 @@
  */
 import type { Effect, GameState, SeatId } from './types.ts';
 import { charDef, evilLearnEachOther, getScript } from './script.ts';
-import { changeNews, hasNews, hostOf } from './rules.ts';
+import { borrows, bounties, changeNews, hasNews, hostOf } from './rules.ts';
 import { firstNightOrder, otherNightOrder } from './scripts/night-order.ts';
 
 export type StepKind = string; // a character id, or one of the specials below
@@ -117,6 +117,9 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'huntsman':
 			return 'choose';
 		case 'choirboy':
+		case 'pixie':
+		case 'bounty-hunter':
+		case 'cult-leader':
 		case 'noble':
 		case 'steward':
 		case 'knight':
@@ -218,7 +221,7 @@ export function nightSteps(state: GameState): NightStep[] {
 		if (!s.believes) continue;
 		// The Cannibal who ate a good player also has their ability, and wakes when it would.
 		const held = [charDef(script, s.believes)];
-		if (s.character === 'cannibal' && s.eaten && !s.eaten.evil && s.alive) held.push(charDef(script, s.eaten.character));
+		if (borrows(s) && s.eaten && !s.eaten.evil && s.alive) held.push(charDef(script, s.eaten.character));
 		// One who ate an evil player is poisoned, and wakes as the good ability the Storyteller showed them (what they learn is false).
 		if (s.character === 'cannibal' && s.eaten?.evil && s.eaten.told && s.alive) held.push(charDef(script, s.eaten.told));
 		for (const def of held) {
@@ -284,6 +287,8 @@ export function nightSteps(state: GameState): NightStep[] {
 				// (one made tonight, with its place still to come, takes a host at once)
 				case 'lleech': applies = s.alive && (!made.some((m) => m.seat === s.id) || hostOf(state, s.id) === null) && !has('exorcised', s.id); break;
 				// The Demon killed the King tonight.
+				// The first they are shown; and another once the last of them is dead, while there is one they do not know.
+				case 'bounty-hunter': { const known = bounties(state, s.id), last = known.at(-1); applies = applies && (last === undefined || !state.seats[last].alive) && state.seats.some((x) => x.alignment === 'evil' && x.id !== s.id && !known.includes(x.id)); break; }
 				case 'choirboy': applies = applies && (night.demonKills ?? []).some((k) => state.seats[k].character === 'king'); break;
 				// As many dead as living, or more.
 				case 'king': applies = applies && state.seats.filter((x) => x.alive).length * 2 <= state.seats.length; break;

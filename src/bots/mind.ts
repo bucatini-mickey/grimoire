@@ -121,8 +121,8 @@ export interface Memory {
 }
 
 /** The characters by what a table expects of them: learns once, learns nightly, or has something to hide. */
-const ONCE = new Set(['washerwoman', 'librarian', 'investigator', 'chef', 'clockmaker', 'grandmother', 'noble', 'seamstress', 'steward', 'knight', 'shugenja', 'bounty-hunter', 'pixie']);
-const NIGHTLY = new Set(['empath', 'fortune-teller', 'undertaker', 'oracle', 'dreamer', 'flowergirl', 'town-crier', 'chambermaid', 'mathematician', 'savant', 'snake-charmer', 'exorcist', 'gambler', 'balloonist', 'general', 'king', 'village-idiot', 'high-priestess']);
+const ONCE = new Set(['washerwoman', 'librarian', 'investigator', 'chef', 'clockmaker', 'grandmother', 'noble', 'seamstress', 'steward', 'knight', 'shugenja', 'pixie']);
+const NIGHTLY = new Set(['empath', 'fortune-teller', 'undertaker', 'oracle', 'dreamer', 'flowergirl', 'town-crier', 'chambermaid', 'mathematician', 'savant', 'snake-charmer', 'exorcist', 'gambler', 'balloonist', 'general', 'king', 'village-idiot', 'high-priestess', 'bounty-hunter']);
 /** Makes good bait: a Demon who believes it wastes a night on them. */
 const BAIT = new Set(['ravenkeeper', 'soldier', 'sage', 'fool', 'grandmother', 'farmer']);
 const KILLS = new Set(['imp', 'zombuul', 'pukka', 'shabaloth', 'po', 'fang-gu', 'vigormortis', 'no-dashii', 'vortox', 'godfather', 'assassin', 'lunatic', 'legion', 'ojo', 'al-hadikhia', 'lleech', 'lil-monsta', 'yaggababble', 'kazali']);
@@ -659,6 +659,8 @@ export class Mind {
 	private aloud(): { say: Say; lie: boolean } | null {
 		const c = this.face, once = (k: string) => !this.m.spent.includes(k) && (this.m.spent.push(k), true), b = this.believe(this.evil);
 		const d = this.damselGuess();
+		// Asked to join a cult: yes, for one who seems good (if they are, it is a win; if they are not, it is a loss).
+		for (const q of this.view?.cults ?? []) if (q.by !== this.me && !q.joined.includes(this.me) && once(`cult${this.m.day}>${q.by}`) && (this.evil ? this.chance(0.4) : b.evil[q.by] < 0.3 + 0.15 * this.folk.trusting && this.chance(0.75))) return this.say({ k: 'use', role: 'cult-leader', who: q.by }, null);
 		if (d !== null && once('damsel')) return this.say({ k: 'use', role: 'damsel', who: d }, null);
 		if (!this.alive(this.me)) {
 			if (this.card!.id === 'klutz' && once('klutz')) return this.say({ k: 'use', role: 'klutz', who: this.others().sort((x, y) => b.evil[x] - b.evil[y])[0] }, null);
@@ -673,6 +675,12 @@ export class Mind {
 		if (c === 'juggler' && !this.evil && this.m.day === 1 && [...this.claims()].length >= 2 && once('juggler')) return this.say({ k: 'use', role: 'juggler', text: [...this.claims()].slice(0, 5).map(([s, r]) => `${s}:${r}`).join() }, null);
 		// (a gossip that is true kills somebody: said of whoever is most likely the Demon, or not at all)
 		if (c === 'gossip' && this.chance(this.evil ? 0.4 : 0.7) && once('gossip' + this.m.day)) { const who = this.accusing(); if (who !== null) return this.say({ k: 'use', role: 'gossip', who, text: 'evil' }, null, this.evil); }
+		if (c === 'cult-leader' && !this.mad && this.m.day >= 2 && this.card!.id === 'cult-leader' && this.chance(0.6) && once('cult' + this.m.day)) return this.say({ k: 'use', role: 'cult-leader' }, null);
+		if (this.card!.id === 'puzzlemaster' && !this.evil && this.m.day >= 2 && this.chance(0.5) && once('puzzlemaster')) {
+			// (whoever's word fits the rest the least, and does not seem evil for it)
+			const who = this.others(true).sort((x, y) => (b.evil[x] < 0.5 ? b.evil[y] < 0.5 ? b.evil[y] - b.evil[x] : -1 : 1))[0];
+			return this.say({ k: 'use', role: 'puzzlemaster', who }, null);
+		}
 		if ((c === 'savant' || c === 'artist' || c === 'fisherman') && !this.evil && once(c + (c === 'savant' ? this.m.day : ''))) return this.say({ k: 'use', role: c, who: this.accusing() ?? undefined }, null);
 		// The Cannibal tries what the last one executed said they were, if that is something to ask for.
 		const ate = c === 'cannibal' && !this.evil ? this.m.facts.filter((f) => f.k === 'gone' && f.how === 'executed').at(-1) : undefined, was = ate?.k === 'gone' ? this.claims().get(ate.seat) : undefined;
@@ -741,7 +749,7 @@ export class Mind {
 	/** Whom I nominate now, or null. `wait`: how long the table has sat with nobody nominated (0 fresh, 1 an age). */
 	nominate(wait: number): SeatId | null {
 		const v = this.view;
-		if (!v || v.phase !== 'day' || !this.alive(this.me) || this.m.nominated === this.m.day || v.executed !== null) return null;
+		if (!v || v.phase !== 'day' || !(this.alive(this.me) || v.seats.find((s) => s.id === this.me)?.wails) || this.m.nominated === this.m.day || v.executed !== null) return null;
 		const free = this.others().filter((s) => !v.nominations.some((n) => n.nominee === s));
 		if (!free.length || v.nominations.some((n) => n.nominator === this.me)) return null;
 		if (this.card?.id === 'golem' && this.m.spent.includes('golem')) return null;
@@ -777,8 +785,10 @@ export class Mind {
 	raise(nominee: SeatId, onlyThinking = false): boolean {
 		const v = this.view, seat = v?.seats.find((s) => s.id === this.me);
 		if (!v || !seat) return false;
-		const dead = !seat.alive, alive = this.living.length, last = alive <= 4 || this.lastDay;
-		if (dead && !seat.ghostVote && !v.freeDeadVotes) return false;
+		const dead = !seat.alive && !seat.wails, alive = this.living.length, last = alive <= 4 || this.lastDay;
+		if (dead && !seat.ghostVote && !v.freeDeadVotes && !seat.wails) return false;
+		// The Zealot must, with five or more alive.
+		if (this.card?.id === 'zealot' && !dead && this.living.length >= 5) return true;
 		if (nominee === this.me && this.card?.id === 'goblin' && v.goblins?.includes(this.me)) return this.chance(0.6);
 		if (nominee === this.me) return !this.evil && this.folk.id === 'candide' && this.chance(0.1);
 		// The Butler follows their master (as best a player can: their hand up already).

@@ -175,14 +175,14 @@ function options(s: GameState, key: string): unknown[] {
 	const seats = s.seats.map((x) => x.id), chars = G.getScript(s.scriptId).characters.map((c) => c.id);
 	switch (key) {
 		case 'mayorRedirect': case 'regurgitate': return [null, ...seats];
-		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'widowTold': case 'fauxPaw': return seats;
+		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'widowTold': case 'fauxPaw': case 'evilTownsfolk': case 'puzzled': case 'puzzleShown': return seats;
 		// (what falls to the Storyteller of the Ojo's kills falls on somebody good)
 		case 'ojoDies': { const good = seats.filter((x) => s.seats[x].alive && s.seats[x].alignment === 'good'); return good.length ? [...good, ...seats.filter((x) => s.seats[x].character !== '' && s.seats[x].alignment === 'evil' && s.seats.filter((q) => q.character === s.seats[x].character).length > 1)] : seats; }
 		case 'newTownsfolk': return G.townsfolkOut(s);
 		case 'exorcised': return ['acts', 'idle'];
 		case 'barista': return ['sober', 'twice'];
 		case 'harlot': return ['refused', 'shown', 'both-die'];
-		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'lycanGood': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
+		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'lycanGood': case 'pixieMad': case 'politicianBlame': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
 		case 'beliefs': return seats.flatMap((x) => chars.map((c) => ({ [x]: c })));
 		default: return [true, false, null, ...seats];
 	}

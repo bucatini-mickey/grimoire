@@ -74,6 +74,8 @@ export interface PublicSeat {
 	/** As the room knows it: deaths in the night are not known until dawn. */
 	alive: boolean;
 	ghostVote: boolean;
+	/** A Banshee the Demon killed: dead, they may nominate twice a day, and their hand counts twice. */
+	wails?: boolean;
 }
 
 export interface PublicView {
@@ -98,6 +100,8 @@ export interface PublicView {
 	leviathan?: boolean;
 	/** Who has said today, on being nominated, that they are the Goblin. */
 	goblins?: SeatId[];
+	/** Who has asked everyone to join their cult today, and who has. */
+	cults?: { by: SeatId; joined: SeatId[] }[];
 	/** Who has publicly guessed at the Damsel. */
 	guessers?: SeatId[];
 }
@@ -198,7 +202,7 @@ export function stepRole(state: GameState, kind: string, seat: SeatId | null): C
 	if (kind === G.GODFATHER_INFO) return 'godfather';
 	if (seat !== null && (kind === G.TOLD || kind === G.REVEAL || kind === G.MINION_INFO || kind === G.DEMON_INFO || kind === G.EXORCISED || kind === G.LUNATIC_INFO || kind === G.LUNATIC || kind === G.TRAVELLER_INFO)) return state.seats[seat].believes;
 	// (nobody tells the Cannibal whose ability it is)
-	if (seat !== null && state.seats[seat].character === 'cannibal') return 'cannibal';
+	if (seat !== null && G.borrows(state.seats[seat]) && kind !== state.seats[seat].character) return state.seats[seat].character;
 	return kind;
 }
 
@@ -217,7 +221,7 @@ export function publicView(state: GameState): PublicView {
 		script: state.scriptId,
 		n: p.kind === 'night' || p.kind === 'day' ? p.n : 0,
 		order: [...state.order],
-		seats: state.seats.map((s) => ({ id: s.id, name: s.name, alive: !deadAtDusk(state, s.id), ghostVote: s.ghostVote })),
+		seats: state.seats.map((s) => ({ id: s.id, name: s.name, alive: !deadAtDusk(state, s.id), ghostVote: s.ghostVote, ...(state.banshees?.includes(s.id) && deadAtDusk(state, s.id) ? { wails: true } : {}) })),
 		block: state.day && state.day.block !== null ? { seat: state.day.block, votes: state.day.highest } : null,
 		executed: state.day?.executed ?? null,
 		nominations: (state.day?.nominations ?? []).map((n) => ({ nominator: n.nominator, nominee: n.nominee, votes: n.votes })),
@@ -228,6 +232,7 @@ export function publicView(state: GameState): PublicView {
 		...(state.seats.some((s) => s.traveller) ? { travellers: state.seats.filter((s) => s.traveller).length } : {}),
 		...(state.fabled?.some((f) => f.id === 'sentinel') ? { sentinel: true } : {}),
 		...(p.kind !== 'setup' && state.seats.some((s) => s.character === 'leviathan' && !deadAtDusk(state, s.id)) ? { leviathan: true } : {}),
+		...(state.day?.cults?.length ? { cults: state.day.cults.map((c) => ({ by: c.by, joined: [...c.joined] })) } : {}),
 		...(state.day?.goblins?.length ? { goblins: [...state.day.goblins] } : {}),
 		...(state.spent.some((x) => x.endsWith(':damsel-guess')) ? { guessers: state.spent.filter((x) => x.endsWith(':damsel-guess')).map((x) => Number(x.split(':')[0])) } : {})
 	};
@@ -313,22 +318,28 @@ function damselWord(state: GameState, kind: string, seat: SeatId | null): Sectio
 function evilTeam(state: GameState, kind: string, seat: SeatId | null): Section[] {
 	const demon = state.seats.filter((x) => G.teamOf(state, x.character) === 'demon');
 	const minions = state.seats.filter((x) => G.teamOf(state, x.character) === 'minion');
+	// The Magician: the Demon takes them for a Minion, and the Minions for another Demon.
+	const tricks = G.magicians(state), withTricks = (xs: typeof demon) => state.seats.filter((x) => xs.includes(x) || tricks.includes(x.id));
+	const big = G.evilLearnEachOther(state.seats.filter((x) => !x.traveller).length) || !!state.fabled?.some((f) => f.id === 'toymaker');
+	// The Poppy Grower: nobody evil learns who the others are until they die, and then as if it were the first night.
+	const late = seat !== null && G.wakesPlayer(kind) && !!state.news?.some((q) => q.seat === seat && q.words?.includes('poppy-grower')), dark = !late && G.poppies(state);
+	const isDemon = kind === G.DEMON_INFO || (seat !== null && G.wakesPlayer(kind) && kind !== G.NEW_DEMON && (late || (state.night?.n === 1 && G.charDef(G.getScript(state.scriptId), state.seats[seat].character).firstNight !== null)) && G.teamOf(state, state.seats[seat].character) === 'demon');
 	// The Demon alone knows the Marionette; the other Minions do not, and the Marionette itself thinks it is good.
-	if (kind === G.DEMON_INFO) {
+	if (isDemon) {
 		// (a small table: the Marionette alone)
-		if (!G.evilLearnEachOther(state.seats.length) && !state.fabled?.some((f) => f.id === 'toymaker')) return [{ title: 'Your Minions', lines: minions.filter((m) => m.character === 'marionette').map((m) => `${m.name} (the Marionette)`), style: 'big' }];
+		if (!big) return dark || !minions.some((m) => m.character === 'marionette') ? [] : [{ title: 'Your Minions', lines: minions.filter((m) => m.character === 'marionette').map((m) => `${m.name} (the Marionette)`), style: 'big' }];
 		return [
-			{ title: 'Your Minions', lines: minions.map((m) => m.name + (m.character === 'marionette' ? ' (the Marionette)' : '')), style: 'big' },
-			{ title: 'Not in play', lines: state.bluffs.map((b) => charName(state, b)), style: 'big', roles: [...state.bluffs] }
+			...(dark ? [] : [{ title: 'Your Minions', lines: withTricks(minions).map((m) => m.name + (m.character === 'marionette' ? ' (the Marionette)' : '')), style: 'big' as const }]),
+			...(late || !state.bluffs.length ? [] : [{ title: 'Not in play', lines: state.bluffs.map((b) => charName(state, b)), style: 'big' as const, roles: [...state.bluffs] }])
 		];
 	}
 	// An evil Traveller who joins is shown the Demon (and no one else).
 	if (kind === G.TRAVELLER_INFO) return [{ title: 'Your Demon', lines: demon.map((d) => d.name), style: 'big' }];
-	const learn = state.night?.n === 1 && G.evilLearnEachOther(state.seats.length);
+	const learn = (state.night?.n === 1 && !dark && big) || late;
 	if (!learn || seat === null || G.teamOf(state, state.seats[seat].character) !== 'minion' || state.seats[seat].character === 'marionette') return [];
 	const others = minions.filter((m) => m.id !== seat && m.character !== 'marionette');
 	return [
-		{ title: 'Your Demon', lines: demon.map((d) => d.name), style: 'big' },
+		{ title: 'Your Demon', lines: withTricks(demon).map((d) => d.name), style: 'big' },
 		...(others.length ? [{ title: 'Fellow Minions', lines: others.map((m) => m.name), style: 'big' as const }] : [])
 	];
 }
@@ -345,15 +356,15 @@ export function infoSections(state: GameState, kind: string, info: Info): Sectio
 		case 'number': return [{ title: 'You learn', lines: [kind === 'chef' ? 'Pairs of evil players sitting together' : 'Of your living neighbours, evil'], style: 'note' }, { title: '', lines: [String(info.value)], style: 'big' }];
 		case 'fortune': return [{ title: 'You learn', lines: [`Is ${nm(info.players[0])} or ${nm(info.players[1])} the Demon?`], style: 'note' }, { title: '', lines: [info.yes ? 'Yes' : 'No'], style: 'big' }];
 		case 'winning': return [{ title: 'The Storyteller thinks', lines: [info.side === 'neither' ? 'Neither team' : info.side === 'good' ? 'Good' : 'Evil'], style: 'big' }, { title: '', lines: ['is winning'], style: 'note' }];
-		case 'character': return [{ title: 'You learn', lines: [kind === 'king' ? 'Alive tonight' : 'Executed today'], style: 'note' }, { title: '', lines: [cn(info.character)], style: 'big', roles: [info.character] }];
+		case 'character': return [{ title: 'You learn', lines: [kind === 'pixie' ? 'Somebody is' : kind === 'king' ? 'Alive tonight' : 'Executed today'], style: 'note' }, { title: '', lines: [cn(info.character)], style: 'big', roles: [info.character] }];
 		case 'reveal': return [{ title: 'You learn', lines: [nm(info.player)], style: 'big' }, { title: '', lines: ['is the'], style: 'note' }, { title: '', lines: [cn(info.character)], style: 'big', roles: [info.character] }];
 		case 'woke': return [{ title: 'You learn', lines: [`Of ${nm(info.players[0])} and ${nm(info.players[1])}, woke tonight`], style: 'note' }, { title: '', lines: [String(info.value)], style: 'big' }];
 		case 'characters': return [{ title: 'Outsiders in play', lines: info.characters.length ? info.characters.map(cn) : ['None'], style: 'big', roles: info.characters.length ? [...info.characters] : undefined }];
 		case 'yesno': return [{ title: 'You learn', lines: [YESNO_QUESTION[kind] ?? ''], style: 'note' }, { title: '', lines: [info.yes ? 'Yes' : 'No'], style: 'big' }];
 		case 'dream': return [{ title: 'You learn', lines: [nm(info.player)], style: 'big' }, { title: '', lines: ['is one of'], style: 'note' }, { title: '', lines: info.characters.map(cn), style: 'big', roles: [...info.characters] }];
 		case 'players': return [{ title: kind === 'knight' ? 'Neither of these is the Demon' : 'One of these is the Demon', lines: info.players.map(nm), style: 'big' }];
-		case 'seen': return [{ title: kind === 'steward' ? 'This player is good' : kind === 'choirboy' ? 'The Demon that killed the King' : kind === 'high-priestess' ? 'The player to talk to' : 'You are shown', lines: [nm(info.player)], style: 'big' }];
-		case 'side': return [{ title: 'You learn', lines: [`Is ${nm(info.player)} good or evil?`], style: 'note' }, { title: '', lines: [info.good ? 'Good' : 'Evil'], style: 'big' }];
+		case 'seen': return [{ title: kind === 'bounty-hunter' ? 'This player is evil' : kind === 'steward' ? 'This player is good' : kind === 'choirboy' ? 'The Demon that killed the King' : kind === 'high-priestess' ? 'The player to talk to' : 'You are shown', lines: [nm(info.player)], style: 'big' }];
+		case 'side': if (kind === 'cult-leader') return [{ title: 'From tonight', lines: [info.good ? 'You are good' : 'You are evil'], style: 'big' }, { title: '', lines: ['as one of your living neighbours is'], style: 'note' }]; return [{ title: 'You learn', lines: [`Is ${nm(info.player)} good or evil?`], style: 'note' }, { title: '', lines: [info.good ? 'Good' : 'Evil'], style: 'big' }];
 		case 'way': return [{ title: 'You learn', lines: ['The nearest evil player to you sits'], style: 'note' }, { title: '', lines: [info.clockwise ? 'Clockwise' : 'Anticlockwise'], style: 'big' }];
 		case 'trio': return [{ title: 'One of these is evil', lines: info.players.map(nm), style: 'big' }];
 		case 'same': return [{ title: 'You learn', lines: [`Are ${nm(info.players[0])} and ${nm(info.players[1])} on the same team?`], style: 'note' }, { title: '', lines: [info.yes ? 'Yes' : 'No'], style: 'big' }];
@@ -411,6 +422,7 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		const ex = state.effects.find((e) => e.kind === 'exorcised' && e.target === step.seat);
 		if (ex?.by != null) sections.push({ title: 'The Exorcist chose you', lines: [nameOf(state, ex.by)], style: 'big' }, { title: '', lines: ['You do not act tonight.'], style: 'note' });
 	}
+	if (role === 'pixie' && !changed && kind !== 'pixie' && G.CATALOG.some((c) => c.id === kind)) sections.push({ title: 'Your wish has come true', lines: [`You have the ability of the ${charName(state, kind)}.`], style: 'note' });
 	if (role === 'cannibal' && !changed && kind !== 'cannibal' && G.CATALOG.some((c) => c.id === kind)) sections.push({ title: 'What you ate is at work', lines: ['You have the ability of the last player executed. Which that is, you are not told.'], style: 'note' });
 	if (step.seat !== null && G.wakesPlayer(kind)) for (const x of state.news?.find((q) => q.seat === step.seat)?.sees ?? []) sections.push({ title: `The ${charName(state, x.as)} is`, lines: [nameOf(state, x.seat)], style: 'big' });
 	if (step.seat !== null && G.wakesPlayer(kind)) for (const x of new Set(state.news?.find((q) => q.seat === step.seat)?.words ?? [])) {
@@ -431,7 +443,7 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 	} else if (kind === G.NEW_DEMON && odd) sections.push(team);
 	sections.push(...evilKnowledge(state, kind, step.seat));
 	const wake: Wake = { id: `${state.night?.n ?? 0}:${step.id}`, seat: step.seat, role, sections };
-	if (role === 'cannibal' && kind !== 'cannibal') wake.as = kind;
+	if ((role === 'cannibal' || role === 'pixie') && kind !== role && G.CATALOG.some((c) => c.id === kind)) wake.as = kind;
 	const need = playerPicks(kind, state, step.seat);
 	if (need && !answer) {
 		wake.pick = {
@@ -453,6 +465,6 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		const twin = twinSections(state, step.seat);
 		if (twin.length) wake.twin = twin;
 	}
-	if (kind === 'spy' || kind === 'widow') wake.grimoire = grimoire(state);
+	if ((kind === 'spy' || kind === 'widow') && !G.poppies(state)) wake.grimoire = grimoire(state);
 	return wake;
 }

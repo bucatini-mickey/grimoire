@@ -113,7 +113,11 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 				s.lastExecution = { day: exDay, seat: e.seat };
 				// Every living Cannibal eats them: their ability, or (evil) poison until a good player is executed.
 				const eaten = { character: seat.character, evil: seat.alignment === 'evil', day: exDay, ...(s.phase.kind === 'night' && s.night ? { night: s.night.n } : {}) };
-				for (const c of s.seats) if (c.character === 'cannibal' && c.alive && c.id !== e.seat) c.eaten = eaten;
+				for (const c of s.seats) if (c.character === 'cannibal' && c.alive && c.id !== e.seat) {
+					c.eaten = eaten;
+					// (what the last meal's ability was still doing ends with it)
+					s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === c.id && x.role !== 'cannibal'));
+				}
 			}
 			// The dead have no ability: effects that live on their source end (the Poisoner's poison).
 			// A dead Minion the Vigormortis kept loses the ability with the Vigormortis, and what it did ends too.
@@ -260,6 +264,26 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			if (e.alive === false) s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === e.seat));
 			break;
 		}
+
+		case 'pixie-gained':
+			s.seats[e.seat].eaten = { character: e.character, evil: false, day: s.phase.kind === 'day' ? s.phase.n : (s.night?.n ?? 1) - 1, ...(s.phase.kind === 'night' && s.night ? { night: s.night.n } : {}) };
+			break;
+
+		case 'banshee-woken':
+			(s.banshees ??= []).push(e.seat);
+			break;
+
+		case 'cult-called':
+			(s.day!.cults ??= []).push({ by: e.by, joined: [] });
+			break;
+
+		case 'cult-joined':
+			s.day!.cults!.find((c) => c.by === e.by)!.joined.push(e.seat);
+			break;
+
+		case 'puzzle-guessed':
+			s.spent.push(`${e.by}:puzzlemaster`);
+			break;
 
 		case 'cannibal-gained': {
 			const seat = s.seats[e.seat];

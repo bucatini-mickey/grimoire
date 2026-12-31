@@ -214,14 +214,14 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 ## Experimental characters (**todo** unless marked: not on a script the engine plays; wording in src/core/scripts/experimental.ts)
 
 - EXP-STEWARD / EXP-KNIGHT / EXP-NOBLE / EXP-SHUGENJA: learn once; if made mid-game, they learn that night. The Knight's two may be any type (even Minions). The Noble's three are always two good and one evil. The Shugenja learns only a direction, never the distance; a tie is answered either way, and they are not told it was a tie.
-- EXP-PIXIE: learns an in-play Townsfolk (not who); gains it on that player's death only if they pretended to be it; not told when it happens; if that player changed character first, the Pixie still gains the Townsfolk they learned.
-- EXP-BOUNTY-HUNTER: learns players, never characters; a new evil player each time the last one dies; never the same one twice; when drunk may be shown a good player; with it in play at setup, one Townsfolk is evil (and may be the one shown).
+- EXP-PIXIE **tested** (tests/group4.test.ts, the simulator): learns an in-play Townsfolk (not who); gains it on that player's death only if they pretended to be it; not told when it happens; if that player changed character first, the Pixie still gains the Townsfolk they learned.
+- EXP-BOUNTY-HUNTER **tested** (tests/group4.test.ts, the simulator): learns players, never characters; a new evil player each time the last one dies; never the same one twice; when drunk may be shown a good player; with it in play at setup, one Townsfolk is evil (and may be the one shown).
 - EXP-HIGH-PRIESTESS / EXP-GENERAL: the Storyteller's judgment, made when they wake (alive or dead, good or evil; good, evil or neither).
 - EXP-BALLOONIST: each night a player of a different type from the last (not told the type; alive or dead); drunk, the type may repeat; may add an Outsider at setup.
 - EXP-PREACHER **tested** (tests/eleven.test.ts, the simulator): a chosen non-Minion is unaffected; may choose the dead; a preached Minion has no ability while the Preacher is sober and healthy (it comes back while they are drunk or poisoned).
 - EXP-VILLAGE-IDIOT: one to three in play whatever the player count, replacing Townsfolk; with more than one, exactly one is drunk (and may still be told the truth); made mid-game, only one.
 - EXP-KING: the Demon learns the King (made mid-game: that night); once the dead equal or outnumber the living, the King learns one living character a night (either team, repeats allowed).
-- EXP-CULT-LEADER: takes a living neighbour's alignment each night; once a day may publicly form a cult; if every good player joins (no vote token used), the game ends and the Cult Leader's team wins.
+- EXP-CULT-LEADER **tested** (tests/group4.test.ts, the simulator): takes a living neighbour's alignment each night; once a day may publicly form a cult; if every good player joins (no vote token used), the game ends and the Cult Leader's team wins.
 - EXP-ACROBAT **tested** (tests/eleven.test.ts, the simulator): may choose anyone, dead or alive, themself too; dies if the chosen player is drunk or poisoned at any point that night (the Drunk counts); a drunk Acrobat cannot die this way; not told why.
 - EXP-LYCANTHROPE **tested** (tests/eleven.test.ts, the simulator): must choose a living player; a good one dies and the Demon kills no one tonight; an evil one, or a good one who survives, and the Demon still kills; one good player registers as evil while the Lycanthrope lives (cannot be the one killed; still wins with good).
 - EXP-ALSAAHIR: must name every Minion and every Demon (dead Demons too) by type, not character; a Legion-like Minion-and-Demon counts as a Demon; bluffers' guesses are played along with.
@@ -235,21 +235,21 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-AMNESIAC: the ability is the Storyteller's invention; may wake or be passive; daily private guesses answered cold, warm or hot.
 - EXP-FARMER: dying at night (not by day) makes a living good player a Farmer, chain included; the new Farmer is told; a Farmer turned evil still passes it on; Townsfolk turned evil cannot receive it.
 - EXP-CHOIRBOY **tested** (tests/eleven.test.ts, the simulator): only the Demon's own kill of the King counts (not an execution, not a Minion); a failed attack does not; learns the player, not the character.
-- EXP-BANSHEE: killed by the Demon (only), everyone learns it; dead, may nominate twice a day and vote twice on any nomination without a vote token.
-- EXP-MAGICIAN: the Demon is shown the Magician as one of its Minions, the Minions see two Demons, in any order; the Magician does not wake; also applies when the Poppy Grower's death reveals the team later.
-- EXP-POPPY-GROWER: the evil team does not learn each other until the Poppy Grower dies (sober and healthy at that moment), then as on a first night; an evil Traveller still learns the Demon on joining.
+- EXP-BANSHEE **tested** (tests/group4.test.ts, the simulator): killed by the Demon (only), everyone learns it; dead, may nominate twice a day and vote twice on any nomination without a vote token.
+- EXP-MAGICIAN **tested** (tests/group4.test.ts, the simulator): the Demon is shown the Magician as one of its Minions, the Minions see two Demons, in any order; the Magician does not wake; also applies when the Poppy Grower's death reveals the team later.
+- EXP-POPPY-GROWER **tested** (tests/group4.test.ts, the simulator): the evil team does not learn each other until the Poppy Grower dies (sober and healthy at that moment), then as on a first night; an evil Traveller still learns the Demon on joining.
 - EXP-ATHEIST: no evil characters; the Storyteller may break any rule; any living player may nominate the Storyteller, executed with half the living voting: with the Atheist in play good wins, otherwise evil does; two left alive and good loses.
 - EXP-HERMIT: has every Outsider ability on the script; an "even if dead" one stays after death, the rest go; with the Drunk's ability they do not know they are the Hermit; Outsider jinxes apply to them; may remove itself at setup (one fewer Outsider) and still be a bluff.
 - EXP-OGRE: takes the alignment of their first-night choice at once, even drunk or poisoned, and is not told it; told of later changes as usual; made mid-game, chooses that night.
 - EXP-GOLEM: nominates once a game; a non-Demon nominee dies at once (the Demon: "nothing happens", the vote goes on); keeping to one nomination is the player's job.
 - EXP-PLAGUE-DOCTOR: on dying sober and healthy, the Storyteller gains a Minion ability for the rest of the game (without becoming a player or evil).
 - EXP-HATTER: dying today or tonight lets each Minion and the Demon pick a new character of their type (or keep theirs; no duplicates); new abilities work at once, used ones included; old ones end.
-- EXP-POLITICIAN: switches team and wins only if most responsible for their team's loss, and only if sober and healthy; otherwise wins with good as usual.
-- EXP-ZEALOT: with five or more alive (Travellers count) must vote on every nomination (not exiles), even if possibly drunk; dead, votes normally; their own responsibility.
+- EXP-POLITICIAN **tested** (tests/group4.test.ts, the simulator): switches team and wins only if most responsible for their team's loss, and only if sober and healthy; otherwise wins with good as usual.
+- EXP-ZEALOT **tested** (tests/group4.test.ts, the simulator): with five or more alive (Travellers count) must vote on every nomination (not exiles), even if possibly drunk; dead, votes normally; their own responsibility.
 - EXP-DAMSEL: one Minion guess in total (a wrong one spends it for all; the Demon bluffing a guess does not count); a dead Damsel can no longer be guessed.
 - EXP-SNITCH: each Minion gets three bluffs (the Demon's or others; each Minion may differ).
 - EXP-HERETIC **tested** (tests/eleven.test.ts, the simulator): reverses every win, whatever ended the game, even while dead, but not while drunk or poisoned.
-- EXP-PUZZLEMASTER: one player is drunk for good (even after the Puzzlemaster dies); one guess (public or private): right, told the Demon player; wrong, told a false one; not told which; a dead Puzzlemaster cannot guess.
+- EXP-PUZZLEMASTER **tested** (tests/group4.test.ts, the simulator): one player is drunk for good (even after the Puzzlemaster dies); one guess (public or private): right, told the Demon player; wrong, told a false one; not told which; a dead Puzzlemaster cannot guess.
 - EXP-MEZEPHELES: the first good player heard saying the word turns evil that night (told then; the Mezepheles is not); it depends on the Mezepheles being sober and healthy at night.
 - EXP-HARPY: the effect lasts until the next choice; the Storyteller may kill one, both or neither; a dead choice means only the living one can die.
 - EXP-FEARMONGER: everyone learns when a new player is chosen (not who); executing the current choice on the Fearmonger's own nomination ends the game, that player's team losing, even if they survive the execution.
