@@ -11,6 +11,7 @@
 import { handKey } from './votehand.ts';
 import { clockRow, navRow, portraitOf, tabStrip } from './ascii.ts';
 import type { Worn } from './ascii.ts';
+import { picked } from '../net/protocol.ts';
 import { bluffsOf, toldEvil } from '../net/views.ts';
 import type { Known } from '../net/views.ts';
 import { CLOCK_PLACES } from './clock.ts';
@@ -326,7 +327,7 @@ const mayNominate = () => { const v = P.view; return !!v && v.phase === 'day' &&
 /** My vote on the nomination being counted: still mine to change, taken as the hand went by, or none to give. */
 function ballot(): 'open' | 'taken' | 'none' {
 	const v = P.view, vote = P.vote, mine = v?.seats.find((s) => s.id === P.seat);
-	if (!v || !vote?.voting || !mine || !(mine.alive || mine.ghostVote || mine.wails || v.freeDeadVotes)) return 'none';
+	if (!v || !vote?.voting || !mine || vote.spent || !(mine.alive || mine.ghostVote || mine.wails || v.freeDeadVotes)) return 'none';
 	return vote.at === null || vote.order.indexOf(mine.id) < vote.order.indexOf(vote.at) ? 'taken' : 'open';
 }
 /** The dead have one vote: it is not given away by a slip of the hand. */
@@ -682,7 +683,7 @@ function ring(noting = false): Row[] {
 	else caption.push('Waiting', 'for the Storyteller');
 	// While a vote is counted the middle is the count's.
 	const vote = !noting && P.vote?.voting ? P.vote : null;
-	if (vote) caption.splice(0, caption.length, vote.at === null ? 'Counted' : vote.at === P.seat ? 'You' : nameOf(vote.at), vote.counted.length + ' for ' + nameOf(vote.nominee), Math.ceil(alive / 2) + ' needed');
+	if (vote) caption.splice(0, caption.length, vote.at === null ? 'Counted' : vote.at === P.seat ? 'You' : nameOf(vote.at), ...(vote.hush ? ['For ' + nameOf(vote.nominee), 'in secret'] : [vote.counted.length + ' for ' + nameOf(vote.nominee), Math.ceil(alive / 2) + ' needed']));
 	const rx = 16, ry = Math.max(6, Math.min(10, 3 + n / 2));
 	const h = Math.ceil(2 * ry) + 4;
 	const tw = Math.max(5, Math.min(9, Math.floor(2 * rx * Math.sin(Math.PI / Math.max(n, 2)) - 0.5)));
@@ -774,7 +775,7 @@ function tellerRows(): Row[] {
 		...powerButtons().map((b) => btn(b.label, b.act, b.mine ? {} : { style: 'quiet' as const }))]), ...(t.heard ?? []).slice(-3).flatMap((l) => said(l, 'dim'))];
 }
 /** Abilities used by day: mine by name, and one door to those I might pretend to. */
-const POWER_WORDS: Record<string, string> = { klutz: 'I am the Klutz', moonchild: 'I am the Moonchild', juggler: 'I am the Juggler', gossip: 'Gossip aloud', savant: 'Ask for my two statements', artist: 'Ask my question', fisherman: 'Ask for my advice', 'cult-leader': 'Ask them to join my cult', puzzlemaster: 'Guess who is drunk', psychopath: 'Strike as the Psychopath', alsaahir: 'Name the whole evil team', vizier: 'Have them executed now', boomdandy: 'Point at a player' };
+const POWER_WORDS: Record<string, string> = { klutz: 'I am the Klutz', moonchild: 'I am the Moonchild', juggler: 'I am the Juggler', gossip: 'Gossip aloud', savant: 'Ask for my two statements', artist: 'Ask my question', fisherman: 'Ask for my advice', 'cult-leader': 'Ask them to join my cult', puzzlemaster: 'Guess who is drunk', psychopath: 'Strike as the Psychopath', alsaahir: 'Name the whole evil team', vizier: 'Have them executed now', boomdandy: 'Point at a player', magician: 'Guess at the Wraith', yaggababble: 'Say your phrase', mezepheles: 'Somebody said my word' };
 function powerButtons(): { label: string; act: () => void; mine: boolean }[] {
 	const all = P.teller?.powers ?? [], mine = all.filter((p) => p.mine), tries = all.filter((p) => p.tries), open = (role: string | null) => () => { P.direct = false; P.power = role === null ? null : { role, who: null, guesses: [] }; P.menu = 'power'; render(); };
 	return [...mine.filter((p) => p.joins !== undefined).map((p) => ({ label: `Join ${nameOf(p.joins!)}\u2019s cult`, mine: true, act: () => P.link?.send({ t: 'power', use: { role: p.role, who: p.joins } }) })), ...mine.filter((p) => p.joins === undefined).map((p) => ({ label: POWER_WORDS[p.role] ?? p.role, mine: true, act: p.role === 'savant' ? () => P.link?.send({ t: 'power', use: { role: p.role } }) : open(p.role) })),
@@ -793,6 +794,10 @@ function powerRows(shut: () => void): Row[] {
 	const live = v.order.filter((id) => v.seats.find((s) => s.id === id)?.alive !== false), grid = (tap: (c: string) => () => void) => choices(['townsfolk', 'outsider', 'minion', 'demon'].flatMap((t) => P.chars.filter((c) => c.team === t)).map((c) => btn(c.name, tap(c.id), { pic: c.id })));
 	const sure = (text: string, label: string, use: object) => [as({ k: 'warn', text, button: btn(label, send(use), { style: 'danger', key: 'enter' }) }, blank())];
 	if (w.role === 'boomdandy') return [...said('The Boomdandy went off. Whoever the most of you point at dies. Whom do you point at?', 'gold'), people(live, (id) => send({ who: id }))];
+	if (w.role === 'yaggababble') return [...said('Everybody hears you say it. Say it aloud as well, if you are talking. For each time today, somebody might die tonight.', 'gold'), choices([btn('Say it', send({}), { style: 'primary', key: 'enter' })]), never];
+	if (w.role === 'mezepheles') return [...said('Who said it, where the Storyteller could not hear? Nobody else sees this. Only the first good player to say it counts.', 'gold'), people(v.order.filter((id) => id !== P.seat), (id) => send({ who: id })), never];
+	if (w.role === 'magician') return [...said('Who is the Wraith? Once a day. If you are right and somebody is executed today, the Demon has to choose them tonight.', 'gold'), people(live.filter((id) => id !== P.seat), (id) => set({ ...w, who: id })),
+		...(w.who === null ? [] : sure('Everyone hears it.', `Say it is ${nameOf(w.who)}`, { who: w.who })), never];
 	if (w.role === 'psychopath') return [...said('Kill a player, in front of everybody. Once a day, before the nominations.', 'gold'), people(live.filter((id) => id !== P.seat), (id) => set({ ...w, who: id })),
 		...(w.who === null ? [] : sure('Everyone hears it.', `Strike at ${nameOf(w.who)}`, { who: w.who })), never];
 	if (w.role === 'vizier') { const n = v.nominations.at(-1); return [...said(n ? `${nameOf(n.nominee)} is executed at once, if any good player voted for it.` : 'Nobody has been voted on.', 'gold'), ...(n ? sure('Everyone hears it.', `Execute ${nameOf(n.nominee)}`, {}) : []), never]; }
@@ -845,7 +850,7 @@ function mainScreen(): Row[] {
 	if (P.view?.phase === 'over' && !inFrame) rows.push(...said('The lobby stays open: the next game begins on this same page.', 'dim'), endPanel(), ...lobbyTalk());
 	if (P.view?.phase === 'day' && P.view.nominations.length) {
 		rows.push(rubric('Today'));
-		for (const n of P.view.nominations) rows.push(...said(`${nameOf(n.nominator)} nominated ${nameOf(n.nominee)}: ${n.votes === null ? 'voting now' : n.votes + (n.votes === 1 ? ' vote' : ' votes')}`));
+		for (const n of P.view.nominations) rows.push(...said(`${nameOf(n.nominator)} nominated ${nameOf(n.nominee)}: ${n.votes === null ? 'voting now' : n.secret ? 'a secret vote' : n.votes + (n.votes === 1 ? ' vote' : ' votes')}`));
 		rows.push(endPanel());
 	}
 	if (!inFrame) rows.push(buttonBlock([btn('Not me: change seat', () => { P.link?.send({ t: 'leave-seat' }); P.seat = null; P.card = null; render(); }, { style: 'quiet' })]));
@@ -1305,14 +1310,14 @@ function wakePagesRows(t: Trail): Row[] {
 		if (!was) return;
 		P.trail = confirmPick(was);
 		// (sent once: a confirmed choice cannot be confirmed again)
-		if (P.trail !== was) P.link?.send({ t: 'answer', wakeId: w.id, picks: [...P.trail.picks], ...(P.trail.role ? { character: P.trail.role } : {}) });
+		if (P.trail !== was) P.link?.send({ t: 'answer', wakeId: w.id, picks: picked([...P.trail.picks]), ...(P.trail.role ? { character: P.trail.role } : {}) });
 		render();
 	};
 	const shut = (none = false) => {
 		const was = P.trail;
 		P.link?.send({ t: 'done', wakeId: w.id });
 		closeWake();
-		if (was) P.finished = { send: was.send, picks: was.made && !none ? [...was.picks] : null, role: was.role };
+		if (was) P.finished = { send: was.send, picks: was.made && !none ? picked(was.picks) : null, role: was.role };
 		render();
 	};
 	const turn = (f: (t: Trail) => Trail) => { if (P.trail) P.trail = f(P.trail); render(); };

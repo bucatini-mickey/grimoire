@@ -242,7 +242,7 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-HERMIT: has every Outsider ability on the script; an "even if dead" one stays after death, the rest go; with the Drunk's ability they do not know they are the Hermit; Outsider jinxes apply to them; may remove itself at setup (one fewer Outsider) and still be a bluff.
 - EXP-OGRE: takes the alignment of their first-night choice at once, even drunk or poisoned, and is not told it; told of later changes as usual; made mid-game, chooses that night.
 - EXP-GOLEM: nominates once a game; a non-Demon nominee dies at once (the Demon: "nothing happens", the vote goes on); keeping to one nomination is the player's job.
-- EXP-PLAGUE-DOCTOR: on dying sober and healthy, the Storyteller gains a Minion ability for the rest of the game (without becoming a player or evil).
+- EXP-PLAGUE-DOCTOR **tested** (tests/group6.test.ts, the simulator): on dying sober and healthy, the Storyteller gains a Minion ability for the rest of the game (without becoming a player or evil).
 - EXP-HATTER: dying today or tonight lets each Minion and the Demon pick a new character of their type (or keep theirs; no duplicates); new abilities work at once, used ones included; old ones end.
 - EXP-POLITICIAN **tested** (tests/group4.test.ts, the simulator): switches team and wins only if most responsible for their team's loss, and only if sober and healthy; otherwise wins with good as usual.
 - EXP-ZEALOT **tested** (tests/group4.test.ts, the simulator): with five or more alive (Travellers count) must vote on every nomination (not exiles), even if possibly drunk; dead, votes normally; their own responsibility.
@@ -250,7 +250,7 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-SNITCH: each Minion gets three bluffs (the Demon's or others; each Minion may differ).
 - EXP-HERETIC **tested** (tests/eleven.test.ts, the simulator): reverses every win, whatever ended the game, even while dead, but not while drunk or poisoned.
 - EXP-PUZZLEMASTER **tested** (tests/group4.test.ts, the simulator): one player is drunk for good (even after the Puzzlemaster dies); one guess (public or private): right, told the Demon player; wrong, told a false one; not told which; a dead Puzzlemaster cannot guess.
-- EXP-MEZEPHELES: the first good player heard saying the word turns evil that night (told then; the Mezepheles is not); it depends on the Mezepheles being sober and healthy at night.
+- EXP-MEZEPHELES **tested** (tests/group6.test.ts, the simulator): the first good player heard saying the word turns evil that night (told then; the Mezepheles is not); it depends on the Mezepheles being sober and healthy at night.
 - EXP-HARPY **tested** (tests/group5.test.ts, the simulator): the effect lasts until the next choice; the Storyteller may kill one, both or neither; a dead choice means only the living one can die.
 - EXP-FEARMONGER **tested** (tests/group5.test.ts, the simulator): everyone learns when a new player is chosen (not who); executing the current choice on the Fearmonger's own nomination ends the game, that player's team losing, even if they survive the execution.
 - EXP-PSYCHOPATH **tested** (tests/group5.test.ts, the simulator): may kill once a day before nominations (optional); executed, they play rock-paper-scissors with the nominator and die only if they lose; still the day's execution; other deaths are ordinary.
@@ -258,21 +258,21 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-WIDOW **tested** (tests/eleven.test.ts, the simulator): the poison lasts until the Widow dies; one good player learns a Widow is in play (not who, nor who is poisoned).
 - EXP-XAAN **tested** (tests/eleven.test.ts, the simulator): the poison night is the Outsider count at setup (usually 1 to 4, overriding other setup changes), even if the count changes; the Xaan must be alive.
 - EXP-MARIONETTE: sits next to the Demon, who knows them; does not wake with the evil team and the Minions do not learn them; their pretend good ability works as the Drunk's does (not at all).
-- EXP-WRAITH: may peek or open their eyes; woken whenever other evil players are (the Demon's kill, an evil Traveller, ...); open-eyed evil players may signal; being seen has no effect.
+- EXP-WRAITH **tested** (tests/group6.test.ts, the simulator): may peek or open their eyes; woken whenever other evil players are (the Demon's kill, an evil Traveller, ...); open-eyed evil players may signal; being seen has no effect. In the app they are told at the end of the night what they would have seen, drunk or poisoned too (a page gone blank would tell them so).
 - EXP-SUMMONER: no Demon until night 3, when the chosen player becomes a Demon and acts that night (the team does not learn each other); if the Summoner cannot make one (dead, drunk on night 3), good wins.
 - EXP-GOBLIN: must claim it publicly when nominated that same day, before the vote; any player may claim it.
 - EXP-BOOMDANDY **tested** (tests/group5.test.ts, the simulator): executed, all but three die (the Demon among them); no more nominations; after a countdown the most-pointed-at dies (the dead point too).
 - EXP-VIZIER **tested** (tests/group5.test.ts, the simulator): cannot die by day; after a tally may execute that nominee at once if any good player voted, whatever the count; the day's execution.
-- EXP-ORGAN-GRINDER: votes with eyes closed; the count and the block are secret until the execution; dead votes are spent at the end of the day.
+- EXP-ORGAN-GRINDER **tested** (tests/group6.test.ts, the simulator): votes with eyes closed; the count and the block are secret until the execution; dead votes are spent at the end of the day.
 - EXP-BOFFIN: the Demon keeps the good ability while drunk; it pauses while the Boffin is drunk; a new Demon gets one too (maybe different); only one living Demon has it.
-- EXP-YAGGABABBLE: each saying of the phrase lets the Storyteller kill one player, any time until dawn; the Storyteller chooses who.
+- EXP-YAGGABABBLE **tested** (tests/group6.test.ts, the simulator): each saying of the phrase lets the Storyteller kill one player, any time until dawn; the Storyteller chooses who.
 - EXP-LIL-MONSTA: the babysitter "is the Demon" (registers as one; good if a good player holds it); the babysitter dying, or a dead babysitter, ends it as the Demon's death; Minions babysitting keep their ability.
 - EXP-OJO **tested** (tests/eleven.test.ts, the simulator): may name evil characters; with duplicates, one dies; a character not in play: the Storyteller picks (almost always a living good player).
 - EXP-KAZALI: picks the Minions' characters during the first night's setup (from the script, no duplicates); their old good characters may be bluffs.
 - EXP-LEGION: the rest are Townsfolk or Outsiders; a nomination only evil voted for counts as no votes; each Legion registers as Minion and Demon; night deaths are the Storyteller's.
 - EXP-LORD-OF-TYPHON: every evil character sits in a line at setup with the Lord of Typhon flanked by evil on both sides (evil Travellers and Townsfolk may join the line); one more Minion.
 - EXP-LLEECH **tested** (tests/eleven.test.ts, the simulator): the host is poisoned; while the host lives the Lleech cannot die (executed, the group hears only that they live); the host dying kills the Lleech (good wins even with two left); made mid-game, picks a living host that night.
-- EXP-AL-HADIKHIA: chosen players (announced, silence kept) each nod to live or shake to die, the dead may live again; if every chosen player lives, all die; choosing no one, nothing happens.
+- EXP-AL-HADIKHIA **tested** (tests/group6.test.ts, the simulator): chosen players (announced, silence kept) each nod to live or shake to die, the dead may live again; if every chosen player lives, all die; choosing no one, nothing happens.
 - EXP-RIOT: on day 3 the Minions become Riot; each nominee dies and must nominate at once (counted down); the Storyteller nominates first if no one does; good wins when every Riot is dead, even with two left.
 - EXP-LEVIATHAN: everyone knows it is in play; a second good player executed (alignment at the time; any execution, even survived or the Virgin's) and evil wins; if the Leviathan lives into night 6, evil wins.
 - EXP-CACKLEJACK: each day names an immune player; the Storyteller changes another player's character that night (in play or not), as a fresh instance of the new ability.

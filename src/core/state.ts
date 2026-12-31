@@ -74,6 +74,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 				dayNominators: (s.day?.nominations ?? []).map((x) => x.nominator),
 				demonKills: [],
 				changed: [],
+				...(s.day?.phrases?.length ? { phrases: s.day.phrases.map((x) => ({ ...x })) } : {}),
 				gossip: (s.day?.gossip ?? []).filter((g) => g.true).map((g) => ({ by: g.by }))
 			};
 			s.day = null;
@@ -154,6 +155,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			seat.character = e.character;
 			seat.believes = e.believes;
 			delete seat.quiet;
+			delete seat.gained; // (what a Plague Doctor's death gave them went with who they were)
 			if (s.night && s.phase.kind === 'night') (s.night.changed ??= []).push({ seat: e.seat, at: e.at ?? 0 });
 			// What they did as their old character, and that ends with them, ends (a Poisoner turned into something else).
 			{
@@ -170,9 +172,11 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			seat.character = e.character;
 			seat.believes = e.character;
 			delete seat.quiet;
+			delete seat.gained;
 			// A new character changes no one's side (`keeps`), but for the Fang Gu's jump, which makes the Outsider evil.
 			// (Games saved before this was recorded: evil, as they were played.)
 			if (!e.keeps) seat.alignment = 'evil';
+			if (e.via === 'scarlet-woman') (s.caught ??= []).push(e.seat);
 			s.newDemon = { seat: e.seat, during: s.phase.kind === 'night' ? 'night' : 'day' };
 			// The new Demon's own step tells them what they are now.
 			if (s.news) s.news = s.news.flatMap((x) => (x.seat !== e.seat ? [x] : x.twin || x.sees || x.words ? [{ seat: x.seat, ...(x.twin ? { twin: true } : {}), ...(x.sees ? { sees: x.sees } : {}), ...(x.words ? { words: x.words } : {}), ...(x.at === undefined ? {} : { at: x.at }) }] : []));
@@ -213,6 +217,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			const nom = day.nominations[day.nominations.length - 1];
 			nom.votes = e.votes;
 			nom.voters = [...e.voters];
+			if (e.secret) nom.secret = true;
 			for (const g of e.ghostsSpent) s.seats[g].ghostVote = false;
 			if (e.outcome === 'on-the-block') {
 				day.block = e.nominee;
@@ -264,6 +269,42 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			if (e.alive === false) s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === e.seat));
 			break;
 		}
+
+		case 'secret-set':
+			s.secrets = [...(s.secrets ?? []).filter((x) => x.seat !== e.seat), { seat: e.seat, text: e.text }];
+			break;
+
+		case 'secret-said': {
+			// (their own phrase, once more; or the word, and whoever said it)
+			if (e.by === e.whose) {
+				const list = (s.day!.phrases ??= []), mine = list.find((x) => x.by === e.by);
+				if (mine) mine.times++; else list.push({ by: e.by, times: 1 });
+			} else (s.turning ??= []).push({ by: e.whose, seat: e.by });
+			break;
+		}
+
+		case 'hadikhia-chose':
+			s.night!.hadikhia = { by: e.by, seats: [...e.seats], live: [] };
+			break;
+
+		case 'life-chosen':
+			s.night!.hadikhia!.live.push(e.live);
+			break;
+
+		case 'plague-gained': {
+			const got = { character: e.character, night: s.phase.kind === 'night' ? s.phase.n : 0, at: e.at ?? 0 };
+			if (e.how === 'acts') s.seats[e.seat].lent = got;
+			else if (e.how === 'gains') s.seats[e.to!].gained = got;
+			break;
+		}
+
+		case 'chose':
+			if (s.night && s.phase.kind === 'night' && s.seats[e.by].alignment === 'evil' && !s.seats[e.by].lent) (s.night.seen ??= []).push({ by: e.by, role: e.role, targets: [...e.targets], ...(e.character ? { character: e.character } : {}) });
+			break;
+
+		case 'wraith-guessed':
+			(s.day!.guessedWraith ??= []).push(e.by);
+			break;
 
 		case 'fear-changed':
 			if (s.night) s.night.fearChanged = true;
@@ -394,7 +435,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			break;
 
 		case 'mastermind-day':
-			s.mastermind = { day: e.day };
+			s.mastermind = { day: e.day, ...(e.hadikhia === undefined ? {} : { hadikhia: e.hadikhia }) };
 			break;
 
 		case 'game-over':

@@ -7,6 +7,7 @@
  */
 import type { GameState, Info, SeatId } from './types.ts';
 import { charDef, getScript } from './script.ts';
+import { SECRET_PHRASES, SECRET_WORDS } from './words.ts';
 import { bounties, chefNumbers, empathNumbers, fortuneAnswers, judgeInfo, librarianNoneIsTrue, PAIR_ROLE_TEAM, wokeTonight } from './rules.ts';
 
 /** Three seats as the Noble is shown them: in seat order, so the order says nothing. */
@@ -90,6 +91,10 @@ export function possibleAnswers(state: GameState, role: string, to: SeatId, chos
 	const others = state.seats.filter((x) => x.id !== to).map((x) => x.id);
 	const numbers = (max: number): Info[] => Array.from({ length: max + 1 }, (_, value) => ({ kind: 'number', value }));
 	switch (role) {
+		case 'word': {
+			const taken = (state.secrets ?? []).map((x) => x.text);
+			return (charDef(script, state.seats[to].character).id === 'yaggababble' ? SECRET_PHRASES : SECRET_WORDS).filter((x) => !taken.includes(x)).map((text): Info => ({ kind: 'secret', text }));
+		}
 		case 'clockmaker':
 		case 'oracle':
 		case 'juggler':

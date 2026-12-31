@@ -20,12 +20,12 @@ export const KIND_WORDS: Record<string, string> = { evil: 'evil', good: 'good', 
 export interface Power { role: CharacterId; mine: boolean; /** Not to call a cult, but to join this player's. */ joins?: SeatId; /** A Cannibal's to try, in private: it may be what they ate. */ tries?: boolean }
 export interface PowerUse { role: CharacterId; who?: SeatId; is?: string; guesses?: { player: SeatId; character: CharacterId }[]; /** The Alsaahir's whole guess. */ minions?: SeatId[]; demons?: SeatId[] }
 /** What the page keeps between one use and the next. */
-export interface Memo { used?: string[]; /** Whom each player points at, after the Boomdandy. */ points?: Record<number, SeatId>; /** Who each player takes themselves to be, and since which day. */ since?: Record<number, [CharacterId, number]> }
+export interface Memo { used?: string[]; /** How far into what was said it has listened for a word or a phrase. */ heardTo?: number; /** Whom each player points at, after the Boomdandy. */ points?: Record<number, SeatId>; /** Who each player takes themselves to be, and since which day. */ since?: Record<number, [CharacterId, number]> }
 /** What a player is told, in words and (for a made-up player) in parts. */
 export interface Told { role: CharacterId; lines: string[]; who?: SeatId; is?: string; yes?: boolean; says?: Said[]; mad?: CharacterId }
-export interface Outcome { cmds: Command[]; /** For everyone. */ aloud?: { title: string; lines: string[] }; /** For whoever used it. */ told?: Told }
+export interface Outcome { /** Said in front of everybody, in these words and no others. */ says?: string; cmds: Command[]; /** For everyone. */ aloud?: { title: string; lines: string[] }; /** For whoever used it. */ told?: Told }
 
-const PUBLIC = ['klutz', 'moonchild', 'juggler', 'gossip', 'psychopath', 'alsaahir', 'vizier', 'boomdandy'], PRIVATE = ['savant', 'artist', 'fisherman', 'puzzlemaster'], EATS = ['savant', 'artist', 'fisherman'];
+const PUBLIC = ['klutz', 'moonchild', 'juggler', 'gossip', 'psychopath', 'alsaahir', 'vizier', 'boomdandy', 'magician', 'yaggababble'], PRIVATE = ['savant', 'artist', 'fisherman', 'puzzlemaster'], EATS = ['savant', 'artist', 'fisherman'];
 export const POWERS = [...PUBLIC, ...PRIVATE];
 
 /** Each morning: who has become somebody else since the last. */
@@ -44,6 +44,10 @@ export function powersOf(s: GameState, by: SeatId, m: Memo): Power[] {
 	add('psychopath', x.alive && day.stage === 'discussion' && !day.struck?.includes(by));
 	add('alsaahir', x.alive && !day.accused?.includes(by));
 	if (x.alive && x.believes === 'vizier') add('vizier', day.executed === null && !!day.nominations.length && !day.forced?.includes(day.nominations.length - 1));
+	// The Magician's guess at the Wraith; the Yaggababble's phrase, in front of everybody; and a word somebody said out of its hearing.
+	if (on('wraith')) add('magician', x.alive && !day.guessedWraith?.includes(by));
+	if (x.alive && x.believes === 'yaggababble' && G.secretOf(s, by) !== null) add('yaggababble', true);
+	if (x.believes === 'mezepheles' && G.secretOf(s, by) !== null && !s.turning?.some((q) => q.by === by)) add('mezepheles', true);
 	for (const k of ['klutz', 'moonchild']) add(k, dead && !used(k) && !s.spent.includes(`${by}:${k}`) && !s.effects.some((e) => e.kind === 'moonchild' && e.by === by && k === 'moonchild'));
 	const first = x.believes === 'juggler' ? m.since?.[by]?.[1] ?? 1 : 1;
 	add('juggler', x.alive && day.n === first && !s.spent.includes(`${by}:juggle`));
@@ -98,6 +102,15 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 		case 'alsaahir': {
 			const minions = (u.minions ?? []).filter(real), demons = (u.demons ?? []).filter(real), cmd = rule(s, { type: 'guess-evil', by, minions, demons }, scheme, r);
 			return cmd && { cmds: [cmd] };
+		}
+		case 'magician': return real(u.who) && u.who !== by && s.seats[u.who].alive ? { cmds: [{ type: 'guess-wraith', by, target: u.who }] } : null;
+		// (what is heard of it is the phrase, and nothing more: see `whispers`)
+		case 'yaggababble': return { cmds: [{ type: 'said-secret', by, whose: by }], says: G.secretOf(s, by)! };
+		// (whether whoever said it is good, they are not told)
+		case 'mezepheles': {
+			if (!real(u.who) || u.who === by) return null;
+			const cmd: Command = { type: 'said-secret', by: u.who, whose: by };
+			return { cmds: G.perform(s, cmd).ok ? [cmd] : [], told: { role: 'mezepheles', lines: [`Noted: ${nm(u.who)} said it.`, 'If they are the first good player to, they are evil from tonight.'] } };
 		}
 		case 'vizier': { const cmd = rule(s, { type: 'force-execution', by }, scheme, r); return cmd && { cmds: [cmd] }; }
 		case 'boomdandy': {
@@ -174,6 +187,25 @@ export function pointed(s: GameState, m: Memo, scheme: Scheme, r: () => number):
 	if (!tied.length) return { type: 'point', target: null };
 	// (it is the end of the game: which way a tie falls is luck, not the Storyteller's to give)
 	return rule(s, { type: 'point', target: tied[Math.floor(r() * tied.length)] }, scheme, r) ?? { type: 'point', target: null };
+}
+
+/** Something said, as the log has it. */
+export interface Heard { n: number; day: number; by: SeatId; open: boolean; text: string }
+/**
+ * The Mezepheles's word and the Yaggababble's phrase, listened for in what has been said since it last listened: the
+ * word in all of it, the phrase only in what its owner said to everybody. `self`: whose phrase is counted another way
+ * (a real player says it with a button).
+ */
+export function whispers(s: GameState, said: readonly Heard[], m: Memo, self: (id: SeatId) => boolean = () => false): Command[] {
+	const from = m.heardTo ?? 0, out: Command[] = [];
+	if (s.phase.kind !== 'day') return out;
+	m.heardTo = said.at(-1)?.n ?? from;
+	let now = s;
+	for (const u of said) if (u.n > from && u.day === s.day!.n) for (const q of s.secrets ?? []) {
+		const yagg = s.seats[q.seat].character === 'yaggababble', times = yagg ? (u.open && u.by === q.seat && !self(u.by) ? G.saidIn(u.text, q.text) : 0) : u.by !== q.seat && G.saidIn(u.text, q.text) ? 1 : 0;
+		for (let k = 0; k < times; k++) { const c: Command = { type: 'said-secret', by: u.by, whose: q.seat }, x = G.perform(now, c); if (x.ok) { now = x.state; out.push(c); } }
+	}
+	return out;
 }
 
 // ---- madness --------------------------------------------------------------------------------------

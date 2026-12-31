@@ -69,7 +69,7 @@ export function tickRole(t: Trail, id: string | null): Trail {
 /** Confirm: the choice is made, once. The same trail back means there was nothing to send. */
 export function confirmPick(t: Trail): Trail {
 	const { page, wake, send } = here(t);
-	if (page !== 'pick' || t.made || !wake.pick || t.picks.length !== wake.pick.count || (wake.pick.characters && !wake.pick.optional && !t.role)) return t;
+	if (page !== 'pick' || t.made || !wake.pick || t.picks.length !== wake.pick.count || (wake.pick.must !== undefined && !t.picks.includes(wake.pick.must)) || (wake.pick.characters && !wake.pick.optional && !t.role)) return t;
 	const after: Leaf = { page: wake.followUp ? 'wait' : nextPage(wake, 'pick'), wake, send };
 	return { ...t, made: true, leaves: [...t.leaves.slice(0, t.at + 1), after], at: t.at + 1 };
 }

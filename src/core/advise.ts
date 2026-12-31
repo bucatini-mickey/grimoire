@@ -185,6 +185,7 @@ function weigh(state: GameState, role: string, to: SeatId, info: Info, truthful:
 			const { bad, fine } = parts(info.players), demon = info.players.find((x) => teamOf(state, seat(x).character) === 'demon');
 			return { score: suspect(info.players), does: demon !== undefined ? (fine.length ? `${name(demon)} is the Demon; ${name(fine[0])} is good and will share the blame.` : `${name(demon)} is the Demon, and the other is evil too.`) : bad.length ? 'The Demon is neither, though one is evil.' : `It frames ${list(info.players)}, who are good.` };
 		}
+		case 'secret': return { score: 0, does: '' };
 		case 'characters': return { score: truthful ? -1 : 1, does: truthful ? 'Evil knows which claims to believe.' : 'Evil will trust the wrong claims.' };
 	}
 }

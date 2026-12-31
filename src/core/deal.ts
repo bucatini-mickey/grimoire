@@ -120,7 +120,7 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	// The Evil Twin's good twin: a good player.
 	const evilTwin = characters.includes('evil-twin') ? shuffle(goodSeats, rand)[0] : undefined;
 	// The good player who registers as evil while there is a Lycanthrope.
-	const turned = characters.includes('bounty-hunter') ? shuffle(goodSeats.filter((i) => charDef(script, characters[i]).team === 'townsfolk' && characters[i] !== 'bounty-hunter' && i !== redHerring && i !== evilTwin), rand)[0] : undefined;
+	const turned = characters.includes('bounty-hunter') ? shuffle(goodSeats.filter((i) => charDef(script, characters[i]).team === 'townsfolk' && characters[i] !== 'bounty-hunter' && i !== redHerring && i !== evilTwin), rand)[0] ?? characters.indexOf('bounty-hunter') : undefined;
 	// (whoever the Puzzlemaster's puzzle is: somebody good with something to lose by it)
 	const puzzled = characters.includes('puzzlemaster') ? shuffle(goodSeats.filter((i) => charDef(script, characters[i]).team === 'townsfolk'), rand)[0] ?? characters.findIndex((c) => c !== 'puzzlemaster') : undefined;
 	const fauxPaw = characters.includes('lycanthrope') ? shuffle(goodSeats.filter((i) => characters[i] !== 'lycanthrope' && i !== turned), rand)[0] : undefined;

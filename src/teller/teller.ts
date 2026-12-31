@@ -185,6 +185,14 @@ function options(s: GameState, key: string): unknown[] {
 		// (what falls to the Storyteller of the Ojo's kills falls on somebody good)
 		case 'ojoDies': { const good = seats.filter((x) => s.seats[x].alive && s.seats[x].alignment === 'good'); return good.length ? [...good, ...seats.filter((x) => s.seats[x].character !== '' && s.seats[x].alignment === 'evil' && s.seats.filter((q) => q.character === s.seats[x].character).length > 1)] : seats; }
 		case 'newTownsfolk': return G.townsfolkOut(s);
+		// (each ability once or twice, with whoever might have it: a handful in all)
+		case 'plague': return G.plagueOptions(s).flatMap((character): unknown[] => {
+			const to = G.plagueSeats(s, character);
+			if (character === 'baron') { const out = G.charactersOfTeam(G.getScript(s.scriptId), 'outsider').map((c) => c.id).filter((c) => !['drunk', 'lunatic', 'plague-doctor'].includes(c) && !s.seats.some((x) => x.character === c)), town = s.seats.filter((x) => x.alive && x.alignment === 'good' && G.teamOf(s, x.character) === 'townsfolk'), n = Math.min(2, out.length, town.length); return [{ character, outsiders: town.slice(-n || town.length).map((x, i) => ({ seat: x.id, character: out[i] })) }, { character, outsiders: [] }]; }
+			if (!to) return [{ character }];
+			if (character === 'evil-twin') return to.slice(0, 2).flatMap((x) => G.twinOptions(s, x).slice(0, 1).map((twin) => ({ character, to: x, twin })));
+			return to.slice(0, 2).map((x) => ({ character, to: x }));
+		});
 		case 'exorcised': return ['acts', 'idle'];
 		case 'barista': return ['sober', 'twice'];
 		case 'harlot': return ['refused', 'shown', 'both-die'];
@@ -236,6 +244,8 @@ export function turn(s: GameState, heard: SeatId[] | null | undefined, before: I
 	const action = G.stepAction(step.kind), seat = step.seat;
 	if (seat === null || (!G.wakesPlayer(step.kind) && action === 'acknowledge')) return out(rule(s, { type: 'acknowledge' }, scheme, r));
 	const wakes = G.wakesPlayer(step.kind);
+	// The Storyteller's own: a dead Plague Doctor's Minion ability, and how many the Yaggababble's phrase kills.
+	if (action === 'choose' && (step.kind.startsWith(G.HAND) || step.kind === 'yaggababble')) return out(byOwnHand(s, step.kind, seat, scheme, r));
 	if (wakes && heard === undefined) {
 		if (action === 'tell' && !need(step.kind, seat)) { const info = answer(s, step.kind, seat, [], before, scheme, r); return info ? { do: 'wake', seat, info } : out(null); }
 		return { do: 'wake', seat, info: null };
@@ -258,6 +268,30 @@ function settle(s: GameState, scheme: Scheme, r: () => number): Command | null {
 	if (!from.length) return null;
 	const best = lean === 'good' ? Math.max(...from.map((x) => x.worth)) : lean === 'evil' ? Math.min(...from.map((x) => x.worth)) : null, some = best === null ? from : from.filter((x) => Math.abs(x.worth - best) < 0.01);
 	return some[Math.floor(r() * some.length)].cmd;
+}
+/** The choice is the Storyteller's, of an ability that takes more than a player: a few ways are weighed, for whoever is behind. */
+function byOwnHand(s: GameState, kind: string, seat: SeatId, scheme: Scheme, r: () => number): Command | null {
+	const spec = G.pickSpec(s, kind, seat), lean = leaning(s, scheme), own = G.byHand(kind), chars = G.getScript(s.scriptId).characters, one = <T>(a: T[]): T => a[Math.floor(r() * a.length)];
+	const none: Command = { type: 'choose', none: true };
+	if (spec.onlySelf) return r() < (lean === 'good' ? 0.6 : 0.3) ? { type: 'choose', targets: [seat] } : none;
+	// (their phrase, said once and more: the Demon's kill for the night, and seldom all of it)
+	const most = spec.upTo ? Math.min(spec.count, lean === 'evil' ? 3 : lean === 'neutral' ? 1 : r() < 0.6 ? 1 : 0) : spec.count;
+	if (!most && spec.count) return none;
+	const from = s.seats.filter((x) => (!spec.alive || x.alive) && (spec.upTo || own === 'assassin' || own === 'godfather' ? x.alive && x.alignment === 'good' : x.alive) && !(spec.notLast && s.effects.some((e) => e.kind === 'chose-last' && e.by === seat && e.target === x.id))).map((x) => x.id);
+	const named = own === 'cerenovus' ? chars.filter((c) => c.team === 'townsfolk' || c.team === 'outsider') : own === 'pit-hag' ? dealable(G.getScript(s.scriptId)).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !G.isMisled(c.id) && !s.seats.some((x) => x.character === c.id)) : [];
+	const ways: { cmd: Command; worth: number; over: boolean }[] = [];
+	for (let k = 0; k < 8; k++) {
+		const pool = [...from], targets: SeatId[] = [], n = spec.upTo ? 1 + Math.floor(r() * most) : most;
+		while (targets.length < n && pool.length) targets.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+		if (targets.length < n || (spec.character && !named.length)) break;
+		const cmd = rule(s, { type: 'choose', targets, ...(spec.character ? { character: one(named).id } : {}) }, scheme, r), y = cmd && G.perform(s, cmd);
+		if (cmd && y?.ok) ways.push({ cmd, worth: comfort(y.state), over: y.state.phase.kind === 'over' });
+	}
+	const open = ways.filter((x) => !x.over).sort((a, b) => a.worth - b.worth);
+	// (once a game: not before it is wanted)
+	if (own === 'assassin' && lean !== 'evil') return none;
+	if (!open.length) return spec.noneAllowed ? none : ways[0]?.cmd ?? null;
+	return (lean === 'evil' ? open[0] : lean === 'good' ? open[open.length - 1] : one(open)).cmd;
 }
 /** Telling them, once they have seen it. */
 export function tell(s: GameState, info: Info, scheme: Scheme = 'fair'): Command {

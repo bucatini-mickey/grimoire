@@ -18,6 +18,7 @@ import type { SeatId } from '../core/index.ts';
 import { rng } from '../core/index.ts';
 import type { HostMsg, PlayerMsg } from '../net/protocol.ts';
 import type { HostLink } from '../net/link.ts';
+import { picked as picked_ } from '../net/protocol.ts';
 import type { Wake } from '../net/views.ts';
 import type { Look } from '../town/avatar.ts';
 import { CAST, folkOf, levelOf, wearOf } from './cast.ts';
@@ -185,7 +186,7 @@ export class Table {
 		return true;
 	}
 	/** A real player uses an ability aloud: everyone hears it, as they would one of these. */
-	heardUse(by: SeatId, say: Extract<Say, { k: 'use' }>) {
+	heardUse(by: SeatId, say: Extract<Say, { k: 'use' | 'aside' }>) {
 		if (this.bySeat(by) || !this.sitters.length) return;
 		const u: Utter = { n: ++this.save.n, day: this.sitters[0]?.mind.view?.n ?? 1, by, to: [], open: true, say, lie: false, tell: 0.42, text: words(say, this.sitters[0].mind.folk, { seat: (q) => this.name(q), char: (c) => this.char(c), me: by, to: null }, this.r) };
 		this.save.log.push(u);
@@ -217,7 +218,7 @@ export class Table {
 		switch (msg.t) {
 			case 'welcome': if (msg.you !== null) m.m.me = msg.you; break;
 			case 'script': m.sheet = msg.chars; break;
-			case 'card': m.card = msg.card && { id: msg.card.id, team: msg.card.team }; break;
+			case 'card': m.onCard(msg.card && { id: msg.card.id, team: msg.card.team }); break;
 			case 'public': {
 				m.onView(msg.view);
 				if (s !== this.sitters[0]) break;
@@ -273,15 +274,15 @@ export class Table {
 			then(1800 + this.r() * 900, () => turn('pick'));
 			then(900 + this.r() * 900, () => {
 				const { picks, character } = s.mind.choose(w);
-				if (picks.length < w.pick!.count || character) this.tellSt(s, { k: 'use', role: w.as ?? w.role, ...(picks.length ? { who: picks[0] } : {}), ...(character ? { character } : {}) });
+				if (picked_(picks).length < w.pick!.count && !w.pick!.choice || character) this.tellSt(s, { k: 'use', role: w.as ?? w.role, ...(picks.length ? { who: picks[0] } : {}), ...(character ? { character } : {}) });
 				const next = picks.map((id) => ({ ms: 800 + this.r() * 700, run: () => { picked.push(id); turn('pick'); } }));
 				// (a Fortune Teller waits, their pages open, for the answer; the rest see it is sent and close them)
-				if (picks.length === w.pick!.count) next.push({ ms: 1300, run: () => { turn(w.followUp ? 'wait' : 'pick', true); if (w.followUp) s.wake = null; this.emit(s.peer, { t: 'answer', wakeId: w.id, picks, ...(w.pick!.characters && character ? { character } : {}) }); } });
+				if (picks.length === w.pick!.count) next.push({ ms: 1300, run: () => { turn(w.followUp ? 'wait' : 'pick', true); if (w.followUp) s.wake = null; this.emit(s.peer, { t: 'answer', wakeId: w.id, picks: picked_(picks), ...(w.pick!.characters && character ? { character } : {}) }); } });
 				if (!w.followUp || picks.length !== w.pick!.count) next.push({ ms: 1900, run: shut });
 				k.left.push(...next);
 			});
 		} else {
-			if (w.role && ['philosopher', 'courtier', 'ojo'].includes(w.role) && !w.info) then(1500, () => { const { character } = s.mind.choose({ ...w, pick: { count: 0, prompt: '', allowed: [] } }); if (character) this.tellSt(s, { k: 'use', role: w.role, character }); });
+			if (w.role && ['philosopher', 'courtier', 'ojo'].includes(w.role) && !w.info) then(1500, () => { const { character } = s.mind.choose({ ...w, pick: { count: 0, prompt: '', allowed: [], characters: w.pick?.characters } }); if (character) this.tellSt(s, { k: 'use', role: w.role, character }); });
 			for (; (page = nextPage(w, page)) !== 'done';) { const p = page; then(2000 + this.r() * 900, () => turn(p)); }
 			then(2600 + this.r() * 900, shut);
 		}

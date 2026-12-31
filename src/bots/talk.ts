@@ -113,7 +113,8 @@ export function words(s: Say, f: Folk, n: Names, r: () => number): string {
 	};
 	let out: string;
 	switch (s.k) {
-		case 'hail': case 'bye': case 'dodge': case 'aside': case 'ask': case 'nothing': case 'calm': case 'learnt': case 'whom': case 'thanks': out = line(s.k); break;
+		case 'hail': case 'bye': case 'dodge': case 'ask': case 'nothing': case 'calm': case 'learnt': case 'whom': case 'thanks': out = line(s.k); break;
+		case 'aside': if (s.text) return `${cap(s.text)}.`; out = line('aside'); break;
 		case 'of': out = fill(line('of'), { w: s.who }); break;
 		case 'unsure': out = s.who === undefined ? line('unsure') : fill(line('unsureOf'), { w: s.who }); break;
 		case 'claim': out = fill(line(s.was ? 'changed' : n.to === null ? 'claimOpen' : 'claim'), { c: s.role }); break;
@@ -149,6 +150,7 @@ function use(s: Extract<Say, { k: 'use' }>, n: Names): string {
 		case 'psychopath': return `I am the Psychopath. ${w ? w[0].toUpperCase() + w.slice(1) : 'You'}: time to die!`;
 		case 'alsaahir': { const [a, b] = (s.text ?? ';').split(';').map((x) => x.split(',').filter(Boolean).map((y) => n.seat(Number(y)))); return `I am the Alsaahir, and I name them all. ${a.length ? `${a.join(' and ')}: Minion${a.length > 1 ? 's' : ''}. ` : ''}The Demon: ${b.join(' and ')}.`; }
 		case 'vizier': return `I am the Vizier. ${w ? `Execute ${w}` : 'Execute them'}, now.`;
+		case 'magician': return `I am the Magician, and I say ${w} is the Wraith.`;
 		case 'boomdandy': return `I point at ${w}.`;
 		case 'savant': return 'Storyteller, may I have my two statements?';
 		case 'artist': return w ? `Storyteller, my one question: is ${w} the Demon?` : 'Storyteller, I will keep my question.';

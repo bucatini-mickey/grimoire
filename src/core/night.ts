@@ -11,7 +11,7 @@
  */
 import type { Effect, GameState, SeatId } from './types.ts';
 import { charDef, evilLearnEachOther, getScript } from './script.ts';
-import { borrows, bounties, changeNews, hasNews, hostOf } from './rules.ts';
+import { borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
 import { firstNightOrder, otherNightOrder } from './scripts/night-order.ts';
 
 export type StepKind = string; // a character id, or one of the specials below
@@ -49,9 +49,18 @@ const EVIL_TEAM_STEPS = [MINION_INFO, 'lunatic-info', DEMON_INFO];
 /** A wake only to tell a player their news (a changed character, a new twin), when no other wake of theirs is still to come tonight. */
 export const TOLD = 'told';
 /** Steps the player named in them is not woken for: the Storyteller acts, or (the Barber) the Demon wakes. */
-const NOT_WOKEN = new Set(['gossip', 'moonchild', 'sweetheart', 'barber', 'xaan', 'princess']);
+const NOT_WOKEN = new Set(['gossip', 'moonchild', 'sweetheart', 'barber', 'xaan', 'princess', 'mezepheles', 'yaggababble']);
+/** The Mezepheles is told their word, the Yaggababble their phrase. */
+export const WORD = 'word';
+/** One the Al-Hadikhia chose: do they live, or die? */
+export const LIFE = 'life';
+/** Before a kind of step: the Storyteller uses that ability themself, for a dead Plague Doctor (nobody wakes). */
+export const HAND = 'hand-';
+/** The ability a step is of, whoever uses it. */
+export const byHand = (kind: StepKind): StepKind => (kind.startsWith(HAND) ? kind.slice(HAND.length) : kind);
+const HAS_SECRET = new Set(['mezepheles', 'yaggababble']);
 /** Is the player of this step woken, and so told whatever news they have? */
-export const wakesPlayer = (kind: StepKind): boolean => !NOT_WOKEN.has(kind);
+export const wakesPlayer = (kind: StepKind): boolean => !NOT_WOKEN.has(kind) && !kind.startsWith(HAND);
 /** The place news from before tonight is given: at the start. */
 const TOLD_AT_DUSK = 0.6;
 /** `spent` mark of a Sweetheart who was drunk or poisoned when they died: they never make anyone drunk. */
@@ -69,7 +78,11 @@ export interface NightStep {
 export type StepAction = 'acknowledge' | 'choose' | 'tell';
 
 export function stepAction(kind: StepKind): StepAction {
-	switch (kind) {
+	switch (byHand(kind)) {
+		case 'organ-grinder':
+		case 'al-hadikhia':
+		case 'yaggababble':
+		case LIFE:
 		case 'poisoner':
 		case 'monk':
 		case 'butler':
@@ -118,6 +131,7 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'acrobat':
 		case 'huntsman':
 			return 'choose';
+		case WORD:
 		case 'choirboy':
 		case 'pixie':
 		case 'bounty-hunter':
@@ -223,11 +237,13 @@ export function nightSteps(state: GameState): NightStep[] {
 		if (!s.believes) continue;
 		// The Cannibal who ate a good player also has their ability, and wakes when it would.
 		const held = [charDef(script, s.believes)];
+		// (another Minion's ability besides, by a Plague Doctor's death: from its place on)
+		if (s.gained && s.alive && s.gained.character !== s.character && !(s.gained.night === n && (otherNightOrder(s.gained.character) ?? 0) <= s.gained.at && !night.done.includes(`${s.gained.character}:${s.id}`))) held.push(charDef(script, s.gained.character));
 		if (borrows(s) && s.eaten && !s.eaten.evil && s.alive) held.push(charDef(script, s.eaten.character));
 		// One who ate an evil player is poisoned, and wakes as the good ability the Storyteller showed them (what they learn is false).
 		if (s.character === 'cannibal' && s.eaten?.evil && s.eaten.told && s.alive) held.push(charDef(script, s.eaten.told));
 		for (const def of held) {
-			const eaten = def !== held[0];
+			const eaten = def !== held[0] && s.gained?.character !== def.id;
 			// The Lunatic wakes at the Lunatic's place, as the Demon they think they are (each night it would act).
 			if (s.character === 'lunatic') {
 				const at = otherNightOrder('lunatic')!, revivedAt = (otherNightOrder('professor') ?? 0) + 0.25;
@@ -264,7 +280,16 @@ export function nightSteps(state: GameState): NightStep[] {
 			let applies = s.alive || (state.effects.some((e) => e.kind === 'keeps-ability' && e.target === s.id) && !night.deaths.includes(s.id));
 			// A dead player's regained ability (the Bone Collector) acts tonight only if its place is still to come.
 			if (!s.alive && applies && order < (night.reached ?? -Infinity) && !night.done.includes(`${def.id}:${s.id}`)) continue;
+			// The word or phrase first of all, once; after that nobody is woken: the Storyteller acts on it.
+			if (HAS_SECRET.has(def.id)) {
+				add(WORD, s.id, order, s.alive && secretOf(state, s.id) === null);
+				if (n === 1) continue;
+			}
 			switch (def.id) {
+				case 'mezepheles': applies = !spent(s.id, 'mezepheles') && !!state.turning?.some((x) => x.by === s.id); break;
+				case 'yaggababble': applies = s.alive && !!night.phrases?.some((x) => x.by === s.id) && !made.some((m) => m.seat === s.id) && !has('exorcised', s.id); break;
+				// (the official jinx: executed with a Mastermind alive, they choose once more, dead)
+				case 'al-hadikhia': applies = (s.alive || state.mastermind?.hadikhia === s.id) && !made.some((m) => m.seat === s.id) && !has('exorcised', s.id); break;
 				case 'ravenkeeper': applies = night.deaths.includes(s.id); break;
 				case 'undertaker': applies = applies && state.lastExecution?.day === n - 1; break;
 				case 'imp': applies = s.alive && !made.some((m) => m.seat === s.id) && !has('exorcised', s.id); break;
@@ -317,6 +342,19 @@ export function nightSteps(state: GameState): NightStep[] {
 		}
 	}
 
+	// Whom the Al-Hadikhia chose, one after another: to live, or to die.
+	if (night.hadikhia) night.hadikhia.seats.forEach((id, i) => add(LIFE, id, Math.max(otherNightOrder('al-hadikhia')!, night.done.includes(`${LIFE}:${id}`) ? 0 : night.reached ?? 0) + 0.001 * (i + 1), true));
+	// The Wraith wakes whenever another evil player does: told at the end what they saw.
+	for (const s of state.seats) if ((s.character === 'wraith' || s.gained?.character === 'wraith') && s.believes) add('wraith', s.id, REVEAL_ORDER + 1, s.alive || state.effects.some((e) => e.kind === 'keeps-ability' && e.target === s.id));
+	// The Storyteller's Minion ability, for a dead Plague Doctor.
+	for (const s of state.seats) {
+		if (!s.lent) continue;
+		const c = s.lent.character, id = `${HAND}${c}:${s.id}`, order = n === 1 ? firstNightOrder(c) : otherNightOrder(c);
+		if (order === null || order === undefined || (s.lent.night === n && order <= s.lent.at && !night.done.includes(id))) continue;
+		const alive = state.seats.filter((x) => x.alive).length;
+		const applies = c === 'assassin' ? !spent(s.id, c) : c === 'witch' ? alive > 3 : c === 'godfather' ? n > 1 && !!night.dayOutsiderDied : true;
+		add(HAND + c, s.id, order, applies);
+	}
 	// The Storyteller's own: the Xaan's night, and the night after the Princess's nominee was executed.
 	for (const s of state.seats) {
 		const xaan = s.character === 'xaan' && state.xaan === n, princess = s.character === 'princess' && n === 2 && night.dayExecutedBy === s.id;

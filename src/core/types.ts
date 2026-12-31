@@ -75,6 +75,10 @@ export interface Seat {
 	quiet?: boolean;
 	/** `night`: the night it was eaten in, if the execution was made at night (madness), not by day. */
 	eaten?: { character: CharacterId; evil: boolean; day: number; night?: number; told?: CharacterId | null };
+	/** The dead Plague Doctor: the Minion ability the Storyteller has for them, whatever becomes of them. `at`: the place in that night it came. */
+	lent?: { character: CharacterId; night: number; at: number };
+	/** A Minion who has another Minion's ability besides, by a Plague Doctor's death (the official jinxes). */
+	gained?: { character: CharacterId; night: number; at: number };
 }
 
 export type Phase =
@@ -89,6 +93,8 @@ export interface Nomination {
 	/** null until the vote has been counted. */
 	votes: number | null;
 	voters: SeatId[];
+	/** Taken with everyone's eyes closed (the Organ Grinder): nobody is told how it went. */
+	secret?: boolean;
 }
 
 export interface DayState {
@@ -112,6 +118,10 @@ export interface DayState {
 	struck?: SeatId[];
 	accused?: SeatId[];
 	forced?: number[];
+	/** How often each Yaggababble has said their phrase in public today. */
+	phrases?: { by: SeatId; times: number }[];
+	/** Who has guessed at the Wraith today (the Magician). */
+	guessedWraith?: SeatId[];
 	/** The Harpies dealt with today. */
 	harpies?: SeatId[];
 	/** Cults asked for today, and who has joined each. */
@@ -149,6 +159,12 @@ export interface NightState {
 	demonKillers?: Record<number, SeatId>;
 	/** Players whose character changed tonight, and the place in the night it happened: their new character acts tonight only if its place is still to come. */
 	changed?: { seat: SeatId; at: number }[];
+	/** How often each Yaggababble said their phrase the day before. */
+	phrases?: { by: SeatId; times: number }[];
+	/** Whom the Al-Hadikhia chose tonight, and what each has chosen so far. */
+	hadikhia?: { by: SeatId; seats: SeatId[]; live: boolean[] };
+	/** What evil players chose tonight, in order (the Wraith sees). */
+	seen?: { by: SeatId; role: CharacterId; targets: SeatId[]; character?: CharacterId }[];
 	/** The Fearmonger chose somebody new tonight. */
 	fearChanged?: boolean;
 	/** How far through the night order tonight has got (the place of the latest step resolved). */
@@ -226,7 +242,9 @@ export type EffectKind =
 	/** Whom the Harpy made mad: the target must have it that the note's player is evil. */
 	| 'harpied'
 	/** Whom the Fearmonger chose last. */
-	| 'feared';
+	| 'feared'
+	/** The Magician guessed the Wraith (the official jinx): if anybody was executed today, the Demon must choose them tonight. */
+	| 'demon-must';
 export interface Effect {
 	kind: EffectKind;
 	target: SeatId;
@@ -256,6 +274,10 @@ export interface News {
 	sees?: { seat: SeatId; as: CharacterId }[];
 	/** Whose doing they are to hear of, though not who that is (the Preacher who chose them; that a Widow is in play). */
 	words?: CharacterId[];
+	/** Their side alone has changed (the Mezepheles). */
+	turned?: Alignment;
+	/** The Minion ability a Plague Doctor's death gave them. */
+	gains?: CharacterId;
 	/** Whom the Fearmonger chose, to the Vizier. */
 	fears?: SeatId;
 	/** What they still think they are: their card shows it until they are told. */
@@ -283,7 +305,14 @@ export interface GameState {
 	/** The last player to die by execution, for the Undertaker. */
 	lastExecution: { day: number; seat: SeatId } | null;
 	/** The Mastermind's extra day, once the Demon has died by execution. */
-	mastermind: { day: number } | null;
+	/** `hadikhia`: the official jinx: the dead Al-Hadikhia chooses three good players that night, and it is settled so. */
+	mastermind: { day: number; hadikhia?: SeatId } | null;
+	/** The Mezepheles's word and the Yaggababble's phrase, as they were told them. */
+	secrets?: { seat: SeatId; text: string }[];
+	/** The first good player to say each Mezepheles's word: evil from that night. */
+	turning?: { by: SeatId; seat: SeatId }[];
+	/** Scarlet Women who became the Demon. */
+	caught?: SeatId[];
 	/** The Fabled the Storyteller announced for this game (the Storm Catcher names a character). */
 	fabled?: { id: string; character?: CharacterId }[];
 	/** A player who has just become the Demon and has not been told yet. */
@@ -341,6 +370,8 @@ export type Info =
 	| { kind: 'side'; player: SeatId; good: boolean }
 	/** Shugenja: which way round the nearest evil player sits. */
 	| { kind: 'way'; clockwise: boolean }
+	/** The Mezepheles's word, the Yaggababble's phrase. */
+	| { kind: 'secret'; text: string }
 	/** General: who is winning, as the Storyteller judges it. */
 	| { kind: 'winning'; side: Alignment | 'neither' };
 
@@ -382,6 +413,8 @@ export type GameEvent =
 			votes: number;
 			needed: number;
 			outcome: 'on-the-block' | 'tied' | 'not-enough';
+			/** Everyone's eyes were closed: only the Storyteller knows how it went. */
+			secret?: boolean;
 	  }
 	| { type: 'executed'; seat: SeatId }
 	| { type: 'slayer-shot'; by: SeatId; target: SeatId; hit: boolean }
@@ -397,6 +430,17 @@ export type GameEvent =
 	/** The Storyteller showed a Cannibal poisoned by an evil meal a good ability (or none). */
 	| { type: 'cannibal-told'; seat: SeatId; character: CharacterId | null }
 	/** A Cannibal with the Philosopher's ability has the one they chose with it, until the next meal. */
+	/** The word or phrase one of them is to have. */
+	| { type: 'secret-set'; seat: SeatId; text: string }
+	/** Somebody said it: the Mezepheles's word (the first good player to), or the Yaggababble their own phrase, in public. */
+	| { type: 'secret-said'; by: SeatId; whose: SeatId }
+	/** The Al-Hadikhia chose three: everyone learns who. And what each of them chose. */
+	| { type: 'hadikhia-chose'; by: SeatId; seats: SeatId[] }
+	| { type: 'life-chosen'; seat: SeatId; live: boolean }
+	/** The Plague Doctor died: the Storyteller has this Minion ability (`acts`), a Minion gains it, or somebody becomes it. */
+	| { type: 'plague-gained'; seat: SeatId; character: CharacterId; how: 'acts' | 'gains' | 'becomes'; to?: SeatId; at?: number }
+	/** The Magician's public guess at the Wraith. */
+	| { type: 'wraith-guessed'; by: SeatId; target: SeatId; right: boolean }
 	/** The Fearmonger chose somebody new: everyone learns that at dawn, and not who. */
 	| { type: 'fear-changed'; by: SeatId }
 	/** What the Storyteller did about somebody the Harpy made mad. */
@@ -443,7 +487,7 @@ export type GameEvent =
 	/** The Gossip's public statement, and whether the Storyteller judged it true. */
 	| { type: 'gossiped'; by: SeatId; true: boolean }
 	/** The Mastermind keeps the game going one more day. */
-	| { type: 'mastermind-day'; day: number }
+	| { type: 'mastermind-day'; day: number; hadikhia?: SeatId }
 	/** A lasting effect begins. */
 	| { type: 'effect-added'; effect: Effect }
 	/** Lasting effects end: every one matching all the given fields. */

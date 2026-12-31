@@ -30,6 +30,11 @@ export interface ClockView {
 }
 
 /** A nomination under way, as the players' phones need it: whose hands are up, where the count is. */
+/** Among the picks of a yes-or-no page: the no. (Never sent: to the Storyteller it is choosing nobody.) */
+export const NO: SeatId = -1;
+/** What was picked, as it is sent. */
+export const picked = (picks: readonly SeatId[]): SeatId[] => picks.filter((x) => x !== NO);
+
 export interface VoteView {
 	nominator: SeatId;
 	nominee: SeatId;
@@ -45,6 +50,16 @@ export interface VoteView {
 	raised: SeatId[];
 	/** The clock's hand is on its way to `at`, and takes this long about it (null: it stands, and the Storyteller counts). */
 	legMs?: number | null;
+	/** Everyone's eyes are closed: `raised` and `counted` say nothing but one's own hand. */
+	hush?: boolean;
+	/** Dead, and the one vote is given already (said to them alone, while nobody may know). */
+	spent?: boolean;
+}
+/** The vote as this seat may know it: with everyone's eyes closed, their own hand alone. */
+export function voteFor(v: VoteView | null, seat: SeatId, hush: boolean, spent: boolean): VoteView | null {
+	if (!v || !hush) return v;
+	const mine = (list: SeatId[]) => list.filter((x) => x === seat);
+	return { ...v, raised: mine(v.raised), counted: mine(v.counted), hush: true, ...(spent ? { spent: true } : {}) };
 }
 
 export type HostMsg =

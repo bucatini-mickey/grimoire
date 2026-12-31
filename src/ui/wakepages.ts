@@ -20,6 +20,7 @@ import type { Announcement } from '../net/protocol.ts';
 import type { Button, Plain, Row, Tone, Worn } from './ascii.ts';
 import { ALL_CHARACTERS, CATALOG } from '../core/index.ts';
 import type { SeatId } from '../core/index.ts';
+import { NO } from '../net/protocol.ts';
 import { bluffsOf } from '../net/views.ts';
 import type { Section, Wake } from '../net/views.ts';
 
@@ -311,18 +312,19 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 		case 'pick': {
 			const p = w.pick!, made = !!h.trail?.made;
 			if (p.characters && picks.length === p.count) { rows.push(...rolePage(w, { ...h, picked: picks }, made, onward)); break; }
-			rows.push(blank(), heading(made ? 'Your choice' : p.count === 2 ? 'Choose two' : 'Choose one'), ...para(p.prompt, 'dim'), blank());
+			rows.push(blank(), heading(made ? 'Your choice' : p.choice ? 'Choose' : p.count === 3 ? 'Choose three' : p.count === 2 ? 'Choose two' : 'Choose one'), ...para(p.prompt, 'dim'), blank());
+			const said = (id: SeatId) => (p.choice ? (id === NO ? p.choice.no : p.choice.yes) : h.deadAtDusk(id) ? `${h.name(id)} †` : h.name(id)), lacks = p.must !== undefined && !picks.includes(p.must);
 			// (a choice already confirmed is only shown: those chosen stay marked, nothing can be tapped to change it)
-			const seats = p.allowed.map((id) => btn(h.deadAtDusk(id) ? `${h.name(id)} †` : h.name(id), made ? () => {} : () => h.toggle(id), {
-				style: picks.includes(id) ? 'on' : undefined, disabled: made && !picks.includes(id), of: h.worn?.(id)
+			const seats = p.allowed.map((id) => btn(said(id), made ? () => {} : () => h.toggle(id), {
+				style: picks.includes(id) ? 'on' : undefined, disabled: made && !picks.includes(id), of: p.choice ? undefined : h.worn?.(id)
 			}));
-			const cost = made ? '' : dear(w, picks, h);
+			const cost = made || p.choice ? '' : dear(w, picks, h);
 			rows.push(...whole({ k: 'buttons', buttons: seats, names: true }, centredButtons(seats, CARD_COLS, 2)));
 			if (cost) rows.push(blank(), as({ k: 'warn', text: cost }, line(cost, 'gold')));
 			if (made) rows.push(blank(), ...para(h.ending === 'hand-back' ? 'Confirmed. It cannot be changed here.' : 'Confirmed and sent. It cannot be changed here.', 'dim'));
 			const foot = h.recall ? footPair([btn('Back to my pages', h.recall, { style: 'primary' })])
 				: made ? onward('pick')
-				: footPair([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), p.characters ? btn('Then a character', h.confirm, { style: 'primary', disabled: true }) : btn(cost && picks.includes(w.seat ?? -1) ? 'Yes, choose myself' : 'Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
+				: footPair([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), p.characters ? btn('Then a character', h.confirm, { style: 'primary', disabled: true }) : btn(cost && picks.includes(w.seat ?? -1) ? 'Yes, choose myself' : 'Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count || lacks })]);
 			// (a choice that goes straight to the hand-back: say so before it is made)
 			if (!made && live && !w.info && !w.followUp && nextPage(w, 'pick') === 'done') rows.push(blank(), ...whole({ k: 'last', text: 'Confirm only when you are ready: it cannot be changed, and the phone goes back.' }, [line('Confirm only when you are ready: it cannot', 'gold'), line('be changed, and the phone goes back.', 'dim')]));
 			if (p.optional && !p.characters && !made && !h.recall && h.pass) rows.push(blank(), ...cardButtons([btn('No one tonight', h.pass, { style: 'quiet' })]));

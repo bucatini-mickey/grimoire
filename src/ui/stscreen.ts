@@ -7,6 +7,7 @@ import { btn, row, txt, wrap } from './ascii.ts';
 import type { Row } from './ascii.ts';
 import { shownNow } from '../net/stview.ts';
 import type { StView } from '../net/stview.ts';
+import { NO } from '../net/protocol.ts';
 import { bluffsOf } from '../net/views.ts';
 import type { SeatId } from '../core/index.ts';
 import { CARD_INNER, wakeRows } from './wakepages.ts';
@@ -23,7 +24,7 @@ const PAGE_LABEL: Record<Page, string> = {
 export function stScreenLines(view: StView, name: (id: SeatId) => string): { where: string; lines: string[] } {
 	const { wake, page, picks, made } = shownNow(view);
 	const of = (s?: { lines: string[] }[]) => (s ?? []).flatMap((x) => x.lines);
-	const lines = page === 'pick' || page === 'wait' ? [picks.length ? `${made ? 'Chosen' : 'Pointing at'}: ${picks.map(name).join(' and ')}` : wake.pick?.prompt ?? '']
+	const lines = page === 'pick' || page === 'wait' ? [picks.length ? `${made ? 'Chosen' : 'Pointing at'}: ${picks.map((id) => (wake.pick?.choice ? id === NO ? wake.pick.choice.no : wake.pick.choice.yes : name(id))).join(' and ')}` : wake.pick?.prompt ?? '']
 		: page === 'info' ? of(wake.info) : page === 'twin' ? of(wake.twin) : page === 'bluffs' ? of(bluffsOf(wake) ? [bluffsOf(wake)!] : []) : page === 'who' ? of(wake.sections).slice(0, 1).map((l) => 'You are ' + l) : [];
 	return { where: PAGE_LABEL[page], lines: lines.filter(Boolean) };
 }

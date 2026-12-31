@@ -26,16 +26,23 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 		switch (e.type) {
 			case 'day-began': {
 				// Who the room saw alive at dusk and sees dead now: not someone killed and brought back in the night (the Professor), nor someone already dead at dusk whom the night brought back and killed again.
+				// (one the night kept safe may die as it ends: the Lleech, its host gone)
 				const alive = new Set(prev.night?.aliveAtDusk ?? []);
-				const dead = [...new Set(prev.night?.deaths ?? [])].filter((d) => alive.has(d) && !next.seats[d].alive);
+				const dead = [...new Set([...(prev.night?.deaths ?? []), ...events.flatMap((x) => (x.type === 'died' ? [x.seat] : []))])].filter((d) => alive.has(d) && !next.seats[d].alive);
 				const wails = dead.filter((d) => next.banshees?.includes(d));
 				out.push({ title: `Day ${e.n} dawns`, lines: [...(dead.length ? dead.map((d) => `${nm(d)} died in the night.`) : ['Nobody died in the night.']), ...leviathanWord(next, e.n)], big: dead.map(named) });
+				const h = prev.night?.hadikhia;
+				if (h) {
+					const back = h.seats.filter((x) => !alive.has(x) && next.seats[x].alive);
+					out.push({ title: 'The Al-Hadikhia', lines: [`The Al-Hadikhia chose ${h.seats.map(nm).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`, 'Each of them chose to live or to die.', ...back.map((x) => `${nm(x)} is alive again.`)] });
+				}
 				if (prev.night?.fearChanged) out.push({ title: 'A Fearmonger', lines: ['The Fearmonger has chosen somebody new.', 'If the Fearmonger nominates that player and they are executed, that player\u2019s team loses.'] });
 				for (const x of events) if (x.type === 'vizier-known') out.push({ title: 'The Vizier', lines: [`${nm(x.seat)} is the Vizier.`, 'They cannot die by day. After any vote in which a good player raised a hand, they may have the nominee executed at once.'], big: [named(x.seat)] });
 				for (const w of wails) out.push({ title: 'The Banshee', lines: [`${nm(w)} was the Banshee, and the Demon killed them.`, 'From now on they may nominate twice a day, and their vote counts twice.'], big: [named(w)] });
 				break;
 			}
 			case 'vote-tallied': {
+				if (e.secret) { out.push({ title: `The vote on ${nm(e.nominee)} is over`, lines: ['Everyone\u2019s eyes were closed. Nobody is told how it went.'] }); break; }
 				const block = next.day?.block ?? null;
 				const lines = [e.outcome === 'on-the-block' ? `${nm(e.nominee)} is on the block.`
 					: e.outcome === 'tied' ? 'A tie: nobody is on the block.' : `Not enough. ${e.needed} were needed.`];
@@ -93,6 +100,9 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 				break;
 			case 'pointed':
 				out.push(e.seat === null ? { title: 'The Boomdandy', lines: ['Nobody dies.'] } : { title: 'The Boomdandy', lines: [`Most of you point at ${nm(e.seat)}.`, events.some((x) => (x.type === 'died' || x.type === 'seems-dead') && x.seat === e.seat) ? `${nm(e.seat)} dies.` : `${nm(e.seat)} does not die.`], big: [named(e.seat)] });
+				break;
+			case 'wraith-guessed':
+				out.push({ title: 'A guess at the Wraith', lines: [`${nm(e.by)} says ${nm(e.target)} is the Wraith.`, 'Nobody is told if it is so.'] });
 				break;
 			case 'cult-called':
 				out.push({ title: 'A cult', lines: [`${nm(e.by)} claims to be the Cult Leader, and asks everyone to join.`, 'If every good player joins, and it is true, the Cult Leader\u2019s team wins.'] });

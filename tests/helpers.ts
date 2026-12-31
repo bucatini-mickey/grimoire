@@ -3,7 +3,7 @@ import {
 	emptyState, perform, performAll, nextStep, stepAction, getScript, teamAlignment, charDef, evilLearnEachOther, pickSpec, infoCandidates
 } from '../src/core/index.ts';
 import type { Command, GameEvent, GameState, NightStep, SeatId } from '../src/core/index.ts';
-import { suggestInfo } from '../src/core/index.ts';
+import { suggestInfo, plagueOptions, plagueSeats } from '../src/core/index.ts';
 
 const TB = getScript('trouble-brewing');
 export const NAMES = 'Ada Bram Cael Dorn Esme Fenn Gwen Hal Isolde Jory Kit Lior Maud Ned Orla'.split(' ');
@@ -156,6 +156,8 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 		cmd = { pixieMad: true, politicianBlame: false, psychoLoses: true, ...cmd } as Command;
 		const asked = perform(s, cmd);
 		if (!asked.ok && asked.decision === 'newFarmer') cmd = s.seats.map((x) => ({ ...cmd, newFarmer: x.id }) as Command).find((c) => perform(s, c).ok) ?? cmd;
+		// A Plague Doctor lost: the first ability to be had that somebody need not be named for.
+		if (!asked.ok && asked.decision === 'plague') cmd = plagueOptions(s).flatMap((character) => [{ character }, ...(plagueSeats(s, character) ?? []).flatMap((to) => [{ character, to }, ...s.seats.map((x) => ({ character, to, twin: x.id }))])]).map((plague) => ({ ...cmd, plague }) as Command).find((c) => perform(s, c).ok) ?? cmd;
 		s = ok(s, cmd);
 	}
 	assert.fail('night did not finish');

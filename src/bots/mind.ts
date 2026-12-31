@@ -15,6 +15,7 @@
  * What is remembered is plain data (`Memory`), so that a game can be put down and picked up.
  */
 import type { CharacterId, SeatId } from '../core/index.ts';
+import { NO } from '../net/protocol.ts';
 import type { PublicView, SheetEntry, Wake } from '../net/views.ts';
 import type { Told } from '../teller/aloud.ts';
 import type { VoteView } from '../net/protocol.ts';
@@ -29,7 +30,7 @@ import type { Folk, Level } from './cast.ts';
 export type Why = 'clue' | 'double' | 'changed' | 'quiet' | 'voice' | 'gut' | 'votes' | 'alive';
 /** What is said, before it is put into words. */
 export type Say =
-	| { k: 'hail' } | { k: 'bye' } | { k: 'dodge' } | { k: 'aside' }
+	| { k: 'hail' } | { k: 'bye' } | { k: 'dodge' } | { k: 'aside'; /** These very words. */ text?: string }
 	| { k: 'ask' }
 	| { k: 'claim'; role: CharacterId; was?: CharacterId }
 	| { k: 'three'; roles: CharacterId[] }
@@ -116,6 +117,9 @@ export interface Memory {
 	mad?: { as: CharacterId; day: number };
 	/** The Harpy: whom I must blame today. */
 	harped?: { who: SeatId; day: number };
+	/** The Yaggababble's phrase, and what I have heard others say word for word (a phrase said over and over is no accident). */
+	phrase?: string;
+	refrains?: string[];
 	/** Fearmonger: whom I chose. */
 	feared?: SeatId;
 	/** Those everyone was told cannot die by day. */
@@ -168,6 +172,11 @@ export class Mind {
 	private get wits() { return clamp(this.skill.logic * (0.75 + 0.5 * this.folk.wits)); }
 	get me() { return this.m.me; }
 	get evil() { return this.card?.team === 'evil'; }
+	/** The card in my hand. One whose side has changed keeps the story they had, and who told them what. */
+	onCard(card: { id: CharacterId; team: 'good' | 'evil' } | null) {
+		if (this.card && card && this.card.team === 'good' && card.team === 'evil') { this.m.face ??= card.id; this.m.fakes = [...this.m.clues]; this.cache.clear(); }
+		this.card = card;
+	}
 	private one<T>(a: T[]): T { return a[Math.floor(this.r() * a.length)]; }
 	private chance(p: number) { return this.r() < p; }
 	readonly team = (id: CharacterId) => this.sheet.find((c) => c.id === id)?.team ?? 'townsfolk';
@@ -217,7 +226,7 @@ export class Mind {
 	}
 	/** The hands of the vote under way (kept, once it is over, as who voted for whom). */
 	onVote(v: VoteView | null) {
-		if (v?.voting && v.at === null && v.counted.length && !this.m.lastVotes.some((x) => x.nominee === v.nominee)) {
+		if (v?.voting && !v.hush && v.at === null && v.counted.length && !this.m.lastVotes.some((x) => x.nominee === v.nominee)) {
 			this.m.lastVotes.push({ nominee: v.nominee, voters: [...v.counted] });
 			this.m.voters = [...new Set([...this.m.voters, ...v.counted])];
 			// Someone who wants me dead is not forgotten.
@@ -238,6 +247,11 @@ export class Mind {
 		const demon = seats('Your Demon'), mates = [...seats('Fellow Minions'), ...seats('Your Minions')];
 		if (demon.length) { this.m.demon = demon[0]; this.m.mates = [...new Set([...this.m.mates, ...demon, ...mates])]; }
 		else if (mates.length) { this.m.mates = [...new Set([...this.m.mates, ...mates])]; this.m.demon = this.me; }
+		// (the Wraith's own eyes: whoever wakes with the evil is one)
+		const awake = seats('Awake tonight').filter((s) => s !== this.me);
+		if (awake.length && this.evil) this.m.mates = [...new Set([...this.m.mates, ...awake])];
+		const phrase = w.info?.find((s) => s.title === 'Your phrase')?.lines[0];
+		if (phrase) this.m.phrase = phrase.replace(/[\u201c\u201d]/g, '');
 		const pawn = w.sections.find((s) => s.title === 'Your Minions')?.lines.find((l) => / \(the Marionette\)$/.test(l));
 		if (pawn) this.m.pawn = id(pawn);
 		const bluffs = w.sections.find((s) => s.title === 'Not in play')?.roles;
@@ -640,7 +654,7 @@ export class Mind {
 		if (this.card.id !== 'vizier' || !this.alive(this.me) || v.executed !== null || !n || n.votes === null || this.vote || this.m.spent.includes(key)) return null;
 		this.m.spent.push(key);
 		const friend = (s: SeatId) => s === this.me || s === this.m.demon || this.m.mates.includes(s), voters = this.m.lastVotes.find((x) => x.nominee === n.nominee)?.voters ?? [];
-		if (friend(n.nominee) || !this.alive(n.nominee) || !voters.some((s) => !friend(s))) return null;
+		if (friend(n.nominee) || !this.alive(n.nominee) || (n.secret ? !this.chance(0.5) : !voters.some((s) => !friend(s)))) return null;
 		// (one already for it anyway is left to the town; and it is worth keeping for somebody who matters)
 		if (v.block?.seat === n.nominee && this.chance(0.7)) return null;
 		return this.chance(0.55 + 0.3 * this.folk.bold) ? this.say({ k: 'use', role: 'vizier', who: n.nominee }, null) : null;
@@ -650,6 +664,11 @@ export class Mind {
 		if (this.card && this.harped !== null && this.alive(this.me) && this.alive(this.harped) && !this.m.spent.includes('harped' + this.m.day)) {
 			this.m.spent.push('harped' + this.m.day);
 			if (this.chance(0.88)) return this.say({ k: 'suspect', who: this.harped, why: 'gut' }, null, true);
+		}
+		// The phrase, dropped as if it were nothing: once most days, and twice when there is little time left.
+		if (this.card?.id === 'yaggababble' && this.m.phrase && this.alive(this.me)) {
+			const k = this.m.spent.filter((x) => x === 'phrase' + this.m.day).length, most = this.m.day >= 2 && (this.folk.bold > 0.6 || this.living.length > 7) ? 2 : 1;
+			if (k < most && this.chance(0.3)) { this.m.spent.push('phrase' + this.m.day); return this.say({ k: 'aside', text: this.m.phrase }, null); }
 		}
 		if (!this.card || this.m.spoke >= 1 + (this.m.day >= 3 ? 1 : 0) + Math.round(0.8 * this.folk.bold)) return null;
 		const out = this.upTo();
@@ -707,6 +726,10 @@ export class Mind {
 			const cl = this.claims(), at = this.others().filter((s) => s !== this.m.demon && !this.m.mates.includes(s)).sort((x, y) => (DREADED[cl.get(y) ?? ''] ?? 0.25) - (DREADED[cl.get(x) ?? ''] ?? 0.25) + 0.3 * (this.r() - 0.5))[0];
 			if (at !== undefined) return this.say({ k: 'use', role: 'psychopath', who: at }, null);
 		}
+		if (c === 'magician' && !this.evil && this.sheet.some((x) => x.id === 'wraith') && this.m.day >= 2 && this.chance(0.4) && once('wraith' + this.m.day)) {
+			const at = this.others().sort((x, y) => b.evil[y] - b.demon[y] - b.evil[x] + b.demon[x])[0];
+			if (at !== undefined) return this.say({ k: 'use', role: 'magician', who: at }, null);
+		}
 		if (c === 'alsaahir' && this.m.day >= 2 && once('accused' + this.m.day)) {
 			const n = EVILS[Math.min(15, this.order.length)], known = (this.m.crowned ?? []).filter((s) => s !== this.me), all = this.others(false), D = all.filter((s) => !known.includes(s)).sort((x, y) => b.demon[y] - b.demon[x])[0];
 			const ms = [...known, ...all.filter((s) => s !== D && !known.includes(s)).sort((x, y) => b.evil[y] - b.demon[y] - b.evil[x] + b.demon[x])].slice(0, n);
@@ -763,6 +786,8 @@ export class Mind {
 				if (s.who === this.me) this.like(u.by, -0.25 * this.folk.grudge);
 				else if (!this.evil && !this.m.echoes.includes(`${u.by}>${s.who}`)) { this.m.echoes.push(`${u.by}>${s.who}`); const b = this.believe(); const trust = 0.5 - b.evil[u.by]; if (trust > 0) this.fact({ k: 'read', by: s.who, v: 0.12 * trust * (0.5 + this.folk.trusting) }); }
 				break;
+			// (the very same words again, where there might be a Yaggababble)
+			case 'aside': if (s.text && u.open && this.sheet.some((c) => c.id === 'yaggababble')) { const key = `${u.by}:${s.text}`; if (this.m.refrains?.includes(key)) { if (!this.evil) this.fact({ k: 'read', by: u.by, v: 0.35 }); } else this.m.refrains = [...(this.m.refrains ?? []), key]; } break;
 			case 'trust': if (s.who === this.me) this.like(u.by, 0.15); break;
 			// (one who kills in front of everybody is what they say they are)
 			case 'use': if (s.role === 'psychopath') { if (!this.evil) this.fact({ k: 'read', by: u.by, v: 2.5 }); break; }
@@ -871,6 +896,22 @@ export class Mind {
 
 	/** My choice on a night page: players, and a character to tell the Storyteller where one goes with it. */
 	choose(w: Wake): { picks: SeatId[]; character?: CharacterId } {
+		const p = w.pick!;
+		if (p.choice) return { picks: [this.yes(w) ? w.seat! : NO] };
+		const out = this.chooses(w);
+		if (p.characters?.length && out.character && !p.characters.includes(out.character)) out.character = p.characters[0];
+		// (one they have to choose tonight, whoever else)
+		return p.must === undefined || out.picks.includes(p.must) ? out : { ...out, picks: [p.must, ...out.picks.slice(1)] };
+	}
+	/** A yes or a no: to live, whom the Al-Hadikhia chose; to be drunk until dusk, the Organ Grinder. */
+	private yes(w: Wake): boolean {
+		if (/drunk/i.test(w.pick!.choice!.yes)) return this.chance(this.m.demon !== null && this.believe(true).demon[this.m.demon] > 0.45 ? 0.1 : 0.3);
+		// (if all three live, all three die: somebody has to give way, and it is easier for the dead, and for one whose night is done)
+		if (!this.alive(this.me)) return this.chance(this.evil ? 0.55 : 0.6);
+		if (this.m.demon === this.me) return true;
+		return this.chance(this.evil ? 0.8 : ONCE.has(this.card?.id ?? '') || this.team(this.card?.id ?? '') === 'outsider' ? 0.5 : 0.72);
+	}
+	private chooses(w: Wake): { picks: SeatId[]; character?: CharacterId } {
 		const p = w.pick!, role = w.as ?? w.role, can = p.allowed, b = this.believe(), claims = this.claims();
 		const best = (score: (s: SeatId) => number, n = p.count) => {
 			const rate = new Map(can.map((s) => [s, score(s) + 0.12 * this.r() + (this.skill.noise > 0.2 ? 0.3 * this.r() : 0)]));
@@ -906,7 +947,7 @@ export class Mind {
 			// The Imp in a corner: better a Minion inherits than the game ends.
 			const heir = this.m.mates.find((s) => this.alive(s));
 			if (role === 'imp' && can.includes(this.me) && heir !== undefined && this.m.level !== 'novice' && this.m.night >= 3 && town.demon[this.me] > 0.4 && town.evil[heir] < 0.45 && this.chance(0.7)) picks = [this.me];
-			else picks = best((s) => (mates.has(s) || this.m.spent.includes('host' + s) ? -5 : 0) + live(s) + 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.25) * this.skill.craft - 0.7 * town.evil[s] - (this.m.frame.includes(s) ? 0.5 : 0) - 0.15 * (this.m.liking[s] ?? 0) - 0.6 * (this.m.marked ?? []).filter((x) => x === s).length);
+			else picks = best((s) => (mates.has(s) || this.m.spent.includes('host' + s) || (role === 'al-hadikhia' && s === this.me) ? -5 : 0) + live(s) + 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.25) * this.skill.craft - 0.7 * town.evil[s] - (this.m.frame.includes(s) ? 0.5 : 0) - 0.15 * (this.m.liking[s] ?? 0) - 0.6 * (this.m.marked ?? []).filter((x) => x === s).length);
 			this.m.marked = [...(this.m.marked ?? []), ...picks];
 		} else if (HARMS.has(role)) picks = best((s) => (mates.has(s) ? -5 : 0) + live(s) + (NIGHTLY.has(claims.get(s) ?? '') ? 0.8 : 0) + (this.m.night === 1 ? 0 : 0.3 * this.r()));
 		else if (role === 'devils-advocate') picks = best((s) => (s === this.m.demon ? 1 + this.believe(true).evil[s] : mates.has(s) ? 0.6 : 0));

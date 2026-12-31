@@ -36,7 +36,10 @@ export function inForce(state: GameState, e: Effect, depth = 0): boolean {
 	if (!e.whileSourceWorks || e.by === null) return true;
 	const src = state.seats[e.by];
 	// The source keeps their ability while alive (the undead Zombuul too), or dead with the Vigormortis's gift.
+	if (src?.lent?.character === e.role) return abilityWorks(state, e.by, e.role);
 	if (!src || !(src.alive || src.undead || state.effects.some((x) => x.kind === 'keeps-ability' && x.target === e.by))) return false;
+	// (a Cannibal who has eaten somebody else since has the first one's ability no longer; a Philosopher's, which became the one it chose, goes on)
+	if (src.character === 'cannibal' && e.role !== 'cannibal' && !hasAbility(state, e.by, e.role) && !(e.role === 'philosopher' && hasAbility(state, e.by, state.seats[e.target].character))) return false;
 	if (depth >= 4) return true;
 	return !droisonedAt(state, e.by, depth + 1);
 }
@@ -44,7 +47,7 @@ export function inForce(state: GameState, e: Effect, depth = 0): boolean {
 /** Has this character's ability: is it, or is the Cannibal who ate a good one. */
 export function hasAbility(state: GameState, id: SeatId, character: CharacterId): boolean {
 	const s = seat(state, id);
-	return s.character === character || (borrows(s) && !!s.eaten && !s.eaten.evil && s.eaten.character === character);
+	return s.character === character || s.lent?.character === character || (s.gained?.character === character && s.alive) || (borrows(s) && !!s.eaten && !s.eaten.evil && s.eaten.character === character);
 }
 
 /** One who may have somebody else's ability as well: the Cannibal's meal, the Pixie's wish. */
@@ -70,6 +73,18 @@ export const vizierLives = (state: GameState, id: SeatId): boolean => state.phas
 	|| (state.seats[id].character === 'vizier' && state.effects.some((e) => e.target === id && inForce(state, e) && (e.kind === 'preached' || (e.kind === 'drunk' && e.role === 'courtier')))));
 /** Whom a Fearmonger with their ability has chosen. */
 export const feared = (state: GameState, by: SeatId): SeatId | null => (abilityWorks(state, by, 'fearmonger') ? state.effects.find((e) => e.kind === 'feared' && e.by === by)?.target ?? null : null);
+/** An Organ Grinder at work: everyone votes with their eyes closed, and nobody learns the count. */
+export const votesSecret = (state: GameState): boolean => state.phase.kind === 'day' && state.seats.some((x) => abilityWorks(state, x.id, 'organ-grinder'));
+/** The Mezepheles's word or the Yaggababble's phrase, once they have it. */
+export const secretOf = (state: GameState, id: SeatId): string | null => state.secrets?.find((x) => x.seat === id)?.text ?? null;
+/** What the Wraith sees with open eyes: every other evil player who has woken tonight, and whom they chose. */
+export function wraithSees(state: GameState, id: SeatId): { seat: SeatId; chose: { targets: SeatId[]; character?: CharacterId }[] }[] {
+	// (drunk or poisoned too: a page that went blank would tell them so, and at a table nobody could shut their eyes for them)
+	if (!hasAbility(state, id, 'wraith') || !state.night) return [];
+	const unseen = new Set(['mezepheles', 'yaggababble', 'xaan', 'gossip', 'sweetheart', 'moonchild', 'princess', 'barber', 'wraith']);
+	const woke = new Set(state.night.done.filter((d) => d.includes(':') && !d.startsWith('hand-') && !unseen.has(d.split(':')[0])).map((d) => Number(d.split(':')[1])));
+	return state.order.filter((x) => x !== id && woke.has(x) && state.seats[x].alignment === 'evil').map((x) => ({ seat: x, chose: (state.night!.seen ?? []).filter((q) => q.by === x && !unseen.has(q.role)).map((q) => ({ targets: q.targets, ...(q.character ? { character: q.character } : {}) })) }));
+}
 /** Whom each Harpy made mad today, and about whom, while there is something to be done about it. */
 export const harpied = (state: GameState): { by: SeatId; mad: SeatId; about: SeatId }[] => state.effects.filter((e) => e.kind === 'harpied' && e.by !== null && inForce(state, e) && !state.day?.harpies?.includes(e.by)).map((e) => ({ by: e.by!, mad: e.target, about: Number(e.note) }));
 
@@ -164,6 +179,8 @@ export function reallyAlive(state: GameState, id: SeatId): boolean {
 
 /** The character's ability works: really alive (or undead), this character, sober and healthy. */
 export function abilityWorks(state: GameState, id: SeatId, character: CharacterId): boolean {
+	// (the Storyteller, for a dead Plague Doctor: never drunk or poisoned, but for the Organ Grinder's own choice)
+	if (seat(state, id).lent?.character === character) return !state.effects.some((e) => e.kind === 'drunk' && e.role === 'organ-grinder' && e.target === id && e.by === id);
 	return (reallyAlive(state, id) || keepsAbility(state, id)) && hasAbility(state, id, character) && !isDroisoned(state, id);
 }
 
@@ -185,13 +202,13 @@ export function vortoxWorks(state: GameState): boolean {
 }
 
 /** Ability kinds a player wakes for that are not their own ability (the Chambermaid does not count these). */
-export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess']);
+export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'mezepheles', 'yaggababble']);
 
 /** Did this player wake tonight to use their own ability (drunk or not)? */
 export function wokeTonight(state: GameState, id: SeatId): boolean {
 	return (state.night?.done ?? []).some((step) => {
 		const [kind, at] = step.split(':');
-		return Number(at) === id && !NOT_ABILITY_WAKES.has(kind);
+		return Number(at) === id && !NOT_ABILITY_WAKES.has(kind) && !kind.startsWith('hand-');
 	});
 }
 
@@ -207,7 +224,7 @@ export function twinsOf(state: GameState, id: SeatId): SeatId[] {
 
 /** Is there something this player has yet to be told? (A twin pairing that has since ended is not.) */
 export function hasNews(state: GameState, id: SeatId): boolean {
-	return !!state.news?.some((x) => x.seat === id && (x.character || !!x.sees?.length || !!x.words?.length || x.fears !== undefined || (x.twin && twinsOf(state, id).length > 0)));
+	return !!state.news?.some((x) => x.seat === id && (x.character || !!x.sees?.length || !!x.words?.length || x.fears !== undefined || !!x.turned || !!x.gains || (x.twin && twinsOf(state, id).length > 0)));
 }
 
 /** The change to this player's own character that they have yet to be told, if any. */
@@ -305,11 +322,16 @@ export function reminders(state: GameState, id: SeatId): string[] {
 		if (e.kind === 'no-demon-kill') out.push('no Demon kill');
 		if (e.kind === 'acrobat') out.push('Acrobat chose');
 		if (e.kind === 'harpied') out.push(`mad: ${state.seats[Number(e.note)]?.name} is evil`);
+		if (e.kind === 'demon-must') out.push('the Demon must choose');
 		if (e.kind === 'feared') out.push('feared');
 		if (e.kind === 'bounty') out.push('bounty');
 		if (e.kind === 'pixie') out.push('Pixie learned');
 		if (e.kind === 'xaan-night') out.push('Townsfolk poisoned');
 	}
+	const own = state.seats[id];
+	if (own.lent) out.push(`yours: ${own.lent.character}`);
+	if (own.gained) out.push(`also: ${own.gained.character}`);
+	if (state.turning?.some((x) => x.seat === id && !state.spent.includes(`${x.by}:mezepheles`))) out.push('turns evil');
 	if (state.redHerring === id) out.push('red herring');
 	if (state.spent.includes(`${id}:slayer`)) out.push('shot used');
 	if (state.spent.includes(`${id}:virgin`)) out.push('Virgin spent');
@@ -535,6 +557,7 @@ export interface InfoVerdict {
  */
 export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info: Info): InfoVerdict {
 	const bad = (reason: string): InfoVerdict => ({ wellFormed: false, truthful: false, reason });
+	if (role === 'word' || info.kind === 'secret') return role !== 'word' || info.kind !== 'secret' ? bad('They are to be given their word or phrase.') : !/[\p{L}\p{N}]/u.test(info.text) || info.text.length > 60 ? bad('Give them a word or a short phrase.') : { wellFormed: true, truthful: true, reason: 'true' };
 	const verdict = (truthful: boolean, why: string): InfoVerdict => ({
 		wellFormed: true,
 		truthful,

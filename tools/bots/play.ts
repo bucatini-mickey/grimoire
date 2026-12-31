@@ -11,11 +11,12 @@
 import * as G from '../../src/core/index.ts';
 import type { Command, GameState, Info, SeatId } from '../../src/core/index.ts';
 import * as V from '../../src/net/views.ts';
+import { voteFor } from '../../src/net/protocol.ts';
 import type { HostMsg, PlayerMsg, VoteView } from '../../src/net/protocol.ts';
 import { Table, gather } from '../../src/bots/table.ts';
 import type { Level } from '../../src/bots/cast.ts';
 import { answer, dealFor, offered, rule, tell as says, turn } from '../../src/teller/teller.ts';
-import { botUse, broke, harpyDue, harpyWords, pointed, madToday, madWords, overdue, useIt, wakeUp } from '../../src/teller/aloud.ts';
+import { botUse, broke, whispers, harpyDue, harpyWords, pointed, madToday, madWords, overdue, useIt, wakeUp } from '../../src/teller/aloud.ts';
 import type { Memo, PowerUse } from '../../src/teller/aloud.ts';
 import type { Scheme } from '../../src/teller/teller.ts';
 
@@ -24,7 +25,7 @@ export interface Game { state: GameState; table: Table; winner: 'good' | 'evil' 
 export function play(o: { players: number; level: Level; seed: number; script?: string; tell?: (line: string) => void; folk?: string[]; scheme?: Scheme }): Game {
 	const { players, level, seed, script = 'trouble-brewing', tell, scheme } = o, told_: Record<number, Info[]> = {}, r = G.rng(seed + 77), problems: string[] = [];
 	let st = G.emptyState();
-	const act = (c: Command) => { const x = G.perform(st, c); if (x.ok) { st = x.state; push(); } else problems.push(`${c.type}: ${x.error}`); return x; };
+	const act = (c: Command) => { let x = G.perform(st, c); if (!x.ok && x.decision && scheme) { const ruled = rule(st, c, scheme, r); if (ruled) x = G.perform(st, ruled); } if (x.ok) { st = x.state; push(); } else problems.push(`${c.type}: ${x.error}`); return x; };
 	const answers: { peer: string; m: PlayerMsg }[] = [];
 	const table = new Table(gather(players, level, seed, o.folk), (peer, m) => answers.push({ peer, m }));
 	const seatOf = (peer: string) => table.sitters.findIndex((s) => s.peer === peer);
@@ -35,7 +36,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 		for (const s of st.seats) {
 			send(s.id, { t: 'public', view, clock: st.phase.kind === 'day' ? { label, remainingMs: 1, running: true, sentAt: 0 } : null });
 			send(s.id, { t: 'card', card: V.cardFor(st, s.id) });
-			send(s.id, { t: 'vote', vote });
+			send(s.id, { t: 'vote', vote: voteFor(vote, s.id, !!view.hush, !s.alive && !s.ghostVote) });
 		}
 	};
 	const run = (until: () => boolean, max: number) => { table.tick(0); for (let t = 0; t < max && !until(); t += 200) { table.tick(200); now += 200; } };
@@ -109,6 +110,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 	const judge = () => { const who = scheme ? broke(st, said(), scheme, r) : null; if (who === null) return; tell?.(`  [${st.seats[who].name} is executed for madness]`); act({ type: 'madness', seat: who }); };
 	/** `up`: somebody is nominated, and only the Goblin has anything to say. */
 	const uses = (up = false) => {
+		if (scheme) for (const c of whispers(st, table.save.log, memo)) if (c.type === 'said-secret') { act(c); tell?.(c.by === c.whose ? `  [${st.seats[c.by].name} said their phrase]` : `  [${st.seats[c.by].name} said ${st.seats[c.whose].name}\u2019s word: ${G.secretOf(st, c.whose)}]`); }
 		for (const u of table.save.log.slice(seen)) {
 			if (u.say.k !== 'use' || !u.open || st.phase.kind !== 'day') continue;
 			if (up) { if (u.say.role === 'goblin') { act({ type: 'claim-goblin', by: u.by }); tell?.(`  [${st.seats[u.by].name} claims to be the Goblin]`); } continue; }

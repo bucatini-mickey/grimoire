@@ -34,7 +34,7 @@ function officialOrder(script: Script): Script {
 export const SCRIPTS: Record<string, Script> = Object.fromEntries([troubleBrewing, badMoonRising, sectsAndViolets].map((s) => [s.id, officialOrder({ ...s, travellers: TRAVELLERS[s.id] ?? [] })]));
 
 /** On the night sheet for the Storyteller's sake, though nobody wakes for it: it is told at dawn, or on the Minions' pages. */
-const UNWOKEN: readonly CharacterId[] = ['leviathan', 'damsel', 'fisherman', 'snitch', 'farmer', 'xaan', 'princess', 'magician', 'poppy-grower', 'banshee', 'vizier'];
+const UNWOKEN: readonly CharacterId[] = ['leviathan', 'damsel', 'fisherman', 'snitch', 'farmer', 'xaan', 'princess', 'magician', 'poppy-grower', 'banshee', 'vizier', 'plague-doctor', 'wraith'];
 /** The sheet has the Storyteller do something for them the first night (the Demon is told who the King is), and they do not wake for it. */
 const UNWOKEN_AT_FIRST: readonly CharacterId[] = ['king'];
 /** What an experimental character changes at the deal. */
@@ -73,7 +73,8 @@ SCRIPTS['laissez-un-faire'] = officialOrder({
 const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shugenja', 'high-priestess', 'balloonist', 'village-idiot', 'marionette', 'leviathan', 'goblin', 'damsel', 'fisherman', 'cannibal', 'general', 'farmer', 'golem', 'snitch', 'nightwatchman', 'king', 'ogre',
 	'widow', 'xaan', 'lleech', 'ojo', 'preacher', 'lycanthrope', 'acrobat', 'huntsman', 'choirboy', 'princess', 'heretic',
 	'magician', 'poppy-grower', 'bounty-hunter', 'pixie', 'puzzlemaster', 'cult-leader', 'politician', 'zealot', 'banshee',
-	'harpy', 'fearmonger', 'psychopath', 'boomdandy', 'alsaahir', 'vizier'];
+	'harpy', 'fearmonger', 'psychopath', 'boomdandy', 'alsaahir', 'vizier',
+	'mezepheles', 'yaggababble', 'plague-doctor', 'wraith', 'organ-grinder', 'al-hadikhia'];
 /** A character modelled by the engine (the three scripts, their Travellers and a few more), or only known (resolved by hand). */
 export const isModelled = (id: CharacterId) => MODELLED_TOO.includes(id) || [troubleBrewing, badMoonRising, sectsAndViolets].some((sc) => sc.characters.some((c) => c.id === id)) || Object.values(TRAVELLERS).flat().some((c) => c.id === id);
 

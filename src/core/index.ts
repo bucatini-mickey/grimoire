@@ -1,14 +1,15 @@
 /** The rules engine's public face. Front ends import from here only. */
 export * from './types.ts';
 export { emptyState, reduce, replay, upgradeLog } from './state.ts';
-export { perform, performAll, describeStep, pickSpec, holdersOf, needsRedHerring, farmerOptions, townsfolkOut } from './engine.ts';
-export type { Command, Result, PickSpec, Rulings } from './engine.ts';
-export { nightSteps, nextStep, stepAction, REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, TOLD, wakesPlayer } from './night.ts';
+export { perform, performAll, describeStep, pickSpec, holdersOf, needsRedHerring, farmerOptions, townsfolkOut, plagueOptions, plagueSeats, mustChoose } from './engine.ts';
+export type { Command, Result, PickSpec, Plague, Rulings } from './engine.ts';
+export { nightSteps, nextStep, stepAction, REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, TOLD, WORD, LIFE, HAND, byHand, wakesPlayer } from './night.ts';
 export { FABLED } from './scripts/fabled.ts';
 export { LORIC } from './scripts/experimental.ts';
 export type { FabledDef } from './scripts/fabled.ts';
 export type { NightStep, StepAction } from './night.ts';
 export * from './rules.ts';
+export * from './words.ts';
 export * from './script.ts';
 export { randomDeal, rng, seatMarionette } from './deal.ts';
 export { interactions } from './graph.ts';
