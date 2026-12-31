@@ -549,3 +549,23 @@ test('SNV-EVIL-TWIN: twins who come to be on one side: the Evil Twin has another
 	const t = ok(s, { type: 'adjust', seat: 2, alignment: 'evil', evilTwin: 4 });
 	assert.deepEqual(t.effects.filter((e) => e.kind === 'twin').map((e) => [e.by, e.target]), [[1, 4]]);
 });
+
+const phil = (sheet: string[], cast: string[], c: string) => ok(until(kit(sheet).begin(cast), 'philosopher'), { type: 'choose', character: c } as never);
+test('SNV-PHILOSOPHER: they stay the Philosopher, and wake with the ability', () => {
+	const s = phil(['imp', 'philosopher', 'empath', 'poisoner'], ['imp', 'philosopher', 'poisoner', 'artist', 'savant', 'slayer', 'fool'], 'empath');
+	assert.deepEqual([s.seats[1].character, s.seats[1].believes, s.seats[1].gained?.character], ['philosopher', 'philosopher', 'empath']);
+	assert.ok(steps(s).includes('empath:1'), String(steps(s)));
+});
+test('SNV-PHILOSOPHER: whoever is made the chosen character later is drunk', () => {
+	let s = phil(['imp', 'philosopher', 'empath', 'pit-hag'], ['imp', 'philosopher', 'pit-hag', 'artist', 'savant', 'slayer', 'fool'], 'empath');
+	s = ok(autoNight(s), [{ type: 'end-night' }, { type: 'end-day' }]);
+	s = ok(until(s, 'pit-hag'), { type: 'choose', targets: [4], character: 'empath' } as never);
+	assert.equal(s.seats[4].character, 'empath');
+	assert.ok(G.isDrunk(s, 4));
+});
+test('SNV-PHILOSOPHER: poisoned when choosing, they gain nothing, and nobody is drunk by it', () => {
+	// (the No Dashii's neighbour)
+	const s = phil(['no-dashii', 'philosopher', 'empath', 'poisoner'], ['no-dashii', 'philosopher', 'poisoner', 'empath', 'savant', 'slayer', 'fool'], 'empath');
+	assert.equal(s.seats[1].gained?.idle, true);
+	assert.ok(!G.hasAbility(s, 1, 'empath') && !G.isDrunk(s, 3));
+});

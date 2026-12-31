@@ -89,7 +89,8 @@ export interface Seat {
 	/** The dead Plague Doctor: the Minion ability the Storyteller has for them, whatever becomes of them. `at`: the place in that night it came. */
 	lent?: { character: CharacterId; night: number; at: number };
 	/** A Minion who has another Minion's ability besides, by a Plague Doctor's death (the official jinxes). */
-	gained?: { character: CharacterId; night: number; at: number };
+	/** The Philosopher's chosen ability too; `idle`: chosen while drunk or poisoned, so they only think they have it. */
+	gained?: { character: CharacterId; night: number; at: number; idle?: boolean };
 }
 
 export type Phase =
@@ -538,7 +539,7 @@ export type GameEvent =
 	/** The Hatter died today or tonight: the Minions and the Demon may each become another. */
 	| { type: 'tea-party'; seat: SeatId }
 	/** The Alchemist has this Minion's ability. */
-	| { type: 'brewed'; seat: SeatId; character: CharacterId; at?: number }
+	| { type: 'brewed'; seat: SeatId; character: CharacterId; /** Only thought to be had (the Philosopher, drunk when they chose). */ idle?: boolean; at?: number }
 	/** The Boffin's Demon has this good character's ability. */
 	| { type: 'gift-set'; character: CharacterId; at?: number }
 	/** The living Summoner lost their ability to somebody: the Storyteller has it (the official jinxes). */

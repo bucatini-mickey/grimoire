@@ -127,7 +127,7 @@ test('SNV-PHILOSOPHER: gains a good character’s ability; its holder is drunk',
 	let s = autoNight(gameOn(SNV, chars), {}, 'philosopher');
 	refused(s, { type: 'choose', character: 'witch' }, /good character/);
 	s = ok(s, { type: 'choose', character: 'dreamer' });
-	assert.equal(s.seats[1].character, 'dreamer');
+	assert.deepEqual([s.seats[1].character, s.seats[1].gained?.character], ['philosopher', 'dreamer'], 'the Philosopher still, with the ability');
 	assert.ok(isDrunk(s, 2), 'the real Dreamer is drunk');
 	assert.ok(nightSteps(s).some((x) => x.id === 'dreamer:1'), 'and wakes tonight as the Dreamer');
 });

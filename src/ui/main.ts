@@ -4516,7 +4516,7 @@ function describe(e: GameEvent): string | null {
 		case 'secret-said': return e.by === e.whose ? `${name(e.by)} says their phrase` : `${name(e.by)} says ${name(e.whose)}\u2019s word`;
 		case 'hadikhia-chose': return `The Al-Hadikhia ${name(e.by)} chose ${e.seats.map(name).join(', ')}`;
 		case 'life-chosen': return `${name(e.seat)} chooses to ${e.live ? 'live' : 'die'}`;
-		case 'brewed': return `${name(e.seat)}, the Alchemist, has the ${charName(e.character)}\u2019s ability`;
+		case 'brewed': return `${name(e.seat)}, the ${charName(state.seats[e.seat].believes)}, ${e.idle ? 'thinks they have' : 'has'} the ${charName(e.character)}\u2019s ability`;
 		case 'gift-set': return `The Boffin gives the Demon the ${charName(e.character)}\u2019s ability`;
 		case 'tea-party': return `${name(e.seat)}, the Hatter, is dead: tonight the Minions and the Demon may each become another`;
 		case 'summoner-lent': return `${name(e.seat)} is the Summoner no more: the third night is yours`;

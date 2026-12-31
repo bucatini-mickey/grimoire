@@ -22,7 +22,7 @@ import { BRINGS, allowedCompositions, pretendDemon, charactersOfTeam, charDef, g
 import {
 	thinksDemon, bishopRules, bishopWants, butcherMay, goatFor, amigoOf, gangsterMay, matronMay, MATRON_MOVES, canVote, uses, riddleOf, isDemon, legionWorks, rioting, rioter, mayTryStoryteller, minders, NEVER_MADE, SUMMON_NIGHT, beside, hattable, summonComes, summonable, banshee, votesSecret, secretOf, feared, harpied, vizierLives, mayNominate, poppies, hasWorkingAbility, hostKeeps, hostOf, isDrunk, isDroisoned, isPoisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
 	canRegisterAsTeam, mustRegisterAsTeam, safeFromDemon, innkeeperProtects, butlerMaster, abilityWorks, teaLady, inForce, reallyAlive,
-	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, GUESSED_BY_ALCHEMIST, UNBREWED, brewable, giftable, giftWake, offFor, isUnaware, misleads, hasNews, twinOptions, isMisled, beliefOptions, vortoxForces, voudonVoting, votesNeeded
+	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, GUESSED_BY_ALCHEMIST, UNBREWED, TAKEN_WHOLE, brewable, giftable, giftWake, offFor, isUnaware, misleads, hasNews, twinOptions, isMisled, beliefOptions, vortoxForces, voudonVoting, votesNeeded
 } from './rules.ts';
 import { several } from './words.ts';
 import { inLine } from './deal.ts';
@@ -371,6 +371,11 @@ export function perform(state: GameState, cmd: Command): Result {
 		acrobatFalls(tx);
 		lleechFollows(tx);
 		puzzleSet(tx);
+		// Whoever comes to be the character a Philosopher has the ability of is drunk.
+		for (const p of tx.state.seats) if (p.character === 'philosopher' && p.gained && !p.gained.idle && tx.state.phase.kind !== 'over' && !tx.state.effects.some((e) => e.role === 'philosopher' && e.by === p.id && e.kind === 'drunk')) {
+			const x = tx.state.seats.find((q) => q.id !== p.id && q.character === p.gained!.character);
+			if (x) emit(tx, { type: 'effect-added', effect: { kind: 'drunk', target: x.id, by: p.id, role: 'philosopher', until: 'game', whileSourceWorks: true } });
+		}
 		demonKnowsKing(tx);
 		// Some wins wait on something else changing (the Evil Twin made drunk with the Demon already dead): look again.
 		if (tx.state.phase.kind === 'day' || tx.state.phase.kind === 'night') checkWin(tx);
@@ -1118,7 +1123,7 @@ function basePickSpec(state: GameState, kind: string, by: SeatId | null): PickSp
 const engineerMinions = (s: GameState): Seat[] => s.seats.filter((x) => teamOf(s, x.character) === 'minion');
 /** The Summoner names the Demon and not the player, while a Poppy Grower lives. */
 // (the official jinxes: a Poppy Grower alive, or an Alchemist with the ability)
-const summonsBlind = (s: GameState, by: SeatId | null = null): boolean => s.seats.some((x) => x.alive && x.character === 'poppy-grower') || (by !== null && s.seats[by].character === 'alchemist');
+const summonsBlind = (s: GameState, by: SeatId | null = null): boolean => s.seats.some((x) => x.alive && hasAbility(s, x.id, 'poppy-grower')) || (by !== null && s.seats[by].character === 'alchemist');
 
 /** Where this character has to sit, when it is chosen at this step (the Marionette, a summoned Lord of Typhon): null, anywhere. */
 export function suits(s: GameState, stepKind: string, by: SeatId | null, c: CharacterId): SeatId[] | null {
@@ -1453,12 +1458,18 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			if (cmd.none) return;
 			if (teamAlignment(charDef(getScript(s.scriptId), cmd.character!).team) !== 'good') refuse('The Philosopher chooses a good character.');
 			emit(tx, { type: 'ability-spent', seat: by, ability: 'philosopher' });
-			if (!works(tx, by, kind)) return;
-			// They gain the ability (we model it as becoming the character); whoever has it is drunk while the Philosopher keeps it.
+			const whole = TAKEN_WHOLE.has(cmd.character!);
+			if (!works(tx, by, kind)) {
+				// (drunk or poisoned: they have nothing, and are not told so)
+				if (!whole && s.seats[by].believes === 'philosopher') emit(tx, { type: 'brewed', seat: by, character: cmd.character!, at: tx.place, idle: true });
+				return;
+			}
+			// They gain the ability, and are the Philosopher still (but for a few that are nothing without being that character); whoever has it is drunk while the Philosopher keeps it.
 			const holder = drunkHolder(tx, holdersOf(s, 'philosopher', by, cmd.character!), cmd.character!, cmd.drunk);
 			// (a Cannibal who ate a Philosopher only has it until the next meal: they stay the Cannibal)
 			if (s.seats[by].character === 'cannibal') emit(tx, { type: 'cannibal-gained', seat: by, character: cmd.character! });
-			else changeCharacter(tx, by, cmd.character!, 'philosopher', cmd.beliefs, true);
+			else if (whole || s.seats[by].character !== 'philosopher') changeCharacter(tx, by, cmd.character!, 'philosopher', cmd.beliefs, true);
+			else emit(tx, { type: 'brewed', seat: by, character: cmd.character!, at: tx.place });
 			if (holder !== null) emit(tx, { type: 'effect-added', effect: { kind: 'drunk', target: holder, by, role: 'philosopher', until: 'game', whileSourceWorks: true } });
 			return;
 		}
@@ -2821,7 +2832,7 @@ function forceExecution(tx: Tx, by: SeatId) {
 	if (!nom || nom.votes === null) refuse('Count the hands first.');
 	if (day.forced?.includes(k)) refuse('They have asked about this one already.');
 	const target = nom!.nominee;
-	let done = hasWorkingAbility(s, by, 'vizier') && s.seats[target]?.character !== 'magician';
+	let done = hasWorkingAbility(s, by, 'vizier') && !(target >= 0 && hasAbility(s, target, 'magician'));
 	// (the official jinx: not whom the Fearmonger has chosen)
 	if (done && s.seats.some((x) => feared(s, x.id) === target)) done = false;
 	if (done) {
@@ -2974,7 +2985,7 @@ function juggle(tx: Tx, cmd: Extract<Command, { type: 'juggle' }>) {
 	emit(tx, { type: 'note', text: `${s.seats[cmd.by].name} juggles: ${cmd.guesses.map((g) => `${s.seats[g.player].name} is the ${charDef(script, g.character).name}`).join('; ')}.` });
 	emit(tx, { type: 'ability-spent', seat: cmd.by, ability: 'juggle' });
 	// Recorded for whoever believes they are the Juggler: a Drunk wakes on the night after like a real one (their answer is the Storyteller's to make up).
-	if (s.seats[cmd.by].believes !== 'juggler') return;
+	if (!uses(s, cmd.by, 'juggler')) return;
 	for (const g of cmd.guesses) emit(tx, { type: 'effect-added', effect: { kind: 'juggled', target: g.player, by: cmd.by, role: 'juggler', until: 'game', note: g.character } });
 }
 

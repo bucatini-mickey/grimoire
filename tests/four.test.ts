@@ -65,7 +65,7 @@ test('DAMSEL: the Minions are told there is one, never who; their first guess co
 	assert.equal(winner(ok(wrong, { type: 'guess-damsel', by: 6, target: 0 })), null, 'one guess between them');
 });
 
-test('PHILOSOPHER: chooses on their own phone among those the bot can run, or keeps it; and becomes them', () => {
+test('PHILOSOPHER: chooses on their own phone among those the bot can run, or keeps it; and has the ability', () => {
 	let s = begin(['philosopher', 'empath', 'mayor', 'soldier', 'imp']);
 	const step = G.nextStep(s)!;
 	assert.equal(step.kind, 'philosopher');
@@ -80,7 +80,7 @@ test('PHILOSOPHER: chooses on their own phone among those the bot can run, or ke
 	assert.ok(none.do === 'act' && ok(s, none.cmd).seats[0].character === 'philosopher');
 	assert.ok(took.do === 'act');
 	s = ok(s, took.cmd);
-	assert.equal(s.seats[0].character, 'fortune-teller');
+	assert.deepEqual([s.seats[0].character, s.seats[0].gained?.character], ['philosopher', 'fortune-teller'], 'the Philosopher still, with the ability');
 	// (they have no red herring until they are first answered: the bot chooses one)
 	while (G.nextStep(s)?.kind !== 'fortune-teller') s = ok(s, { type: 'skip', reason: 'on' });
 	s = ok(s, tell(s, { kind: 'fortune', players: [1, 2], yes: false }));

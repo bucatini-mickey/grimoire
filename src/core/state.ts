@@ -420,7 +420,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			break;
 
 		case 'tea-party': s.party = true; break;
-		case 'brewed': s.seats[e.seat].gained = { character: e.character, night: s.phase.kind === 'night' ? s.phase.n : 0, at: e.at ?? 0 }; break;
+		case 'brewed': s.seats[e.seat].gained = { character: e.character, night: s.phase.kind === 'night' ? s.phase.n : 0, at: e.at ?? 0, ...(e.idle ? { idle: true } : {}) }; break;
 		case 'gift-set': {
 			s.gift = e.character;
 			if (s.phase.kind === 'night') s.giftAt = { night: s.phase.n, at: e.at ?? 0 };
@@ -485,6 +485,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			seat.alive = true;
 			seat.undead = false;
 			seat.ghostVote = true;
+			// (a Philosopher brought back may choose anew)
+			if (seat.character === 'philosopher') delete seat.gained;
 			// Back to life with every ability, even a once-per-game one already used.
 			s.spent = s.spent.filter((x) => !x.startsWith(`${e.seat}:`));
 			s.night?.revived.push(e.seat);

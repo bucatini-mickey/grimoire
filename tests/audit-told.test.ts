@@ -43,14 +43,15 @@ const DUP = ['imp', 'poisoner', 'philosopher', 'courtier', 'chef', 'soldier', 'm
 const MAKE_SECOND_CHEF: Record<string, Command> = { philosopher: { type: 'choose', character: 'chef' }, poisoner: { type: 'choose', target: 5 } };
 
 test('B2: with two holders the Storyteller says which one the Courtier makes drunk', () => {
-	const s = autoNight(gameOn(SCRIPT, DUP), MAKE_SECOND_CHEF, 'courtier');
+	// (a Philosopher with the Chef's ability is not the Chef: seat 5 is made a second one)
+	const s = ok(autoNight(gameOn(SCRIPT, DUP), { poisoner: { type: 'choose', target: 6 } }, 'courtier'), { type: 'adjust', seat: 5, character: 'chef' });
 	assert.equal(nextStep(s)!.kind, 'courtier');
-	assert.deepEqual(holdersOf(s, 'courtier', 3, 'chef'), [2, 4]);
+	assert.deepEqual(holdersOf(s, 'courtier', 3, 'chef'), [4, 5]);
 	const cmd: Command = { type: 'choose', character: 'chef' };
-	assert.match(asked(s, cmd, 'drunk'), /Cael and Esme each hold the Chef/);
-	asked(s, { ...cmd, drunk: 5 }, 'drunk');
-	assert.deepEqual(drunkBy(ok(s, { ...cmd, drunk: 4 }), 'courtier'), [4], 'the second seat when the Storyteller says so');
-	assert.deepEqual(drunkBy(ok(s, { ...cmd, drunk: 2 }), 'courtier'), [2]);
+	assert.match(asked(s, cmd, 'drunk'), /each hold the Chef/);
+	asked(s, { ...cmd, drunk: 2 }, 'drunk');
+	assert.deepEqual(drunkBy(ok(s, { ...cmd, drunk: 5 }), 'courtier'), [5], 'the second seat when the Storyteller says so');
+	assert.deepEqual(drunkBy(ok(s, { ...cmd, drunk: 4 }), 'courtier'), [4]);
 });
 
 test('B2: one holder, or a drunk or poisoned Courtier, raises no question', () => {

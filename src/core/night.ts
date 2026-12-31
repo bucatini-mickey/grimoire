@@ -11,7 +11,7 @@
  */
 import type { Effect, GameState, SeatId } from './types.ts';
 import { charDef, evilLearnEachOther, getScript } from './script.ts';
-import { riddleOf, riddleWakes, hasWorkingAbility, isDroisoned, minders, magicians, poppies, teamOf, RIOT_STIRS, UNBREWED, giftWake, isUnaware, thinksDemon, SUMMON_NIGHT, kazaliMinions, summonsByHand, borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
+import { riddleOf, riddleWakes, hasAbility, hasWorkingAbility, isDroisoned, minders, magicians, poppies, teamOf, RIOT_STIRS, UNBREWED, giftWake, isUnaware, thinksDemon, SUMMON_NIGHT, kazaliMinions, summonsByHand, borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
 import { firstNightOrder, otherNightOrder } from './scripts/night-order.ts';
 
 export type StepKind = string; // a character id, or one of the specials below
@@ -265,7 +265,7 @@ export function nightSteps(state: GameState): NightStep[] {
 		// The Cannibal who ate a good player also has their ability, and wakes when it would.
 		const held = [charDef(script, s.believes)];
 		// (another Minion's ability besides, by a Plague Doctor's death: from its place on)
-		if (s.gained && s.alive && s.gained.character !== s.character && !(s.gained.night === n && s.gained.at > 0 && ((n === 1 ? firstNightOrder : otherNightOrder)(s.gained.character) ?? 0) <= s.gained.at && !night.done.includes(`${s.gained.character}:${s.id}`))) held.push(charDef(script, s.gained.character));
+		if (s.gained && (s.alive || s.believes === 'philosopher') && s.gained.character !== s.character && !(s.gained.night === n && s.gained.at > 0 && ((n === 1 ? firstNightOrder : otherNightOrder)(s.gained.character) ?? 0) <= s.gained.at && !night.done.includes(`${s.gained.character}:${s.id}`))) held.push(charDef(script, s.gained.character));
 		if (s.believes === 'alchemist' && held.length > 1 && UNBREWED.has(held[1].id)) held.pop();
 		// The Hermit has every Outsider's ability; the ones they would have to wake for, only if they know what they are.
 		if (s.character === 'hermit') for (const c of script.characters) if (c.team === 'outsider' && !['hermit', 'drunk', 'lunatic'].includes(c.id) && !(isUnaware(s) && ['butler', 'ogre'].includes(c.id))) held.push(c);
@@ -364,7 +364,7 @@ export function nightSteps(state: GameState): NightStep[] {
 				// The Demon killed the King tonight.
 				// The first they are shown; and another once the last of them is dead, while there is one they do not know.
 				case 'bounty-hunter': { const known = bounties(state, s.id), last = known.at(-1); applies = applies && (last === undefined || !state.seats[last].alive) && state.seats.some((x) => (x.alignment === 'evil' || state.atheist || last === undefined) && x.id !== s.id && !known.includes(x.id)); break; }
-				case 'choirboy': applies = applies && (night.demonKills ?? []).some((k) => state.seats[k].character === 'king'); break;
+				case 'choirboy': applies = applies && (night.demonKills ?? []).some((k) => hasAbility(state, k, 'king')); break;
 				// As many dead as living, or more.
 				// (the official jinx: with Riot in play, one dead is enough)
 				case 'king': applies = applies && state.seats.some((x) => x.alive && x.character === 'riot') ? state.seats.some((x) => !x.alive) : applies && state.seats.filter((x) => x.alive).length * 2 <= state.seats.length; break;
@@ -459,7 +459,7 @@ export function nightSteps(state: GameState): NightStep[] {
 	}
 	// The Storyteller's own: the Xaan's night, and the night after the Princess's nominee was executed.
 	for (const s of state.seats) {
-		const xaan = (s.character === 'xaan' || s.gained?.character === 'xaan') && state.xaan === n, princess = s.character === 'princess' && (s.since ?? 1) === n - 1 && night.dayExecutedBy === s.id && night.dayExecuted !== s.id;
+		const xaan = (s.character === 'xaan' || s.gained?.character === 'xaan') && state.xaan === n, princess = hasAbility(state, s.id, 'princess') && ((s.character === 'princess' ? s.since : s.gained?.night) ?? 1) === n - 1 && night.dayExecutedBy === s.id && night.dayExecuted !== s.id;
 		if (!xaan && !princess) continue;
 		const kind = xaan ? 'xaan' : 'princess', order = (n === 1 ? firstNightOrder(kind) : otherNightOrder(kind))!;
 		if ((night.changed ?? []).some((c) => c.seat === s.id && c.at >= order)) continue;
@@ -495,6 +495,12 @@ export function nightSteps(state: GameState): NightStep[] {
 		if (def.firstNight === null || (def.otherNight !== null && once === def.id) || ['evil-twin', 'marionette', 'boffin'].includes(def.id) || HAS_SECRET.has(def.id)) continue;
 		if (steps.some((x) => x.id === `${once}:${id}`) || (n === 1 && def.firstNight > at)) continue;
 		add(once, id, Math.max(at, 0) + 0.02, state.seats[id].alive);
+	}
+
+	// The Philosopher's chosen ability, if it acts only at the start: tonight, at once.
+	for (const s of state.seats) if (s.believes === 'philosopher' && s.gained?.night === n && n > 1) {
+		const def = charDef(script, s.gained.character);
+		if (def.firstNight !== null && def.otherNight === null && !HAS_SECRET.has(def.id)) add(def.id, s.id, s.gained.at + 0.02, s.alive);
 	}
 
 	// (the Kazali has been told who they are already, choosing)
