@@ -16,14 +16,14 @@ const table = (characters: string[]) => {
 	return r.state;
 };
 
-test('it deals every size of table, and never anyone who must talk to a Storyteller', () => {
+test('it deals every size of table, and never anyone it cannot run', () => {
 	for (const id of [TB, 'bad-moon-rising', 'sects-and-violets']) for (let n = 5; n <= (id === 'sects-and-violets' ? 12 : 15); n++) for (const k of SCHEME_KEYS) {
 		const d = dealFor(G.getScript(id), n, k, n * 7);
 		assert.ok(d, `${id} ${n} ${k}`);
 		const out = new Set(leftOut(G.getScript(id)));
 		for (const c of d.characters) assert.ok(!out.has(G.getScript(id).characters.find((x) => x.id === c)!.name), c);
 	}
-	assert.ok(leftOut(G.getScript('sects-and-violets')).includes('Savant'));
+	assert.ok(leftOut(G.getScript(G.customScriptId(['amnesiac', 'chef', 'imp']))).includes('Amnesiac'));
 });
 
 test('sober and healthy, they are told the truth, however much it schemes', () => {

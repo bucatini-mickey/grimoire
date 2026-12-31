@@ -35,8 +35,10 @@ export interface Pick {
 	prompt: string;
 	/** Seats they may choose (the Monk and Butler cannot choose themselves). */
 	allowed: SeatId[];
-	/** A character is chosen in place of a player, from these; or none, tonight (the Philosopher, with nobody to tell it to). */
+	/** A character is chosen too, or in place of a player, from these (with nobody to tell it to). */
 	characters?: CharacterId[];
+	/** They may keep it for another night. */
+	optional?: boolean;
 }
 
 export interface GrimoireLine {
@@ -170,6 +172,13 @@ export function pickPrompt(state: GameState, kind: string, seat: SeatId | null):
 	if (k === 'po' && n === 3) return 'Choose three players to kill';
 	return PICK_PROMPT[k] ?? (n === 1 ? 'Choose a player' : `Choose ${n} players`);
 }
+
+/** What is asked of one who names a player and a character, on their own phone. */
+const WITH_NAME: Record<string, string> = {
+	gambler: 'Guess a player\u2019s character. If you are wrong, you die.',
+	cerenovus: 'Choose a player, and the good character they must claim to be tomorrow, or they might be executed.',
+	'pit-hag': 'Choose a player, and the character they become. If it is already in play, nothing happens.'
+};
 
 /** The character a step is about: the evil-team and reveal steps are about the player's own. */
 export function stepRole(state: GameState, kind: string, seat: SeatId | null): CharacterId {
@@ -403,7 +412,9 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		};
 		if (G.stepAction(kind) === 'tell') wake.followUp = true;
 	}
-	if (!need && !answer && characters.length && step.seat !== null && G.pickSpec(state, kind, step.seat).character === 'instead') wake.pick = { count: 0, prompt: 'Choose the character whose ability you take, once a game; or keep it for another night.', allowed: [], characters };
+	const names = !answer && characters.length && step.seat !== null ? G.pickSpec(state, kind, step.seat).character : undefined;
+	if (names === 'instead') wake.pick = { count: 0, prompt: kind === 'courtier' ? 'Choose a character, once a game: whoever has it is drunk for three nights and three days. Or keep it for another night.' : 'Choose the character whose ability you take, once a game; or keep it for another night.', allowed: [], characters, optional: true };
+	else if (names === 'required' && wake.pick) Object.assign(wake.pick, { characters, prompt: WITH_NAME[kind] ?? wake.pick.prompt });
 	if (answer) wake.info = infoSections(state, kind, answer);
 	// Twins learn each other: on their wakes of the first night, and on the wake that gives them a new pairing.
 	if (step.seat !== null && G.wakesPlayer(kind) && (state.night?.n === 1 || G.hasNews(state, step.seat))) {

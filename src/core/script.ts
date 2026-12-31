@@ -34,7 +34,7 @@ function officialOrder(script: Script): Script {
 export const SCRIPTS: Record<string, Script> = Object.fromEntries([troubleBrewing, badMoonRising, sectsAndViolets].map((s) => [s.id, officialOrder({ ...s, travellers: TRAVELLERS[s.id] ?? [] })]));
 
 /** On the night sheet for the Storyteller's sake, though nobody wakes for it: it is told at dawn, or on the Minions' pages. */
-const UNWOKEN: readonly CharacterId[] = ['leviathan', 'damsel'];
+const UNWOKEN: readonly CharacterId[] = ['leviathan', 'damsel', 'fisherman'];
 /**
  * Every character the app knows, for custom scripts. The three scripts' own
  * definitions (their abilities are modelled); the experimental ones wake when
@@ -58,7 +58,7 @@ SCRIPTS['laissez-un-faire'] = officialOrder({
 });
 
 /** The experimental characters whose abilities the engine does run. */
-const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shugenja', 'high-priestess', 'balloonist', 'village-idiot', 'marionette', 'leviathan', 'goblin', 'damsel'];
+const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shugenja', 'high-priestess', 'balloonist', 'village-idiot', 'marionette', 'leviathan', 'goblin', 'damsel', 'fisherman'];
 /** A character modelled by the engine (the three scripts, their Travellers and a few more), or only known (resolved by hand). */
 export const isModelled = (id: CharacterId) => MODELLED_TOO.includes(id) || [troubleBrewing, badMoonRising, sectsAndViolets].some((sc) => sc.characters.some((c) => c.id === id)) || Object.values(TRAVELLERS).flat().some((c) => c.id === id);
 

@@ -1,0 +1,153 @@
+/**
+ * aloud.ts - what players do in the middle of the day with the Storyteller who is nobody: the Klutz and the Moonchild
+ * choose, the Juggler and the Gossip speak, the Savant, the Artist and the Fisherman come to be told something; and
+ * those who must be mad about something are listened to.
+ *
+ * Everything is tapped, not said, so that it can be judged: a player, and what is said of them. Anybody may use the
+ * public ones, true or not, and everyone hears the same either way. Pure: who asks and who is told is the page's.
+ */
+import * as G from '../core/index.ts';
+import type { CharacterId, Command, GameState, Lean, SeatId } from '../core/index.ts';
+import { fisherAdvice, savantPairs } from '../ui/helpers.ts';
+import type { Said } from '../ui/helpers.ts';
+import { leaning, rule } from './teller.ts';
+import type { Scheme } from './teller.ts';
+
+/** Something said of a player: a side, a kind, or a character. */
+export const KINDS = ['evil', 'good', 'demon', 'minion', 'outsider', 'townsfolk'] as const;
+export const KIND_WORDS: Record<string, string> = { evil: 'evil', good: 'good', demon: 'the Demon', minion: 'a Minion', outsider: 'an Outsider', townsfolk: 'a Townsfolk' };
+/** One that may be used now. `mine`: it is their own, as they know themselves; else they would be pretending. */
+export interface Power { role: CharacterId; mine: boolean }
+export interface PowerUse { role: CharacterId; who?: SeatId; is?: string; guesses?: { player: SeatId; character: CharacterId }[] }
+/** What the page keeps between one use and the next. */
+export interface Memo { used?: string[]; /** Who each player takes themselves to be, and since which day. */ since?: Record<number, [CharacterId, number]> }
+/** What a player is told, in words and (for a made-up player) in parts. */
+export interface Told { role: CharacterId; lines: string[]; who?: SeatId; is?: string; yes?: boolean; says?: Said[]; mad?: CharacterId }
+export interface Outcome { cmds: Command[]; /** For everyone. */ aloud?: { title: string; lines: string[] }; /** For whoever used it. */ told?: Told }
+
+const PUBLIC = ['klutz', 'moonchild', 'juggler', 'gossip'], PRIVATE = ['savant', 'artist', 'fisherman'];
+export const POWERS = [...PUBLIC, ...PRIVATE];
+
+/** Each morning: who has become somebody else since the last. */
+export function wakeUp(s: GameState, m: Memo) {
+	const n = s.day?.n ?? 1, since = (m.since ??= {});
+	for (const x of s.seats) if (since[x.id]?.[0] !== x.believes) since[x.id] = [x.believes, n];
+}
+
+export function powersOf(s: GameState, by: SeatId, m: Memo): Power[] {
+	const x = s.seats[by], day = s.day, on = (id: string) => G.getScript(s.scriptId).characters.some((c) => c.id === id), used = (k: string) => !!m.used?.includes(`${k}:${by}`);
+	if (s.phase.kind !== 'day' || !x || x.traveller || !day || day.nominations.some((n) => n.votes === null)) return [];
+	const out: Power[] = [], add = (role: string, ok: boolean) => { if (ok && on(role)) out.push({ role, mine: x.believes === role }); };
+	const dead = !x.alive && !x.undead;
+	for (const k of ['klutz', 'moonchild']) add(k, dead && !used(k) && !s.spent.includes(`${by}:${k}`) && !s.effects.some((e) => e.kind === 'moonchild' && e.by === by && k === 'moonchild'));
+	const first = x.believes === 'juggler' ? m.since?.[by]?.[1] ?? 1 : 1;
+	add('juggler', x.alive && day.n === first && !s.spent.includes(`${by}:juggle`));
+	add('gossip', x.alive && !used('gossip@' + day.n));
+	// (what is asked in private, nobody else sees: only for one who has it)
+	if (x.alive) for (const k of PRIVATE) if (x.believes === k) add(k, !used(k === 'savant' ? k + '@' + day.n : k));
+	return out;
+}
+
+/** Whether it is so: surely, as the Storyteller likes (somebody who may pass for something else), or not. */
+export function holds(s: GameState, who: SeatId, is: string): 'yes' | 'may' | 'no' {
+	if (!(KINDS as readonly string[]).includes(is)) { const may = G.registrations(s, who).characters; return !may.includes(is) ? 'no' : may.length === 1 ? 'yes' : 'may'; }
+	const got = G.outcomes(s, { when: 'once', who: 'one', what: is as G.RuleWhat, how: 'any' }, who, [who]).filter((o) => o.truthful).map((o) => o.text);
+	return got.length > 1 ? 'may' : got[0] === 'Yes' ? 'yes' : 'no';
+}
+const word = (s: GameState, is: string) => KIND_WORDS[is] ?? 'the ' + G.charDef(G.getScript(s.scriptId), is).name;
+const mustSay = (s: GameState, id: SeatId, role: string): 'truth' | 'any' | 'lie' => (G.vortoxForces(s, id, role) ? 'lie' : G.isDroisoned(s, id) || s.seats[id].character !== role ? 'any' : 'truth');
+/** How often it tells the drunk and the poisoned what is so all the same. */
+const HONEST: Record<Scheme, number> = { gentle: 0.5, fair: 0.25, sly: 0.12, devious: 0 };
+const FALLS: Record<Lean, Lean[]> = { good: ['good', 'neutral', 'evil'], neutral: ['neutral', 'good', 'evil'], evil: ['evil', 'neutral', 'good'] };
+
+export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Scheme, r: () => number): Outcome | null {
+	if (!powersOf(s, by, m).some((p) => p.role === u.role)) return null;
+	const nm = (id: SeatId) => s.seats[id].name, me = nm(by), lean = leaning(s, scheme), use = (k: string) => { (m.used ??= []).push(`${k}:${by}`); };
+	const real = (id?: SeatId): id is SeatId => id !== undefined && !!s.seats[id], script = G.getScript(s.scriptId), char = (c?: string): c is string => !!c && script.characters.some((x) => x.id === c);
+	const saying = (is?: string): is is string => !!is && ((KINDS as readonly string[]).includes(is) || char(is));
+	switch (u.role) {
+		case 'klutz': case 'moonchild': {
+			if (!real(u.who) || !s.seats[u.who].alive) return null;
+			const cmd = rule(s, { type: u.role, by, target: u.who }, scheme, r);
+			if (!cmd) return null;
+			use(u.role);
+			const over = G.perform(s, cmd), ends = over.ok && over.state.phase.kind === 'over';
+			return { cmds: [cmd], aloud: { title: u.role === 'klutz' ? 'The Klutz?' : 'The Moonchild?', lines: [`${me} claims to be the ${u.role === 'klutz' ? 'Klutz' : 'Moonchild'}, and chooses ${nm(u.who)}.`, ...(ends || u.role === 'moonchild' ? [] : ['Nothing happens.'])] } };
+		}
+		case 'juggler': {
+			const guesses = (u.guesses ?? []).filter((g, i, all) => real(g.player) && char(g.character) && all.findIndex((q) => q.player === g.player) === i).slice(0, 5);
+			if (!guesses.length) return null;
+			use('juggler');
+			return { cmds: [{ type: 'juggle', by, guesses }], aloud: { title: 'The Juggler?', lines: [`${me} claims to be the Juggler.`, ...guesses.map((g) => `${nm(g.player)} is the ${G.charDef(script, g.character).name}.`)] } };
+		}
+		case 'gossip': {
+			if (!real(u.who) || !saying(u.is)) return null;
+			use('gossip@' + s.day!.n);
+			const is = holds(s, u.who, u.is), so = is === 'yes' || (is === 'may' && lean !== 'good');
+			return { cmds: s.seats[by].character === 'gossip' ? [{ type: 'gossip', by, true: so }] : [], aloud: { title: 'Gossip', lines: [`${me} says: \u201c${nm(u.who)} is ${word(s, u.is)}.\u201d`] } };
+		}
+		case 'artist': {
+			if (!real(u.who) || !saying(u.is)) return null;
+			use('artist');
+			const must = mustSay(s, by, 'artist'), is = holds(s, u.who, u.is), so = is === 'yes' || (is === 'may' && (lean === 'evil' ? r() < 0.6 : r() < 0.3));
+			const yes = must === 'truth' ? so : must === 'lie' ? !so : r() < HONEST[scheme] ? so : !so;
+			return { cmds: [], told: { role: 'artist', who: u.who, is: u.is, yes, lines: [`Is ${nm(u.who)} ${word(s, u.is)}?`, yes ? 'Yes.' : 'No.'] } };
+		}
+		case 'savant': {
+			const by_ = savantPairs(s, by, Math.floor(r() * 1e6), mustSay(s, by, 'savant')), pair = FALLS[lean].map((l) => by_[l][0]).find(Boolean);
+			if (!pair) return null;
+			use('savant@' + s.day!.n);
+			return { cmds: [], told: { role: 'savant', says: pair.says.map((x) => x.said), lines: ['One of these is true, and one is false:', ...pair.says.map((x) => x.text)] } };
+		}
+		case 'fisherman': {
+			const got = fisherAdvice(s, by, Math.floor(r() * 1e6), mustSay(s, by, 'fisherman')), a = FALLS[lean].flatMap((l) => got[l])[0];
+			if (!a) return null;
+			use('fisherman');
+			return { cmds: [], told: { role: 'fisherman', ...(a.about ? { who: a.about.who, is: a.about.is, yes: true } : {}), lines: ['Advice to help your team win:', a.text] } };
+		}
+	}
+	return null;
+}
+
+/** What a made-up player says of an ability, as it is used. */
+export function botUse(s: { role: CharacterId; who?: SeatId; text?: string }): PowerUse | null {
+	if (!POWERS.includes(s.role)) return null;
+	const who = s.who === undefined ? {} : { who: s.who };
+	if (s.role === 'juggler') return { role: s.role, guesses: (s.text ?? '').split(',').filter(Boolean).map((x) => { const [a, b] = x.split(':'); return { player: Number(a), character: b }; }) };
+	return { role: s.role, ...who, ...(s.role === 'gossip' ? { is: 'evil' } : s.role === 'artist' ? { is: 'demon' } : {}) };
+}
+
+/** A Klutz or a Moonchild who has let the day go by: the choice has to be made, so it is made for them. */
+export function overdue(s: GameState, m: Memo, r: () => number): { by: SeatId; use: PowerUse } | null {
+	for (const x of s.seats) {
+		if (!['klutz', 'moonchild'].includes(x.character) || x.believes !== x.character || !powersOf(s, x.id, m).some((p) => p.role === x.character)) continue;
+		const live = s.seats.filter((q) => q.alive);
+		if (live.length) return { by: x.id, use: { role: x.character, who: live[Math.floor(r() * live.length)].id } };
+	}
+	return null;
+}
+
+// ---- madness --------------------------------------------------------------------------------------
+
+/** Those the Cerenovus chose, and who they must say they are today. */
+export const madToday = (s: GameState): { seat: SeatId; as: CharacterId }[] => s.effects.filter((e) => e.kind === 'mad' && e.note && G.inForce(s, e) && s.seats[e.target].alive).map((e) => ({ seat: e.target, as: e.note as CharacterId }));
+export const madWords = (s: GameState, as: CharacterId): Told => ({ role: 'cerenovus', mad: as, lines: ['The Cerenovus chose you.', `Today, make them believe you are the ${G.charDef(G.getScript(s.scriptId), as).name}.`, 'If you do not, you might be executed.'] });
+
+/**
+ * Whom it executes for breaking madness, if anyone. `said`: who has claimed to be what today, to anybody. It may, and
+ * need not: it does when that helps whoever is behind, and a gentle one seldom.
+ */
+export function broke(s: GameState, said: { by: SeatId; role: CharacterId }[], scheme: Scheme, r: () => number): SeatId | null {
+	if (s.phase.kind !== 'day' || s.day!.executed !== null) return null;
+	const team = (c: CharacterId) => G.charDef(G.getScript(s.scriptId), c).team, lean = leaning(s, scheme);
+	const mad = new Map(madToday(s).map((x) => [x.seat, x.as]));
+	for (const x of s.seats) {
+		if (!x.alive) continue;
+		const as = mad.get(x.id), mine = said.filter((c) => c.by === x.id);
+		const off = as !== undefined ? mine.some((c) => c.role !== as) : G.abilityWorks(s, x.id, 'mutant') && mine.some((c) => team(c.role) === 'outsider');
+		if (!off) continue;
+		const helps = x.alignment === 'good' ? 'evil' : 'good', p = (lean === helps ? 0.95 : lean === 'neutral' ? 0.6 : 0.15) * (scheme === 'gentle' ? 0.6 : 1);
+		if (r() < p) return x.id;
+	}
+	return null;
+}

@@ -30,6 +30,11 @@ export function clueText(c: Clue, n: Names): string {
 		case 'same': return `${cap(p(0))} and ${p(1)} are ${c.yes ? 'on the same side' : 'on different sides'}.`;
 		case 'dream': return `${cap(p(0))}: either ${ch(0)} or ${ch(1)}.`;
 		case 'woke': return `Of ${p(0)} and ${p(1)}, ${c.value === 0 ? 'neither' : c.value === 1 ? 'one' : 'both'} woke on ${when}.`;
+		case 'asked': {
+			const w = ({ evil: 'evil', good: 'good', demon: 'the Demon', minion: 'a Minion', outsider: 'an Outsider', townsfolk: 'a Townsfolk' } as Record<string, string>)[c.is!] ?? `the ${n.char(c.is!)}`;
+			return c.role === 'fisherman' ? `My advice comes to this: ${p(0)} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${w}.` : `I asked if ${p(0)} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${w}, and was told ${c.yes ? 'yes' : 'no'}.`;
+		}
+		case 'two': return `One of these is true: ${c.says!.map((s) => s.text.replace(/\{(\d+)\}/g, (_, x) => n.seat(Number(x)))).join(' Or: ')}`;
 		case 'roles': return `I was shown ${c.characters.map((_, i) => ch(i)).join(' and ')}.`;
 		case 'yesno': return c.role === 'flowergirl' ? `The Demon ${c.yes ? 'voted' : 'did not vote'} yesterday.` : c.role === 'town-crier' ? `A Minion ${c.yes ? 'nominated' : 'did not nominate'} yesterday.` : `I got a ${c.yes ? 'yes' : 'no'}.`;
 		case 'number': {
@@ -137,7 +142,7 @@ function use(s: Extract<Say, { k: 'use' }>, n: Names): string {
 		case 'klutz': return `I am the Klutz. I choose ${w}.`;
 		case 'moonchild': return `I am the Moonchild. I choose ${w}.`;
 		case 'juggler': return `I am the Juggler. ${(s.text ?? '').split(',').filter(Boolean).map((x) => { const [a, b] = x.split(':'); return `${n.seat(Number(a))} is the ${n.char(b)}`; }).join('; ')}.`;
-		case 'gossip': return w ? `My gossip for today: ${w} is evil.` : 'I have no gossip today.';
+		case 'gossip': return w ? `My gossip for today: ${w} is ${s.text ?? 'evil'}.` : 'I have no gossip today.';
 		case 'savant': return 'Storyteller, may I have my two statements?';
 		case 'artist': return w ? `Storyteller, my one question: is ${w} the Demon?` : 'Storyteller, I will keep my question.';
 		case 'fisherman': return 'Storyteller, may I have my advice?';

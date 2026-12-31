@@ -76,7 +76,7 @@ function clientId(): string {
 	}
 }
 
-type Menu = null | 'home' | 'talk' | 'slay' | 'damsel' | 'nominate' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'sounds' | 'leave';
+type Menu = null | 'home' | 'talk' | 'slay' | 'damsel' | 'power' | 'nominate' | 'notebook' | 'circle' | 'chars' | 'me' | 'log' | 'note' | 'claim' | 'guess' | 'wipe' | 'sounds' | 'leave';
 
 const P = {
 	code: '',
@@ -101,6 +101,8 @@ const P = {
 	/** On a computer: the player picked on the circle. And what must be tapped once more before it is done. */
 	pick: null as SeatId | null,
 	sure: null as string | null,
+	/** An ability being used by day, as far as it has been filled in (none chosen: they are looking at the list). */
+	power: null as null | { role: string; who: SeatId | null; guesses: { player: SeatId; character: string }[] },
 	/** What the town was last told, in a line. */
 	latest: '',
 	/** A call the Storyteller rang that is still up: until this player has heard it, or the Storyteller puts it away. */
@@ -304,6 +306,7 @@ function villageButtons(): Extra[] {
 	if (P.teller?.slay) out.push({ label: 'I am the Slayer', act: () => { P.direct = false; P.menu = 'slay'; render(); } });
 	if (P.teller?.goblin) out.push({ label: 'I am the Goblin', act: () => P.link?.send({ t: 'goblin' }) });
 	if (P.teller?.damsel) out.push({ label: 'Guess the Damsel', act: () => { P.direct = false; P.menu = 'damsel'; render(); } });
+	for (const b of powerButtons()) out.push({ label: b.label, act: b.act });
 	const mine = v.seats.find((s) => s.id === me);
 	const vote = P.vote;
 	if (vote?.voting) {
@@ -427,6 +430,11 @@ function receive(msg: HostMsg) {
 			penDown();
 			P.latest = msg.items.flatMap((a) => (/^Day \d+ dawns$/.test(a.title) || /^\d+ votes? /.test(a.title) ? [] : [a.title]).concat(a.lines)).filter((l, i, all) => l && all.indexOf(l) === i).slice(-2).join(' ');
 			stageAnnouncement(msg.items, (n) => theTerm()?.palette[n]);
+			buzz([200]);
+			break;
+		case 'told':
+			penDown();
+			stageAnnouncement([{ title: 'For you alone', lines: msg.told.lines }], (n) => theTerm()?.palette[n]);
 			buzz([200]);
 			break;
 		case 'bell':
@@ -758,11 +766,42 @@ function talkDoor(): Row[] {
 /** Where a bot tells the story: telling it to go on, which it does when everyone has. */
 function tellerRows(): Row[] {
 	const t = P.teller;
-	if (!t || (!t.ask && !t.slay && !t.goblin && !t.damsel && !mayNominate()) || P.view?.phase !== 'day') return [];
+	if (!t || (!t.ask && !t.slay && !t.goblin && !t.damsel && !t.powers?.length && !t.heard?.length && !mayNominate()) || P.view?.phase !== 'day') return [];
 	return [buttonBlock([...(!village && mayNominate() ? [btn('Nominate', () => { P.direct = true; P.draft = null; P.menu = P.menu === 'nominate' ? null : 'nominate'; render(); }, { style: 'primary' as const, key: 'space' })] : []), ...(t.ask ? [btn(t.said ? (t.of > 1 ? `Waiting for the others (${t.ready} of ${t.of})` : 'One moment\u2026') : t.ask + (t.of > 1 && t.ready ? ` (${t.ready} of ${t.of})` : ''), () => P.link?.send({ t: 'ready', yes: !t.said }), { style: t.said ? 'on' as const : undefined })] : []),
 		...(t.slay ? [btn('I am the Slayer', () => { P.direct = false; P.menu = 'slay'; render(); }, { style: 'quiet' as const })] : []),
 		...(t.goblin ? [btn('I am the Goblin', () => P.link?.send({ t: 'goblin' }))] : []),
-		...(t.damsel ? [btn('Guess the Damsel', () => { P.direct = false; P.menu = 'damsel'; render(); }, { style: 'quiet' as const })] : [])])];
+		...(t.damsel ? [btn('Guess the Damsel', () => { P.direct = false; P.menu = 'damsel'; render(); }, { style: 'quiet' as const })] : []),
+		...powerButtons().map((b) => btn(b.label, b.act, b.mine ? {} : { style: 'quiet' as const }))]), ...(t.heard ?? []).slice(-3).flatMap((l) => said(l, 'dim'))];
+}
+/** Abilities used by day: mine by name, and one door to those I might pretend to. */
+const POWER_WORDS: Record<string, string> = { klutz: 'I am the Klutz', moonchild: 'I am the Moonchild', juggler: 'I am the Juggler', gossip: 'Gossip aloud', savant: 'Ask for my two statements', artist: 'Ask my question', fisherman: 'Ask for my advice' };
+function powerButtons(): { label: string; act: () => void; mine: boolean }[] {
+	const all = P.teller?.powers ?? [], mine = all.filter((p) => p.mine), open = (role: string | null) => () => { P.direct = false; P.power = role === null ? null : { role, who: null, guesses: [] }; P.menu = 'power'; render(); };
+	return [...mine.map((p) => ({ label: POWER_WORDS[p.role] ?? p.role, mine: true, act: p.role === 'savant' ? () => P.link?.send({ t: 'power', use: { role: p.role } }) : open(p.role) })),
+		...(all.length > mine.length ? [{ label: 'Pretend an ability', act: open(null), mine: false }] : [])];
+}
+const KIND_SAY: [string, string][] = [['evil', 'Evil'], ['good', 'Good'], ['demon', 'The Demon'], ['minion', 'A Minion'], ['outsider', 'An Outsider'], ['townsfolk', 'A Townsfolk']];
+/** Filling in an ability used by day: whom, what of them, and then it is said. */
+function powerRows(shut: () => void): Row[] {
+	const w = P.power, all = P.teller?.powers ?? [], never = choices([btn('Never mind', () => { P.power = null; shut(); }, { style: 'quiet', key: 'escape' })]);
+	const set = (x: typeof P.power) => () => { P.power = x; render(); }, send = (use: object) => () => { P.link?.send({ t: 'power', use: { role: w!.role, ...use } }); P.power = null; shut(); };
+	if (!w) return [...said('Everyone will hear it, as if it were yours.', 'gold'), choices(all.filter((p) => !p.mine).map((p) => btn(POWER_WORDS[p.role] ?? p.role, set({ role: p.role, who: null, guesses: [] }), { pic: p.role }))), never];
+	if (!all.some((p) => p.role === w.role)) return [...said('Not just now.', 'dim'), never];
+	const v = P.view!, name = (c: string) => P.chars.find((x) => x.id === c)?.name ?? c, people = (ids: SeatId[], tap: (id: SeatId) => () => void) => choices(ids.map((id) => btn(id === P.seat ? 'Me' : nameOf(id), tap(id), { of: dress(id), style: w.who === id ? 'on' : undefined })));
+	const live = v.order.filter((id) => v.seats.find((s) => s.id === id)?.alive !== false), grid = (tap: (c: string) => () => void) => choices(['townsfolk', 'outsider', 'minion', 'demon'].flatMap((t) => P.chars.filter((c) => c.team === t)).map((c) => btn(c.name, tap(c.id), { pic: c.id })));
+	const sure = (text: string, label: string, use: object) => [as({ k: 'warn', text, button: btn(label, send(use), { style: 'danger', key: 'enter' }) }, blank())];
+	if (w.role === 'fisherman') return [...said('Advice from the Storyteller, once a game.', 'gold'), choices([btn('Ask for it now', send({}), { style: 'primary', key: 'enter' })]), never];
+	if (w.role === 'klutz' || w.role === 'moonchild') return [...said(w.role === 'klutz' ? 'Choose a living player. If they are evil, your team loses.' : 'Choose a living player. If they are good, they die tonight.', 'gold'), people(live, (id) => set({ ...w, who: id })),
+		...(w.who === null ? [] : sure('Everyone hears it. You choose once.', `Choose ${nameOf(w.who)}`, { who: w.who })), never];
+	if (w.role === 'juggler') {
+		const n = w.guesses.length, done = n ? [...w.guesses.flatMap((g) => said(`${g.player === P.seat ? 'I am' : `${nameOf(g.player)} is`} the ${name(g.character)}.`)), choices([btn(n < 5 ? `Say ${n === 1 ? 'this one' : `these ${n}`}` : 'Say these five', send({ guesses: w.guesses }), { style: 'primary', key: 'enter' })])] : [];
+		if (w.who !== null) return [...said(`${nameOf(w.who)} is the\u2026`, 'gold'), grid((c) => set({ ...w, who: null, guesses: [...w.guesses, { player: w.who!, character: c }] })), choices([btn('Someone else', set({ ...w, who: null }), { style: 'quiet', key: 'escape' })])];
+		return [...said(n ? 'Another guess? Five at most.' : 'Guess up to five characters. Tonight you learn how many were right.', 'gold'), ...done, ...(n < 5 ? [people(v.order.filter((id) => !w.guesses.some((g) => g.player === id)), (id) => set({ ...w, who: id }))] : []), never];
+	}
+	const ask = w.role === 'artist';
+	if (w.who === null) return [...said(ask ? 'One question, once a game, answered yes or no. About whom?' : 'Say something of a player. If yours is the ability and it is true, somebody dies tonight.', 'gold'), people(v.order, (id) => set({ ...w, who: id })), never];
+	const them = w.who;
+	return [...said(ask ? `Is ${nameOf(them)}\u2026` : `${nameOf(them)} is\u2026`, 'gold'), choices(KIND_SAY.map(([is, label]) => btn(label, send({ who: them, is })))), grid((c) => send({ who: them, is: c })), choices([btn('Someone else', set({ ...w, who: null }), { style: 'quiet', key: 'escape' })])];
 }
 const mainDock = (): Row => {
 	const n = news().length, talk = !desk() && P.bots.length && P.view?.phase !== 'over' ? [btn(n ? `Talk (${n})` : 'Talk', openTalk, { style: n ? 'on' : undefined })] : [];
@@ -973,7 +1012,7 @@ const showRail = (on: boolean) => { try { localStorage.setItem(RAIL, on ? 'on' :
 /** There is room for the circle and all that goes with it at once. */
 const desk = () => room() === 'side' && P.seat !== null && !!P.view && P.view.phase !== 'setup' && P.status !== 'closed' && (!village || (railOn() && !village.sitting()));
 /** What is chosen across the foot, the circle still in sight. */
-const ACROSS: Menu[] = ['talk', 'claim', 'guess', 'nominate', 'slay', 'damsel'];
+const ACROSS: Menu[] = ['talk', 'claim', 'guess', 'nominate', 'slay', 'damsel', 'power'];
 /** Things to tap, each with a key of its own on a computer. */
 const choices = (list: Button[]): Row => {
 	const keys = LIST_KEYS.filter((k) => !list.some((b) => b.key === k));
@@ -1017,6 +1056,7 @@ function acrossRows(): Row[] {
 		return [...said(id === P.seat ? 'You tell them you are the\u2026' : m === 'claim' ? `${nameOf(id)} says they are the\u2026` : `You think ${nameOf(id)} is the\u2026`, 'gold'), choices(whoGrid(id, m, then)), choices([btn('Not now', () => { P.menu = then; render(); }, { style: 'quiet', key: 'escape' })])];
 	}
 	if (m === 'nominate' || m === 'slay' || m === 'damsel') return whomRows(m, shut);
+	if (m === 'power') return powerRows(shut);
 	const to = m === 'talk' && P.talkTo === null ? null : P.pick;
 	if (P.view?.phase !== 'day' || (to === null ? m !== 'talk' : !P.bots.includes(to))) return [];
 	return [speechRow(to, [...(P.draft || P.bots.length < 2 ? [] : [to === null ? btn('Only one', () => { P.menu = null; P.talkTo = P.pick; render(); }) : btn('Tell everyone', () => { P.talkTo = null; P.menu = 'talk'; render(); })]), ...(P.draft ? [] : [btn('Close', () => pickOne(null), { style: 'quiet', key: 'escape' })])]), ...talkChoices(to), ...(to === null && !P.draft ? heardRows(4, true) : [])];
@@ -1082,6 +1122,10 @@ function menuRows(): Row[] {
 			return notebookRows();
 		case 'talk':
 			return talkRows();
+		case 'power': {
+			const shut = () => { P.menu = null; P.direct = false; render(); };
+			return [navRow('Close', shut), rubric(P.power ? POWER_WORDS[P.power.role] ?? '' : 'Pretend an ability', CARD_COLS), ...powerRows(shut)];
+		}
 		case 'nominate':
 		case 'slay':
 		case 'damsel': {

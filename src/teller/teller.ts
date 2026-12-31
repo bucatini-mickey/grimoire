@@ -22,14 +22,21 @@ export const SCHEMES: Record<Scheme, { name: string; about: string }> = {
 export const SCHEME_KEYS = Object.keys(SCHEMES) as Scheme[];
 
 /**
- * Those it cannot run: they talk to the Storyteller in words, name a character aloud at night, or do something in the
- * middle of the day that only a person can hear. It deals round them.
+ * Those it cannot run yet: what they do is a person's to hear or to make up. It deals round them. (What is said by day, it
+ * hears by taps: aloud.ts.)
  */
-const NEEDS_EARS = new Set(['savant', 'artist', 'fisherman', 'amnesiac', 'juggler', 'gossip', 'moonchild', 'klutz', 'mutant', 'cerenovus', 'courtier', 'pit-hag', 'gambler', 'cannibal', 'harpy', 'wizard', 'alsaahir', 'general', 'psychopath', 'golem', 'princess', 'nightwatchman', 'huntsman']);
+const NEEDS_EARS = new Set(['amnesiac', 'cannibal', 'harpy', 'wizard', 'alsaahir', 'general', 'psychopath', 'golem', 'princess', 'nightwatchman', 'huntsman']);
 /** The script as it deals it. */
 export function dealable(sc: Script): Script { return { ...sc, characters: sc.characters.filter((c) => !NEEDS_EARS.has(c.id) && G.isModelled(c.id)) }; }
 /** Whom one who names a character by night may name, on their own phone: those it could run for them. */
-export const offered = (s: GameState, kind: string): CharacterId[] => (kind === 'philosopher' ? dealable(G.getScript(s.scriptId)).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !['philosopher', 'drunk', 'lunatic', 'marionette'].includes(c.id)).map((c) => c.id) : []);
+export function offered(s: GameState, kind: string): CharacterId[] {
+	const all = G.getScript(s.scriptId).characters.filter((c) => c.team !== 'traveller'), good = (c: { team: string }) => c.team === 'townsfolk' || c.team === 'outsider';
+	if (kind === 'gambler' || kind === 'courtier') return all.map((c) => c.id);
+	if (kind === 'cerenovus') return all.filter(good).map((c) => c.id);
+	// (whoever is already in play is offered too: that nothing comes of it is theirs to find out)
+	if (kind === 'pit-hag') return dealable(G.getScript(s.scriptId)).characters.filter((c) => c.team !== 'traveller' && c.id !== 'marionette').map((c) => c.id);
+	return kind === 'philosopher' ? dealable(G.getScript(s.scriptId)).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !['philosopher', 'drunk', 'lunatic', 'marionette'].includes(c.id)).map((c) => c.id) : [];
+}
 /** Whom it leaves out of this script, if anybody. */
 export const leftOut = (sc: Script) => sc.characters.filter((c) => c.team !== 'traveller' && (NEEDS_EARS.has(c.id) || !G.isModelled(c.id))).map((c) => c.name);
 
@@ -205,7 +212,7 @@ export function turn(s: GameState, heard: SeatId[] | null | undefined, before: I
 	}
 	if (action === 'acknowledge') return out(rule(s, { type: 'acknowledge' }, scheme, r));
 	if (action === 'choose') {
-		if (character) { const c = rule(s, { type: 'choose', targets: [], character }, scheme, r); if (c) return out(c); }
+		if (character) { const c = rule(s, { type: 'choose', targets: heard ?? [], character }, scheme, r); if (c) return out(c); }
 		if (heard?.length) { const c = rule(s, { type: 'choose', targets: heard }, scheme, r); if (c) return out(c); }
 		return out(rule(s, { type: 'choose', none: true }, scheme, r) ?? (wakes ? null : settle(s, scheme, r)));
 	}
@@ -216,7 +223,11 @@ export function turn(s: GameState, heard: SeatId[] | null | undefined, before: I
 /** A choice that is the Storyteller's own (whom a Demon made tonight kills, say). */
 function settle(s: GameState, scheme: Scheme, r: () => number): Command | null {
 	const ways = s.seats.map((x) => rule(s, { type: 'choose', target: x.id }, scheme, r)).filter((c): c is Command => !!c);
-	return ways.length ? ways[Math.floor(r() * ways.length)] : null;
+	// (whoever dies by it, the game does not end by the Storyteller's own hand; and it helps whoever is behind)
+	const went = ways.map((cmd) => { const y = G.perform(s, cmd); return { cmd, over: y.ok && y.state.phase.kind === 'over', worth: y.ok ? comfort(y.state) : 0 }; }), open = went.filter((x) => !x.over), from = open.length ? open : went, lean = leaning(s, scheme);
+	if (!from.length) return null;
+	const best = lean === 'good' ? Math.max(...from.map((x) => x.worth)) : lean === 'evil' ? Math.min(...from.map((x) => x.worth)) : null, some = best === null ? from : from.filter((x) => Math.abs(x.worth - best) < 0.01);
+	return some[Math.floor(r() * some.length)].cmd;
 }
 /** Telling them, once they have seen it. */
 export function tell(s: GameState, info: Info): Command {

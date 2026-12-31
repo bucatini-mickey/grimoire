@@ -184,6 +184,14 @@ export class Table {
 		this.onChange();
 		return true;
 	}
+	/** A real player uses an ability aloud: everyone hears it, as they would one of these. */
+	heardUse(by: SeatId, say: Extract<Say, { k: 'use' }>) {
+		if (this.bySeat(by) || !this.sitters.length) return;
+		const u: Utter = { n: ++this.save.n, day: this.sitters[0]?.mind.view?.n ?? 1, by, to: [], open: true, say, lie: false, tell: 0.42, text: words(say, this.sitters[0].mind.folk, { seat: (q) => this.name(q), char: (c) => this.char(c), me: by, to: null }, this.r) };
+		this.save.log.push(u);
+		for (const s of this.sitters) s.mind.hear(u);
+		this.onChange();
+	}
 	/** What this seat has heard: all that was said aloud, and what passed between them and one of these. */
 	heardBy(seat: SeatId, most = 80): TalkLine[] {
 		return this.save.log.filter((u) => u.open || (u.to.length && (u.by === seat || u.to[0] === seat))).slice(-most).map((u) => ({ n: u.n, day: u.day, by: u.by, to: u.open ? null : u.to[0], text: u.text, ...(['three', 'clue', 'suspect', 'trust', 'rumour', 'plan', 'accuse', 'agree', 'doubt', 'back', 'spare'].includes(u.say.k) ? { tells: true } : {}), ...(u.say.k === 'claim' || u.say.k === 'defend' || u.say.k === 'counter' || u.say.k === 'cover' ? { is: u.say.role } : u.say.k === 'three' ? { among: u.say.roles } : {}) }));
@@ -234,6 +242,7 @@ export class Table {
 				this.reads(s);
 				break;
 			case 'sleep': s.wake = null; break;
+			case 'told': m.onTold(msg.told); break;
 			case 'note':
 				if (/nominat|executed|Wait/.test(msg.text) && !/^Sent/.test(msg.text)) { if (this.nomAsked?.by === m.me) this.nomAsked = null; }
 				break;

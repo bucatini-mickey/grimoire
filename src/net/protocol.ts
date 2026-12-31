@@ -8,6 +8,7 @@ import type { SeatId } from '../core/index.ts';
 import type { CharacterCard, LogEntry, PublicView, SheetEntry, Wake } from './views.ts';
 import type { VillageDown, VillageUp } from '../town/village.ts';
 import type { Notebook } from './notebook.ts';
+import type { Power, PowerUse, Told } from '../teller/aloud.ts';
 import type { Page } from '../ui/wakepages.ts';
 
 export interface Announcement {
@@ -86,7 +87,9 @@ export type HostMsg =
 	 * A bot is telling the story (teller/teller.ts): what it is waiting to be told it may do (`ask`: null, nothing), who has
 	 * said so of how many, and whether this player may claim to be the Slayer just now.
 	 */
-	| { t: 'teller'; ask: string | null; said: boolean; ready: number; of: number; slay: boolean; goblin?: boolean; damsel?: boolean }
+	| { t: 'teller'; ask: string | null; said: boolean; ready: number; of: number; slay: boolean; goblin?: boolean; damsel?: boolean; /** Abilities they may use now, theirs or pretended (teller/aloud.ts); and what they have been told by one. */ powers?: Power[]; heard?: string[] }
+	/** For this player alone, by day: what they are told (teller/aloud.ts). */
+	| { t: 'told'; told: Told }
 	/** The Storyteller began a new game in a new room: follow them there. */
 	| { t: 'moved'; room: string }
 	/**
@@ -140,4 +143,6 @@ export type PlayerMsg =
 	/** To the Storyteller bot: I am nominated, and I say I am the Goblin; and, my public guess at the Damsel. */
 	| { t: 'goblin' }
 	| { t: 'damsel'; target: SeatId }
+	/** To the Storyteller bot: I use an ability by day, aloud or in private. */
+	| { t: 'power'; use: PowerUse }
 	| { t: 'village'; m: VillageUp };

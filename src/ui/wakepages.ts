@@ -36,6 +36,8 @@ export interface PageHandlers {
 	toggle(id: SeatId): void;
 	/** The character chosen so far, where one is; choosing it; and choosing none tonight. */
 	role?: string | null;
+	/** Whom they have ticked, where a character goes with it. */
+	picked?: SeatId[];
 	choose?(id: string): void;
 	pass?(): void;
 	/** The player confirmed their choice. */
@@ -276,11 +278,12 @@ function dear(w: Wake, picks: SeatId[], h: PageHandlers): string {
 function rolePage(w: Wake, h: PageHandlers, made: boolean, onward: (from: Page) => Row[]): Row[] {
 	const p = w.pick!, of = (id: string) => CATALOG.find((c) => c.id === id), on = h.role ? of(h.role) : undefined;
 	const chars = p.characters!.map((id) => btn(of(id)?.name ?? id, made ? () => {} : () => h.choose?.(id), { pic: id, style: h.role === id ? 'on' : undefined, disabled: made && h.role !== id }));
-	return [blank(), heading(made ? 'Your choice' : 'Choose a character'), ...para(p.prompt, 'dim'), blank(),
+	const whom = h.picked?.map(h.name).join(' and ');
+	return [blank(), heading(made ? 'Your choice' : whom ? `${whom}, the\u2026` : 'Choose a character'), ...para(p.prompt, 'dim'), blank(),
 		...whole({ k: 'buttons', buttons: chars }, centredButtons(chars, CARD_COLS, 2)),
 		...(on ? [blank(), ...para(on.ability, 'gold')] : []),
-		...(made ? [blank(), ...para(h.role ? 'Confirmed and sent. It cannot be changed here.' : 'You keep it for another night.', 'dim')] : []), endPanel(), blank(),
-		...(made ? onward('pick') : footPair([btn('Not tonight', () => h.pass?.(), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: !h.role })]))];
+		...(made ? [blank(), ...para(h.role || !p.optional ? 'Confirmed and sent. It cannot be changed here.' : 'You keep it for another night.', 'dim')] : []), endPanel(), blank(),
+		...(made ? onward('pick') : footPair([p.optional ? btn('Not tonight', () => h.pass?.(), { style: 'quiet' }) : btn('Someone else', () => h.picked?.forEach(h.toggle), { style: 'quiet' }), btn('Confirm', h.confirm, { style: 'primary', disabled: !h.role })]))];
 }
 
 export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers): Row[] {
@@ -306,7 +309,7 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 		}
 		case 'pick': {
 			const p = w.pick!, made = !!h.trail?.made;
-			if (p.characters) { rows.push(...rolePage(w, h, made, onward)); break; }
+			if (p.characters && picks.length === p.count) { rows.push(...rolePage(w, { ...h, picked: picks }, made, onward)); break; }
 			rows.push(blank(), heading(made ? 'Your choice' : p.count === 2 ? 'Choose two' : 'Choose one'), ...para(p.prompt, 'dim'), blank());
 			// (a choice already confirmed is only shown: those chosen stay marked, nothing can be tapped to change it)
 			const seats = p.allowed.map((id) => btn(h.deadAtDusk(id) ? `${h.name(id)} †` : h.name(id), made ? () => {} : () => h.toggle(id), {
@@ -318,7 +321,7 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 			if (made) rows.push(blank(), ...para(h.ending === 'hand-back' ? 'Confirmed. It cannot be changed here.' : 'Confirmed and sent. It cannot be changed here.', 'dim'));
 			const foot = h.recall ? footPair([btn('Back to my pages', h.recall, { style: 'primary' })])
 				: made ? onward('pick')
-				: footPair([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), btn(cost && picks.includes(w.seat ?? -1) ? 'Yes, choose myself' : 'Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
+				: footPair([btn('Back', before ?? (() => h.go('who')), { style: 'quiet' }), p.characters ? btn('Then a character', h.confirm, { style: 'primary', disabled: true }) : btn(cost && picks.includes(w.seat ?? -1) ? 'Yes, choose myself' : 'Confirm', h.confirm, { style: 'primary', disabled: picks.length !== p.count })]);
 			// (a choice that goes straight to the hand-back: say so before it is made)
 			if (!made && live && !w.info && !w.followUp && nextPage(w, 'pick') === 'done') rows.push(blank(), ...whole({ k: 'last', text: 'Confirm only when you are ready: it cannot be changed, and the phone goes back.' }, [line('Confirm only when you are ready: it cannot', 'gold'), line('be changed, and the phone goes back.', 'dim')]));
 			rows.push(endPanel(), blank(), ...foot);

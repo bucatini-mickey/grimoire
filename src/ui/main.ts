@@ -59,6 +59,7 @@ import { CAST, company, difficulty, folkOf } from '../bots/cast.ts';
 import { roomful } from './figure.ts';
 import { cleanLook } from '../town/avatar.ts';
 import type { Mix } from '../bots/cast.ts';
+import { broke, KIND_WORDS, madToday, madWords, overdue, powersOf, useIt, wakeUp, botUse, type Memo, type PowerUse, type Told } from '../teller/aloud.ts';
 import { cleanTap } from '../bots/tap.ts';
 import { SCHEMES, SCHEME_KEYS, dealFor, lending, limits, offered, onLoan, rule as botRule, tell as botTells, turn } from '../teller/teller.ts';
 import type { Scheme } from '../teller/teller.ts';
@@ -183,6 +184,8 @@ interface Telling {
 	telling?: { step: string; info: Info } | null;
 	/** Who has shot as the Slayer. */
 	shot?: SeatId[];
+	/** The abilities used by day (teller/aloud.ts), what each player was told by them, and the last morning it has seen to. */
+	memo?: Memo; heard?: Record<number, string[]>; dawn?: number; judged?: number;
 }
 interface Saved {
 	events: GameEvent[];
@@ -5019,6 +5022,7 @@ function tellerHears(peer: string, msg: PlayerMsg): boolean {
 	if (msg.t === 'slay') { if (by !== null && maySlay(by) && state.seats[msg.target]) shoot(by, msg.target); return true; }
 	if (msg.t === 'goblin') { if (by !== null && mayGoblin(by)) act({ type: 'claim-goblin', by }); return true; }
 	if (msg.t === 'damsel') { if (by !== null && mayGuess(by) && state.seats[msg.target] && act({ type: 'guess-damsel', by, target: msg.target })) tellerAt = Date.now() + 2500; return true; }
+	if (msg.t === 'power') { if (by !== null && msg.use) tellerUses(by, msg.use); return true; }
 	if (msg.t !== 'answer' && msg.t !== 'done') return false;
 	if (msg.t === 'done' && ui.shown && msg.wakeId === ui.shown.wakeId && by === ui.shown.seat) pagesClosed();
 	const step = state.phase.kind === 'night' ? G.nextStep(state) : null;
@@ -5048,6 +5052,33 @@ function shoot(by: SeatId, target: SeatId) {
 	tellerAt = Date.now() + 2500;
 }
 
+/** An ability used by day, theirs or pretended: everyone hears what is said aloud, and only they what they are told. */
+function tellerUses(by: SeatId, use: PowerUse): boolean {
+	const t = telling()!, out = useIt(state, by, use, (t.memo ??= {}), t.scheme, Math.random);
+	if (!out) return false;
+	const bot = playedByBot(by);
+	if (!bot && out.aloud) bots?.heardUse(by, { k: 'use', role: use.role, ...(use.who === undefined ? {} : { who: use.who }), ...(use.guesses ? { text: use.guesses.map((g) => `${g.player}:${g.character}`).join() } : use.is ? { text: KIND_WORDS[use.is] ?? 'the ' + charName(use.is) } : {}) });
+	// (a bot's gossip is heard as it says it)
+	if (out.aloud && !(bot && use.role === 'gossip')) toPlayers({ t: 'announce', items: [out.aloud] });
+	for (const c of out.cmds) act(c);
+	if (out.told) tellAlone(by, out.told);
+	save(); tellerAt = Date.now() + 2500; lastTeller = 0;
+	return true;
+}
+/** Told to one player, by day; and kept on their page. */
+function tellAlone(to: SeatId, told: Told) {
+	const t = telling()!, peer = peerOfSeat(to);
+	if (peer) sendTo(peer, { t: 'told', told });
+	((t.heard ??= {})[to] ??= []).push(`Day ${state.day?.n ?? 1}: ${told.lines.join(' ')}`);
+}
+/** Who has said they are what today, as far as it can hear: by taps, and what the bots say. */
+const saidToday = () => (bots?.save.log ?? []).flatMap((u) => (u.day === state.day?.n && (u.say.k === 'claim' || u.say.k === 'counter' || u.say.k === 'use') ? [{ by: u.by, role: u.say.role }] : []));
+/** Executes for madness, if it finds cause to. */
+function tellerJudges(): boolean {
+	const t = telling()!, who = broke(state, saidToday(), t.scheme, Math.random), cmd = who === null ? null : botRule(state, { type: 'madness', seat: who }, t.scheme, Math.random);
+	return !!cmd && act(cmd);
+}
+
 /** Do this, or if it cannot be done, pass on; and if nothing can, say so and stop. */
 function tellerDoes(cmd: Command) {
 	const t = telling()!, done = botRule(state, cmd, t.scheme, Math.random);
@@ -5061,7 +5092,7 @@ function tellerDoes(cmd: Command) {
 function sayTeller() {
 	const ask = tellerAsk(), people = tellerPeople(), ready = people.filter((id) => tellerReady.has(id)).length;
 	for (const id of people) {
-		const peer = peerOfSeat(id)!, m: HostMsg = { t: 'teller', ask, said: tellerReady.has(id), ready, of: people.length, slay: maySlay(id), ...(mayGoblin(id) ? { goblin: true } : {}), ...(mayGuess(id) ? { damsel: true } : {}) }, now = JSON.stringify(m);
+		const peer = peerOfSeat(id)!, m: HostMsg = { t: 'teller', ask, said: tellerReady.has(id), ready, of: people.length, slay: maySlay(id), ...(mayGoblin(id) ? { goblin: true } : {}), ...(mayGuess(id) ? { damsel: true } : {}), ...((p) => (p.length ? { powers: p } : {}))(powersOf(state, id, telling()!.memo ?? {})), ...(telling()!.heard?.[id] ? { heard: telling()!.heard![id] } : {}) }, now = JSON.stringify(m);
 		if (tellerSaid.get(peer) !== now) { tellerSaid.set(peer, now); sendTo(peer, m); }
 	}
 }
@@ -5092,7 +5123,7 @@ function tellerTick() {
 		const draw = (mine?: { seat: SeatId; side: P.Side }) => dealFor(script(), state.seats.length, t.scheme, Math.floor(r() * 1e9), mine);
 		const deal = (side && draw({ seat: me!, side })) || draw();
 		if (!deal) { tellerFor = 'This script is too small for the bot to deal.'; t.paused = true; return; }
-		t.told = {}; t.shot = []; t.telling = null;
+		t.told = {}; t.shot = []; t.telling = null; t.memo = {}; t.heard = {}; delete t.dawn; delete t.judged;
 		actAll([deal, { type: 'begin' }]);
 		tellerAt = now + 4000;
 		return;
@@ -5146,7 +5177,16 @@ function tellerDay(t: Telling, now: number) {
 		if (!old && u.open && u.say.k === 'use' && playedByBot(u.by)) {
 			if (u.say.role === 'goblin' && mayGoblin(u.by)) return void act({ type: 'claim-goblin', by: u.by });
 			if (u.say.role === 'damsel' && u.say.who !== undefined && mayGuess(u.by)) { if (act({ type: 'guess-damsel', by: u.by, target: u.say.who })) tellerAt = now + 2500; return; }
+			const use = botUse(u.say);
+			if (use && tellerUses(u.by, use)) return;
 		}
+	}
+	// The morning: who has become somebody else, and who must be mad today.
+	if (t.dawn !== state.day!.n) {
+		t.dawn = state.day!.n;
+		wakeUp(state, (t.memo ??= {}));
+		for (const x of madToday(state)) tellAlone(x.seat, madWords(state, x.as));
+		save(); lastTeller = 0;
 	}
 	const f = flow(), nom = openNomination(), people = tellerPeople(), since = now - tellerKeyAt;
 	const ready = people.length > 0 && people.every((id) => tellerReady.has(id)), out = (c: T.Timer | null | undefined) => !!c && T.remaining(c, now) <= 0;
@@ -5163,18 +5203,22 @@ function tellerDay(t: Telling, now: number) {
 		if (f.speech!.stage === 'accusation') toDefence(); else startVote();
 		return;
 	}
+	// (before the nominations, and once more before the night)
+	const judge = (at: number) => { if (t.judged === at || state.day!.executed !== null) return false; t.judged = at; return tellerJudges(); }, night = () => { const o = overdue(state, t.memo ?? {}, Math.random); if (o && tellerUses(o.by, o.use)) return; if (state.day?.block === null && judge(state.day.n + 0.5)) { tellerAt = now + 3500; return; } tellerDoes({ type: 'end-day' }); tellerAt = now + 5000; };
+	if (state.day!.stage === 'discussion' && state.day!.executed !== null) return night();
 	if (state.day!.stage === 'discussion') {
-		if (villageGame() && ui.bellRung === state.day!.n) { openNominations(); tellerAt = now + 800; return; }
+		if (villageGame() && ui.bellRung === state.day!.n) { if (judge(state.day!.n)) { tellerAt = now + 3500; return; } openNominations(); tellerAt = now + 800; return; }
 		if (!ready && !out(f.dayTimer) && !(!people.length && bots?.settled)) return;
 		// (in the town the bell goes first, and they are given the time to walk in)
 		if (villageGame()) { ui.bellRung = state.day!.n; village!.phase('dusk'); ringBell('The bell: all walk to the great hall.', false, true); tellerAt = now + 14000; return; }
+		if (judge(state.day!.n)) { tellerAt = now + 3500; return; }
 		openNominations(); tellerAt = now + 800;
 		return;
 	}
 	const ask = state.day!.executed === null ? validAsks()[0] : undefined;
 	if (ask) { acceptNomination(ask); tellerAt = now + 600; return; }
 	// (ready or not, a moment for anyone who was about to speak)
-	if (state.day!.executed !== null || out(f.nomTimer) || (ready && since > 5000) || (!people.length && bots?.settled)) { tellerDoes({ type: 'end-day' }); tellerAt = now + 5000; }
+	if (state.day!.executed !== null || out(f.nomTimer) || (ready && since > 5000) || (!people.length && bots?.settled)) night();
 }
 
 /** The chosen script as the bot deals it to so many: with others sitting in, where it cannot run enough of it. */

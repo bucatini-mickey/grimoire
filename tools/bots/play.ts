@@ -15,6 +15,8 @@ import type { HostMsg, PlayerMsg, VoteView } from '../../src/net/protocol.ts';
 import { Table, gather } from '../../src/bots/table.ts';
 import type { Level } from '../../src/bots/cast.ts';
 import { answer, dealFor, offered, rule, tell as says, turn } from '../../src/teller/teller.ts';
+import { botUse, broke, madToday, madWords, overdue, useIt, wakeUp } from '../../src/teller/aloud.ts';
+import type { Memo, PowerUse } from '../../src/teller/aloud.ts';
 import type { Scheme } from '../../src/teller/teller.ts';
 
 export interface Game { state: GameState; table: Table; winner: 'good' | 'evil' | null; days: number; executed: number; problems: string[]; ms: number }
@@ -85,7 +87,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 	};
 	/** A command that may bring a question back to the Storyteller: answered plainly. */
 	const answerable = (cmd: Command, kind: string) => {
-		if (scheme) { const c = rule(st, cmd, scheme, r); if (c) { act(c); return; } problems.push(`${kind} ${cmd.type}: the bot could not rule`); act({ type: 'skip', reason: 'x' }); return; }
+		if (scheme) { const c = rule(st, cmd, scheme, r); if (c) { act(c); return; } if (kind !== 'pit-hag') problems.push(`${kind} ${cmd.type}: the bot could not rule`); act({ type: 'skip', reason: 'x' }); return; }
 		const some = st.seats.filter((s) => s.alive), minion = some.find((s) => s.alignment === 'evil' && s.character !== 'imp');
 		const tries: object[] = [{}, { mayorRedirect: null }, { newDemon: minion?.id }, { drunk: 'targets' in cmd ? cmd.targets?.[0] : undefined }, { executionSurvives: false }, { regurgitate: null }, { exorcised: 'acts' }, { gamblerRight: true }, { gamblerRight: false }, { teaLady: false }, { poisonNeighbour: some[0]?.id }, { evilTwin: some.find((s) => s.alignment === 'good')?.id }];
 		let last = '';
@@ -93,12 +95,24 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 		problems.push(`${kind} ${cmd.type}: ${last}`);
 		act({ type: 'skip', reason: 'could not rule' });
 	};
+	const memo: Memo = {}, said = () => table.save.log.flatMap((u) => (u.day === st.day?.n && (u.say.k === 'claim' || u.say.k === 'counter' || u.say.k === 'use') ? [{ by: u.by, role: u.say.role }] : []));
+	const uses_ = (by: SeatId, use: PowerUse) => {
+		const out = scheme ? useIt(st, by, use, memo, scheme, r) : null;
+		if (!out) return;
+		for (const c of out.cmds) act(c);
+		if (out.told) send(by, { t: 'told', told: out.told });
+		tell?.(`  [${st.seats[by].name}: ${out.aloud?.lines.join(' ') ?? ''}${out.told?.lines.join(' ') ?? ''}${out.cmds.map((c) => (c.type === 'gossip' ? ` (${c.true})` : '')).join('')}]`);
+	};
+	const judge = () => { const who = scheme ? broke(st, said(), scheme, r) : null; if (who === null) return; tell?.(`  [${st.seats[who].name} is executed for madness]`); act({ type: 'madness', seat: who }); };
 	/** `up`: somebody is nominated, and only the Goblin has anything to say. */
 	const uses = (up = false) => {
 		for (const u of table.save.log.slice(seen)) {
 			if (u.say.k !== 'use' || !u.open || st.phase.kind !== 'day') continue;
 			if (up) { if (u.say.role === 'goblin') { act({ type: 'claim-goblin', by: u.by }); tell?.(`  [${st.seats[u.by].name} claims to be the Goblin]`); } continue; }
 			if (u.say.role === 'damsel' && u.say.who !== undefined) { tell?.(`  [${st.seats[u.by].name} guesses ${st.seats[u.say.who].name}]`); act({ type: 'guess-damsel', by: u.by, target: u.say.who }); }
+			const day = botUse(u.say);
+			if (day) uses_(u.by, day);
+			if (st.phase.kind !== 'day') return;
 			if (u.say.role === 'slayer' && u.say.who !== undefined && st.seats[u.by].character === 'slayer') { act({ type: 'slay', by: u.by, target: u.say.who }); tell?.(`  [the Slayer shoots ${st.seats[u.say.who].name}]`); }
 		}
 		seen = table.save.log.length;
@@ -107,10 +121,13 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 	const day = () => {
 		tell?.(`-- Day ${st.phase.kind === 'day' ? st.phase.n : ''}: ${st.seats.filter((s) => s.alive).length} alive; dead: ${st.seats.filter((s) => !s.alive).map((s) => s.name).join(', ') || 'nobody'}`);
 		seen = table.save.log.length;
+		wakeUp(st, memo);
+		if (scheme) for (const x of madToday(st)) { send(x.seat, { t: 'told', told: madWords(st, x.as) }); tell?.(`  [${st.seats[x.seat].name} is mad: ${x.as}]`); }
 		// Talk until it dies down (six minutes at most).
 		run(() => table.settled, 360000); report(); uses();
 		if (st.phase.kind !== 'day') return;
-		act({ type: 'open-nominations' });
+		judge();
+		if (st.phase.kind === 'day' && st.day!.executed === null) act({ type: 'open-nominations' });
 		for (let k = 0; k < 40 && st.phase.kind === 'day' && st.day!.executed === null; k++) {
 			answers.length = 0;
 			run(() => table.settled || answers.some((a) => a.m.t === 'nominate'), 60000);
@@ -133,6 +150,9 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			tell?.(`  [${voters.length} for ${st.seats[nominee].name}: ${voters.map((x) => st.seats[x].name).join(', ')}; ${G.votesNeeded(st)} needed]`);
 			uses();
 		}
+		const late = scheme && st.phase.kind === 'day' ? overdue(st, memo, r) : null;
+		if (late) uses_(late.by, late.use);
+		if (st.phase.kind === 'day' && st.day!.block === null) judge();
 		if (st.phase.kind === 'day') {
 			const block = st.day!.block;
 			const x = G.perform(st, (scheme && rule(st, { type: 'end-day' }, scheme, r)) || { type: 'end-day' });

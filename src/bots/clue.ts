@@ -8,12 +8,13 @@
  */
 import type { CharacterId, SeatId } from '../core/index.ts';
 import type { SheetEntry, Wake } from '../net/views.ts';
+import type { Said } from '../ui/helpers.ts';
 import { has } from './world.ts';
 
 /** What everyone at the table could see when a clue was learnt: some clues are about neighbours, the dead, or the day's votes. */
 export interface Seen { order: SeatId[]; dead: SeatId[]; voters: SeatId[]; nominators: SeatId[]; executed: SeatId | null }
 
-export type ClueKind = 'pair' | 'none' | 'number' | 'fortune' | 'is' | 'trio' | 'one-demon' | 'same' | 'yesno' | 'dream' | 'woke' | 'roles' | 'good' | 'not-demon' | 'side' | 'way' | 'seen';
+export type ClueKind = 'pair' | 'none' | 'number' | 'fortune' | 'is' | 'trio' | 'one-demon' | 'same' | 'yesno' | 'dream' | 'woke' | 'roles' | 'good' | 'not-demon' | 'side' | 'way' | 'seen' | 'asked' | 'two';
 export interface Clue {
 	role: CharacterId;
 	night: number;
@@ -22,11 +23,15 @@ export interface Clue {
 	characters: CharacterId[];
 	value?: number;
 	yes?: boolean;
+	/** What was asked of them, or said (the Artist, the Fisherman): a side, a kind, or a character. */
+	is?: string;
+	/** The Savant's two, of which one is true. */
+	says?: Said[];
 	seen: Seen;
 }
 
 export type TeamOf = (id: CharacterId) => string;
-export const clueKey = (c: Clue) => [c.role, c.night, c.kind, c.players.join(), c.characters.join(), c.value ?? '', c.yes ?? ''].join('|');
+export const clueKey = (c: Clue) => [c.role, c.night, c.kind, c.players.join(), c.characters.join(), c.value ?? '', c.yes ?? '', c.is ?? '', c.says?.map((s) => s.text).join('/') ?? ''].join('|');
 
 // ---- reading a page ---------------------------------------------------------------------------------------
 
@@ -87,6 +92,24 @@ function ways(E: number, by: SeatId, order: SeatId[]): [number, number] {
 	return [go(1), go(-1)];
 }
 
+/** Whether one of the Savant's statements would be true in a world. */
+function said(s: Said, E: number, D: number, order: SeatId[], team: TeamOf): boolean | null {
+	const [a, b] = s.players;
+	switch (s.k) {
+		case 'count': return count(E, s.players) === s.n;
+		case 'is': return is(s.is!, a, E, D, team);
+		case 'same': return (has(E, a) === has(E, b)) === !!s.yes;
+		case 'far': { const n = order.length, d = Math.abs(order.indexOf(a) - order.findIndex((x) => has(D, x))); return Math.min(d, n - d) === s.n; }
+		case 'beside': return (pairs(E, order) > 0) === !!s.yes;
+		default: return null;
+	}
+}
+/** Whether a player is what was said of them; null when that cannot be told from who is evil. */
+function is(what: string, a: SeatId, E: number, D: number, team: TeamOf): boolean | null {
+	const t = ['evil', 'good', 'demon', 'minion', 'outsider', 'townsfolk'].includes(what) ? what : team(what);
+	return t === 'evil' ? has(E, a) : t === 'good' ? !has(E, a) : t === 'demon' ? has(D, a) : t === 'minion' ? has(E & ~D, a) : has(E, a) ? false : null;
+}
+
 /** Whether a clue would be true in a world (evil seats, and the Demon among them); null when the clue says nothing of who is evil. */
 export function fits(c: Clue, by: SeatId, E: number, D: number, team: TeamOf): boolean | null {
 	const [a, b] = c.players, M = E & ~D;
@@ -107,6 +130,8 @@ export function fits(c: Clue, by: SeatId, E: number, D: number, team: TeamOf): b
 		case 'side': return has(E, a) !== !!c.yes;
 		case 'way': { const [cw, back] = ways(E, by, c.seen.order); return c.yes ? cw <= back : back <= cw; }
 		case 'same': return (has(E, a) === has(E, b)) === !!c.yes;
+		case 'asked': { const so = is(c.is!, a, E, D, team); return so === null ? null : so === !!c.yes; }
+		case 'two': { const [p, q] = c.says!.map((x) => said(x, E, D, c.seen.order, team)); return p === null || q === null ? null : p !== q; }
 		case 'yesno': return c.role === 'flowergirl' ? (count(D, c.seen.voters) > 0) === !!c.yes : c.role === 'town-crier' ? (count(M, c.seen.nominators) > 0) === !!c.yes : null;
 		case 'number':
 			if (c.role === 'chef') return pairs(E, c.seen.order) === c.value;
@@ -150,6 +175,12 @@ export function madeUp(role: CharacterId, by: SeatId, night: number, story: Stor
 		return make('pair', { players: two(who, one(rest)), characters: [story.claims.get(who) && said.length ? story.claims.get(who)! : one(chars(t))] });
 	};
 	switch (role) {
+		case 'artist': return night === 1 && alive.length ? (([x]) => make('asked', { players: [x], is: 'demon', yes: x === story.demon }))(shuffled(alive)) : null;
+		case 'savant': {
+			if (alive.length < 3) return null;
+			const [a, b, c] = shuffled(alive), n = count(E, [a, b, c]), nm = (x: SeatId) => `{${x}}`, other = one(others.filter((x) => x !== a)), lie = !has(E, other);
+			return make('two', { says: shuffled([{ text: `Exactly ${n} of ${nm(a)}, ${nm(b)} and ${nm(c)} ${n === 1 ? 'is' : 'are'} evil.`, k: 'count', players: [a, b, c], n }, { text: `${nm(other)} is ${lie ? 'evil' : 'good'}.`, k: 'is', players: [other], is: lie ? 'evil' : 'good' }]) as Said[] });
+		}
 		case 'washerwoman': return first ? goodPair('townsfolk') : null;
 		case 'librarian': return !first ? null : r() < 0.3 ? make('none') : goodPair('outsider');
 		case 'investigator': {

@@ -16,6 +16,7 @@
  */
 import type { CharacterId, SeatId } from '../core/index.ts';
 import type { PublicView, SheetEntry, Wake } from '../net/views.ts';
+import type { Told } from '../teller/aloud.ts';
 import type { VoteView } from '../net/protocol.ts';
 import { Belief, evidence, has, worlds } from './world.ts';
 import type { Worlds } from './world.ts';
@@ -111,6 +112,8 @@ export interface Memory {
 	marked?: SeatId[];
 	/** Somebody has been executed, and the game went on. */
 	wrong?: boolean;
+	/** Who I must say I am today, or be executed for it. */
+	mad?: { as: CharacterId; day: number };
 	/** A Minion, told there is a Damsel to be found. */
 	damsel?: boolean;
 	/** Those who have said, on being nominated, that they are the Goblin. */
@@ -245,6 +248,14 @@ export class Mind {
 		if (c && !this.m.clues.some((x) => clueKey(x) === clueKey(c))) { this.m.clues.push(c); this.cache.clear(); }
 	}
 
+	/** Something for me alone, by day: an answer I came for, or a madness. */
+	onTold(t: Told) {
+		if (t.mad) { this.m.mad = { as: t.mad, day: this.m.day }; return; }
+		const base = { role: t.role, night: Math.max(1, this.m.day), players: t.who === undefined ? [] : [t.who], characters: [], seen: this.seen() };
+		const c: Clue | null = t.says ? { ...base, kind: 'two', says: t.says } : t.who !== undefined && t.is ? { ...base, kind: 'asked', is: t.is, yes: !!t.yes } : null;
+		if (c) { this.m.clues.push(c); this.cache.clear(); }
+	}
+
 	/** What a clue says of every possible evil team. The same for whoever hears it, so worked out once and shared. */
 	private weigh(W: Worlds, c: Clue, by: SeatId, told: boolean): Float64Array {
 		const key = `${W.n}/${W.e}|${by}|${told}|${clueKey(c)}|${c.seen.order.join()}|${c.seen.dead.join()}|${c.seen.voters.join()}|${c.seen.nominators.join()}`, hit = WEIGHED.get(key);
@@ -305,8 +316,8 @@ export class Mind {
 			}
 		}
 		if (own && !this.evil) for (const c of this.m.clues) add(this.weigh(W, c, me, false), 1.1);
-		// (a Philosopher becomes someone else, and says so)
-		for (const [s, set] of changes) if (set.size - Number(set.has('philosopher')) > 1) reads[s] += 0.35;
+		// (a Philosopher becomes someone else, and says so; and where there is madness about, or a Pit-Hag, a changed story is no news)
+		if (!this.sheet.some((c) => c.id === 'cerenovus' || c.id === 'pit-hag')) for (const [s, set] of changes) if (set.size - Number(set.has('philosopher')) > 1) reads[s] += 0.35;
 		// Late in the game, one who has never said who they are.
 		if (this.m.day >= 3) for (const s of this.others()) if (!claims.has(s)) reads[s] += 0.4;
 		// Whoever voted for the trusted dead, and those the Demon has left alone so long.
@@ -337,7 +348,7 @@ export class Mind {
 		if (!this.card) return;
 		if (this.evil) { this.coverUp(); this.invent(); return; }
 		// The Damsel is somebody else from first to last: a Minion who hears the word wins by it.
-		if (this.card.id === 'damsel') {
+		if (this.card.id === 'damsel' || this.card.id === 'mutant') {
 			const taken = new Set(this.claims().values()), free = this.charsOf('townsfolk').filter((c) => !taken.has(c)), quiet = free.filter((c) => !NIGHTLY.has(c) && !ONCE.has(c) && c !== 'slayer');
 			if (!this.m.face) this.m.face = this.one(quiet.length ? quiet : free.length ? free : this.charsOf('townsfolk')) ?? null;
 			if (this.m.day >= 3 || this.living.length <= 4) this.m.open = true;
@@ -383,12 +394,13 @@ export class Mind {
 		}
 	}
 	/** Who I say I am, just now. */
-	get face(): CharacterId { return this.m.face ?? this.card!.id; }
-	private get myClues() { return this.evil ? this.m.fakes : this.m.face ? [] : this.m.clues; }
+	get face(): CharacterId { return this.mad ?? this.m.face ?? this.card!.id; }
+	private get mad() { return this.m.mad?.day === this.m.day ? this.m.mad.as : undefined; }
+	private get myClues() { return this.mad ? [] : this.evil ? this.m.fakes : this.m.face ? [] : this.m.clues; }
 
 	/** How ready I am to say it to this player (or to everyone: null). */
 	private ready(to: SeatId | null): number {
-		if (this.m.open) return 1;
+		if (this.m.open || this.mad) return 1;
 		const c = this.face, day = this.m.day, base = ONCE.has(c) ? 0.75 : NIGHTLY.has(c) ? 0.35 : BAIT.has(c) || c === 'virgin' || c === 'slayer' || c === 'monk' ? 0.25 : this.team(c) === 'outsider' ? 0.6 : 0.45;
 		if (to === null) return clamp(base - 0.45 + 0.28 * (day - 1) + 0.25 * (this.folk.bold - 0.5));
 		return clamp(base + 0.3 * (this.friendly(to) - 0.5) + 0.22 * (day - 1) + (this.claims().has(to) ? 0.25 : 0) + 0.25 * (this.folk.trusting - 0.5));
@@ -651,12 +663,14 @@ export class Mind {
 			if (this.card!.id === 'moonchild' && once('moonchild')) return this.say({ k: 'use', role: 'moonchild', who: this.ranked()[0] }, null);
 			return null;
 		}
+		if (this.mad) return null;
 		if (c === 'slayer') {
 			const s = this.evil ? this.accusing() : this.others().sort((x, y) => b.demon[y] - b.demon[x])[0];
 			if (s !== null && s !== undefined && (b.demon[s] > 0.38 || this.m.day >= 3 + Math.round(1 - this.folk.bold)) && (!this.evil || this.chance(0.5 * this.folk.guile)) && once('slayer')) return this.say({ k: 'use', role: 'slayer', who: s }, null, this.evil);
 		}
 		if (c === 'juggler' && !this.evil && this.m.day === 1 && [...this.claims()].length >= 2 && once('juggler')) return this.say({ k: 'use', role: 'juggler', text: [...this.claims()].slice(0, 5).map(([s, r]) => `${s}:${r}`).join() }, null);
-		if (c === 'gossip' && !this.evil && this.chance(0.7) && once('gossip' + this.m.day)) return this.say({ k: 'use', role: 'gossip', who: this.accusing() ?? undefined }, null);
+		// (a gossip that is true kills somebody: said of whoever is most likely the Demon, or not at all)
+		if (c === 'gossip' && this.chance(this.evil ? 0.4 : 0.7) && once('gossip' + this.m.day)) { const who = this.accusing(); if (who !== null) return this.say({ k: 'use', role: 'gossip', who, text: 'evil' }, null, this.evil); }
 		if ((c === 'savant' || c === 'artist' || c === 'fisherman') && !this.evil && once(c + (c === 'savant' ? this.m.day : ''))) return this.say({ k: 'use', role: c, who: this.accusing() ?? undefined }, null);
 		return null;
 	}
@@ -741,7 +755,7 @@ export class Mind {
 	accuse(who: SeatId): { say: Say; lie: boolean } { return this.say({ k: 'accuse', who, ...this.why(who) }, null, this.evil && !this.m.mates.includes(who)); }
 	defend(): { say: Say; lie: boolean } {
 		this.m.open = true;
-		if (!this.evil && this.card!.id !== 'damsel') this.m.face = null;
+		if (!this.evil && !['damsel', 'mutant'].includes(this.card!.id)) this.m.face = null;
 		const lie = this.face !== this.card!.id;
 		for (const s of this.others(false)) this.note(s).role = this.face;
 		return { say: { k: 'defend', role: this.face }, lie };
@@ -824,7 +838,14 @@ export class Mind {
 		const need = ['gambler', 'cerenovus', 'pit-hag', 'courtier', 'philosopher'].includes(role);
 		if (!need) return { picks };
 		const free = this.charsOf('townsfolk').filter((c) => ![...claims.values()].includes(c));
-		const character = role === 'gambler' ? claims.get(picks[0]) ?? this.one(this.charsOf('townsfolk')) : role === 'courtier' ? this.one(this.charsOf('demon')) : role === 'cerenovus' ? this.one(this.charsOf('townsfolk')) : role === 'pit-hag' ? this.one(this.charsOf('outsider')) : this.one(free.length ? free : this.charsOf('townsfolk'));
+		if (role === 'pit-hag') {
+			// (one that is already about cannot be made again: what came of nothing before is not tried twice)
+			const said = new Set([...claims.values(), this.card!.id]), left = (t: string) => this.charsOf(t).filter((c) => (w.pick?.characters ?? this.sheet.map((x) => x.id)).includes(c) && !said.has(c) && !this.m.spent.includes('hag:' + c));
+			const out = left('outsider'), plain = left('townsfolk').filter((c) => (DREADED[c] ?? 0) < 0.6), c = this.one(out.length && this.chance(0.75) ? out : plain.length ? plain : left('townsfolk').concat(this.charsOf('outsider')));
+			this.m.spent.push('hag:' + c);
+			return { picks, character: c };
+		}
+		const character = role === 'gambler' ? claims.get(picks[0]) ?? this.one(this.charsOf('townsfolk')) : role === 'courtier' ? this.one(this.charsOf('demon')) : role === 'cerenovus' ? this.one(this.charsOf('townsfolk')) : this.one(free.length ? free : this.charsOf('townsfolk'));
 		return { picks, character };
 	}
 
