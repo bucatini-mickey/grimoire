@@ -11,7 +11,7 @@
  */
 import type { Effect, GameState, SeatId } from './types.ts';
 import { charDef, evilLearnEachOther, getScript } from './script.ts';
-import { SUMMON_NIGHT, kazaliMinions, summonsByHand, borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
+import { UNBREWED, giftWake, isUnaware, thinksDemon, SUMMON_NIGHT, kazaliMinions, summonsByHand, borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
 import { firstNightOrder, otherNightOrder } from './scripts/night-order.ts';
 
 export type StepKind = string; // a character id, or one of the specials below
@@ -220,7 +220,7 @@ export function nightSteps(state: GameState): NightStep[] {
 			}
 			// The Lunatic is woken as a Demon would be, with pretend Minions and bluffs (never the real ones).
 			// In a small game the Demon is shown no Minions or bluffs, so the Lunatic is only shown their character.
-			if (s.character === 'lunatic') {
+			if (thinksDemon(state, s)) {
 				if (evilInfo) add(LUNATIC_INFO, s.id, firstNightOrder('lunatic')!, true);
 				else add(REVEAL, s.id, REVEAL_ORDER, true);
 				continue;
@@ -254,14 +254,20 @@ export function nightSteps(state: GameState): NightStep[] {
 		// The Cannibal who ate a good player also has their ability, and wakes when it would.
 		const held = [charDef(script, s.believes)];
 		// (another Minion's ability besides, by a Plague Doctor's death: from its place on)
-		if (s.gained && s.alive && s.gained.character !== s.character && !(s.gained.night === n && (otherNightOrder(s.gained.character) ?? 0) <= s.gained.at && !night.done.includes(`${s.gained.character}:${s.id}`))) held.push(charDef(script, s.gained.character));
+		if (s.gained && s.alive && s.gained.character !== s.character && !(s.gained.night === n && s.gained.at > 0 && ((n === 1 ? firstNightOrder : otherNightOrder)(s.gained.character) ?? 0) <= s.gained.at && !night.done.includes(`${s.gained.character}:${s.id}`))) held.push(charDef(script, s.gained.character));
+		if (s.believes === 'alchemist' && held.length > 1 && UNBREWED.has(held[1].id)) held.pop();
+		// The Hermit has every Outsider's ability; the ones they would have to wake for, only if they know what they are.
+		if (s.character === 'hermit') for (const c of script.characters) if (c.team === 'outsider' && !['hermit', 'drunk', 'lunatic'].includes(c.id) && !(isUnaware(s) && ['butler', 'ogre'].includes(c.id))) held.push(c);
+		// The Demon, by a Boffin's gift.
+		const gift = thinksDemon(state, s) ? null : giftWake(state, s.id);
+		if (gift && gift !== s.character && !has('exorcised', s.id) && !(state.giftAt?.night === n && ((n === 1 ? firstNightOrder : otherNightOrder)(gift) ?? 0) <= state.giftAt.at && !night.done.includes(`${gift}:${s.id}`))) held.push(charDef(script, gift));
 		if (borrows(s) && s.eaten && !s.eaten.evil && s.alive) held.push(charDef(script, s.eaten.character));
 		// One who ate an evil player is poisoned, and wakes as the good ability the Storyteller showed them (what they learn is false).
 		if (s.character === 'cannibal' && s.eaten?.evil && s.eaten.told && s.alive) held.push(charDef(script, s.eaten.told));
 		for (const def of held) {
-			const eaten = def !== held[0] && s.gained?.character !== def.id;
+			const eaten = def !== held[0] && borrows(s) && s.gained?.character !== def.id;
 			// The Lunatic wakes at the Lunatic's place, as the Demon they think they are (each night it would act).
-			if (s.character === 'lunatic') {
+			if (thinksDemon(state, s) && def === held[0]) {
 				const at = otherNightOrder('lunatic')!, revivedAt = (otherNightOrder('professor') ?? 0) + 0.25;
 				// Made the Lunatic tonight (the Barber, the Pit-Hag) after their place has passed: they act from the next night.
 				const turnedAt = (night.changed ?? []).filter((c) => c.seat === s.id).map((c) => c.at);
@@ -292,6 +298,8 @@ export function nightSteps(state: GameState): NightStep[] {
 			// (A Demon made tonight, by the Snake Charmer's swap or a starpass, is the same: the old Demon's place has gone.)
 			const changedAt = [...(night.changed ?? []), ...(night.made ?? [])].filter((c) => c.seat === s.id).map((c) => c.at);
 			if (changedAt.length && order <= Math.max(...changedAt) && !night.done.includes(`${def.id}:${s.id}`)) continue;
+			// (nor what the Boffin's gift would have woken them for, had the Boffin been there: one brought back, or made tonight)
+			if (gift === def.id && def !== held[0] && order < (night.reached ?? -Infinity) && !DEATH_TRIGGERED.has(def.id) && !night.done.includes(`${def.id}:${s.id}`)) continue;
 			// A Minion the Vigormortis killed keeps their ability, and wakes (from the next night).
 			let applies = s.alive || (state.effects.some((e) => e.kind === 'keeps-ability' && e.target === s.id) && !night.deaths.includes(s.id));
 			// A dead player's regained ability (the Bone Collector) acts tonight only if its place is still to come.
@@ -352,7 +360,8 @@ export function nightSteps(state: GameState): NightStep[] {
 				case 'witch': applies = applies && state.seats.filter((x) => x.alive).length > 3 && (order >= (night.reached ?? -Infinity) || night.done.includes(`witch:${s.id}`)); break;
 				case 'bone-collector': applies = applies && !spent(s.id, def.id); break;
 				case 'summoner': {
-					if (n === 1) { add(SUMMONER_INFO, s.id, order, s.alive); continue; }
+					// (the official jinx: no bluffs for an Alchemist)
+					if (n === 1) { if (s.character !== 'alchemist') add(SUMMONER_INFO, s.id, order, s.alive); continue; }
 					// (the Pukka may be summoned a night early, and an ability lost to the Courtier or the Preacher is the Storyteller's: the official jinxes)
 					const tonight = !spent(s.id, 'summoner') && (n === SUMMON_NIGHT || (n === SUMMON_NIGHT - 1 && pukkaEarly));
 					if (summonsByHand(state, s.id)) { if (!s.lent) add(HAND + 'summoner', s.id, order, applies && tonight); continue; }
@@ -379,7 +388,7 @@ export function nightSteps(state: GameState): NightStep[] {
 	// Whom the Al-Hadikhia chose, one after another: to live, or to die.
 	if (night.hadikhia) night.hadikhia.seats.forEach((id, i) => add(LIFE, id, Math.max(otherNightOrder('al-hadikhia')!, night.done.includes(`${LIFE}:${id}`) ? 0 : night.reached ?? 0) + 0.001 * (i + 1), true));
 	// The Wraith wakes whenever another evil player does: told at the end what they saw.
-	for (const s of state.seats) if ((s.character === 'wraith' || s.gained?.character === 'wraith') && s.believes) add('wraith', s.id, REVEAL_ORDER + 1, s.alive || state.effects.some((e) => e.kind === 'keeps-ability' && e.target === s.id));
+	for (const s of state.seats) if (s.character !== 'alchemist' && (s.character === 'wraith' || s.gained?.character === 'wraith') && s.believes) add('wraith', s.id, REVEAL_ORDER + 1, s.alive || state.effects.some((e) => e.kind === 'keeps-ability' && e.target === s.id));
 	// The Storyteller's Minion ability, for a dead Plague Doctor.
 	for (const s of state.seats) {
 		if (!s.lent) continue;
@@ -391,7 +400,7 @@ export function nightSteps(state: GameState): NightStep[] {
 	}
 	// The Storyteller's own: the Xaan's night, and the night after the Princess's nominee was executed.
 	for (const s of state.seats) {
-		const xaan = s.character === 'xaan' && state.xaan === n, princess = s.character === 'princess' && n === 2 && night.dayExecutedBy === s.id;
+		const xaan = (s.character === 'xaan' || s.gained?.character === 'xaan') && state.xaan === n, princess = s.character === 'princess' && n === 2 && night.dayExecutedBy === s.id;
 		if (!xaan && !princess) continue;
 		const kind = xaan ? 'xaan' : 'princess', order = (n === 1 ? firstNightOrder(kind) : otherNightOrder(kind))!;
 		if ((night.changed ?? []).some((c) => c.seat === s.id && c.at >= order)) continue;
@@ -422,6 +431,8 @@ export function nightSteps(state: GameState): NightStep[] {
 
 	// (the Kazali has been told who they are already, choosing)
 	for (let i = steps.length - 1; i >= 0; i--) if (steps[i].kind === REVEAL && steps.some((x) => x.seat === steps[i].seat && x.kind.startsWith(CAST + '-'))) steps.splice(i, 1);
+	// (nor is anybody woken at the end to be told what a wake for one of their other abilities told them)
+	for (let i = steps.length - 1; i >= 0; i--) if (steps[i].kind === REVEAL && !steps[i].done && steps.some((x) => x.seat === steps[i].seat && script.characters.some((c) => c.id === x.kind) && wakesPlayer(x.kind) && (x.done || x.order < REVEAL_ORDER))) steps.splice(i, 1);
 	// Changed on the first night with a wake of their own still to come: that wake shows them, not a second one at the end.
 	for (let i = steps.length - 1; i >= 0; i--) {
 		const r = steps[i];

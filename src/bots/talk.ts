@@ -150,6 +150,7 @@ function use(s: Extract<Say, { k: 'use' }>, n: Names): string {
 		case 'psychopath': return `I am the Psychopath. ${w ? w[0].toUpperCase() + w.slice(1) : 'You'}: time to die!`;
 		case 'alsaahir': { const [a, b] = (s.text ?? ';').split(';').map((x) => x.split(',').filter(Boolean).map((y) => n.seat(Number(y)))); return `I am the Alsaahir, and I name them all. ${a.length ? `${a.join(' and ')}: Minion${a.length > 1 ? 's' : ''}. ` : ''}The Demon: ${b.join(' and ')}.`; }
 		case 'vizier': return `I am the Vizier. ${w ? `Execute ${w}` : 'Execute them'}, now.`;
+		case 'alchemist': return `I am the Alchemist, and I say ${w} is the Minion whose ability I have.`;
 		case 'magician': return `I am the Magician, and I say ${w} is the Wraith.`;
 		case 'boomdandy': return `I point at ${w}.`;
 		case 'savant': return 'Storyteller, may I have my two statements?';

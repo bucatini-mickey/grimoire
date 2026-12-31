@@ -25,7 +25,7 @@ export interface Memo { used?: string[]; /** How far into what was said it has l
 export interface Told { role: CharacterId; lines: string[]; who?: SeatId; is?: string; yes?: boolean; says?: Said[]; mad?: CharacterId }
 export interface Outcome { /** Said in front of everybody, in these words and no others. */ says?: string; cmds: Command[]; /** For everyone. */ aloud?: { title: string; lines: string[] }; /** For whoever used it. */ told?: Told }
 
-const PUBLIC = ['klutz', 'moonchild', 'juggler', 'gossip', 'psychopath', 'alsaahir', 'vizier', 'boomdandy', 'magician', 'yaggababble'], PRIVATE = ['savant', 'artist', 'fisherman', 'puzzlemaster'], EATS = ['savant', 'artist', 'fisherman'];
+const PUBLIC = ['klutz', 'moonchild', 'juggler', 'gossip', 'psychopath', 'alsaahir', 'vizier', 'boomdandy', 'magician', 'alchemist', 'yaggababble'], PRIVATE = ['savant', 'artist', 'fisherman', 'puzzlemaster'], EATS = ['savant', 'artist', 'fisherman'];
 export const POWERS = [...PUBLIC, ...PRIVATE];
 
 /** Each morning: who has become somebody else since the last. */
@@ -37,17 +37,18 @@ export function wakeUp(s: GameState, m: Memo) {
 export function powersOf(s: GameState, by: SeatId, m: Memo): Power[] {
 	const x = s.seats[by], day = s.day, on = (id: string) => G.getScript(s.scriptId).characters.some((c) => c.id === id), used = (k: string) => !!m.used?.includes(`${k}:${by}`);
 	if (s.phase.kind !== 'day' || !x || x.traveller || !day || day.nominations.some((n) => n.votes === null)) return [];
-	const out: Power[] = [], add = (role: string, ok: boolean) => { if (ok && on(role)) out.push({ role, mine: x.believes === role, ...(PRIVATE.includes(role) && x.believes !== role ? { tries: true } : {}) }); };
+	const out: Power[] = [], add = (role: string, ok: boolean) => { if (ok && on(role)) out.push({ role, mine: G.uses(s, by, role), ...(PRIVATE.includes(role) && !G.uses(s, by, role) ? { tries: true } : {}) }); };
 	const dead = !x.alive && !x.undead;
 	// After the Boomdandy there is only the pointing.
 	if (s.boom) return m.points?.[by] === undefined ? [{ role: 'boomdandy', mine: true }] : [];
 	add('psychopath', x.alive && day.stage === 'discussion' && !day.struck?.includes(by));
 	add('alsaahir', x.alive && !day.accused?.includes(by));
-	if (x.alive && x.believes === 'vizier') add('vizier', day.executed === null && !!day.nominations.length && !day.forced?.includes(day.nominations.length - 1));
+	if (x.alive && G.uses(s, by, 'vizier')) add('vizier', day.executed === null && !!day.nominations.length && !day.forced?.includes(day.nominations.length - 1));
 	// The Magician's guess at the Wraith; the Yaggababble's phrase, in front of everybody; and a word somebody said out of its hearing.
 	if (on('wraith')) add('magician', x.alive && !day.guessedWraith?.includes(by));
+	if (x.believes === 'alchemist' && G.GUESSED_BY_ALCHEMIST.has(x.gained?.character ?? '')) add('alchemist', x.alive && !day.guessedWraith?.includes(by));
 	if (x.alive && x.believes === 'yaggababble' && G.secretOf(s, by) !== null) add('yaggababble', true);
-	if (x.believes === 'mezepheles' && G.secretOf(s, by) !== null && !s.turning?.some((q) => q.by === by)) add('mezepheles', true);
+	if (G.uses(s, by, 'mezepheles') && G.secretOf(s, by) !== null && !s.turning?.some((q) => q.by === by)) add('mezepheles', true);
 	for (const k of ['klutz', 'moonchild']) add(k, dead && !used(k) && !s.spent.includes(`${by}:${k}`) && !s.effects.some((e) => e.kind === 'moonchild' && e.by === by && k === 'moonchild'));
 	const first = x.believes === 'juggler' ? m.since?.[by]?.[1] ?? 1 : 1;
 	add('juggler', x.alive && day.n === first && !s.spent.includes(`${by}:juggle`));
@@ -55,7 +56,7 @@ export function powersOf(s: GameState, by: SeatId, m: Memo): Power[] {
 	if (on('cult-leader')) for (const c of day.cults ?? []) if (c.by !== by && !c.joined.includes(by)) out.push({ role: 'cult-leader', mine: true, joins: c.by });
 	add('gossip', x.alive && !used('gossip@' + day.n));
 	// (what is asked in private, nobody else sees: only for one who has it)
-	if (x.alive) for (const k of PRIVATE) if (x.believes === k || (x.believes === 'pixie' && x.eaten?.character === k)) add(k, !used(k === 'savant' ? k + '@' + day.n : k) && !(k === 'puzzlemaster' && s.spent.includes(`${by}:puzzlemaster`)));
+	if (x.alive) for (const k of PRIVATE) if (G.uses(s, by, k) || (x.believes === 'pixie' && x.eaten?.character === k)) add(k, !used(k === 'savant' ? k + '@' + day.n : k) && !(k === 'puzzlemaster' && s.spent.includes(`${by}:puzzlemaster`)));
 	// (the Cannibal is not told whose ability they have: they may try any that is asked for, and see)
 	if (x.alive && x.believes === 'cannibal' && x.eaten) for (const k of EATS) add(k, !used(tried(s, by, k)));
 	return out;
@@ -70,7 +71,7 @@ export function holds(s: GameState, who: SeatId, is: string): 'yes' | 'may' | 'n
 	return got.length > 1 ? 'may' : got[0] === 'Yes' ? 'yes' : 'no';
 }
 const word = (s: GameState, is: string) => KIND_WORDS[is] ?? 'the ' + G.charDef(G.getScript(s.scriptId), is).name;
-const mustSay = (s: GameState, id: SeatId, role: string): 'truth' | 'any' | 'lie' => (G.vortoxForces(s, id, role) ? 'lie' : G.isDroisoned(s, id) || !G.hasAbility(s, id, role) ? 'any' : 'truth');
+const mustSay = (s: GameState, id: SeatId, role: string): 'truth' | 'any' | 'lie' => (G.vortoxForces(s, id, role) ? 'lie' : G.offFor(s, id, role) || !G.hasAbility(s, id, role) ? 'any' : 'truth');
 /** How often it tells the drunk and the poisoned what is so all the same. */
 const HONEST: Record<Scheme, number> = { gentle: 0.5, fair: 0.25, sly: 0.12, devious: 0 };
 const FALLS: Record<Lean, Lean[]> = { good: ['good', 'neutral', 'evil'], neutral: ['neutral', 'good', 'evil'], evil: ['evil', 'neutral', 'good'] };
@@ -103,7 +104,7 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 			const minions = (u.minions ?? []).filter(real), demons = (u.demons ?? []).filter(real), cmd = rule(s, { type: 'guess-evil', by, minions, demons }, scheme, r);
 			return cmd && { cmds: [cmd] };
 		}
-		case 'magician': return real(u.who) && u.who !== by && s.seats[u.who].alive ? { cmds: [{ type: 'guess-wraith', by, target: u.who }] } : null;
+		case 'magician': case 'alchemist': return real(u.who) && u.who !== by && s.seats[u.who].alive ? { cmds: [{ type: 'guess-wraith', by, target: u.who }] } : null;
 		// (what is heard of it is the phrase, and nothing more: see `whispers`)
 		case 'yaggababble': return { cmds: [{ type: 'said-secret', by, whose: by }], says: G.secretOf(s, by)! };
 		// (whether whoever said it is good, they are not told)

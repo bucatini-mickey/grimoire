@@ -13,7 +13,7 @@
 import type { CharacterId, GameState, Info, SeatId } from './types.ts';
 import { baseComposition, charDef, charactersOfTeam, getScript, teamAlignment } from './script.ts';
 import { possibleAnswers, trio } from './suggest.ts';
-import { afterGoon, clockwiseFrom, isDroisoned, judgeInfo, livingNeighbours, PAIR_ROLE_TEAM, registrations, teamOf, vortoxForces } from './rules.ts';
+import { afterGoon, clockwiseFrom, offFor, judgeInfo, livingNeighbours, PAIR_ROLE_TEAM, registrations, teamOf, vortoxForces } from './rules.ts';
 
 export type Lean = 'neutral' | 'good' | 'evil';
 export const LEANS: readonly Lean[] = ['good', 'neutral', 'evil'];
@@ -199,7 +199,7 @@ function against(info: Info, before: Info[]): boolean {
 /** All that might be said, sorted by whom it helps. `chosen` is whom they chose, for those who choose before they learn. */
 export function advise(asNow: GameState, role: string, to: SeatId, chosen: SeatId[] = [], known: Known = {}): Advice {
 	// Choosing the Goon first tonight makes them drunk (and turns the Goon) before they learn anything.
-	const state = afterGoon(asNow, role, to, chosen), lying = vortoxForces(state, to, role), any = isDroisoned(state, to) && !lying;
+	const state = afterGoon(asNow, role, to, chosen), lying = vortoxForces(state, to, role), any = offFor(state, to, role) && !lying;
 	const must: Advice['must'] = lying ? 'lie' : any ? 'any' : 'truth', by: Advice['by'] = { good: [], neutral: [], evil: [] };
 	// (what a player on evil's side learns is evil's gain)
 	const side = state.seats[to].alignment === 'evil' && role !== 'godfather' && role !== 'godfather-info' ? -1 : 1;

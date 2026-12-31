@@ -69,7 +69,7 @@ export function play(o: { players: number; level: Level; seed: number; script?: 
 			if (action === 'acknowledge') { answerable({ type: 'acknowledge' }, step.kind); continue; }
 			if (action === 'choose') {
 				const picks = a?.m.t === 'answer' ? a.m.picks : [], said = table.save.log.at(-1)?.say, spec = G.pickSpec(st, step.kind, seat);
-				const character = wake.pick?.characters ? (a?.m.t === 'answer' ? a.m.character : undefined) : spec.character && said?.k === 'use' ? said.character : undefined;
+				const character = wake.pick?.characters ? (a?.m.t === 'answer' ? a.m.character : undefined) : spec.character && wake.pick && said?.k === 'use' ? said.character : undefined;
 				if (wake.pick && !a && !spec.noneAllowed && !character) problems.push(`no choice from ${st.seats[seat].name} (${step.kind}), allowed ${wake.pick.allowed.length}`);
 				if (tell && picks.length) tell(`  [${st.seats[seat].name} (${step.kind}) chooses ${picks.map((p) => st.seats[p].name).join(', ')}]`);
 				const cmd: Command = picks.length || character ? { type: 'choose', targets: picks, ...(character && spec.character ? { character } : {}) } : { type: 'choose', none: true };

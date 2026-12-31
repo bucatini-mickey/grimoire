@@ -374,6 +374,15 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			break;
 
 		case 'tea-party': s.party = true; break;
+		case 'brewed': s.seats[e.seat].gained = { character: e.character, night: s.phase.kind === 'night' ? s.phase.n : 0, at: e.at ?? 0 }; break;
+		case 'gift-set': {
+			s.gift = e.character;
+			if (s.phase.kind === 'night') s.giftAt = { night: s.phase.n, at: e.at ?? 0 };
+			// (dealt so, the Boffin's own wake tells the Demon; later, the Demon is told by itself)
+			const demon = s.phase.kind === 'setup' ? undefined : s.seats.find((x) => (x.alive || x.undead) && charDef(getScript(s.scriptId), x.character).team === 'demon');
+			if (demon) return reduce(s, { type: 'news', seat: demon.id, words: ['boffin'], ...(e.at === undefined ? {} : { at: e.at }) });
+			break;
+		}
 		case 'summoner-lent': s.seats[e.seat].lent = { character: 'summoner', night: s.night?.n ?? 0, at: -1 }; break;
 
 		case 'cannibal-gained': {

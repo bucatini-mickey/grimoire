@@ -153,6 +153,10 @@ interface Draft {
 	drunkBelieves: CharacterId | null;
 	/** The good character the Marionette is told they are. */
 	marionetteBelieves?: CharacterId | null;
+	/** The Minion whose ability the Alchemist has; the good character whose ability the Boffin's Demon has; what the Hermit is told they are. */
+	brew?: CharacterId | null;
+	gift?: CharacterId | null;
+	hermitBelieves?: CharacterId | null;
 	/** The Demon the Lunatic is told they are. */
 	lunaticBelieves?: CharacterId | null;
 	/** The Evil Twin's good twin. */
@@ -217,6 +221,8 @@ interface Saved {
 	night?: NightKept;
 }
 
+/** Whether one player is drunk for good: a Puzzlemaster, or a Hermit or Demon with that ability. */
+const puzzles = (d: Draft) => d.selected.includes('puzzlemaster') || d.gift === 'puzzlemaster' || (d.selected.includes('hermit') && G.getScript(state.scriptId).characters.some((c) => c.id === 'puzzlemaster'));
 function freshFlow(settings: Settings): Flow {
 	return { dayN: 0, dayTimer: T.newTimer(settings.dayMs), nomTimer: T.newTimer(settings.nominationsMs), speech: null, vote: null, draft: null };
 }
@@ -1917,7 +1923,8 @@ function draftCounts(d: Draft) {
 	const sc = script();
 	const have = { townsfolk: 0, outsider: 0, minion: 0, demon: 0 };
 	for (const c of d.selected) have[G.charDef(sc, c).team as keyof typeof have]++;
-	const options = G.allowedCompositions(sc, state.seats.length, d.selected);
+	const brew = d.selected.includes('alchemist') ? d.brew : null;
+	const options = G.allowedCompositions(sc, state.seats.length, brew && !G.UNBREWED.has(brew) ? [...d.selected, brew] : d.selected);
 	const off = (c: typeof have) => Math.abs(c.townsfolk - have.townsfolk) + Math.abs(c.outsider - have.outsider) + Math.abs(c.minion - have.minion) + Math.abs(c.demon - have.demon);
 	const want = options.reduce((a, b) => (off(b) < off(a) ? b : a));
 	return { want, have };
@@ -1967,6 +1974,9 @@ function tapDraftCharacter(c: CharacterId) {
 	if (!d.selected.includes('drunk')) d.drunkBelieves = null;
 	if (d.drunkBelieves && d.selected.includes(d.drunkBelieves)) d.drunkBelieves = null;
 	if (!d.selected.includes('marionette') || (d.marionetteBelieves && d.selected.includes(d.marionetteBelieves))) d.marionetteBelieves = null;
+	if (d.brew && !G.brewable(script().id, d.selected).includes(d.brew)) d.brew = null;
+	if (d.gift && d.selected.includes(d.gift)) d.gift = null;
+	if (d.hermitBelieves && d.selected.includes(d.hermitBelieves)) d.hermitBelieves = null;
 	d.bluffs = d.bluffs.filter((b) => !d.selected.includes(b));
 	keepMarionette(d);
 	save();
@@ -1981,6 +1991,9 @@ function randomDraft() {
 		drunkBelieves: deal.drunkBelieves ?? null,
 		marionetteBelieves: deal.marionetteBelieves ?? null,
 		evilTwin: deal.evilTwin ?? null,
+		brew: deal.brew ?? null,
+		gift: deal.gift ?? null,
+		hermitBelieves: deal.hermitBelieves ?? null,
 		fauxPaw: deal.fauxPaw ?? null,
 		evilTownsfolk: deal.evilTownsfolk ?? null,
 		puzzled: deal.puzzled ?? null,
@@ -2068,6 +2081,13 @@ function draftCharacters(back: [string, () => void]): Row[] {
 		rows.push(...buttonRows(sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !d.selected.includes(c.id) && c.id !== d.drunkBelieves).map((c) =>
 			btn(c.name, () => { d.marionetteBelieves = c.id; save(); render(); }, { style: d.marionetteBelieves === c.id ? 'on' : undefined }))));
 	}
+	const pickOne = (key: 'brew' | 'gift' | 'hermitBelieves', from: CharacterId[]) => buttonRows(from.map((c) => ofChar(c, btn(charName(c), () => { d[key] = c; save(); render(); }, { style: d[key] === c ? 'on' : undefined }))));
+	if (d.selected.includes('alchemist') || [d.drunkBelieves, d.marionetteBelieves, d.hermitBelieves].includes('alchemist')) rows.push(blank(), rubric('The Alchemist has the ability of'), ...prose('A Minion that is not in play. It changes the setup as that Minion would. A few are given in name only, by the official jinxes, and need that Minion in play.', 'dim'), ...pickOne('brew', G.brewable(sc.id, d.selected)));
+	if (d.selected.includes('boffin') || (d.selected.includes('alchemist') && d.brew === 'boffin')) rows.push(blank(), rubric('The Boffin gives the Demon'), ...prose('The ability of a good character not in play. It works even while the Demon is drunk or poisoned.', 'dim'), ...pickOne('gift', G.giftable(sc.id, d.selected)));
+	if (d.selected.includes('hermit') && G.misleads(sc.id, 'hermit')) {
+		const drunk = sc.characters.some((c) => c.id === 'drunk');
+		rows.push(blank(), rubric('The Hermit thinks they are'), ...prose(`The ${drunk ? 'Drunk' : 'Lunatic'} is on the script, so the Hermit has that ability too, and does not know who they are.`, 'dim'), ...pickOne('hermitBelieves', G.charactersOfTeam(sc, drunk ? 'townsfolk' : 'demon').map((c) => c.id).filter((c, _, all) => !drunk || (!d.selected.includes(c) && c !== d.drunkBelieves && c !== d.marionetteBelieves) || all.every((x) => d.selected.includes(x) || x === d.drunkBelieves || x === d.marionetteBelieves))));
+	}
 	if (d.selected.includes('lunatic')) {
 		rows.push(blank(), rubric('The Lunatic thinks they are'));
 		rows.push(...buttonRows(G.charactersOfTeam(sc, 'demon').map((c) =>
@@ -2102,7 +2122,7 @@ function draftSeats(): Row[] {
 		if (c === 'drunk') flags.push(txt('D', 'drunk'));
 		if (c === 'marionette') flags.push(txt('M', 'evil'));
 		if (d.redHerring === id) flags.push(txt('R', 'gold'));
-		const shown = c === 'drunk' ? d.drunkBelieves ?? 'drunk' : c === 'marionette' ? d.marionetteBelieves ?? 'marionette' : c;
+		const shown = c === 'drunk' ? d.drunkBelieves ?? 'drunk' : c === 'marionette' ? d.marionetteBelieves ?? 'marionette' : c === 'hermit' ? d.hermitBelieves ?? 'hermit' : c;
 		return { flags, role: c ? charName(shown) : '?', roleTone: c === 'drunk' ? 'drunk' : c === 'marionette' ? 'evil' : toneFor(c), style: ui.picks.includes(id) ? 'on' : undefined };
 	}, [], ''));
 	rows.push(...prose(ui.picks.length ? `${name(ui.picks[0])}: tap another seat to swap the two, or a character below.` : 'Shuffle the characters onto the seats, or place them by hand: tap a seat, then a character. Tap two seats to swap.', 'dim'));
@@ -2112,6 +2132,10 @@ function draftSeats(): Row[] {
 		rows.push(...prose('Not yet seated:', 'gold'));
 		rows.push(...buttonRows(unplaced.map((c) => btn(charName(c), () => tapDraftCharacter(c)))));
 	}
+	if (d.selected.includes('alchemist') && d.brew === 'evil-twin') {
+		rows.push(blank(), rubric('The Alchemist\u2019s twin'), ...prose('An evil player: the Alchemist is the good one of the two.', 'dim'));
+		rows.push(...buttonRows(state.seats.filter((x) => d.placed[x.id] && G.teamAlignment(G.charDef(sc, d.placed[x.id]!).team) === 'evil').map((x) => btn(x.name, () => { d.evilTwin = x.id; save(); render(); }, { style: d.evilTwin === x.id ? 'on' : undefined }))));
+	}
 	if (d.selected.includes('evil-twin')) {
 		rows.push(blank(), rubric('The Evil Twin\u2019s twin'));
 		const good = state.seats.filter((x) => d.placed[x.id] && G.teamAlignment(G.charDef(sc, d.placed[x.id]!).team) === 'good');
@@ -2119,8 +2143,8 @@ function draftSeats(): Row[] {
 	}
 	for (const [role, key, title, text, fit] of [
 		['bounty-hunter', 'evilTownsfolk', 'The evil Townsfolk', 'With a Bounty Hunter in play, one Townsfolk is evil, and is told so with their character.', (c: CharacterId) => G.charDef(sc, c).team === 'townsfolk'],
-		['puzzlemaster', 'puzzled', 'The puzzle', 'With a Puzzlemaster in play, one player is drunk for the whole game.', () => true]] as const) {
-		if (!d.selected.includes(role)) continue;
+		['puzzlemaster', 'puzzled', 'The puzzle', 'With a Puzzlemaster in play, one player is drunk for the whole game.', (c: CharacterId) => !(c === 'hermit' && onScript('puzzlemaster'))]] as const) {
+		if (!(role === 'puzzlemaster' ? puzzles(d) : d.selected.includes(role))) continue;
 		rows.push(blank(), rubric(title), ...prose(text, 'dim'));
 		rows.push(...buttonRows(state.seats.filter((x) => d.placed[x.id] && d.placed[x.id] !== role && fit(d.placed[x.id]!)).map((x) => btn(x.name, () => { d[key] = x.id; save(); render(); }, { style: d[key] === x.id ? 'on' : undefined }))));
 	}
@@ -2130,7 +2154,7 @@ function draftSeats(): Row[] {
 		const good = state.seats.filter((x) => d.placed[x.id] && d.placed[x.id] !== 'lycanthrope' && G.teamAlignment(G.charDef(sc, d.placed[x.id]!).team) === 'good');
 		rows.push(...buttonRows(good.map((x) => btn(x.name, () => { d.fauxPaw = x.id; save(); render(); }, { style: d.fauxPaw === x.id ? 'on' : undefined }))));
 	}
-	if (d.selected.includes('fortune-teller') || d.drunkBelieves === 'fortune-teller' || d.marionetteBelieves === 'fortune-teller') {
+	if (d.selected.includes('fortune-teller') || d.drunkBelieves === 'fortune-teller' || d.marionetteBelieves === 'fortune-teller' || d.hermitBelieves === 'fortune-teller') {
 		rows.push(blank(), rubric('The red herring'));
 		rows.push(...prose('A good player the Fortune Teller sees as the Demon.', 'dim'));
 		const good = state.seats.filter((x) => d.placed[x.id] && G.teamAlignment(G.charDef(sc, d.placed[x.id]!).team) === 'good');
@@ -2151,7 +2175,7 @@ function draftSeats(): Row[] {
 		}, { style: d.bluffs.includes(c.id) ? 'on' : undefined }))));
 		rows.push(...buttonRows([btn('Random bluffs', () => {
 			const rand = G.rng(++ui.seed);
-			const p = pool.map((c) => c.id).filter((c) => c !== d.drunkBelieves && c !== d.marionetteBelieves);
+			const p = pool.map((c) => c.id).filter((c) => c !== d.drunkBelieves && c !== d.marionetteBelieves && c !== d.hermitBelieves);
 			d.bluffs = p.sort(() => rand() - 0.5).slice(0, 3);
 			save();
 			render();
@@ -2165,9 +2189,12 @@ function draftSeats(): Row[] {
 		drunkBelieves: d.drunkBelieves ?? undefined,
 		marionetteBelieves: d.selected.includes('marionette') ? d.marionetteBelieves ?? undefined : undefined,
 		lunaticBelieves: d.selected.includes('lunatic') ? d.lunaticBelieves ?? undefined : undefined,
-		evilTwin: d.selected.includes('evil-twin') ? d.evilTwin ?? undefined : undefined,
+		brew: d.selected.includes('alchemist') || [d.drunkBelieves, d.marionetteBelieves, d.hermitBelieves].includes('alchemist') ? d.brew ?? undefined : undefined,
+		gift: d.selected.includes('boffin') || (d.selected.includes('alchemist') && d.brew === 'boffin') ? d.gift ?? undefined : undefined,
+		hermitBelieves: d.selected.includes('hermit') && G.misleads(sc.id, 'hermit') ? d.hermitBelieves ?? undefined : undefined,
+		evilTwin: d.selected.includes('evil-twin') || (d.selected.includes('alchemist') && d.brew === 'evil-twin') ? d.evilTwin ?? undefined : undefined,
 		evilTownsfolk: d.selected.includes('bounty-hunter') ? d.evilTownsfolk ?? undefined : undefined,
-		puzzled: d.selected.includes('puzzlemaster') ? d.puzzled ?? undefined : undefined,
+		puzzled: puzzles(d) ? d.puzzled ?? undefined : undefined,
 		fauxPaw: d.selected.includes('lycanthrope') ? d.fauxPaw ?? undefined : undefined,
 		...(d.fabled?.length ? { fabled: d.fabled } : {}),
 		redHerring: d.redHerring,
@@ -2179,7 +2206,7 @@ function draftSeats(): Row[] {
 			ui.message = 'Every seat needs a character.';
 			return render();
 		}
-		if ((d.selected.includes('bounty-hunter') && d.evilTownsfolk == null) || (d.selected.includes('puzzlemaster') && d.puzzled == null)) {
+		if ((d.selected.includes('bounty-hunter') && d.evilTownsfolk == null) || (puzzles(d) && d.puzzled == null)) {
 			ui.message = d.selected.includes('bounty-hunter') && d.evilTownsfolk == null ? 'Choose the Townsfolk who is evil, for the Bounty Hunter.' : 'Choose who is drunk, for the Puzzlemaster.';
 			return render();
 		}
@@ -2741,8 +2768,10 @@ function nightPanel(): Row[] {
 	}
 	const kind = step.kind;
 	const who = step.seat === null ? null : state.seats[step.seat];
+	// (waking for an ability they have besides their own)
+	const extra = who ? V.wakeFor(state, step).as : undefined;
 	rows.push(rubric('Next to wake'), progress);
-	rows.push(...(who ? [whoRow(who.id, stepRole(kind, who.id), WAKE_NOTE[kind] ?? '')] : prose(groupLabel(kind), 'gold')));
+	rows.push(...(who ? [whoRow(who.id, stepRole(kind, who.id), extra ? `, with the ${charName(extra)}\u2019s ability` : WAKE_NOTE[kind] ?? '')] : prose(groupLabel(kind), 'gold')));
 	rows.push(...peekRows());
 	// (what is said about the one waking: for a role that is told something it goes under the buttons, which
 	// must be on the page's first leaf however full the table)
@@ -2752,7 +2781,7 @@ function nightPanel(): Row[] {
 	const flags = who ? flagsText(who.id) : [];
 	if (who) {
 		for (const f of flags) facts.push(...prose(f, 'evil'));
-		facts.push(...prose(G.charDef(script(), stepRole(kind, who.id)).ability, 'dim'));
+		facts.push(...prose(G.charDef(script(), extra ?? stepRole(kind, who.id)).ability, 'dim'));
 		const news = newsText(step);
 		if (news) rows.push(...prose(news.trim(), 'gold'));
 		if (news && V.wakeFor(state, step).twin) rows.push(...twinChoiceRows());
@@ -3052,7 +3081,7 @@ function tellRows(kind: string, to: SeatId): Row[] {
 		return rows;
 	}
 	const caught = afterPicks(kind, to);
-	const goon = need ? ui.picks.find((p) => caught !== state && caught.seats[p].character === 'goon') : undefined;
+	const goon = need ? ui.picks.find((p) => caught !== state && G.hasAbility(caught, p, 'goon')) : undefined;
 	if (goon !== undefined) rows.push(...prose(`The Goon: ${name(goon)} is the first to be chosen tonight, so ${name(to)} is drunk until dusk and ${name(goon)} is now ${caught.seats[goon].alignment}.`, 'evil'), blank());
 	const info = ui.draftInfo;
 	if (!info) {
@@ -3369,6 +3398,10 @@ function decisionRows(): Row[] {
 		}
 		case 'typhonMinion':
 			rows.push(...buttonRows(script().characters.filter((c) => c.team === 'minion' && !G.isMisled(c.id) && !state.seats.some((x) => x.character === c.id)).map((c) => ofChar(c.id, btn(c.name, () => resubmit({ typhonMinion: c.id }))))));
+			break;
+		case 'brew':
+		case 'gift':
+			rows.push(...buttonRows((ui.decision === 'brew' ? G.brewable(state.scriptId, state.seats.flatMap((x) => (x.character === 'alchemist' ? [] : [x.character]))) : G.giftable(state.scriptId, state.seats.map((x) => x.character))).map((c) => ofChar(c, btn(charName(c), () => resubmit({ [ui.decision!]: c }))))));
 			break;
 		case 'summonWho':
 		case 'puppet':
@@ -3718,7 +3751,7 @@ function storytellerTools(): Row[] {
 		rows.push(...buttonRows([...(A.alive ? [kill(`${A.name} dies`, [A.id])] : []), ...(B.alive && B.id !== A.id ? [kill(`${B.name} dies`, [B.id])] : []), ...(A.alive && B.alive && A.id !== B.id ? [kill('Both die', [A.id, B.id])] : [])]));
 	}
 	const last = state.day?.nominations.at(-1);
-	if (day && last && last.votes !== null && state.day!.executed === null && !state.day!.forced?.includes(state.day!.nominations.length - 1)) for (const z of state.seats.filter((x) => x.alive && x.character === 'vizier')) {
+	if (day && last && last.votes !== null && state.day!.executed === null && !state.day!.forced?.includes(state.day!.nominations.length - 1)) for (const z of state.seats.filter((x) => x.alive && G.uses(state, x.id, 'vizier'))) {
 		const good = last.voters.some((id) => state.seats[id].alignment === 'good');
 		rows.push(blank(), rubric(`${z.name}, the Vizier`), ...prose(`They may have ${name(last.nominee)} executed at once. ${good ? 'A good player voted, so it is done.' : 'No good player voted: nothing would happen.'}`, 'dim'), ...buttonRows([btn('They ask for it', () => act({ type: 'force-execution', by: z.id }))]));
 	}
@@ -3735,19 +3768,21 @@ function storytellerTools(): Row[] {
 	if (day) for (const q of state.secrets ?? []) {
 		const z = state.seats[q.seat], n = state.day!.phrases?.find((x) => x.by === z.id)?.times ?? 0, turned = state.turning?.find((x) => x.by === z.id);
 		if (z.character === 'yaggababble' && z.alive) rows.push(blank(), rubric(`${z.name}, the Yaggababble`), ...prose(`Their phrase: \u201c${q.text}\u201d. Said today: ${n || 'not yet'}.`, 'gold'), ...buttonRows([btn('They said it', () => act({ type: 'said-secret', by: z.id, whose: z.id }))]));
-		if (z.character === 'mezepheles' && !(turned && state.spent.includes(`${z.id}:mezepheles`))) rows.push(blank(), rubric(`${z.name}, the Mezepheles`), ...prose(turned ? `${name(turned.seat)} said \u201c${q.text}\u201d: evil from tonight.` : `Their word: \u201c${q.text}\u201d. Tap the first good player to say it.`, 'gold'),
+		if (G.uses(state, z.id, 'mezepheles') && !(turned && state.spent.includes(`${z.id}:mezepheles`))) rows.push(blank(), rubric(`${z.name}, the Mezepheles`), ...prose(turned ? `${name(turned.seat)} said \u201c${q.text}\u201d: evil from tonight.` : `Their word: \u201c${q.text}\u201d. Tap the first good player to say it.`, 'gold'),
 			...(turned ? [] : buttonRows(state.order.filter((id) => id !== z.id && state.seats[id].alignment === 'good').map((id) => btn(name(id), () => act({ type: 'said-secret', by: id, whose: z.id }), { width: 10 })), INNER, 0)));
 	}
 	if (day && G.votesSecret(state)) rows.push(blank(), rubric('The Organ Grinder'), ...prose('Everybody votes with their eyes closed. Count the hands yourself, and tell nobody how a vote went, nor who is to be executed until the day ends.', 'gold'));
 	if (day && ['magician', 'wraith'].every((c) => script().characters.some((x) => x.id === c))) for (const z of state.seats.filter((x) => x.alive && x.character === 'magician' && !state.day!.guessedWraith?.includes(x.id))) rows.push(blank(), rubric(`${z.name}, the Magician`), ...prose('Once a day they may guess, aloud, who the Wraith is. If they are right and anybody is executed today, the Demon has to choose the Wraith tonight.', 'dim'),
 		...buttonRows(state.order.filter((id) => id !== z.id && state.seats[id].alive).map((id) => btn(name(id), () => act({ type: 'guess-wraith', by: z.id, target: id }), { width: 10 })), INNER, 0));
-	for (const g of state.seats.filter((x) => x.character === 'gossip' && x.alive && day)) {
+	if (day) for (const z of state.seats.filter((x) => x.alive && x.character === 'alchemist' && G.GUESSED_BY_ALCHEMIST.has(x.gained?.character ?? '') && !state.day!.guessedWraith?.includes(x.id))) rows.push(blank(), rubric(`${z.name}, the Alchemist`), ...prose(`They have the ${charName(z.gained!.character)}\u2019s ability in name only. Once a day they may guess, aloud, who that is. If they are right and anybody is executed today, the Demon has to choose them tonight.`, 'dim'),
+		...buttonRows(state.order.filter((id) => id !== z.id && state.seats[id].alive).map((id) => btn(name(id), () => act({ type: 'guess-wraith', by: z.id, target: id }), { width: 10 })), INNER, 0));
+	for (const g of state.seats.filter((x) => G.uses(state, x.id, 'gossip') && x.alive && day)) {
 		const said = state.day?.gossip.some((x) => x.by === g.id);
 		rows.push(blank(), rubric(`${g.name}, the Gossip`));
 		rows.push(...prose(said ? 'Has made a statement today.' : 'If they make a public statement today, is it true?', 'dim'));
 		if (!said) rows.push(...buttonRows([btn('True', () => act({ type: 'gossip', by: g.id, true: true }), { style: 'danger' }), btn('False', () => act({ type: 'gossip', by: g.id, true: false }))]));
 	}
-	if (day) for (const p of state.seats.filter((x) => x.alive && x.character === 'puzzlemaster' && !state.spent.includes(`${x.id}:puzzlemaster`))) {
+	if (day) for (const p of state.seats.filter((x) => x.alive && G.uses(state, x.id, 'puzzlemaster') && !state.spent.includes(`${x.id}:puzzlemaster`))) {
 		rows.push(blank(), rubric(`${p.name}, the Puzzlemaster, guesses`));
 		rows.push(...prose(`Once, they may guess who is drunk (${state.effects.filter((e) => e.role === 'puzzlemaster' && e.by === p.id).map((e) => name(e.target)).join('')}). You then tell them who the Demon is, truly if they are right.`, 'dim'));
 		rows.push(...buttonRows(state.order.filter((id) => id !== p.id).map((id) => btn(name(id), () => act({ type: 'guess-puzzle', by: p.id, target: id }), { width: 10 })), INNER, 0));
@@ -3757,20 +3792,20 @@ function storytellerTools(): Row[] {
 			rows.push(blank(), rubric(`${name(c.by)}\u2019s cult`), ...prose(c.joined.length ? `Joined: ${c.joined.map(name).join(', ')}.` : 'Tap whoever joins.', 'dim'));
 			rows.push(...buttonRows(state.order.filter((id) => id !== c.by && !c.joined.includes(id)).map((id) => btn(name(id), () => act({ type: 'join-cult', by: c.by, seat: id }), { width: 10 })), INNER, 0));
 		}
-		const callers = state.seats.filter((x) => x.alive && !state.day?.cults?.some((c) => c.by === x.id) && x.believes === 'cult-leader');
+		const callers = state.seats.filter((x) => x.alive && !state.day?.cults?.some((c) => c.by === x.id) && G.uses(state, x.id, 'cult-leader'));
 		for (const c of callers) rows.push(blank(), rubric(`${c.name}, the Cult Leader`), ...prose('Once a day they may ask everyone, aloud, to join their cult. If every good player does, their team wins.', 'dim'), ...buttonRows([btn('They ask', () => act({ type: 'cult', by: c.id }))]));
 	}
-	for (const m of state.seats.filter((x) => x.character === 'moonchild' && !x.alive && !state.spent.includes(`${x.id}:moonchild`) && !state.effects.some((e) => e.kind === 'moonchild' && e.by === x.id))) {
+	for (const m of state.seats.filter((x) => G.uses(state, x.id, 'moonchild') && !x.alive && !state.spent.includes(`${x.id}:moonchild`) && !state.effects.some((e) => e.kind === 'moonchild' && e.by === x.id))) {
 		rows.push(blank(), rubric(`${m.name}, the Moonchild, chooses`));
 		rows.push(...prose('When they learn they died, they publicly choose a living player. If good, that player dies tonight.', 'dim'));
 		rows.push(...buttonRows(state.order.filter((id) => state.seats[id].alive).map((id) => btn(state.seats[id].name, () => act({ type: 'moonchild', by: m.id, target: id }), { width: 10 })), INNER, 0));
 	}
-	for (const t of state.seats.filter((x) => x.character === 'tinker' && x.alive && G.abilityWorks(state, x.id, 'tinker'))) {
+	for (const t of state.seats.filter((x) => G.uses(state, x.id, 'tinker') && x.alive && G.abilityWorks(state, x.id, 'tinker'))) {
 		rows.push(blank(), rubric(`${t.name}, the Tinker`));
 		rows.push(...buttonRows([btn('The Tinker dies', () => act({ type: 'tinker', seat: t.id }), { style: 'danger' })]));
 	}
 	const living = state.order.filter((id) => state.seats[id].alive);
-	for (const k of state.seats.filter((x) => x.character === 'klutz' && !x.alive && !state.spent.includes(`${x.id}:klutz`))) {
+	for (const k of state.seats.filter((x) => G.uses(state, x.id, 'klutz') && !x.alive && !state.spent.includes(`${x.id}:klutz`))) {
 		rows.push(blank(), rubric(`${k.name}, the Klutz, chooses`));
 		rows.push(...prose('On learning they died, they publicly choose a living player. If evil, good loses.', 'dim'));
 		rows.push(...buttonRows(living.map((id) => btn(state.seats[id].name, () => act({ type: 'klutz', by: k.id, target: id }), { width: 10 })), INNER, 0));
@@ -3906,7 +3941,7 @@ function travellerRows(day: boolean): Row[] {
 /** The Juggler's first day: up to five guesses, each a player then a character. */
 function juggleRows(day: boolean): Row[] {
 	const rows: Row[] = [];
-	const jugglers = state.seats.filter((x) => x.alive && x.believes === 'juggler' && !state.spent.includes(`${x.id}:juggle`));
+	const jugglers = state.seats.filter((x) => x.alive && G.uses(state, x.id, 'juggler') && !state.spent.includes(`${x.id}:juggle`));
 	if (!day || !jugglers.length) return rows;
 	const j = ui.juggle;
 	if (!j) {
@@ -4290,10 +4325,12 @@ function describe(e: GameEvent): string | null {
 		case 'secret-said': return e.by === e.whose ? `${name(e.by)} says their phrase` : `${name(e.by)} says ${name(e.whose)}\u2019s word`;
 		case 'hadikhia-chose': return `The Al-Hadikhia ${name(e.by)} chose ${e.seats.map(name).join(', ')}`;
 		case 'life-chosen': return `${name(e.seat)} chooses to ${e.live ? 'live' : 'die'}`;
+		case 'brewed': return `${name(e.seat)}, the Alchemist, has the ${charName(e.character)}\u2019s ability`;
+		case 'gift-set': return `The Boffin gives the Demon the ${charName(e.character)}\u2019s ability`;
 		case 'tea-party': return `${name(e.seat)}, the Hatter, is dead: tonight the Minions and the Demon may each become another`;
 		case 'summoner-lent': return `${name(e.seat)} is the Summoner no more: the third night is yours`;
 		case 'plague-gained': return e.how === 'acts' ? `${name(e.seat)}, the Plague Doctor, is dead: you have the ${charName(e.character)}\u2019s ability` : `${name(e.seat)}, the Plague Doctor, is dead: ${e.to === undefined ? '' : name(e.to) + (e.how === 'gains' ? ' gains ' : ' becomes ')}the ${charName(e.character)}${e.how === 'gains' ? '\u2019s ability' : ''}`;
-		case 'wraith-guessed': return `${name(e.by)} guesses ${name(e.target)} is the Wraith: ${e.right ? 'right' : 'nothing happens'}`;
+		case 'wraith-guessed': return `${name(e.by)} guesses ${name(e.target)} is the ${charName(e.as ?? 'wraith')}: ${e.right ? 'right' : 'nothing happens'}`;
 		case 'evil-guessed': return `${name(e.by)} names the evil team (Minions: ${e.minions.map(name).join(', ') || 'none'}; Demon: ${e.demons.map(name).join(', ') || 'none'}): ${e.right ? 'right' : 'nothing happens'}`;
 		case 'vizier-known': return `Everyone learns that ${name(e.seat)} is the Vizier`;
 		case 'vizier-forced': return `${name(e.by)}, the Vizier, asks for ${name(e.nominee)} to be executed at once: ${e.done ? 'done' : 'nothing happens'}`;

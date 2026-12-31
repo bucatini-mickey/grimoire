@@ -124,6 +124,8 @@ export interface Memory {
 	feared?: SeatId;
 	/** Those everyone was told cannot die by day. */
 	crowned?: SeatId[];
+	/** Abilities I have besides my card's: the Alchemist's Minion's, the Boffin's gift to its Demon. */
+	also?: CharacterId[];
 	/** A Minion, told there is a Damsel to be found. */
 	damsel?: boolean;
 	/** Those who have said, on being nominated, that they are the Goblin. */
@@ -177,6 +179,8 @@ export class Mind {
 		if (this.card && card && this.card.team === 'good' && card.team === 'evil') { this.m.face ??= card.id; this.m.fakes = [...this.m.clues]; this.cache.clear(); }
 		this.card = card;
 	}
+	/** An ability of mine, by my card or besides it. */
+	private has(c: CharacterId): boolean { return this.card?.id === c || !!this.m.also?.includes(c) || (this.card?.id === 'hermit' && this.team(c) === 'outsider' && !['hermit', 'drunk', 'lunatic'].includes(c)); }
 	private one<T>(a: T[]): T { return a[Math.floor(this.r() * a.length)]; }
 	private chance(p: number) { return this.r() < p; }
 	readonly team = (id: CharacterId) => this.sheet.find((c) => c.id === id)?.team ?? 'townsfolk';
@@ -244,6 +248,12 @@ export class Mind {
 		const seats = (t: string) => (w.sections.find((s) => s.title === t)?.lines ?? []).map(id).filter((x): x is number => x !== undefined);
 		if (w.seat !== null) this.m.me = w.seat;
 		if (w.sections.some((s) => s.title === 'A Damsel is in play')) this.m.damsel = true;
+		for (const s of w.sections) {
+			if (!s.roles?.length) continue;
+			// (nobody has the character the Boffin gives an ability of: who better for the Demon to say they are?)
+			if (s.title === 'The Boffin gives you') { this.m.also = [...new Set([...(this.m.also ?? []), ...s.roles])]; if (this.evil && !this.m.face && this.team(s.roles[0]) === 'townsfolk' && this.chance(0.7)) this.m.face = s.roles[0]; }
+			if (s.title === 'You have the ability of') this.m.also = [...s.roles];
+		}
 		const demon = seats('Your Demon'), mates = [...seats('Fellow Minions'), ...seats('Your Minions')];
 		if (demon.length) { this.m.demon = demon[0]; this.m.mates = [...new Set([...this.m.mates, ...demon, ...mates])]; }
 		else if (mates.length) { this.m.mates = [...new Set([...this.m.mates, ...mates])]; this.m.demon = this.me; }
@@ -372,7 +382,7 @@ export class Mind {
 		if (!this.card) return;
 		if (this.evil) { this.coverUp(); this.invent(); return; }
 		// The Damsel is somebody else from first to last: a Minion who hears the word wins by it.
-		if (this.card.id === 'damsel' || this.card.id === 'mutant') {
+		if (this.card.id === 'damsel' || this.card.id === 'mutant' || (this.card.id === 'hermit' && this.sheet.some((x) => x.id === 'damsel' || x.id === 'mutant'))) {
 			const taken = new Set(this.claims().values()), free = this.charsOf('townsfolk').filter((c) => !taken.has(c)), quiet = free.filter((c) => !NIGHTLY.has(c) && !ONCE.has(c) && c !== 'slayer');
 			if (!this.m.face) this.m.face = this.one(quiet.length ? quiet : free.length ? free : this.charsOf('townsfolk')) ?? null;
 			if (this.m.day >= 3 || this.living.length <= 4) this.m.open = true;
@@ -651,7 +661,7 @@ export class Mind {
 			return this.say({ k: 'use', role: 'boomdandy', who: who ?? this.living[0] }, null);
 		}
 		const n = v.nominations.at(-1), key = `v${v.n}:${v.nominations.length}`;
-		if (this.card.id !== 'vizier' || !this.alive(this.me) || v.executed !== null || !n || n.votes === null || this.vote || this.m.spent.includes(key)) return null;
+		if (!this.has('vizier') || !this.alive(this.me) || v.executed !== null || !n || n.votes === null || this.vote || this.m.spent.includes(key)) return null;
 		this.m.spent.push(key);
 		const friend = (s: SeatId) => s === this.me || s === this.m.demon || this.m.mates.includes(s), voters = this.m.lastVotes.find((x) => x.nominee === n.nominee)?.voters ?? [];
 		if (friend(n.nominee) || !this.alive(n.nominee) || (n.secret ? !this.chance(0.5) : !voters.some((s) => !friend(s)))) return null;
@@ -692,7 +702,7 @@ export class Mind {
 	}
 	/** Put up: do I say I am the Goblin? One who is, mostly; another of the evil now and then, where there might be one. */
 	goblinSay(): { say: Say; lie: boolean } | null {
-		const real = this.card?.id === 'goblin';
+		const real = this.has('goblin');
 		if (!this.sheet.some((c) => c.id === 'goblin') || !this.alive(this.me) || !(real ? this.chance(0.65 + 0.3 * this.folk.guile) : this.evil && this.chance(0.3 * this.folk.guile * this.skill.craft))) return null;
 		return this.say({ k: 'use', role: 'goblin' }, null, !real);
 	}
@@ -717,18 +727,19 @@ export class Mind {
 		for (const q of this.view?.cults ?? []) if (q.by !== this.me && !q.joined.includes(this.me) && once(`cult${this.m.day}>${q.by}`) && (this.evil ? this.chance(0.4) : b.evil[q.by] < 0.3 + 0.15 * this.folk.trusting && this.chance(0.75))) return this.say({ k: 'use', role: 'cult-leader', who: q.by }, null);
 		if (d !== null && once('damsel')) return this.say({ k: 'use', role: 'damsel', who: d }, null);
 		if (!this.alive(this.me)) {
-			if (this.card!.id === 'klutz' && once('klutz')) return this.say({ k: 'use', role: 'klutz', who: this.others().sort((x, y) => b.evil[x] - b.evil[y])[0] }, null);
-			if (this.card!.id === 'moonchild' && once('moonchild')) return this.say({ k: 'use', role: 'moonchild', who: this.ranked()[0] }, null);
+			if (this.has('klutz') && once('klutz')) return this.say({ k: 'use', role: 'klutz', who: this.others().sort((x, y) => b.evil[x] - b.evil[y])[0] }, null);
+			if (this.has('moonchild') && once('moonchild')) return this.say({ k: 'use', role: 'moonchild', who: this.ranked()[0] }, null);
 			return null;
 		}
 		if (this.mad) return null;
-		if (this.card!.id === 'psychopath' && this.view?.nominations.length === 0 && this.chance(0.8) && once('struck' + this.m.day)) {
+		if (this.has('psychopath') && this.view?.nominations.length === 0 && this.chance(0.8) && once('struck' + this.m.day)) {
 			const cl = this.claims(), at = this.others().filter((s) => s !== this.m.demon && !this.m.mates.includes(s)).sort((x, y) => (DREADED[cl.get(y) ?? ''] ?? 0.25) - (DREADED[cl.get(x) ?? ''] ?? 0.25) + 0.3 * (this.r() - 0.5))[0];
 			if (at !== undefined) return this.say({ k: 'use', role: 'psychopath', who: at }, null);
 		}
-		if (c === 'magician' && !this.evil && this.sheet.some((x) => x.id === 'wraith') && this.m.day >= 2 && this.chance(0.4) && once('wraith' + this.m.day)) {
+		const brewed = this.card!.id === 'alchemist' && !!this.m.also?.some((x) => ['spy', 'widow', 'wraith'].includes(x));
+		if ((brewed || (c === 'magician' && this.sheet.some((x) => x.id === 'wraith'))) && !this.evil && this.m.day >= 2 && this.chance(0.4) && once('wraith' + this.m.day)) {
 			const at = this.others().sort((x, y) => b.evil[y] - b.demon[y] - b.evil[x] + b.demon[x])[0];
-			if (at !== undefined) return this.say({ k: 'use', role: 'magician', who: at }, null);
+			if (at !== undefined) return this.say({ k: 'use', role: brewed ? 'alchemist' : 'magician', who: at }, null);
 		}
 		if (c === 'alsaahir' && this.m.day >= 2 && once('accused' + this.m.day)) {
 			const n = EVILS[Math.min(15, this.order.length)], known = (this.m.crowned ?? []).filter((s) => s !== this.me), all = this.others(false), D = all.filter((s) => !known.includes(s)).sort((x, y) => b.demon[y] - b.demon[x])[0];
@@ -742,13 +753,13 @@ export class Mind {
 		if (c === 'juggler' && !this.evil && this.m.day === 1 && [...this.claims()].length >= 2 && once('juggler')) return this.say({ k: 'use', role: 'juggler', text: [...this.claims()].slice(0, 5).map(([s, r]) => `${s}:${r}`).join() }, null);
 		// (a gossip that is true kills somebody: said of whoever is most likely the Demon, or not at all)
 		if (c === 'gossip' && this.chance(this.evil ? 0.4 : 0.7) && once('gossip' + this.m.day)) { const who = this.accusing(); if (who !== null) return this.say({ k: 'use', role: 'gossip', who, text: 'evil' }, null, this.evil); }
-		if (c === 'cult-leader' && !this.mad && this.m.day >= 2 && this.card!.id === 'cult-leader' && this.chance(0.6) && once('cult' + this.m.day)) return this.say({ k: 'use', role: 'cult-leader' }, null);
-		if (this.card!.id === 'puzzlemaster' && !this.evil && this.m.day >= 2 && this.chance(0.5) && once('puzzlemaster')) {
+		if (c === 'cult-leader' && !this.mad && this.m.day >= 2 && this.has('cult-leader') && this.chance(0.6) && once('cult' + this.m.day)) return this.say({ k: 'use', role: 'cult-leader' }, null);
+		if (this.has('puzzlemaster') && !this.evil && this.m.day >= 2 && this.chance(0.5) && once('puzzlemaster')) {
 			// (whoever's word fits the rest the least, and does not seem evil for it)
 			const who = this.others(true).sort((x, y) => (b.evil[x] < 0.5 ? b.evil[y] < 0.5 ? b.evil[y] - b.evil[x] : -1 : 1))[0];
 			return this.say({ k: 'use', role: 'puzzlemaster', who }, null);
 		}
-		if ((c === 'savant' || c === 'artist' || c === 'fisherman') && !this.evil && once(c + (c === 'savant' ? this.m.day : ''))) return this.say({ k: 'use', role: c, who: this.accusing() ?? undefined }, null);
+		if ((c === 'savant' || c === 'artist' || c === 'fisherman') && (!this.evil || this.has(c)) && once(c + (c === 'savant' ? this.m.day : ''))) return this.say({ k: 'use', role: c, who: this.accusing() ?? undefined }, null);
 		// The Cannibal tries what the last one executed said they were, if that is something to ask for.
 		const ate = c === 'cannibal' && !this.evil ? this.m.facts.filter((f) => f.k === 'gone' && f.how === 'executed').at(-1) : undefined, was = ate?.k === 'gone' ? this.claims().get(ate.seat) : undefined;
 		if (was && ['savant', 'artist', 'fisherman'].includes(was) && once(`try${was}${was === 'savant' ? this.m.day : ''}`)) return this.say({ k: 'use', role: was, who: this.accusing() ?? undefined }, null);
@@ -824,7 +835,7 @@ export class Mind {
 		// (nobody puts up one who cannot die by day)
 		const free = this.others().filter((s) => !v.nominations.some((n) => n.nominee === s) && !v.crowned?.includes(s));
 		if (!free.length || v.nominations.some((n) => n.nominator === this.me)) return null;
-		if (this.card?.id === 'golem' && this.m.spent.includes('golem')) return null;
+		if (this.has('golem') && this.m.spent.includes('golem')) return null;
 		if (this.card?.id === 'fearmonger' && this.m.feared !== undefined && free.includes(this.m.feared) && this.accusing() === this.m.feared && this.chance(0.25 + 0.4 * wait)) return this.m.feared;
 		const target = this.evil ? (free.includes(this.accusing() ?? -1) ? this.accusing()! : this.ranked(free)[0]) : this.ranked(free)[0], alive = this.living.length;
 		if (this.evil && (target === this.m.demon || this.m.mates.includes(target)) && !this.turncoat) return null;
@@ -834,17 +845,17 @@ export class Mind {
 		// (the first day there is little to go on: many games pass it by, some do not)
 		const p = clamp(keen + (this.lastDay ? 0.4 : this.view?.leviathan && this.m.wrong && !this.evil ? -0.25 : 0) + 0.7 * wait - (this.m.day === 1 ? 0.3 : 0) + (this.claims().get(this.me) === 'mayor' && alive === 3 ? -1 : 0));
 		// (the Golem has one blow: kept for somebody they are nearly sure of, or for when time is short)
-		if (this.card?.id === 'golem' && alive > 4 && this.believe().demon[target] < 0.45) return null;
+		if (this.has('golem') && alive > 4 && this.believe().demon[target] < 0.45) return null;
 		// (each name put up makes the next less worth the time)
 		return this.chance((p * 0.5) / (1 + 0.8 * v.nominations.length)) ? target : null;
 	}
-	asked() { this.m.nominated = this.m.day; if (this.card?.id === 'golem') this.m.spent.push('golem'); }
+	asked() { this.m.nominated = this.m.day; if (this.has('golem')) this.m.spent.push('golem'); }
 
 	/** My words when I have put somebody up, when I am put up myself, and when others are. */
 	accuse(who: SeatId): { say: Say; lie: boolean } { return this.say({ k: 'accuse', who, ...this.why(who) }, null, this.evil && !this.m.mates.includes(who)); }
 	defend(): { say: Say; lie: boolean } {
 		this.m.open = true;
-		if (!this.evil && !['damsel', 'mutant'].includes(this.card!.id)) this.m.face = null;
+		if (!this.evil && !['damsel', 'mutant', 'hermit'].includes(this.card!.id)) this.m.face = null;
 		const lie = this.face !== this.card!.id;
 		for (const s of this.others(false)) this.note(s).role = this.face;
 		return { say: { k: 'defend', role: this.face }, lie };
@@ -861,11 +872,11 @@ export class Mind {
 		const dead = !seat.alive && !seat.wails, alive = this.living.length, last = alive <= 4 || this.lastDay;
 		if (dead && !seat.ghostVote && !v.freeDeadVotes && !seat.wails) return false;
 		// The Zealot must, with five or more alive.
-		if (this.card?.id === 'zealot' && !dead && this.living.length >= 5) return true;
+		if (this.has('zealot') && !dead && this.living.length >= 5) return true;
 		if (nominee === this.me && this.card?.id === 'goblin' && v.goblins?.includes(this.me)) return this.chance(0.6);
 		if (nominee === this.me) return !this.evil && this.folk.id === 'candide' && this.chance(0.1);
 		// The Butler follows their master (as best a player can: their hand up already).
-		if (this.card?.id === 'butler' && !onlyThinking && this.vote && !this.vote.raised.includes(this.m.liking[-1] as number ?? -1) && this.m.spent.some((x) => x.startsWith('master'))) {
+		if (this.has('butler') && !onlyThinking && this.vote && !this.vote.raised.includes(this.m.liking[-1] as number ?? -1) && this.m.spent.some((x) => x.startsWith('master'))) {
 			const master = Number(this.m.spent.filter((x) => x.startsWith('master')).at(-1)!.slice(6));
 			if (!this.vote.raised.includes(master) && !this.vote.counted.includes(master)) return false;
 		}
@@ -966,7 +977,7 @@ export class Mind {
 			// The Imp in a corner: better a Minion inherits than the game ends.
 			const heir = this.m.mates.find((s) => this.alive(s));
 			if (role === 'imp' && can.includes(this.me) && heir !== undefined && this.m.level !== 'novice' && this.m.night >= 3 && town.demon[this.me] > 0.4 && town.evil[heir] < 0.45 && this.chance(0.7)) picks = [this.me];
-			else picks = best((s) => (mates.has(s) || this.m.spent.includes('host' + s) || (role === 'al-hadikhia' && s === this.me) ? -5 : 0) - (s === this.me ? 1.5 : 0) + live(s) + 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.25) * this.skill.craft - 0.7 * town.evil[s] - (this.m.frame.includes(s) ? 0.5 : 0) - 0.15 * (this.m.liking[s] ?? 0) - 0.6 * (this.m.marked ?? []).filter((x) => x === s).length);
+			else picks = best((s) => (mates.has(s) || this.m.spent.includes('host' + s) || (role === 'al-hadikhia' && s === this.me) ? -5 : 0) - (s === this.me ? 1.5 : 0) + live(s) + 0.8 * (DREADED[claims.get(s) ?? ''] ?? 0.25) * this.skill.craft - 0.7 * town.evil[s] - (this.m.frame.includes(s) ? 0.5 : 0) - 0.15 * Math.min(4, this.m.liking[s] ?? 0) - 0.8 * (this.m.marked ?? []).filter((x) => x === s).length);
 			this.m.marked = [...(this.m.marked ?? []), ...picks];
 		} else if (HARMS.has(role)) picks = best((s) => (mates.has(s) ? -10 : 0) + live(s) + (NIGHTLY.has(claims.get(s) ?? '') ? 0.8 : 0) + (this.m.night === 1 ? 0 : 0.3 * this.r()));
 		else if (role === 'devils-advocate') picks = best((s) => (s === this.m.demon ? 1 + this.believe(true).evil[s] : mates.has(s) ? 0.6 : 0));

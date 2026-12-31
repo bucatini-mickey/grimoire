@@ -36,6 +36,8 @@ export function seat(state: GameState, id: SeatId): Seat {
 export function inForce(state: GameState, e: Effect, depth = 0): boolean {
 	if (!e.whileSourceWorks || e.by === null) return true;
 	const src = state.seats[e.by];
+	// (the Demon's, by the Boffin's gift: while the Boffin's ability works, however drunk the Demon)
+	if (src && state.gift === e.role && src.character !== e.role) return giftOf(state, e.by, depth) === e.role;
 	// The source keeps their ability while alive (the undead Zombuul too), or dead with the Vigormortis's gift.
 	if (src?.lent?.character === e.role) return abilityWorks(state, e.by, e.role);
 	if (!src || !(src.alive || src.undead || state.effects.some((x) => x.kind === 'keeps-ability' && x.target === e.by))) return false;
@@ -48,8 +50,54 @@ export function inForce(state: GameState, e: Effect, depth = 0): boolean {
 /** Has this character's ability: is it, or is the Cannibal who ate a good one. */
 export function hasAbility(state: GameState, id: SeatId, character: CharacterId): boolean {
 	const s = seat(state, id);
-	return s.character === character || s.lent?.character === character || (s.gained?.character === character && s.alive) || (borrows(s) && !!s.eaten && !s.eaten.evil && s.eaten.character === character);
+	if (state.gift === character && giftOf(state, id) === character) return true;
+	if (s.character === 'hermit' && !['hermit', 'drunk', 'lunatic'].includes(character) && outsiderHere(state, character)) return true;
+	return s.character === character || s.lent?.character === character || (s.gained?.character === character && s.alive && !(s.character === 'alchemist' && UNBREWED.has(character))) || (borrows(s) && !!s.eaten && !s.eaten.evil && s.eaten.character === character);
 }
+
+/** The Minion abilities an Alchemist is given only in name (the official jinxes): that Minion is in play instead; or, for the Mastermind, is not. */
+export const UNBREWED: ReadonlySet<CharacterId> = new Set(['marionette', 'mastermind', 'spy', 'widow', 'wraith']);
+const BREWED_IN_PLAY: ReadonlySet<CharacterId> = new Set(['marionette', 'spy', 'widow', 'wraith', 'organ-grinder']);
+const outsiderHere = (state: GameState, c: CharacterId) => getScript(state.scriptId).characters.some((x) => x.id === c && x.team === 'outsider');
+/** The Minion abilities an Alchemist may have, with these characters in play: those not in play, but for the jinxed ones, which must be. */
+export const brewable = (scriptId: string, inPlay: readonly CharacterId[]): CharacterId[] => charactersOfTeam(getScript(scriptId), 'minion').map((c) => c.id).filter((c) => inPlay.includes(c) === BREWED_IN_PLAY.has(c));
+/** The good abilities a Boffin's Demon never has (the official jinxes), or that are nothing without being that character. */
+const UNGIVEN: ReadonlySet<CharacterId> = new Set(['drunk', 'heretic', 'ogre', 'politician', 'lunatic', 'hermit', 'atheist', 'amnesiac', 'wizard', 'philosopher', 'alchemist', 'cannibal', 'pixie']);
+/** The abilities the Boffin's Demon may have: a good character's, not in play. */
+export const giftable = (scriptId: string, inPlay: readonly CharacterId[]): CharacterId[] => getScript(scriptId).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !inPlay.includes(c.id) && !UNGIVEN.has(c.id)).map((c) => c.id);
+const boffins = (state: GameState) => state.seats.filter((x) => x.character === 'boffin' || x.gained?.character === 'boffin');
+/** The one living Demon who is given it. */
+const heir = (state: GameState): Seat | undefined => state.seats.find((x) => (x.alive || x.undead) && getScript(state.scriptId).characters.find((c) => c.id === x.character)?.team === 'demon');
+/** The good ability this Demon has by a Boffin whose own ability works (the Demon drunk or poisoned or not). */
+export function giftOf(state: GameState, id: SeatId, depth = 0): CharacterId | null {
+	if (!state.gift || heir(state)?.id !== id) return null;
+	// (an ability does not switch off its own source: what the Demon does to the Boffin by the gift leaves the gift alone)
+	const own = (e: GameState['effects'][number]) => e.by === id && e.role === state.gift && state.seats[id].character !== e.role;
+	if (state.effects.some(own)) state = { ...state, effects: state.effects.filter((e) => !own(e)) };
+	return boffins(state).some((x) => (x.alive || keepsAbility(state, x.id)) && (depth >= 4 || !droisonedAt(state, x.id, depth + 1))) ? state.gift! : null;
+}
+/** The good ability this Demon wakes for by a Boffin, whose ability may be failing without their knowing it. */
+export const giftWake = (state: GameState, id: SeatId): CharacterId | null => (state.gift && heir(state)?.id === id && boffins(state).some((x) => x.alive || keepsAbility(state, x.id)) ? state.gift : null);
+/** Drunk or poisoned, or not what they think they are: this ability of theirs does nothing, and what they learn by it may be false. (Not the Boffin's gift.) */
+export function offFor(state: GameState, id: SeatId, role: CharacterId): boolean {
+	const s = seat(state, id);
+	if (role !== s.character && giftWake(state, id) === role) return giftOf(state, id) !== role;
+	return ((role === s.believes || role === s.gained?.character) && isUnaware(s) && s.character === 'hermit') || isDroisoned(state, id);
+}
+/** One who does not know what they are: always the Drunk, the Lunatic and the Marionette; and the Hermit with the Drunk's or the Lunatic's ability. */
+export const isUnaware = (s: { character: CharacterId; believes: CharacterId }): boolean => isMisled(s.character) || (s.character === 'hermit' && s.believes !== 'hermit');
+/** Those whose Minion an Alchemist may guess at, having the ability in name only (the official jinxes). */
+export const GUESSED_BY_ALCHEMIST: ReadonlySet<CharacterId> = new Set(['spy', 'widow', 'wraith']);
+/** An ability this player knows they have, and may use or be asked for: what they think they are, or one besides (a Hermit's, an Alchemist's, the Boffin's gift, a Plague Doctor's). */
+export function uses(state: GameState, id: SeatId, role: CharacterId): boolean {
+	const s = seat(state, id);
+	return s.believes === role || (s.character === 'hermit' && !isUnaware(s) && hasAbility(state, id, role)) || giftWake(state, id) === role
+		|| (!isUnaware(s) && !borrows(s) && s.alive && s.gained?.character === role && !(s.character === 'alchemist' && UNBREWED.has(role)));
+}
+/** One who thinks they are the Demon: the Lunatic, or a Hermit with the Lunatic's ability. */
+export const thinksDemon = (state: GameState, s: { character: CharacterId; believes: CharacterId }): boolean => s.character === 'lunatic' || (s.character === 'hermit' && s.believes !== 'hermit' && getScript(state.scriptId).characters.some((c) => c.id === s.believes && c.team === 'demon'));
+/** Becoming this, one is told they are something else. */
+export const misleads = (scriptId: string, c: CharacterId): boolean => isMisled(c) || (c === 'hermit' && getScript(scriptId).characters.some((x) => x.id === 'drunk' || x.id === 'lunatic'));
 
 /** One who may have somebody else's ability as well: the Cannibal's meal, the Pixie's wish. */
 export const borrows = (s: { character: CharacterId }) => s.character === 'cannibal' || s.character === 'pixie';
@@ -75,7 +123,12 @@ export const vizierLives = (state: GameState, id: SeatId): boolean => state.phas
 /** Whom a Fearmonger with their ability has chosen. */
 export const feared = (state: GameState, by: SeatId): SeatId | null => (abilityWorks(state, by, 'fearmonger') ? state.effects.find((e) => e.kind === 'feared' && e.by === by)?.target ?? null : null);
 /** An Organ Grinder at work: everyone votes with their eyes closed, and nobody learns the count. */
-export const votesSecret = (state: GameState): boolean => state.phase.kind === 'day' && state.seats.some((x) => abilityWorks(state, x.id, 'organ-grinder'));
+// (the official jinx: an Organ Grinder and an Alchemist with the ability, both sober, are both drunk)
+export const votesSecret = (state: GameState): boolean => {
+	if (state.phase.kind !== 'day') return false;
+	const at = state.seats.filter((x) => abilityWorks(state, x.id, 'organ-grinder')), brewed = at.filter((x) => x.character === 'alchemist').length;
+	return at.length > 0 && !(brewed > 0 && brewed < at.length);
+};
 /** The Mezepheles's word or the Yaggababble's phrase, once they have it. */
 export const secretOf = (state: GameState, id: SeatId): string | null => state.secrets?.find((x) => x.seat === id)?.text ?? null;
 /** What the Wraith sees with open eyes: every other evil player who has woken tonight, and whom they chose. */
@@ -95,7 +148,7 @@ export function summonComes(state: GameState): boolean {
 	const p = state.phase, n = p.kind === 'night' || p.kind === 'day' ? p.n : 0;
 	if (state.seats.some((x) => teamOf(state, x.character) === 'demon')) return false;
 	const later = p.kind === 'night' ? n < SUMMON_NIGHT || (n === SUMMON_NIGHT && (state.night?.reached ?? -Infinity) < otherNightOrder('summoner')!) : n < SUMMON_NIGHT;
-	return later && state.seats.some((x) => (x.lent?.character === 'summoner' || (x.alive && x.character === 'summoner')) && !state.spent.includes(`${x.id}:summoner`));
+	return later && state.seats.some((x) => (x.lent?.character === 'summoner' || (x.alive && (x.character === 'summoner' || x.gained?.character === 'summoner'))) && !state.spent.includes(`${x.id}:summoner`));
 }
 /** The Demons a Summoner may choose from: those nobody is, if there are any. */
 export function summonable(state: GameState): CharacterId[] {
@@ -205,7 +258,7 @@ export function reallyAlive(state: GameState, id: SeatId): boolean {
 export function abilityWorks(state: GameState, id: SeatId, character: CharacterId): boolean {
 	// (the Storyteller, for a dead Plague Doctor: never drunk or poisoned, but for the Organ Grinder's own choice)
 	if (seat(state, id).lent?.character === character) return !state.effects.some((e) => e.kind === 'drunk' && e.role === 'organ-grinder' && e.target === id && e.by === id);
-	return (reallyAlive(state, id) || keepsAbility(state, id)) && hasAbility(state, id, character) && !isDroisoned(state, id);
+	return (reallyAlive(state, id) || keepsAbility(state, id)) && hasAbility(state, id, character) && !offFor(state, id, character);
 }
 
 /**
@@ -217,7 +270,7 @@ export function vortoxForces(state: GameState, to: SeatId, role: string): boolea
 	// (what the Storyteller alone judges is neither true nor false)
 	if (['mathematician', 'high-priestess', 'balloonist', 'general', 'cult-leader'].includes(role) || !vortoxWorks(state)) return false;
 	if (getScript(state.scriptId).characters.find((c) => c.id === role)?.team !== 'townsfolk') return false;
-	return !isDroisoned(state, to) || teamOf(state, seat(state, to).character) === 'townsfolk';
+	return !offFor(state, to, role) || teamOf(state, seat(state, to).character) === 'townsfolk';
 }
 
 /** A working Vortox: Townsfolk must be told false things, and a day without an execution loses the game for good. */
@@ -262,7 +315,7 @@ export function changeNews(state: GameState, id: SeatId) {
  */
 export function knownSide(state: GameState, id: SeatId, shown: CharacterId): Alignment {
 	const s = seat(state, id);
-	if (isMisled(s.character) || s.character === 'goon' || s.quiet || shown !== s.believes) return teamAlignment(charDef(getScript(state.scriptId), shown).team);
+	if (isUnaware(s) || s.character === 'goon' || s.quiet || shown !== s.believes) return teamAlignment(charDef(getScript(state.scriptId), shown).team);
 	return s.alignment;
 }
 
@@ -274,7 +327,7 @@ export const isMisled = (c: CharacterId): boolean => c === 'drunk' || c === 'lun
  * character, as at setup. Those no one else holds or thinks they hold come first.
  */
 export function beliefOptions(state: GameState, id: SeatId, character: CharacterId): CharacterId[] {
-	const teams = character === 'drunk' ? ['townsfolk'] : character === 'lunatic' ? ['demon'] : ['townsfolk', 'outsider'];
+	const teams = character === 'drunk' ? ['townsfolk'] : character === 'lunatic' ? ['demon'] : character === 'hermit' ? [...(outsiderHere(state, 'drunk') ? ['townsfolk'] : ['demon'])] : ['townsfolk', 'outsider'];
 	const taken = new Set(state.seats.filter((x) => x.id !== id).flatMap((x) => [x.character, x.believes]));
 	const all = getScript(state.scriptId).characters.filter((c) => teams.includes(c.team) && !isMisled(c.id)).map((c) => c.id);
 	// (a Lunatic is most often shown the Demon in play)
@@ -284,7 +337,9 @@ export function beliefOptions(state: GameState, id: SeatId, character: Character
 
 /** Whom the Storyteller may name as the twin of a player who has just become the Evil Twin: any other good player. */
 export function twinOptions(state: GameState, evil: SeatId): SeatId[] {
-	return state.seats.filter((x) => x.id !== evil && x.alignment === 'good').map((x) => x.id);
+	// (an opposing player: evil ones, for a good Alchemist with the ability)
+	const side = state.seats[evil]?.character === 'alchemist' && state.seats[evil].alignment === 'good' ? 'evil' : 'good';
+	return state.seats.filter((x) => x.id !== evil && x.alignment === side).map((x) => x.id);
 }
 
 /**
@@ -322,7 +377,11 @@ export function poisonOn(state: GameState, id: SeatId): Effect | null {
 
 /** Short reminders for a seat, as the Storyteller's Grimoire shows them. */
 export function reminders(state: GameState, id: SeatId): string[] {
-	const out: string[] = [];
+	const out: string[] = [], me = seat(state, id), word = (c: CharacterId) => getScript(state.scriptId).characters.find((x) => x.id === c)?.name ?? c;
+	if (me.character === 'alchemist' && me.gained) out.push(`has: ${word(me.gained.character)}`);
+	if (me.character === 'hermit' && isUnaware(me)) out.push(`thinks: ${word(me.believes)}`);
+	const given = giftWake(state, id);
+	if (given && given !== me.character) out.push(`has: ${word(given)}`);
 	for (const e of state.effects) {
 		if (e.target !== id) continue;
 		if (e.kind === 'safe-from-demon') out.push('safe');
@@ -354,7 +413,7 @@ export function reminders(state: GameState, id: SeatId): string[] {
 	}
 	const own = state.seats[id];
 	if (own.lent) out.push(`yours: ${own.lent.character}`);
-	if (own.gained) out.push(`also: ${own.gained.character}`);
+	if (own.gained && own.character !== 'alchemist') out.push(`also: ${own.gained.character}`);
 	if (state.turning?.some((x) => x.seat === id && !state.spent.includes(`${x.by}:mezepheles`))) out.push('turns evil');
 	if (state.redHerring === id) out.push('red herring');
 	if (state.spent.includes(`${id}:slayer`)) out.push('shot used');
@@ -376,7 +435,8 @@ export function goonCatchEvents(state: GameState, by: SeatId, target: SeatId): G
 	if (state.effects.some((e) => e.kind === 'drunk' && e.role === 'goon')) return []; // already caught someone tonight
 	const events: GameEvent[] = [{ type: 'effect-added', effect: { kind: 'drunk', target: by, by: target, role: 'goon', until: 'dusk' } }];
 	const al = state.seats[by].alignment;
-	if (state.seats[target].alignment !== al) events.push({ type: 'alignment-changed', seat: target, alignment: al, quiet: true });
+	// (the official jinx: the Boffin's Demon is not turned good by it)
+	if (state.seats[target].alignment !== al && giftWake(state, target) !== 'goon') events.push({ type: 'alignment-changed', seat: target, alignment: al, quiet: true });
 	return events;
 }
 
@@ -407,7 +467,7 @@ export function afterGoon(state: GameState, role: string, to: SeatId, chosen: Se
 /** The seat really is `character`, and that ability is working right now. */
 export function hasWorkingAbility(state: GameState, id: SeatId, character: CharacterId): boolean {
 	const s = seat(state, id);
-	return s.alive && hasAbility(state, id, character) && !isDroisoned(state, id);
+	return s.alive && hasAbility(state, id, character) && !offFor(state, id, character);
 }
 
 export function teamOf(state: GameState, character: CharacterId) {
@@ -445,7 +505,7 @@ export function registrations(state: GameState, id: SeatId): Registration {
 			characters.push(c.id);
 		}
 	}
-	if (working && s.character === 'recluse') {
+	if (working && (s.character === 'recluse' || (s.character === 'hermit' && outsiderHere(state, 'recluse')))) {
 		alignments.push('evil');
 		for (const c of [...charactersOfTeam(script, 'minion'), ...charactersOfTeam(script, 'demon')]) {
 			characters.push(c.id);
@@ -652,7 +712,7 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			const dist = (a: SeatId, b: SeatId) => { const d = Math.abs(state.order.indexOf(a) - state.order.indexOf(b)); return Math.min(d, n - d); };
 			const ok = new Set<number>();
 			// (the official jinx: the Summoner counts as the Demon)
-			for (const d of state.seats.filter((x) => x.character === 'summoner' || canRegisterAsTeam(state, x.id, 'demon'))) {
+			for (const d of state.seats.filter((x) => x.character === 'summoner' || x.gained?.character === 'summoner' || canRegisterAsTeam(state, x.id, 'demon'))) {
 				const may = state.seats.filter((m) => m.id !== d.id && m.character !== 'summoner' && canRegisterAsTeam(state, m.id, 'minion')).map((m) => dist(d.id, m.id));
 				const must = state.seats.filter((m) => m.id !== d.id && m.character !== 'summoner' && mustRegisterAsTeam(state, m.id, 'minion')).map((m) => dist(d.id, m.id));
 				if (!may.length) continue;
@@ -756,7 +816,7 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			if (info.kind !== 'side' || info.player !== to) return bad('The Cult Leader learns which side they are on now.');
 			const side = info.good ? 'good' : 'evil', from = livingNeighbours(state, to);
 			// (not information, but what they are: it is so, or they are not told it. Drunk, poisoned or alone, nothing changes)
-			if (!abilityWorks(state, to, 'cult-leader') || !from.length) return side === state.seats[to].alignment ? { wellFormed: true, truthful: true, reason: '' } : bad(`Nothing changes tonight: they are still ${state.seats[to].alignment}.`);
+			if (!abilityWorks(state, to, 'cult-leader') || giftWake(state, to) === 'cult-leader' || !from.length) return side === state.seats[to].alignment ? { wellFormed: true, truthful: true, reason: '' } : bad(`Nothing changes tonight: they are still ${state.seats[to].alignment}.`);
 			return from.some((x) => registrations(state, x).alignments.includes(side)) ? { wellFormed: true, truthful: true, reason: '' } : bad(`Neither living neighbour is ${side}.`);
 		}
 		case 'village-idiot': {

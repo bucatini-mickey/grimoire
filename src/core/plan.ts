@@ -5,7 +5,7 @@
 import type { Info, GameState, SeatId } from './types.ts';
 import type { Lean } from './advise.ts';
 import { nightSteps, stepAction } from './night.ts';
-import { afterGoon, isDroisoned, judgeInfo, vortoxForces } from './rules.ts';
+import { afterGoon, offFor, judgeInfo, vortoxForces } from './rules.ts';
 
 export interface Plan {
 	kind: string;
@@ -47,5 +47,5 @@ export function planHolds(s: GameState, kind: string, to: SeatId, info: Info): {
 	const at = afterGoon(s, kind, to, []), v = judgeInfo(at, to, kind, info), lie = vortoxForces(at, to, kind);
 	if (!v.wellFormed) return { ok: false, truthful: false, why: v.reason };
 	if (lie) return { ok: !v.truthful, truthful: v.truthful, why: v.truthful ? 'It is true, and the Vortox asks for something false.' : '' };
-	return v.truthful || isDroisoned(at, to) ? { ok: true, truthful: v.truthful, why: '' } : { ok: false, truthful: false, why: `It is false, and they are sober and healthy. ${v.reason}` };
+	return v.truthful || offFor(at, to, kind) ? { ok: true, truthful: v.truthful, why: '' } : { ok: false, truthful: false, why: `It is false, and they are sober and healthy. ${v.reason}` };
 }

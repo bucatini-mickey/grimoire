@@ -110,15 +110,15 @@ export function dealFor(sc: Script, players: number, scheme: Scheme, seed: numbe
 		try { d = G.randomDeal(from, players, seed + k * 101); } catch { continue; }
 		if (!fits(d)) continue;
 		// (nor, having asked for a side, one who would be told the other)
-		if (mine && (G.teamAlignment(G.charDef(sc, d.characters[mine.seat]).team) !== mine.side || ['marionette', 'lunatic'].includes(d.characters[mine.seat]))) continue;
+		if (mine && (G.teamAlignment(G.charDef(sc, d.characters[mine.seat]).team) !== mine.side || ['marionette', 'lunatic', ...(G.misleads(sc.id, 'hermit') ? ['hermit'] : [])].includes(d.characters[mine.seat]))) continue;
 		// (nor is anyone wrongly told they are the Philosopher: that their choice did nothing would give it away)
-		if (d.drunkBelieves === 'philosopher' || d.marionetteBelieves === 'philosopher') continue;
+		if (d.drunkBelieves === 'philosopher' || d.marionetteBelieves === 'philosopher' || d.hermitBelieves === 'philosopher') continue;
 		// (a big table can leave too few to bluff: those it does not deal are bluffs as good as any)
-		if (d.bluffs.length < 3 && (G.evilLearnEachOther(players) || d.characters.includes('snitch') || d.characters.includes('summoner'))) d = { ...d, bluffs: [...d.bluffs, ...sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && c.id !== 'drunk' && !d.characters.includes(c.id) && !d.bluffs.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id)].slice(0, 3) };
+		if (d.bluffs.length < 3 && (G.evilLearnEachOther(players) || d.characters.includes('snitch') || (d.characters.includes('hermit') && sc.characters.some((c) => c.id === 'snitch')) || d.characters.includes('summoner'))) d = { ...d, bluffs: [...d.bluffs, ...sc.characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && c.id !== 'drunk' && !d.characters.includes(c.id) && !d.bluffs.includes(c.id) && c.id !== d.drunkBelieves && c.id !== d.marionetteBelieves).map((c) => c.id)].slice(0, 3) };
 		// (a kind one leaves the Drunk out as often as not)
 		if (scheme === 'gentle' && d.characters.includes('drunk') && r() < 0.6 && k < 40) continue;
 		if (d.drunkBelieves && d.drunkBelieves !== 'fortune-teller' && (scheme === 'sly' || scheme === 'devious')) {
-			const spare = TELLING.filter((c) => from.characters.some((x) => x.id === c) && !d.characters.includes(c) && !d.bluffs.includes(c) && c !== d.marionetteBelieves);
+			const spare = TELLING.filter((c) => from.characters.some((x) => x.id === c) && !d.characters.includes(c) && !d.bluffs.includes(c) && c !== d.marionetteBelieves && c !== d.hermitBelieves);
 			if (spare.length) d = { ...d, drunkBelieves: spare[Math.floor(r() * Math.min(spare.length, scheme === 'devious' ? 3 : 6))] };
 		}
 		const made = G.performAll(G.emptyState(), [{ type: 'create', names: Array.from({ length: players }, (_, i) => 'P' + i), scriptId: sc.id }, d, { type: 'begin' }]);
@@ -156,7 +156,7 @@ export function answer(s: GameState, role: string, to: SeatId, chosen: SeatId[],
 	// (who is winning, it knows best; and tells one who is drunk or poisoned what will mislead them)
 	if (role === 'general') {
 		const c = comfort(s), [low, high] = MARKS[scheme], so = c < low ? 'evil' : c > high ? 'good' : 'neither', wrong = so === 'evil' ? 'good' : so === 'good' ? 'evil' : r() < 0.5 ? 'good' : 'evil';
-		const free = G.isDroisoned(s, to) || s.seats[to].character !== role;
+		const free = G.offFor(s, to, role) || !G.hasAbility(s, to, role);
 		return { kind: 'winning', side: free && r() > { gentle: 0.55, fair: 0.25, sly: 0.12, devious: 0 }[scheme] ? wrong : so };
 	}
 	const a = G.advise(s, role, to, chosen, { before });
@@ -172,6 +172,8 @@ export function answer(s: GameState, role: string, to: SeatId, chosen: SeatId[],
 	return first[Math.floor(r() * Math.min(first.length, scheme === 'devious' ? 2 : 4))].info;
 }
 
+/** Up to five of these, from all over the list, those that do nothing for somebody new left to last. */
+const few = (all: CharacterId[]): CharacterId[] => { const good = all.filter((c) => !['huntsman', 'choirboy', 'king', 'damsel', 'snitch', 'village-idiot', 'bounty-hunter', 'baron', 'marionette', 'mastermind'].includes(c)), from = good.length ? good : all, step = Math.max(1, Math.floor(from.length / 5)); return from.filter((_, i) => i % step === 0).slice(0, 5); };
 /** The answers a question of the engine's may have. */
 function options(s: GameState, key: string): unknown[] {
 	const seats = s.seats.map((x) => x.id), chars = G.getScript(s.scriptId).characters.map((c) => c.id);
@@ -197,6 +199,9 @@ function options(s: GameState, key: string): unknown[] {
 		});
 		case 'summonWho': case 'puppet': return seats;
 		case 'typhonMinion': return G.charactersOfTeam(G.getScript(s.scriptId), 'minion').map((c) => c.id).filter((c) => !s.seats.some((x) => x.character === c));
+		// (what the Alchemist has, or the Boffin gives: a few, those that do something)
+		case 'brew': return few(G.brewable(s.scriptId, s.seats.flatMap((x) => (x.character === 'alchemist' ? [] : [x.character]))));
+		case 'gift': return few(G.giftable(s.scriptId, s.seats.map((x) => x.character)));
 		case 'exorcised': return ['acts', 'idle'];
 		case 'barista': return ['sober', 'twice'];
 		case 'harlot': return ['refused', 'shown', 'both-die'];

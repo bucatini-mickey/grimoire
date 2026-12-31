@@ -8,6 +8,7 @@
  * (tests/sim) as well as the Storyteller's screen and the players' phones.
  */
 import type { GameEvent, GameState, SeatId } from '../core/index.ts';
+import { charDef, getScript } from '../core/index.ts';
 import type { Announcement } from './protocol.ts';
 
 /** The Leviathan is known to everyone: what it means the first day, and after that how long is left. */
@@ -102,7 +103,7 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 				out.push(e.seat === null ? { title: 'The Boomdandy', lines: ['Nobody dies.'] } : { title: 'The Boomdandy', lines: [`Most of you point at ${nm(e.seat)}.`, events.some((x) => (x.type === 'died' || x.type === 'seems-dead') && x.seat === e.seat) ? `${nm(e.seat)} dies.` : `${nm(e.seat)} does not die.`], big: [named(e.seat)] });
 				break;
 			case 'wraith-guessed':
-				out.push({ title: 'A guess at the Wraith', lines: [`${nm(e.by)} says ${nm(e.target)} is the Wraith.`, 'Nobody is told if it is so.'] });
+				out.push({ title: `A guess at the ${e.as ? charDef(getScript(next.scriptId), e.as).name : 'Wraith'}`, lines: [`${nm(e.by)} says ${nm(e.target)} is the ${e.as ? charDef(getScript(next.scriptId), e.as).name : 'Wraith'}.`, 'Nobody is told if it is so.'] });
 				break;
 			case 'cult-called':
 				out.push({ title: 'A cult', lines: [`${nm(e.by)} claims to be the Cult Leader, and asks everyone to join.`, 'If every good player joins, and it is true, the Cult Leader\u2019s team wins.'] });

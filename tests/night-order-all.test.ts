@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { emptyState, getScript, LIBRARY, SCRIPTS, CATALOG, randomDeal, nightSteps, nextStep, customScriptId } from '../src/core/index.ts';
+import { emptyState, getScript, LIBRARY, SCRIPTS, CATALOG, randomDeal, nightSteps, nextStep, customScriptId, giftWake } from '../src/core/index.ts';
 import type { GameState } from '../src/core/index.ts';
 import { FIRST_NIGHT, OTHER_NIGHTS, ALL_CHARACTERS, firstNightOrder, otherNightOrder } from '../src/core/scripts/night-order.ts';
 import { NAMES, ok, autoNight, gameOn } from './helpers.ts';
@@ -106,7 +106,9 @@ test('NIGHT-ORDER: on every script, at every table size, wakes follow the sheet 
 					for (const [seat, count] of watchers) {
 						const r = Number(seat);
 						const again = revived.has(r) || (s.night!.changed ?? []).some((c) => c.seat === r) || (s.night!.made ?? []).some((m) => m.seat === r);
-						if (!again) assert.ok(count <= 1, `${where}, night ${n}: seat ${r} (${s.seats[r].character}) woke ${count} times`);
+						// (the abilities these have besides their own wake them at those characters' places)
+						const more = ['alchemist', 'hermit'].some((c) => c === s.seats[r].character || c === s.seats[r].believes) || giftWake(s, r) !== null;
+						if (!again) assert.ok(count <= (more ? 3 : 1), `${where}, night ${n}: seat ${r} (${s.seats[r].character}) woke ${count} times`);
 					}
 					// 4. The first night wakes every player.
 					if (n === 1) for (const seat of s.seats) assert.ok(watchers.has(String(seat.id)), `${where}: ${seat.character} (seat ${seat.id}) never woke on the first night`);

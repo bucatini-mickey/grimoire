@@ -334,6 +334,10 @@ export interface GameState {
 	/** The Hatter died today or tonight, with their ability. */
 	party?: boolean;
 	/** The Marionette is to come with the Demon (the Summoner). */
+	/** The good ability the Demon has by the Boffin. */
+	gift?: CharacterId;
+	/** When in the night it was chosen, if not at the deal: what wakes them before that waits for the next. */
+	giftAt?: { night: number; at: number };
 	puppetLater?: boolean;
 	/** The Xaan's night: how many Outsiders were dealt. */
 	xaan?: number;
@@ -448,7 +452,7 @@ export type GameEvent =
 	/** The Plague Doctor died: the Storyteller has this Minion ability (`acts`), a Minion gains it, or somebody becomes it. */
 	| { type: 'plague-gained'; seat: SeatId; character: CharacterId; how: 'acts' | 'gains' | 'becomes'; to?: SeatId; at?: number }
 	/** The Magician's public guess at the Wraith. */
-	| { type: 'wraith-guessed'; by: SeatId; target: SeatId; right: boolean }
+	| { type: 'wraith-guessed'; by: SeatId; target: SeatId; right: boolean; /** An Alchemist's guess: at this Minion. */ as?: CharacterId }
 	/** The Fearmonger chose somebody new: everyone learns that at dawn, and not who. */
 	| { type: 'fear-changed'; by: SeatId }
 	/** What the Storyteller did about somebody the Harpy made mad. */
@@ -475,6 +479,10 @@ export type GameEvent =
 	| { type: 'puzzle-guessed'; by: SeatId; target: SeatId; right: boolean; shown: SeatId }
 	/** The Hatter died today or tonight: the Minions and the Demon may each become another. */
 	| { type: 'tea-party'; seat: SeatId }
+	/** The Alchemist has this Minion's ability. */
+	| { type: 'brewed'; seat: SeatId; character: CharacterId; at?: number }
+	/** The Boffin's Demon has this good character's ability. */
+	| { type: 'gift-set'; character: CharacterId; at?: number }
 	/** The living Summoner lost their ability to somebody: the Storyteller has it (the official jinxes). */
 	| { type: 'summoner-lent'; seat: SeatId }
 	| { type: 'cannibal-gained'; seat: SeatId; character: CharacterId }
