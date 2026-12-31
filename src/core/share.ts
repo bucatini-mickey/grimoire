@@ -61,7 +61,7 @@ export function setupFacts(ids: CharacterId[], players: number, sentinel = false
 	const changes: { name: string; text: string }[] = [];
 	for (const c of on as CharacterDef[]) {
 		const noted = /\[(.+)\]/.exec(c.ability)?.[1];
-		if (noted && c.setupOptions) changes.push({ name: c.name, text: noted });
+		if (noted && c.setupOptions && c.id !== 'godfather') changes.push({ name: c.name, text: noted });
 		else if (c.setup || c.setupOptions) changes.push({ name: c.name, text: say(c.setup ? [c.setup] : c.setupOptions!) });
 		else if (noted) changes.push({ name: c.name, text: noted });
 	}
