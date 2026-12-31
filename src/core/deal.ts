@@ -224,7 +224,8 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 
 	// The Evil Twin's good twin: a good player.
 	let evilTwin = characters.includes('evil-twin') ? shuffle(goodSeats, rand)[0] : undefined;
-	if (brew === 'evil-twin') evilTwin = shuffle(characters.flatMap((c, i) => (['minion', 'demon'].includes(charDef(script, c).team) ? [i] : [])), rand)[0];
+	// (not the Marionette: where the Demon comes later, so does the Marionette)
+	if (brew === 'evil-twin') evilTwin = shuffle(characters.flatMap((c, i) => (c !== 'marionette' && ['minion', 'demon'].includes(charDef(script, c).team) ? [i] : [])), rand)[0];
 	// The good player who registers as evil while there is a Lycanthrope.
 	const turned = characters.includes('bounty-hunter') ? shuffle(goodSeats.filter((i) => charDef(script, characters[i]).team === 'townsfolk' && characters[i] !== 'bounty-hunter' && i !== redHerring && i !== evilTwin), rand)[0] ?? characters.indexOf('bounty-hunter') : undefined;
 	// (whoever the Puzzlemaster's puzzle is: somebody good with something to lose by it)

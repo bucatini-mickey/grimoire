@@ -2879,7 +2879,7 @@ function nightPanel(): Row[] {
 		if (kind === 'yaggababble') { const n = state.night?.phrases?.find((x) => x.by === who.id)?.times ?? 0; rows.push(...prose(`The Yaggababble does not wake. They said their phrase ${n === 1 ? 'once' : `${n} times`} today: you may kill ${n === 1 ? 'a player' : `up to ${n} players`}, or nobody.`, 'evil')); }
 		if (kind.startsWith(G.HAND)) rows.push(...prose(kind === G.HAND + 'lil-monsta' ? 'With the Magician alive, you choose which Minion minds Lil\u2019 Monsta tonight: that one is the Demon. The Minions are told.' : G.byHand(kind) === 'summoner' ? `Nobody wakes. ${who.name}, the Summoner, has lost the ability, so it is yours: you choose who becomes the Demon, and which.` : `Nobody wakes. ${who.name}, the Plague Doctor, is dead, so this ability is yours: you choose.`, 'evil'));
 		if (G.byHand(kind) === G.CAST) { const n = G.kazaliMinions(state); rows.push(...prose(`The Kazali points at a player and names a Minion for them${n > 1 ? ` (${Number(kind.split('-')[1])} of ${n})` : ''}. That player is told when they wake.`, 'gold')); }
-		if (kind === G.TEA) rows.push(...prose(`The Hatter is dead. ${who.name} may become another ${G.teamOf(state, who.character) === 'demon' ? 'Demon' : 'Minion'} that nobody is, or stay as they are.`, 'gold'));
+		if (kind === G.TEA) rows.push(...prose(`The Hatter is dead. ${who.name} may become another ${G.teamOf(state, who.character) === 'demon' ? 'Demon' : 'Minion'}${G.mustTurn(state, who.id) ? ', and cannot stay as they are: somebody else has just become that' : ', or stay as they are'}.`, 'gold'));
 		if (kind === 'summoner') rows.push(...prose(state.night!.n < G.SUMMON_NIGHT ? 'The Pukka may be summoned tonight; any other Demon waits for the third night.' : 'The third night: whoever they choose becomes an evil Demon, and acts tonight.', 'gold'));
 		if (kind === 'engineer') rows.push(...prose('Once a game: the Demon there is to be, or every Minion. Whoever is changed is told it on their next wake.', 'dim'));
 		if (kind === G.LIFE) rows.push(...prose(`The Al-Hadikhia chose ${state.night!.hadikhia!.seats.map(name).join(', ')}: say so aloud. ${who.name} nods to live, or shakes their head to die. If all three live, all three die.`, 'gold'));
@@ -3224,7 +3224,7 @@ function settleTold(kind: string, to: SeatId) {
 function sickOf(at: GameState, to: SeatId): string {
 	const s = at.seats[to];
 	if (G.isMisled(s.character)) return `Really the ${charName(s.character)}`;
-	const e = at.effects.find((x) => (x.kind === 'poisoned' || x.kind === 'drunk') && x.target === to);
+	const e = at.effects.find((x) => (x.kind === 'poisoned' || x.kind === 'drunk') && x.target === to && G.inForce(at, x));
 	const made = at.effects.some((x) => x.kind === 'poisoned' && x.target === to) || G.isPoisoned(at, to) ? 'Poisoned' : 'Drunk';
 	return e && e.by !== null && e.by !== to ? `${made} by ${name(e.by)}${e.role !== 'storyteller' ? `, the ${charName(e.role)}` : ''}` : made;
 }
@@ -3560,7 +3560,7 @@ function decisionRows(): Row[] {
 		case 'poisonNeighbour': {
 			const c = p as Extract<Command, { type: 'choose' }>;
 			const t = c.targets?.[0] ?? c.target!;
-			const nb = G.livingNeighbours(state, t).filter((x) => G.teamOf(state, state.seats[x].character) === 'townsfolk');
+			const nb = G.nearestTownsfolk(state, t);
 			rows.push(...buttonRows(nb.map((id) => btn(`${name(id)} is poisoned`, () => resubmit({ poisonNeighbour: id }), { style: 'primary' }))));
 			break;
 		}
@@ -3947,7 +3947,7 @@ function storytellerTools(): Row[] {
 	const madness = script().characters.some((c) => c.id === 'mutant' || c.id === 'cerenovus');
 	const nightMadness = state.phase.kind === 'night' && !!state.night && state.night.n >= 2 && (state.night.dayExecuted ?? null) === null;
 	if (madness && ((day && state.day!.executed === null) || nightMadness)) {
-		const mad = state.effects.filter((e) => e.kind === 'mad').map((e) => `${name(e.target)} (${charName(e.note ?? '')})`);
+		const mad = state.effects.filter((e) => e.kind === 'mad' && G.inForce(state, e)).map((e) => `${name(e.target)} (${charName(e.note ?? '')})`);
 		rows.push(blank(), rubric('Madness'));
 		rows.push(...prose(mad.length ? `Must be mad today: ${mad.join(', ')}. Execute anyone who breaks madness:` : 'Execute a player who breaks madness (a Mutant claiming Outsider):', 'dim'));
 		if (!day) rows.push(...prose('At night this counts as the execution of the day just ended.', 'dim'));
@@ -4029,7 +4029,7 @@ function travellerRows(day: boolean): Row[] {
 	}
 	const e = ui.exile;
 	if (e && day) {
-		const needed = Math.ceil(G.living(state).length / 2);
+		const needed = G.exileNeeds(state);
 		rows.push(blank(), rubric(`Exile ${name(e.traveller)}?`));
 		rows.push(...prose(`Anyone may support it, the dead too. ${e.supporters.length} of ${needed} needed.`, 'dim'));
 		rows.push(...buttonRows(state.order.map((id) => btn(state.seats[id].name, () => {
@@ -4045,7 +4045,7 @@ function travellerRows(day: boolean): Row[] {
 	if (!day) return rows;
 	for (const x of state.seats.filter((y) => y.traveller && y.alive)) {
 		rows.push(blank(), rubric(`${x.name}, the ${charName(x.character)} (Traveller)`));
-		const extra: Button[] = [btn('Call for exile', () => { ui.exile = { traveller: x.id, supporters: [] }; render(); })];
+		const extra: Button[] = state.day!.exiles?.includes(x.id) ? [] : [btn('Call for exile', () => { ui.exile = { traveller: x.id, supporters: [] }; render(); })];
 		if (x.character === 'judge' && !state.spent.includes(`${x.id}:judge`) && state.day!.nominations.length) {
 			extra.push(btn('Judge: pardon', () => act({ type: 'judge', by: x.id, verdict: 'pardon' })), btn('Judge: condemn', () => act({ type: 'judge', by: x.id, verdict: 'condemn' }), { style: 'danger' }));
 		}
@@ -4114,7 +4114,7 @@ function travellerDay(x: G.Seat): Row[] {
 /** The Juggler's first day: up to five guesses, each a player then a character. */
 function juggleRows(day: boolean): Row[] {
 	const rows: Row[] = [];
-	const jugglers = state.seats.filter((x) => x.alive && G.uses(state, x.id, 'juggler') && !state.spent.includes(`${x.id}:juggle`));
+	const jugglers = state.seats.filter((x) => (x.alive ? G.uses(state, x.id, 'juggler') && !state.spent.includes(`${x.id}:juggle`) : x.believes === 'juggler' && G.boneCollectorWaits(state)));
 	if (!day || !jugglers.length) return rows;
 	const j = ui.juggle;
 	if (!j) {

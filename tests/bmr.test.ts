@@ -486,23 +486,26 @@ test('BMR-SHABALOTH-SELF: the Shabaloth choosing itself first ends the game; its
 	assert.equal(alive(s, 4), true);
 });
 
-test('BMR-REVIVED-WAKES: a player the Professor revives wakes after the Professor, even if their place has passed', () => {
+test('BMR-REVIVED-WAKES: a player the Professor revives after their place has passed acts from the next night', () => {
 	let s = night2(REVIVE);
 	s = dusk(dawn(autoNight(s, { shabaloth: { type: 'choose', targets: [2, 8], regurgitate: null } })));
 	s = autoNight(s, { shabaloth: { type: 'choose', targets: [4, 6], regurgitate: null } }, 'professor');
 	s = ok(s, { type: 'choose', target: 2 });
 	assert.equal(alive(s, 2), true);
-	assert.equal(nextStep(s)?.id, 'courtier:2', 'the revived Courtier acts tonight, after the Professor');
+	assert.ok(!nightSteps(s).some((x) => x.id === 'courtier:2' && !x.done), 'the Courtier acts before the Professor: not tonight');
+	s = autoNight(dusk(dawn(autoNight(s))), {}, 'courtier');
+	assert.equal(nextStep(s)?.id, 'courtier:2');
 	s = ok(s, { type: 'choose', character: 'godfather' });
 	assert.ok(isDrunk(s, 1));
 });
 
-test('BMR-REVIVED-EXORCIST: a revived Exorcist’s Demon is told just after the Exorcist', () => {
+test('BMR-REVIVED-EXORCIST: a revived Exorcist acts from the next night, and their Demon is told just after', () => {
 	let s = night2(REVIVE);
 	s = dusk(dawn(autoNight(s, { shabaloth: { type: 'choose', targets: [2, 8], regurgitate: null } })));
 	s = autoNight(s, { shabaloth: { type: 'choose', targets: [4, 6], regurgitate: null } }, 'professor');
 	s = ok(s, { type: 'choose', target: 8 });
-	assert.equal(nextStep(s)?.id, 'exorcist:8');
+	assert.ok(!nightSteps(s).some((x) => x.id === 'exorcist:8' && !x.done));
+	s = autoNight(dusk(dawn(autoNight(s))), {}, 'exorcist');
 	s = ok(s, { type: 'choose', target: 0 });
 	assert.equal(nextStep(s)?.id, 'exorcised:0');
 });

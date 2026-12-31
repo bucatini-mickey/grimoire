@@ -113,7 +113,7 @@ test('NIGHT-ORDER: on every script, at every table size, wakes follow the sheet 
 						if (!again) assert.ok(count <= (more ? 3 : 1), `${where}, night ${n}: seat ${r} (${s.seats[r].character}) woke ${count} times`);
 					}
 					// 4. The first night wakes every player.
-					if (n === 1) for (const seat of s.seats) assert.ok(watchers.has(String(seat.id)), `${where}: ${seat.character} (seat ${seat.id}) never woke on the first night`);
+					if (n === 1) for (const seat of s.seats) if (!s.effects.some((e) => e.kind === 'preached' && e.target === seat.id)) assert.ok(watchers.has(String(seat.id)), `${where}: ${seat.character} (seat ${seat.id}) never woke on the first night`);
 					// Through the day to the next night, with no execution.
 					if (night < 3) {
 						const r = ok(s, [{ type: 'end-night' }, { type: 'open-nominations' }]);

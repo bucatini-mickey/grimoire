@@ -11,7 +11,7 @@
  */
 import type { Effect, GameState, SeatId } from './types.ts';
 import { charDef, evilLearnEachOther, getScript } from './script.ts';
-import { riddleOf, riddleWakes, hasAbility, hasWorkingAbility, isDroisoned, minders, magicians, poppies, teamOf, RIOT_STIRS, UNBREWED, giftWake, isUnaware, thinksDemon, SUMMON_NIGHT, kazaliMinions, summonsByHand, borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
+import { riddleOf, riddleWakes, hasAbility, hasWorkingAbility, inForce, keepsAbility, isPreached, isDroisoned, minders, magicians, poppies, teamOf, RIOT_STIRS, UNBREWED, giftWake, isUnaware, thinksDemon, SUMMON_NIGHT, kazaliMinions, summonsByHand, borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
 import { firstNightOrder, otherNightOrder } from './scripts/night-order.ts';
 
 export type StepKind = string; // a character id, or one of the specials below
@@ -217,7 +217,8 @@ export function nightSteps(state: GameState): NightStep[] {
 	const evilInfo = n === 1 && (evilLearnEachOther(state.seats.length) || !!state.fabled?.some((f) => f.id === 'toymaker'));
 	// The Demon is told who the Marionette is at any size of table: that is the Marionette's ability, not the evil team's meeting.
 	const puppet = n === 1 && state.seats.some((s) => s.character === 'marionette');
-	const has = (kind: Effect['kind'], seat: SeatId) => state.effects.some((e) => e.kind === kind && e.target === seat);
+	const backAt = (id: SeatId) => Math.max(...(night.back ?? []).filter((x) => x.seat === id).map((x) => x.at), night.back ? -Infinity : otherNightOrder('professor') ?? 0);
+	const has = (kind: Effect['kind'], seat: SeatId) => state.effects.some((e) => e.kind === kind && e.target === seat && inForce(state, e));
 	const spent = (seat: SeatId, ability: string) => state.spent.includes(`${seat}:${ability}`);
 	if (n === 1) {
 		for (const s of state.seats) {
@@ -279,11 +280,12 @@ export function nightSteps(state: GameState): NightStep[] {
 			const eaten = def !== held[0] && borrows(s) && s.gained?.character !== def.id;
 			// The Lunatic wakes at the Lunatic's place, as the Demon they think they are (each night it would act).
 			if (thinksDemon(state, s) && def === held[0]) {
-				const at = otherNightOrder('lunatic')!, revivedAt = (otherNightOrder('professor') ?? 0) + 0.25;
+				const at = otherNightOrder('lunatic')!;
+				if (night.revived.includes(s.id) && at <= backAt(s.id) && !night.done.includes(`${LUNATIC}:${s.id}`)) continue;
 				// Made the Lunatic tonight (the Barber, the Pit-Hag) after their place has passed: they act from the next night.
 				const turnedAt = (night.changed ?? []).filter((c) => c.seat === s.id).map((c) => c.at);
 				if (turnedAt.length && at <= Math.max(...turnedAt) && !night.done.includes(`${LUNATIC}:${s.id}`)) continue;
-				if (n > 1 && def.otherNight !== null && !['legion', 'riot', 'lil-monsta'].includes(def.id)) add(LUNATIC, s.id, night.revived.includes(s.id) && at < revivedAt ? revivedAt : at, s.alive);
+				if (n > 1 && def.otherNight !== null && !['legion', 'riot', 'lil-monsta'].includes(def.id)) add(LUNATIC, s.id, at, s.alive);
 				continue;
 			}
 			// A Traveller's "first night" is the first night after they joined (the Apprentice).
@@ -301,9 +303,8 @@ export function nightSteps(state: GameState): NightStep[] {
 								if (order !== null && meal.night === n && (order <= (night.reached ?? -Infinity) || woke) && !night.done.includes(`${def.id}:${s.id}`)) continue;
 			}
 			if (order === null) continue;
-			// Back from the dead tonight after their place has passed: they act just after the Professor.
-			const revivedAt = (otherNightOrder('professor') ?? 0) + 0.25;
-			if (night.revived.includes(s.id) && order < revivedAt) order = revivedAt;
+			// Back from the dead tonight after their place has passed: they act from the next night (official: the Professor, the Shabaloth).
+			if (def.otherNight !== null && (def.id === 'undertaker' || !DEATH_TRIGGERED.has(def.id)) && night.revived.includes(s.id) && order <= backAt(s.id) && !night.done.includes(`${def.id}:${s.id}`)) continue;
 			const alive = s.alive || !!s.undead;
 			// A character the Pit-Hag, Snake Charmer, Barber or Philosopher gave them tonight acts only if its place is still to come.
 			// (A Demon made tonight, by the Snake Charmer's swap or a starpass, is the same: the old Demon's place has gone.)
@@ -312,7 +313,11 @@ export function nightSteps(state: GameState): NightStep[] {
 			// (nor what the Boffin's gift would have woken them for, had the Boffin been there: one brought back, or made tonight)
 			if (gift === def.id && def !== held[0] && order < (night.reached ?? -Infinity) && !DEATH_TRIGGERED.has(def.id) && !night.done.includes(`${def.id}:${s.id}`)) continue;
 			// A Minion the Vigormortis killed keeps their ability, and wakes (from the next night).
-			let applies = s.alive || (state.effects.some((e) => e.kind === 'keeps-ability' && e.target === s.id) && !night.deaths.includes(s.id));
+			let applies = s.alive || (keepsAbility(state, s.id) && !night.deaths.includes(s.id));
+			// A Minion the Preacher chose is not woken for their ability (the Summoner's is the Storyteller's to see to: the official jinx).
+			if (def.id === s.character && def.id !== 'summoner' && isPreached(state, s.id) && !night.done.includes(`${def.id}:${s.id}`)) continue;
+			// Free to act again only after their place has passed (the Preacher or the Exorcist dead or drunk since): from the next night.
+			if (['minion', 'demon'].includes(def.team as string) && def.id === s.character && (n === 1 ? def.firstNight : def.otherNight) !== null && order < (night.reached ?? -Infinity) && !night.done.includes(`${def.id}:${s.id}`)) continue;
 			// A dead player's regained ability (the Bone Collector) acts tonight only if its place is still to come.
 			if (!s.alive && applies && order < (night.reached ?? -Infinity) && !night.done.includes(`${def.id}:${s.id}`)) continue;
 			// The word or phrase first of all, once; after that nobody is woken: the Storyteller acts on it.
@@ -421,7 +426,7 @@ export function nightSteps(state: GameState): NightStep[] {
 	}
 	// Lil' Monsta: the Minions choose who minds it, each night; and somebody might die.
 	if (state.monsta) {
-		const order = (n === 1 ? firstNightOrder('lil-monsta') : otherNightOrder('lil-monsta'))!, from = minders(state), kept = !!state.monsta.keeps, taken = state.monsta.night === n && !kept;
+		const order = state.monsta.came === n ? otherNightOrder('hatter')! + 0.5 : (n === 1 ? firstNightOrder('lil-monsta') : otherNightOrder('lil-monsta'))!, from = minders(state), kept = !!state.monsta.keeps, taken = state.monsta.night === n && !kept;
 		// (the official jinx: with the Magician alive the Storyteller chooses)
 		if (magicians(state).length) once(HAND + 'lil-monsta', from[0], order, !kept && !taken);
 		// (and with the Poppy Grower they wake one by one, until one of them takes it)
@@ -429,7 +434,7 @@ export function nightSteps(state: GameState): NightStep[] {
 		else once('lil-monsta', from[0], order, !kept && !taken);
 		for (const d of night.done) if (d.startsWith('lil-monsta:')) add('lil-monsta', Number(d.slice(11)), order, false);
 		const by = state.monsta.seat;
-		if (n > 1) once('monsta-kill', by ?? undefined, order + 0.1, by !== null && state.seats[by].alive && !has('exorcised', by));
+		if (n > 1 && state.monsta.came !== n) once('monsta-kill', by ?? undefined, order + 0.1, by !== null && state.seats[by].alive && !has('exorcised', by));
 	}
 	// Riot: by night nobody dies of it. The Minions become Riot as the third day comes.
 	// (chosen by the Exorcist, the Demon does not act)
@@ -443,7 +448,7 @@ export function nightSteps(state: GameState): NightStep[] {
 	// The Kazali's Minions, before anybody else wakes.
 	if (n === 1) for (const s of state.seats) if (s.character === 'kazali' && !(night.changed ?? []).some((c) => c.seat === s.id) && !(night.made ?? []).some((c) => c.seat === s.id)) for (let i = 1; i <= kazaliMinions(state); i++) add(`${CAST}-${i}`, s.id, firstNightOrder('kazali')! + i / 100, true);
 	// The Hatter's death: every Minion, and the Demon. (Not the Marionette, who thinks they are good.)
-	if (state.party || night.done.some((d) => d.startsWith(TEA + ':'))) for (const s of state.seats) add(TEA, s.id, otherNightOrder('hatter')! + 0.001 * state.order.indexOf(s.id), !!state.party && s.alive && !(night.done.some((d) => d.startsWith(TEA + ':')) && [...(night.changed ?? []), ...(night.made ?? [])].some((c) => c.seat === s.id && c.at >= otherNightOrder('hatter')!)) && s.character !== 'marionette' && ['minion', 'demon'].includes(charDef(script, s.character).team));
+	if (state.party || night.done.some((d) => d.startsWith(TEA + ':'))) for (const s of state.seats) add(TEA, s.id, otherNightOrder('hatter')! + 0.001 * state.order.indexOf(s.id), !!state.party && !(night.done.some((d) => d.startsWith(TEA + ':')) && [...(night.changed ?? []), ...(night.made ?? [])].some((c) => c.seat === s.id && c.at >= otherNightOrder('hatter')!)) && s.character !== 'marionette' && ['minion', 'demon'].includes(charDef(script, s.character).team));
 	// Whom the Al-Hadikhia chose, one after another: to live, or to die.
 	if (night.hadikhia) night.hadikhia.seats.forEach((id, i) => add(LIFE, id, Math.max(otherNightOrder('al-hadikhia')!, night.done.includes(`${LIFE}:${id}`) ? 0 : night.reached ?? 0) + 0.001 * (i + 1), true));
 	// The Wraith wakes whenever another evil player does: told at the end what they saw.
@@ -463,7 +468,7 @@ export function nightSteps(state: GameState): NightStep[] {
 		if (!xaan && !princess) continue;
 		const kind = xaan ? 'xaan' : 'princess', order = (n === 1 ? firstNightOrder(kind) : otherNightOrder(kind))!;
 		if ((night.changed ?? []).some((c) => c.seat === s.id && c.at >= order)) continue;
-		const kept = state.effects.some((e) => e.kind === 'keeps-ability' && e.target === s.id);
+		const kept = keepsAbility(state, s.id);
 		add(kind, s.id, order, (s.alive || kept) && order >= (night.reached ?? -Infinity));
 	}
 
@@ -473,16 +478,14 @@ export function nightSteps(state: GameState): NightStep[] {
 	}
 	// A Demon the Exorcist chose is told so, just after the Exorcist.
 	for (const e of state.effects) {
-		if (e.kind !== 'exorcised' || e.by === null) continue;
-		// Just after the Exorcist, wherever they woke (a revived Exorcist wakes after the Professor).
-		const revivedAt = (otherNightOrder('professor') ?? 0) + 0.25;
+		if (e.kind !== 'exorcised' || e.by === null || !inForce(state, e)) continue;
 		const at = otherNightOrder('exorcist')!;
-		add(EXORCISED, e.target, (night.revived.includes(e.by) && at < revivedAt ? revivedAt : at) + 0.1, state.seats[e.target].alive || !!state.seats[e.target].undead);
+		add(EXORCISED, e.target, at + 0.1, state.seats[e.target].alive || !!state.seats[e.target].undead);
 	}
 	// Back from the dead tonight with a first-night ability: it acts again, at once.
 	for (const id of night.revived) {
 		const def = charDef(script, state.seats[id].believes);
-		const at = (otherNightOrder('professor') ?? 0) + 0.25;
+		const at = backAt(id) + 0.02;
 		// (Made a different character after that place by the Barber or Pit-Hag: not woken late for it.)
 		const turnedLater = (night.changed ?? []).some((c) => c.seat === id && c.at >= at) && !night.done.includes(`${def.id}:${id}`);
 		if (def.firstNight !== null && def.otherNight === null && state.seats[id].alive && !turnedLater) add(def.id, id, at, true);

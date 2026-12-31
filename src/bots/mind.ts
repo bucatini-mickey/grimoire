@@ -999,7 +999,7 @@ export class Mind {
 		// Who somebody is to be: the Kazali's Minions, the Summoner's Demon, the Engineer's choice, and what the Hatter's death offers.
 		if (p.characters?.length && (w.as === 'hatter' || ['kazali', 'summoner', 'engineer'].includes(role))) {
 			const from = p.characters, demons = from.filter((c) => this.team(c) === 'demon');
-			if (w.as === 'hatter') return this.chance(0.65) ? { picks: [], character: this.one(from) } : { picks: [] };
+			if (w.as === 'hatter') return !p.optional || this.chance(0.65) ? { picks: [], character: this.one(from) } : { picks: [] };
 			if (role === 'engineer') {
 				if (this.m.night < 5 && this.chance(this.m.night === 1 ? 0.8 : 0.45)) return { picks: [] };
 				const minions = from.filter((c) => !demons.includes(c)), n = p.minions ?? 0;

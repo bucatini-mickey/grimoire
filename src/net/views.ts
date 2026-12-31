@@ -227,7 +227,7 @@ export function pickAllowed(state: GameState, stepKind: string, by: SeatId | nul
 export function pickPrompt(state: GameState, kind: string, seat: SeatId | null): string {
 	const k = kind === G.LUNATIC && seat !== null ? state.seats[seat].believes : kind;
 	const n = playerPicks(kind, state, seat);
-	if (k === 'lleech' && seat !== null && state.seats[seat].character === 'lleech' && G.hostOf(state, seat) === null) return 'Choose your host: they are poisoned, and you cannot die while they live';
+	if (k === 'lleech' && seat !== null && state.seats[seat].character === 'lleech' && G.hostOf(state, seat) === null) return `Choose your host: they are poisoned, and you cannot die while they live${(state.night?.n ?? 1) > 1 ? '. Then choose a player to kill' : ''}`;
 	if (k === 'po' && n === 3) return 'Choose three players to kill';
 	return PICK_PROMPT[k] ?? (n === 1 ? 'Choose a player' : `Choose ${n} players`);
 }
@@ -535,7 +535,7 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		const have = state.seats.filter((x) => G.teamOf(state, x.character) === 'minion');
 		if (have.length) sections.push({ title: 'Your Minions so far', lines: have.map((x) => `${x.name}, the ${charName(state, x.character)}`), style: 'text' });
 	}
-	if (kind === G.TEA) sections.push({ title: 'The Hatter is dead', lines: ['You may become another ' + (G.teamOf(state, state.seats[step.seat!].character) === 'demon' ? 'Demon' : 'Minion') + ', with all it can do, or stay as you are.'], style: 'note' });
+	if (kind === G.TEA) sections.push({ title: 'The Hatter is dead', lines: ['You may become another ' + (G.teamOf(state, state.seats[step.seat!].character) === 'demon' ? 'Demon' : 'Minion') + ', with all it can do' + (G.mustTurn(state, step.seat!) ? '. Another Minion has just become who you were, so you cannot stay as you are.' : ', or stay as you are.')], style: 'note' });
 	if (changed?.dealt) sections.push({ title: 'The Kazali chose you', lines: [`You were dealt the ${charName(state, changed.dealt)}. Nobody is, now, so you may well say you are.`], style: 'note' });
 	if (kind === 'wraith' && step.seat !== null) {
 		const saw = G.wraithSees(state, step.seat);
@@ -596,8 +596,8 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 	if (names === 'instead' && asks === 'ojo') wake.pick = { count: 0, prompt: PICK_PROMPT.ojo + (named ? `. ${foundOut(state)}: tonight it must be the ${G.charDef(G.getScript(state.scriptId), named).name}` : ''), allowed: [], characters: named ? [named] : characters };
 	else if (names === 'instead' && (kind === G.TEA || kind === 'engineer' || kind === 'summoner')) {
 		const n = G.pickSpec(state, kind, step.seat).minions, early = kind === 'summoner' && G.pickSpec(state, kind, step.seat).noneAllowed;
-		wake.pick = { count: 0, allowed: [], characters, ...(kind === 'summoner' && !early ? {} : { optional: true }), ...(n === undefined ? {} : { minions: n }), ...(kind === G.TEA ? { keep: 'Stay as I am' } : {}),
-			prompt: kind === G.TEA ? 'Choose who you become, or stay as you are.' : kind === 'summoner' ? `${step.seat !== null && state.seats[step.seat].character === 'alchemist' ? 'Choose' : 'The Poppy Grower lives, so you choose'} the Demon, but not who it is.` : `Once a game: choose the Demon there is to be, or ${n === 1 ? 'the Minion' : `all ${n} Minions`}. The players stay evil; who they are changes. Or keep it for another night.` };
+		wake.pick = { count: 0, allowed: [], characters, ...((kind === 'summoner' && !early) || (kind === G.TEA && G.mustTurn(state, step.seat!)) ? {} : { optional: true }), ...(n === undefined ? {} : { minions: n }), ...(kind === G.TEA && !G.mustTurn(state, step.seat!) ? { keep: 'Stay as I am' } : {}),
+			prompt: kind === G.TEA ? (G.mustTurn(state, step.seat!) ? 'Choose who you become: you cannot stay as you are.' : 'Choose who you become, or stay as you are.') : kind === 'summoner' ? `${step.seat !== null && state.seats[step.seat].character === 'alchemist' ? 'Choose' : 'The Poppy Grower lives, so you choose'} the Demon, but not who it is.` : `Once a game: choose the Demon there is to be, or ${n === 1 ? 'the Minion' : `all ${n} Minions`}. The players stay evil; who they are changes. Or keep it for another night.` };
 	}
 	else if (names === 'instead') wake.pick = { count: 0, prompt: kind === 'courtier' ? 'Choose a character, once a game: whoever has it is drunk for three nights and three days. Or keep it for another night.' : 'Choose the character whose ability you take, once a game; or keep it for another night.', allowed: [], characters, optional: true };
 	else if (names === 'required' && wake.pick) Object.assign(wake.pick, { characters, prompt: kind === 'summoner' && wake.pick.optional ? 'The Pukka may be summoned a night early. Choose a player and the Pukka, or wait for the third night.' : WITH_NAME[G.byHand(kind)] ?? wake.pick.prompt });

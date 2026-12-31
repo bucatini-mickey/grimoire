@@ -86,8 +86,7 @@ test('PREACHER: a Minion chosen knows it, and has no ability while the Preacher 
 	assert.ok(G.isDroisoned(t, 5) && !G.isDrunk(t, 5) && !G.isPoisoned(t, 5));
 	assert.match(JSON.stringify(page(until(t, 'told'))), /The Preacher chose you/);
 	assert.ok(!G.isDroisoned(ok(s, pick(1)), 1), 'a Townsfolk loses nothing');
-	const night = until(dusk(dawn(t)), 'poisoner');
-	assert.ok(!G.isPoisoned(ok(night, pick(1)), 1), 'the poison does nothing');
+	assert.ok(!G.nightSteps(dusk(dawn(t))).some((x) => x.kind === 'poisoner'), 'and is not woken for it');
 	assert.ok(!G.isDroisoned(execute(dawn(t), 0, 1), 5));
 });
 

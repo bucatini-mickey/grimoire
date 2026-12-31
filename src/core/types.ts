@@ -76,6 +76,8 @@ export interface Seat {
 	learned?: { from: SeatId; shows: Alignment }[];
 	/** Joined as a Traveller: exiled, never executed, and not counted for "two players left" (even after gaining another ability). */
 	traveller?: boolean;
+	/** A Traveller who has gone home: no longer one of the players. */
+	gone?: boolean;
 	/** The Cannibal: the last player executed who died, whose ability they now have (not told which). Evil: poisoned instead. */
 	/** For an evil meal, `told`: the good ability the Storyteller showed the poisoned Cannibal (a character), or null for none. */
 	/** Their side has turned without a word to them (the Ogre's choice, whoever chose the Goon). */
@@ -110,6 +112,8 @@ export interface Nomination {
 	/** null until the vote has been counted. */
 	votes: number | null;
 	voters: SeatId[];
+	/** How many votes it took to be put to death, when it was counted. */
+	needed?: number;
 	/** Taken with everyone's eyes closed (the Organ Grinder): nobody is told how it went. */
 	secret?: boolean;
 	/** In a riot: nobody voted, and they died. */
@@ -149,6 +153,10 @@ export interface DayState {
 	riot?: { guarded: SeatId[]; /** No Riot is left alive: nominations are as usual again. */ over?: true };
 	/** Cults asked for today, and who has joined each. */
 	cults?: { by: SeatId; joined: SeatId[] }[];
+	/** Travellers called for exile today: once a day each. */
+	exiles?: SeatId[];
+	/** How many of today's nominations came before the first execution (the Butcher's second starts afresh). */
+	from?: number;
 	/** The Amnesiacs who have guessed today, and those who have used an ability they have by day. */
 	riddled?: SeatId[];
 	asked?: SeatId[];
@@ -174,6 +182,8 @@ export interface NightState {
 	gossip: { by: SeatId }[];
 	/** Players who came back to life tonight (the Professor, the Shabaloth). */
 	revived: SeatId[];
+	/** Where in the night's order each of them came back: whoever's place had passed by then acts from the next night. */
+	back?: { seat: SeatId; at: number }[];
 	/** Who was executed on the day that has just ended (also by a madness execution tonight): the day's one execution. */
 	dayExecuted?: SeatId | null;
 	/** Who voted and who nominated the day before (the Flowergirl, the Town Crier). */
@@ -323,7 +333,7 @@ export interface News {
 
 export interface GameState {
 	/** Lil' Monsta, and who minds it (nobody, before the first night's choice). `keeps`: the Scarlet Woman, for the rest of the game. */
-	monsta?: { seat: SeatId | null; night?: number; keeps?: boolean };
+	monsta?: { seat: SeatId | null; night?: number; keeps?: boolean; /** The night the Demon chose it, the Hatter dead: it is minded at once, and kills nobody yet. */ came?: number };
 	/** The Atheist's game: no evil characters were dealt. */
 	atheist?: boolean;
 	/** Whom Riot has chosen by night. */
@@ -463,6 +473,7 @@ export type GameEvent =
 	| { type: 'nominated'; nominator: SeatId; nominee: SeatId; /** Under Riot: no vote. */ riot?: true; /** The Butcher's, after the day's first execution. */ again?: true }
 	/** Who minds Lil' Monsta, and so is the Demon; `keeps`: the Scarlet Woman, for good. */
 	| { type: 'monsta-gone' }
+	| { type: 'monsta-comes' }
 	| { type: 'monsta-minded'; seat: SeatId; keeps?: boolean }
 	/** Riot, with the Banshee, Farmer, Ravenkeeper or Sage about: a good player chosen, who has their ability as if killed. */
 	| { type: 'riot-chose'; by: SeatId; seat: SeatId }
@@ -562,7 +573,7 @@ export type GameEvent =
 	/** The Judge's ruling on the current nomination. */
 	| { type: 'judged'; by: SeatId; nominee: SeatId; verdict: 'pardon' | 'condemn' }
 	/** A dead player comes back to life (the Professor, the Shabaloth). */
-	| { type: 'revived'; seat: SeatId; by: CharacterId }
+	| { type: 'revived'; seat: SeatId; by: CharacterId; at?: number }
 	/** The Zombuul's first death: they count as dead but live on. */
 	| { type: 'seems-dead'; seat: SeatId; cause: DeathCause }
 	/** An executed player who does not die (Pacifist, Devil's Advocate, Tea Lady, Sailor, Fool...). */

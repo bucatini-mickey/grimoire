@@ -9,6 +9,9 @@
 import type { GameEvent, GameState } from './types.ts';
 import { getScript, charDef, teamAlignment } from './script.ts';
 
+/** Whose lasting effects go on when they die ("even if you die"): a drunk Village Idiot stays drunk, and so does the Puzzlemaster's. */
+const OUTLIVES_SOURCE: ReadonlySet<string> = new Set(['village-idiot', 'puzzlemaster']);
+
 export function emptyState(): GameState {
 	return {
 		scriptId: '',
@@ -94,7 +97,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			break;
 
 		case 'monsta-gone': delete s.monsta; break;
-		case 'monsta-minded': s.monsta = { seat: e.seat, ...(s.night ? { night: s.night.n } : {}), ...(e.keeps ? { keeps: true } : {}) }; break;
+		case 'monsta-comes': s.monsta = { seat: null, ...(s.night ? { came: s.night.n } : {}) }; break;
+		case 'monsta-minded': s.monsta = { seat: e.seat, ...(s.night ? { night: s.night.n } : {}), ...(e.keeps ? { keeps: true } : {}), ...(s.monsta?.came ? { came: s.monsta.came } : {}) }; break;
 		case 'riot-chose':
 			(s.riotChose ??= []).push(e.seat);
 			if (s.night) { (s.night.stirred ??= []).push(e.seat); (s.night.demonKillers ??= {})[e.seat] = e.by; }
@@ -124,6 +128,9 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			seat.alive = false;
 			seat.undead = false;
 			delete seat.bornDead;
+			if (e.cause === 'left') seat.gone = true;
+			// (the Beggar loses all their tokens but one)
+			if (seat.tokens) seat.tokens = 0;
 			if (s.day?.riot && !s.seats.some((x) => x.alive && x.character === 'riot')) s.day.riot.over = true;
 			if (s.night) s.night.deaths.push(e.seat);
 			if (s.night && s.phase.kind === 'night' && e.cause === 'demon') (s.night.demonKills ??= []).push(e.seat);
@@ -144,7 +151,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			// The dead have no ability: effects that live on their source end (the Poisoner's poison).
 			// A dead Minion the Vigormortis kept loses the ability with the Vigormortis, and what it did ends too.
 			const lost = s.effects.filter((x) => x.kind === 'keeps-ability' && x.by === e.seat && !s.seats[x.target as number].alive).map((x) => x.target);
-			s.effects = s.effects.filter((x) => !(x.endsWithSource && x.role !== 'village-idiot' && (x.by === e.seat || (x.by !== null && lost.includes(x.by)))));
+			s.effects = s.effects.filter((x) => !(x.endsWithSource && !OUTLIVES_SOURCE.has(x.role) && (x.by === e.seat || (x.by !== null && lost.includes(x.by)))));
 			break;
 		}
 
@@ -165,8 +172,15 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			if (e.verdict === 'pardon' && s.day) {
 				const nom = [...s.day.nominations].reverse().find((n) => n.nominee === e.nominee);
 				if (nom) nom.votes = 0;
-				if (s.day.block === e.nominee) s.day.block = null;
-				s.day.highest = Math.max(0, ...s.day.nominations.filter((n) => n.nominee !== e.nominee).map((n) => n.votes ?? 0));
+				// As it was before: whoever was to be executed then is again.
+				const day = s.day;
+				day.block = null;
+				day.highest = 0;
+				for (const n of day.nominations.slice(day.from ?? 0)) {
+					if (n === nom || !n.votes || n.votes < (n.needed ?? 1)) continue;
+					if (n.votes > day.highest) { day.block = n.nominee; day.highest = n.votes; }
+					else if (n.votes === day.highest) day.block = null;
+				}
 			}
 			break;
 		}
@@ -186,7 +200,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 				const lost = s.effects.filter((x) => x.kind === 'keeps-ability' && x.by === e.seat && x.role !== e.character && !s.seats[x.target as number].alive).map((x) => x.target);
 				s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === e.seat && x.role !== e.character) && !(x.endsWithSource && x.by !== null && lost.includes(x.by)));
 			}
-			// A dead Minion's kept ability (the Vigormortis) was that Minion's: it ends.
+			// A dead Minion's kept ability (the Vigormortis) was that Minion's: it ends (official: staying as they are at the Hatter's death keeps it).
 			s.effects = s.effects.filter((x) => !(x.kind === 'keeps-ability' && x.target === e.seat));
 			break;
 		}
@@ -239,7 +253,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 
 		case 'nominated':
 			// (the Butcher's: the block is empty again, for a second execution)
-			if (e.again && s.day) { s.day.earlier = s.day.executed!; s.day.executed = null; s.day.block = null; s.day.highest = 0; }
+			if (e.again && s.day) { s.day.earlier = s.day.executed!; s.day.executed = null; s.day.block = null; s.day.highest = 0; s.day.from = s.day.nominations.length; }
 			s.day?.nominations.push({ nominator: e.nominator, nominee: e.nominee, votes: e.riot ? 0 : null, voters: [], ...(e.riot ? { riot: true as const } : {}) });
 			break;
 
@@ -257,6 +271,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			const day = s.day!;
 			const nom = day.nominations[day.nominations.length - 1];
 			nom.votes = e.votes;
+			nom.needed = e.needed;
 			nom.voters = [...e.voters];
 			if (e.secret) nom.secret = true;
 			for (const g of e.ghostsSpent) s.seats[g].ghostVote = false;
@@ -269,6 +284,10 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			}
 			break;
 		}
+
+		case 'exile-decided':
+			if (s.day) (s.day.exiles ??= []).push(e.seat);
+			break;
 
 		case 'goblin-claimed':
 			if (s.day) s.day.goblins = [...(s.day.goblins ?? []), e.seat];
@@ -312,7 +331,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			}
 			if (e.alignment !== undefined) seat.alignment = e.alignment;
 			if (e.believes !== undefined) seat.believes = e.believes;
-			if (e.alive === false) s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === e.seat && x.role !== 'village-idiot'));
+			if (e.alive === false) s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === e.seat && !OUTLIVES_SOURCE.has(x.role)));
 			break;
 		}
 
@@ -446,7 +465,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 
 		case 'poison-set':
 			// The Storyteller's hand: poison someone until dusk, or (null) cure all poison.
-			s.effects = s.effects.filter((x) => x.kind !== 'poisoned');
+			s.effects = s.effects.filter((x) => x.kind !== 'poisoned' || (e.target !== null && x.role !== 'poisoner' && x.role !== 'storyteller'));
 			if (e.target !== null) s.effects.push({ kind: 'poisoned', target: e.target, by: null, role: 'storyteller', until: 'dusk' });
 			break;
 
@@ -492,6 +511,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			// Back to life with every ability, even a once-per-game one already used.
 			s.spent = s.spent.filter((x) => !x.startsWith(`${e.seat}:`));
 			s.night?.revived.push(e.seat);
+			if (s.night && e.at !== undefined) (s.night.back ??= []).push({ seat: e.seat, at: e.at });
 			break;
 		}
 

@@ -32,22 +32,38 @@ export function seat(state: GameState, id: SeatId): Seat {
 /**
  * Is a lasting effect in force? Some last only while their source keeps their
  * ability (the Courtier's drunkenness, the Pukka's poison): the source must be
- * alive, sober and healthy. Two players can disable each other, so the check
- * stops after a few steps rather than going round for ever.
+ * alive, sober and healthy.
+ *
+ * `path` is what is being asked already, so that the asking never goes round
+ * for ever, and the answer is the same wherever it starts: nobody loses an
+ * ability to what that same ability did (the Sailor who is drunk by their own
+ * hand stays drunk); two players who each stop the other are both stopped.
  */
-export function inForce(state: GameState, e: Effect, depth = 0): boolean {
+export function inForce(state: GameState, e: Effect, path: Path = []): boolean {
 	if (!e.whileSourceWorks || e.by === null) return true;
+	if (path.includes(e)) return path.at(-1) !== e;
+	path = [...path, e];
 	const src = state.seats[e.by];
 	// (the Demon's, by the Boffin's gift: while the Boffin's ability works, however drunk the Demon)
-	if (src && state.gift === e.role && src.character !== e.role) return giftOf(state, e.by, depth) === e.role;
+	if (src && state.gift === e.role && src.character !== e.role) return giftOf(state, e.by, path) === e.role;
 	// The source keeps their ability while alive (the undead Zombuul too), or dead with the Vigormortis's gift.
 	if (src?.lent?.character === e.role) return abilityWorks(state, e.by, e.role);
-	if (!src || !(src.alive || src.undead || state.effects.some((x) => x.kind === 'keeps-ability' && x.target === e.by))) return false;
+	// (the Puzzlemaster's drunk is drunk "even if you die")
+	if (!src || !(src.alive || src.undead || e.role === 'puzzlemaster' || keptAt(state, e.by, path))) return false;
 	// (a Cannibal who has eaten somebody else since has the first one's ability no longer; a Philosopher's, which became the one it chose, goes on)
 	if (src.character === 'cannibal' && e.role !== 'cannibal' && !hasAbility(state, e.by, e.role) && !(e.role === 'philosopher' && hasAbility(state, e.by, state.seats[e.target].character))) return false;
-	if (depth >= 4) return true;
-	return !droisonedAt(state, e.by, depth + 1);
+	return !droisonedAt(state, e.by, path);
 }
+/** The effects (and the No Dashii) whose standing is being asked. */
+type Path = readonly unknown[];
+
+/**
+ * The lasting effects that go with their source's ability: they end for good when the source dies or becomes somebody
+ * else, and stop for as long as the source is drunk or poisoned (official rules, Abilities and States). Everything an
+ * ability does that lasts is here, or says so where it is made; what is not (the Sweetheart's drunk, the Snake
+ * Charmer's poison) is done once and stays done.
+ */
+export const GOES_WITH_SOURCE: ReadonlySet<string> = new Set(['poisoner', 'monk', 'innkeeper', 'sailor', 'exorcist', 'minstrel', 'goon', 'courtier', 'devils-advocate', 'cerenovus', 'vigormortis', 'lycanthrope', 'princess']);
 
 /** Has this character's ability: is it, or is the Cannibal who ate a good one. */
 export function hasAbility(state: GameState, id: SeatId, character: CharacterId): boolean {
@@ -73,15 +89,15 @@ const boffins = (state: GameState) => state.seats.filter((x) => x.character === 
 /** The one living Demon who is given it. */
 const heir = (state: GameState): Seat | undefined => state.seats.find((x) => (x.alive || x.undead) && getScript(state.scriptId).characters.find((c) => c.id === x.character)?.team === 'demon');
 /** The good ability this Demon has by a Boffin whose own ability works (the Demon drunk or poisoned or not). */
-export function giftOf(state: GameState, id: SeatId, depth = 0): CharacterId | null {
+export function giftOf(state: GameState, id: SeatId, path: Path = []): CharacterId | null {
 	if (!state.gift || heir(state)?.id !== id) return null;
 	// (an ability does not switch off its own source: what the Demon does to the Boffin by the gift leaves the gift alone)
 	const own = (e: GameState['effects'][number]) => e.by === id && e.role === state.gift && state.seats[id].character !== e.role;
 	if (state.effects.some(own)) state = { ...state, effects: state.effects.filter((e) => !own(e)) };
-	return boffins(state).some((x) => (x.alive || keepsAbility(state, x.id)) && (depth >= 4 || !droisonedAt(state, x.id, depth + 1))) ? state.gift! : null;
+	return boffins(state).some((x) => (x.alive || keepsAbility(state, x.id)) && !droisonedAt(state, x.id, path)) ? state.gift! : null;
 }
-/** The good ability this Demon wakes for by a Boffin, whose ability may be failing without their knowing it. */
-export const giftWake = (state: GameState, id: SeatId): CharacterId | null => (state.gift && heir(state)?.id === id && boffins(state).some((x) => x.alive || keepsAbility(state, x.id)) ? state.gift : null);
+/** The good ability this Demon wakes for by a Boffin: none while the Boffin is drunk or poisoned (official: the Demon does not wake). */
+export const giftWake = (state: GameState, id: SeatId): CharacterId | null => giftOf(state, id);
 /** Drunk or poisoned, or not what they think they are: this ability of theirs does nothing, and what they learn by it may be false. (Not the Boffin's gift.) */
 export function offFor(state: GameState, id: SeatId, role: CharacterId): boolean {
 	const s = seat(state, id);
@@ -200,9 +216,20 @@ export const kazaliMinions = (state: GameState): number => Math.min(baseComposit
 /** The players beside this one in the circle, dead or alive, clockwise first. */
 export const beside = (state: GameState, id: SeatId): SeatId[] => { const o = state.order, i = o.indexOf(id), n = o.length; return n < 2 ? [] : [o[(i + 1) % n], o[(i + n - 1) % n]]; };
 /** What a Minion or a Demon may choose to become at the Hatter's death: another of their kind that nobody is. (The Leviathan never after day 5: the official jinx.) */
-export const hattable = (state: GameState, id: SeatId): CharacterId[] => charactersOfTeam(getScript(state.scriptId), teamOf(state, state.seats[id].character)).map((c) => c.id)
+export function hattable(state: GameState, id: SeatId): CharacterId[] {
+	const me = state.seats[id], team = teamOf(state, me.character);
 	// (the official jinx: with Legion in play the Hatter has no ability)
-	.filter((c) => !isMisled(c) && !NEVER_MADE.has(c) && !state.seats.some((x) => x.character === 'legion') && !state.seats.some((x) => x.character === c) && !(c === 'leviathan' && (state.night?.n ?? 0) > 5));
+	if (state.seats.some((x) => x.character === 'legion')) return [];
+	// (one that another player still to choose has now, they may take: that player must then choose another)
+	const free = (c: CharacterId) => c !== me.character && !state.seats.some((x) => x.character === c && !(x.id !== id && team === 'minion' && atTea(state, x.id)));
+	return charactersOfTeam(getScript(state.scriptId), team).map((c) => c.id).filter((c) => !isMisled(c) && free(c) && !(c === 'leviathan' && (state.night?.n ?? 0) > 5)
+		// (the official jinx: the Demon who chooses Lil' Monsta becomes a Minion as well)
+		&& (c !== 'lil-monsta' || (me.alive && !state.monsta && !state.seats.some((x) => x.id !== id && x.alive && teamOf(state, x.character) === 'demon') && charactersOfTeam(getScript(state.scriptId), 'minion').some((m) => !isMisled(m.id) && !state.seats.some((x) => x.character === m.id)))));
+}
+/** A Minion or a Demon, alive or dead, who is still to say who they become now the Hatter is dead. */
+const atTea = (state: GameState, id: SeatId): boolean => !!state.party && !state.night?.done.includes(`tea:${id}`) && !isMisled(state.seats[id].character) && ['minion', 'demon'].includes(teamOf(state, state.seats[id].character));
+/** Somebody took who they are at the Hatter's death: they cannot stay as they are. */
+export const mustTurn = (state: GameState, id: SeatId): boolean => !!state.party && teamOf(state, state.seats[id].character) === 'minion' && state.seats.some((x) => x.id !== id && x.character === state.seats[id].character && !!state.night?.done.includes(`tea:${x.id}`));
 /** Whom each Harpy made mad today, and about whom, while there is something to be done about it. */
 export const harpied = (state: GameState): { by: SeatId; mad: SeatId; about: SeatId }[] => state.effects.filter((e) => e.kind === 'harpied' && e.by !== null && inForce(state, e) && !state.day?.harpies?.includes(e.by)).map((e) => ({ by: e.by!, mad: e.target, about: Number(e.note) }));
 
@@ -213,11 +240,11 @@ const cannibalPoisoned = (state: GameState, id: SeatId) => {
 };
 
 /** The Xaan's night: every Townsfolk is poisoned until dusk. */
-const xaanPoisons = (state: GameState, id: SeatId, depth: number) => depth < 4 && isTownsfolk(state, id) && state.effects.some((e) => e.kind === 'xaan-night' && inForce(state, e, depth));
+const xaanPoisons = (state: GameState, id: SeatId, path: Path) => isTownsfolk(state, id) && state.effects.some((e) => e.kind === 'xaan-night' && inForce(state, e, path));
 
 /** A Minion the Preacher chose has no ability while the Preacher has theirs. */
-const preachedAt = (state: GameState, id: SeatId, depth: number) => state.effects.some((e) => e.kind === 'preached' && e.target === id && inForce(state, e, depth)) && getScript(state.scriptId).characters.find((c) => c.id === state.seats[id].character)?.team === 'minion';
-export const isPreached = (state: GameState, id: SeatId): boolean => preachedAt(state, id, 0);
+const preachedAt = (state: GameState, id: SeatId, path: Path) => state.effects.some((e) => e.kind === 'preached' && e.target === id && inForce(state, e, path)) && getScript(state.scriptId).characters.find((c) => c.id === state.seats[id].character)?.team === 'minion';
+export const isPreached = (state: GameState, id: SeatId): boolean => preachedAt(state, id, []);
 
 /** The Lleech's host, if it has one. */
 export const hostOf = (state: GameState, lleech: SeatId): SeatId | null => state.effects.find((e) => e.kind === 'host' && e.by === lleech)?.target ?? null;
@@ -227,51 +254,60 @@ export function hostKeeps(state: GameState, id: SeatId): boolean {
 	return h !== null && reallyAlive(state, h) && abilityWorks(state, id, 'lleech');
 }
 
-function poisonedAt(state: GameState, id: SeatId, depth: number): boolean {
-	return cannibalPoisoned(state, id) || state.effects.some((e) => e.kind === 'poisoned' && e.target === id && inForce(state, e, depth)) || noDashiiPoisons(state, id, depth) || xaanPoisons(state, id, depth);
+function poisonedAt(state: GameState, id: SeatId, path: Path): boolean {
+	return cannibalPoisoned(state, id) || state.effects.some((e) => e.kind === 'poisoned' && e.target === id && inForce(state, e, path)) || noDashiiPoisons(state, id, path) || deadMinionPoisons(state, id, path) || xaanPoisons(state, id, path);
 }
 
 const isTownsfolk = (state: GameState, id: SeatId) => getScript(state.scriptId).characters.find((c) => c.id === state.seats[id].character)?.team === 'townsfolk';
 
-/** The nearest Townsfolk each way round the circle from a seat, dead or alive. */
-export function nearestTownsfolk(state: GameState, from: SeatId): SeatId[] {
+/** The nearest Townsfolk one way round the circle from a seat, dead or alive. */
+function townsfolkThatWay(state: GameState, from: SeatId, dir: 1 | -1): SeatId | null {
 	const o = state.order, n = o.length, at = o.indexOf(from);
-	const out: SeatId[] = [];
-	for (const dir of [1, -1]) {
-		for (let k = 1; k < n; k++) {
-			const id = o[(at + dir * k + n * 2) % n];
-			if (isTownsfolk(state, id)) { if (!out.includes(id)) out.push(id); break; }
-		}
+	for (let k = 1; k < n; k++) {
+		const id = o[(at + dir * k + n * 2) % n];
+		if (isTownsfolk(state, id)) return id;
 	}
-	return out;
+	return null;
+}
+/** The nearest Townsfolk each way round the circle from a seat, dead or alive. */
+export const nearestTownsfolk = (state: GameState, from: SeatId): SeatId[] =>
+	[...new Set([townsfolkThatWay(state, from, 1), townsfolkThatWay(state, from, -1)])].filter((x) => x !== null);
+/** A Minion the Vigormortis killed poisons the nearest Townsfolk on the side the Storyteller chose, worked out afresh as things change. */
+function deadMinionPoisons(state: GameState, id: SeatId, path: Path): boolean {
+	return isTownsfolk(state, id) && state.effects.some((e) => e.kind === 'keeps-ability' && e.role === 'vigormortis' && townsfolkThatWay(state, e.target, e.note === 'back' ? -1 : 1) === id
+		&& getScript(state.scriptId).characters.find((c) => c.id === state.seats[e.target].character)?.team === 'minion' && inForce(state, e, path));
 }
 
 /** The No Dashii poisons its nearest Townsfolk each way, worked out afresh as things change. */
-function noDashiiPoisons(state: GameState, id: SeatId, depth: number): boolean {
-	if (depth >= 4 || !isTownsfolk(state, id)) return false;
-	return state.seats.some((x) => x.character === 'no-dashii' && (x.alive || x.undead) && !droisonedAt(state, x.id, depth + 1) && nearestTownsfolk(state, x.id).includes(id));
+function noDashiiPoisons(state: GameState, id: SeatId, path: Path): boolean {
+	if (!isTownsfolk(state, id)) return false;
+	return state.seats.some((x) => x.character === 'no-dashii' && (x.alive || x.undead) && (path.includes(x) || !droisonedAt(state, x.id, [...path, x])) && nearestTownsfolk(state, x.id).includes(id));
 }
 
 /** A Minion the Vigormortis killed, or a dead player the Bone Collector chose, keeps their ability while dead. */
 export function keepsAbility(state: GameState, id: SeatId): boolean {
-	return state.effects.some((e) => e.kind === 'keeps-ability' && e.target === id);
+	return keptAt(state, id, []);
+}
+/** (a drunk or poisoned Vigormortis keeps no one's ability for them, until they are well) */
+function keptAt(state: GameState, id: SeatId, path: Path): boolean {
+	return state.effects.some((e) => e.kind === 'keeps-ability' && e.target === id && inForce(state, e, path));
 }
 
-function drunkAt(state: GameState, id: SeatId, depth: number): boolean {
+function drunkAt(state: GameState, id: SeatId, path: Path): boolean {
 	// The Drunk and the Marionette have no ability of their own: the good one they think they have never works.
 	const c = seat(state, id).character;
-	return c === 'drunk' || c === 'marionette' || state.effects.some((e) => e.kind === 'drunk' && e.target === id && inForce(state, e, depth));
+	return c === 'drunk' || c === 'marionette' || state.effects.some((e) => e.kind === 'drunk' && e.target === id && inForce(state, e, path));
 }
 
-function droisonedAt(state: GameState, id: SeatId, depth: number): boolean {
-	if (preachedAt(state, id, depth)) return true;
+function droisonedAt(state: GameState, id: SeatId, path: Path): boolean {
+	if (preachedAt(state, id, path)) return true;
 	// The Barista's choice is sober and healthy until dusk, whatever else.
-	if (state.effects.some((e) => e.kind === 'sober' && e.target === id && inForce(state, e, depth))) return false;
-	return drunkAt(state, id, depth) || poisonedAt(state, id, depth);
+	if (state.effects.some((e) => e.kind === 'sober' && e.target === id && inForce(state, e, path))) return false;
+	return drunkAt(state, id, path) || poisonedAt(state, id, path);
 }
 
 export function isPoisoned(state: GameState, id: SeatId): boolean {
-	return !isSober(state, id) && poisonedAt(state, id, 0);
+	return !isSober(state, id) && poisonedAt(state, id, []);
 }
 
 /** Made sober and healthy by the Barista. */
@@ -287,7 +323,7 @@ export function livingResidents(state: GameState): Seat[] {
 
 /** Drunk: the Drunk always; anyone else while an effect makes them so. */
 export function isDrunk(state: GameState, id: SeatId): boolean {
-	return !isSober(state, id) && drunkAt(state, id, 0);
+	return !isSober(state, id) && drunkAt(state, id, []);
 }
 
 /** Alive, or the Zombuul living on after its first death (it counts as dead, but the game knows better). */
@@ -333,7 +369,7 @@ export function wokeTonight(state: GameState, id: SeatId): boolean {
 
 /** The Innkeeper keeps this player safe tonight, and the Innkeeper still can: a drunk or poisoned Innkeeper protects no one. */
 export function innkeeperProtects(state: GameState, id: SeatId): boolean {
-	return state.effects.some((e) => e.kind === 'safe-tonight' && e.target === id && (e.by === null || !isDroisoned(state, e.by)));
+	return state.effects.some((e) => e.kind === 'safe-tonight' && e.target === id && inForce(state, e) && (e.by === null || !isDroisoned(state, e.by)));
 }
 
 /** This player's twin or twins (the Evil Twin and the good player paired with them): whom they know by it. */
@@ -409,7 +445,7 @@ export function butlerMaster(state: GameState, butler?: SeatId): SeatId | null {
 
 /** Protected from the Demon tonight (the Monk). */
 export function safeFromDemon(state: GameState, id: SeatId): boolean {
-	return state.effects.some((e) => e.kind === 'safe-from-demon' && e.target === id);
+	return state.effects.some((e) => e.kind === 'safe-from-demon' && e.target === id && inForce(state, e));
 }
 
 /** The poisoned player and who poisoned them (the Storyteller's hand: by null), if any. */
@@ -426,6 +462,7 @@ export function reminders(state: GameState, id: SeatId): string[] {
 	if (given && given !== me.character) out.push(`has: ${word(given)}`);
 	for (const e of state.effects) {
 		if (e.target !== id) continue;
+		if (['safe-from-demon', 'survives-execution', 'exorcised', 'mad', 'keeps-ability', 'no-demon-kill'].includes(e.kind) && !inForce(state, e)) continue;
 		if (e.kind === 'safe-from-demon') out.push('safe');
 		if (e.kind === 'master') out.push('master');
 		if (e.kind === 'drunk' && inForce(state, e)) out.push('drunk');
