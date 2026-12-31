@@ -51,12 +51,15 @@ export function turnOn(t: Trail): Trail {
 	return { ...t, leaves: [...t.leaves, { page: nextPage(wake, page), wake, send }], at: t.at + 1 };
 }
 
+/** How many players this choice takes: as many as the wish chosen is about, else as the page says. */
+export const takes = (wake: Wake, role: string | null | undefined): number => (wake.pick?.wishes ? wake.pick.wishes.find((x) => x.id === role)?.needs ?? 0 : wake.pick?.count ?? 0);
+
 /** Tick or untick a player (only on the pick page, before it is confirmed, and only someone who may be chosen). */
 export function tickSeat(t: Trail, id: SeatId): Trail {
 	const { page, wake } = here(t);
 	if (page !== 'pick' || t.made || !wake.pick?.allowed.includes(id)) return t;
 	// One more than the ability takes pushes the first one out.
-	const picks = t.picks.includes(id) ? t.picks.filter((p) => p !== id) : [...t.picks, id].slice(-wake.pick.count);
+	const picks = t.picks.includes(id) ? t.picks.filter((p) => p !== id) : [...t.picks, id].slice(-(takes(wake, t.role) || 99)).slice(takes(wake, t.role) ? 0 : 99);
 	// (another player: a character that had to sit where the last one does is chosen again)
 	return { ...t, picks, ...(wake.pick.only ? { role: null } : {}) };
 }
@@ -67,13 +70,13 @@ export function tickRole(t: Trail, id: string | null): Trail {
 	if (page !== 'pick' || t.made || (id !== null && !wake.pick?.characters?.includes(id))) return t;
 	if (id !== null && wake.pick?.only?.[id] && !t.picks.every((x) => wake.pick!.only![id].includes(x))) return t;
 	if (id !== null && wake.pick?.minions !== undefined) return { ...t, role: tapInto(t.role, id, wake.pick.minions, isDemon) };
-	return { ...t, role: t.role === id ? null : id };
+	return { ...t, role: t.role === id ? null : id, ...(wake.pick?.wishes ? { picks: [] } : {}) };
 }
 
 /** Confirm: the choice is made, once. The same trail back means there was nothing to send. */
 export function confirmPick(t: Trail): Trail {
 	const { page, wake, send } = here(t);
-	if (page !== 'pick' || t.made || !wake.pick || t.picks.length !== wake.pick.count || (wake.pick.must !== undefined && !t.picks.includes(wake.pick.must)) || (wake.pick.characters && !wake.pick.optional && !t.role) || (wake.pick.minions !== undefined && t.role && !whole(t.role, wake.pick.minions, isDemon))) return t;
+	if (page !== 'pick' || t.made || !wake.pick || t.picks.length !== takes(wake, t.role) || (wake.pick.must !== undefined && !t.picks.includes(wake.pick.must)) || (wake.pick.characters && !wake.pick.optional && !t.role) || (wake.pick.minions !== undefined && t.role && !whole(t.role, wake.pick.minions, isDemon))) return t;
 	const after: Leaf = { page: wake.followUp ? 'wait' : nextPage(wake, 'pick'), wake, send };
 	return { ...t, made: true, leaves: [...t.leaves.slice(0, t.at + 1), after], at: t.at + 1 };
 }

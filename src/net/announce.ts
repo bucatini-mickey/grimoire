@@ -37,6 +37,7 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 					const back = h.seats.filter((x) => !alive.has(x) && next.seats[x].alive);
 					out.push({ title: 'The Al-Hadikhia', lines: [`The Al-Hadikhia chose ${h.seats.map(nm).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`, 'Each of them chose to live or to die.', ...back.map((x) => `${nm(x)} is alive again.`)] });
 				}
+				if (prev.night?.clues?.length) out.push({ title: 'A sign', lines: [...prev.night.clues] });
 				if (prev.night?.fearChanged) out.push({ title: 'A Fearmonger', lines: ['The Fearmonger has chosen somebody new.', 'If the Fearmonger nominates that player and they are executed, that player\u2019s team loses.'] });
 				for (const x of events) if (x.type === 'vizier-known') out.push({ title: 'The Vizier', lines: [`${nm(x.seat)} is the Vizier.`, 'They cannot die by day. After any vote in which a good player raised a hand, they may have the nominee executed at once.'], big: [named(x.seat)] });
 				for (const w of wails) out.push({ title: 'The Banshee', lines: [`${nm(w)} was the Banshee, and the Demon killed them.`, 'From now on they may nominate twice a day, and their vote counts twice.'], big: [named(w)] });

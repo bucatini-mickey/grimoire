@@ -23,7 +23,8 @@ test('it deals every size of table, and never anyone it cannot run', () => {
 		const out = new Set(leftOut(G.getScript(id)));
 		for (const c of d.characters) assert.ok(!out.has(G.getScript(id).characters.find((x) => x.id === c)!.name), c);
 	}
-	assert.ok(leftOut(G.getScript(G.customScriptId(['amnesiac', 'chef', 'imp']))).includes('Amnesiac'));
+	// (there is nobody it cannot run)
+	assert.deepEqual(leftOut(G.getScript(G.customScriptId(G.CATALOG.map((c) => c.id)))), []);
 });
 
 test('sober and healthy, they are told the truth, however much it schemes', () => {

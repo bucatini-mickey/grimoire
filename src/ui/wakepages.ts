@@ -278,8 +278,20 @@ function dear(w: Wake, picks: SeatId[], h: PageHandlers): string {
 
 /** Is this character a Demon? */
 export const isDemon = (id: string): boolean => ALL_CHARACTERS.find((c) => c.id === id)?.team === 'demon';
+/** The Wizard's wish: which, and of whom. */
+function wishPage(w: Wake, h: PageHandlers, made: boolean, onward: (from: Page) => Row[]): Row[] {
+	const p = w.pick!, on = p.wishes!.find((x) => x.id === h.role), picks = h.picked ?? [];
+	const list = p.wishes!.map((x) => btn(x.name, made ? () => {} : () => h.choose?.(x.id), { style: x.id === h.role ? 'on' : undefined, disabled: made && x.id !== h.role }));
+	const people = on?.needs ? p.allowed.map((id) => btn(h.deadAtDusk(id) ? `${h.name(id)} \u2020` : h.name(id), made ? () => {} : () => h.toggle(id), { style: picks.includes(id) ? 'on' : undefined, disabled: made && !picks.includes(id), of: h.worn?.(id) })) : [];
+	return [blank(), heading(made ? 'Your choice' : 'A wish'), ...para(p.prompt, 'dim'), blank(), ...whole({ k: 'buttons', buttons: list }, centredButtons(list, CARD_COLS, 2)),
+		...(on ? [blank(), ...para(on.text, 'gold'), ...(on.id === 'own' ? para('Tell the Storyteller, quietly, what you wish for.', 'dim') : [])] : []),
+		...(people.length ? [blank(), ...whole({ k: 'buttons', buttons: people, names: true }, centredButtons(people, CARD_COLS, 2))] : []),
+		...(made ? [blank(), ...para(h.role ? 'Confirmed and sent. It cannot be changed here.' : 'You keep it for another night.', 'dim')] : []), endPanel(), blank(),
+		...(made ? onward('pick') : footPair([btn('Not tonight', () => h.pass?.(), { style: 'quiet' }), btn('Make this wish', h.confirm, { style: 'primary', disabled: !on || picks.length !== on.needs })]))];
+}
 /** Choosing a character, by portrait and name: what it does is read before it is taken. */
 function rolePage(w: Wake, h: PageHandlers, made: boolean, onward: (from: Page) => Row[]): Row[] {
+	if (w.pick!.wishes) return wishPage(w, h, made, onward);
 	const p = w.pick!, of = (id: string) => CATALOG.find((c) => c.id === id), on = h.role ? of(several(h.role).at(-1)!) : undefined;
 	const named = several(h.role), ready = p.minions === undefined ? !!h.role : wholeSet(h.role, p.minions, isDemon);
 	// (a character that has to sit somewhere is only shown for somebody who does)
@@ -315,7 +327,7 @@ export function wakeRows(w: Wake, page: Page, picks: SeatId[], h: PageHandlers):
 		}
 		case 'pick': {
 			const p = w.pick!, made = !!h.trail?.made;
-			if (p.characters && picks.length === p.count) { rows.push(...rolePage(w, { ...h, picked: picks }, made, onward)); break; }
+			if (p.wishes || (p.characters && picks.length === p.count)) { rows.push(...rolePage(w, { ...h, picked: picks }, made, onward)); break; }
 			rows.push(blank(), heading(made ? 'Your choice' : p.choice ? 'Choose' : p.count === 3 ? 'Choose three' : p.count === 2 ? 'Choose two' : 'Choose one'), ...para(p.prompt, 'dim'), blank());
 			const said = (id: SeatId) => (p.choice ? (id === NO ? p.choice.no : p.choice.yes) : h.deadAtDusk(id) ? `${h.name(id)} †` : h.name(id)), lacks = p.must !== undefined && !picks.includes(p.must);
 			// (a choice already confirmed is only shown: those chosen stay marked, nothing can be tapped to change it)

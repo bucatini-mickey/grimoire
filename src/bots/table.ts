@@ -274,11 +274,12 @@ export class Table {
 			then(1800 + this.r() * 900, () => turn('pick'));
 			then(900 + this.r() * 900, () => {
 				const { picks, character } = s.mind.choose(w);
-				if (picked_(picks).length < w.pick!.count && !w.pick!.choice || character) this.tellSt(s, { k: 'use', role: w.as ?? w.role, ...(picks.length ? { who: picks[0] } : {}), ...(character ? { character } : {}) });
+				if (picked_(picks).length < w.pick!.count && !w.pick!.choice || character) this.tellSt(s, { k: 'use', role: w.as ?? w.role, ...(picks.length ? { who: picks[0] } : {}), ...(character ? w.pick!.wishes ? { text: w.pick!.wishes.find((x) => x.id === character)!.text } : { character } : {}) });
 				const next = picks.map((id) => ({ ms: 800 + this.r() * 700, run: () => { picked.push(id); turn('pick'); } }));
+				const takes = w.pick!.wishes ? w.pick!.wishes.find((x) => x.id === character)?.needs ?? 0 : w.pick!.count;
 				// (a Fortune Teller waits, their pages open, for the answer; the rest see it is sent and close them)
-				if (picks.length === w.pick!.count) next.push({ ms: 1300, run: () => { turn(w.followUp ? 'wait' : 'pick', true); if (w.followUp) s.wake = null; this.emit(s.peer, { t: 'answer', wakeId: w.id, picks: picked_(picks), ...(w.pick!.characters && character ? { character } : {}) }); } });
-				if (!w.followUp || picks.length !== w.pick!.count) next.push({ ms: 1900, run: shut });
+				if (picks.length === takes) next.push({ ms: 1300, run: () => { turn(w.followUp ? 'wait' : 'pick', true); if (w.followUp) s.wake = null; this.emit(s.peer, { t: 'answer', wakeId: w.id, picks: picked_(picks), ...(w.pick!.characters && character ? { character } : {}) }); } });
+				if (!w.followUp || picks.length !== takes) next.push({ ms: 1900, run: shut });
 				k.left.push(...next);
 			});
 		} else {

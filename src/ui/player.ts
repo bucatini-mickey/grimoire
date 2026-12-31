@@ -31,7 +31,8 @@ import type { ClockView, HostMsg, PlayerMsg, VoteView } from '../net/protocol.ts
 import { MARKS, MARK_LABEL, MARK_SIGN, MAX_LINES, MAX_TEXT, cleanNotebook, hasNote, lineText, toggleMark, writeLine } from '../net/notebook.ts';
 import type { Notebook, SeatNote } from '../net/notebook.ts';
 import type { CharacterCard, LogEntry, PublicView, SheetEntry, Wake } from '../net/views.ts';
-import { getScript } from '../core/index.ts';
+import { RULE_HOW, RULE_WHAT, RULE_WHEN, RULE_WHO, getScript, sayRule } from '../core/index.ts';
+import type { Rule } from '../core/index.ts';
 import { setupFacts } from '../core/share.ts';
 import { factRows } from './scriptfacts.ts';
 import type { SeatId } from '../core/index.ts';
@@ -103,7 +104,7 @@ const P = {
 	pick: null as SeatId | null,
 	sure: null as string | null,
 	/** An ability being used by day, as far as it has been filled in (none chosen: they are looking at the list). */
-	power: null as null | { role: string; who: SeatId | null; guesses: { player: SeatId; character: string }[] },
+	power: null as null | { role: string; who: SeatId | null; guesses: { player: SeatId; character: string }[]; /** An Amnesiac's guess, so far. */ rule?: Partial<Rule> },
 	/** What the town was last told, in a line. */
 	latest: '',
 	/** A call the Storyteller rang that is still up: until this player has heard it, or the Storyteller puts it away. */
@@ -775,7 +776,7 @@ function tellerRows(): Row[] {
 		...powerButtons().map((b) => btn(b.label, b.act, b.mine ? {} : { style: 'quiet' as const }))]), ...(t.heard ?? []).slice(-3).flatMap((l) => said(l, 'dim'))];
 }
 /** Abilities used by day: mine by name, and one door to those I might pretend to. */
-const POWER_WORDS: Record<string, string> = { alchemist: 'Guess at my Minion', klutz: 'I am the Klutz', moonchild: 'I am the Moonchild', juggler: 'I am the Juggler', gossip: 'Gossip aloud', savant: 'Ask for my two statements', artist: 'Ask my question', fisherman: 'Ask for my advice', 'cult-leader': 'Ask them to join my cult', puzzlemaster: 'Guess who is drunk', psychopath: 'Strike as the Psychopath', alsaahir: 'Name the whole evil team', vizier: 'Have them executed now', boomdandy: 'Point at a player', magician: 'Guess at the Wraith', yaggababble: 'Say your phrase', mezepheles: 'Somebody said my word', mayor: 'Stop the riot' };
+const POWER_WORDS: Record<string, string> = { amnesiac: 'Guess at my ability', 'amnesiac-ask': 'Use my ability', alchemist: 'Guess at my Minion', klutz: 'I am the Klutz', moonchild: 'I am the Moonchild', juggler: 'I am the Juggler', gossip: 'Gossip aloud', savant: 'Ask for my two statements', artist: 'Ask my question', fisherman: 'Ask for my advice', 'cult-leader': 'Ask them to join my cult', puzzlemaster: 'Guess who is drunk', psychopath: 'Strike as the Psychopath', alsaahir: 'Name the whole evil team', vizier: 'Have them executed now', boomdandy: 'Point at a player', magician: 'Guess at the Wraith', yaggababble: 'Say your phrase', mezepheles: 'Somebody said my word', mayor: 'Stop the riot' };
 function powerButtons(): { label: string; act: () => void; mine: boolean }[] {
 	const all = P.teller?.powers ?? [], mine = all.filter((p) => p.mine), tries = all.filter((p) => p.tries), open = (role: string | null) => () => { P.direct = false; P.power = role === null ? null : { role, who: null, guesses: [] }; P.menu = 'power'; render(); };
 	return [...mine.filter((p) => p.joins !== undefined).map((p) => ({ label: `Join ${nameOf(p.joins!)}\u2019s cult`, mine: true, act: () => P.link?.send({ t: 'power', use: { role: p.role, who: p.joins } }) })), ...mine.filter((p) => p.joins === undefined).map((p) => ({ label: POWER_WORDS[p.role] ?? p.role, mine: true, act: p.role === 'savant' ? () => P.link?.send({ t: 'power', use: { role: p.role } }) : open(p.role) })),
@@ -813,6 +814,18 @@ function powerRows(shut: () => void): Row[] {
 	if (w.role === 'cult-leader') return [...said('Everyone is asked, aloud, to join your cult. If every good player does, your team wins.', 'gold'), choices([btn('Ask them', send({}), { style: 'primary', key: 'enter' })]), never];
 	if (w.role === 'puzzlemaster') return [...said('One guess, once a game: who is the one who is drunk? If you are right you learn who the Demon is, and if not you are told wrong.', 'gold'), people(v.order.filter((id) => id !== P.seat), (id) => set({ ...w, who: id })),
 		...(w.who === null ? [] : sure('You guess once.', `Guess ${nameOf(w.who)}`, { who: w.who })), never];
+	if (w.role === 'amnesiac') {
+		const g = w.rule ?? {}, part = <K extends string>(title: string, key: 'when' | 'who' | 'what' | 'how', of: Record<K, string>) => [rubric(title), choices((Object.keys(of) as K[]).map((k) => btn(of[k], set({ ...w, rule: { ...g, [key]: k } }), { style: g[key] === k ? 'on' : undefined })))];
+		const all_ = g.when && g.who && g.what && g.how ? (g as Rule) : null;
+		return [...said('Once a day: put together what you think your ability is, and learn how near you are. Cold, warm, hot, or bingo.', 'gold'),
+			...part('When', 'when', RULE_WHEN), ...part('About whom', 'who', RULE_WHO), ...part('What it asks', 'what', RULE_WHAT), ...part('How it answers', 'how', RULE_HOW),
+			...(all_ ? [...said(sayRule(all_), 'gold'), choices([btn('Guess this', send({ guess: all_ }), { style: 'primary', key: 'enter' })])] : said('One of each.', 'dim')), never];
+	}
+	if (w.role === 'amnesiac-ask') {
+		const n = all.find((p) => p.role === w.role)?.takes ?? 0, got = w.guesses.map((x) => x.player), flip = (id: SeatId) => set({ ...w, guesses: (got.includes(id) ? w.guesses.filter((x) => x.player !== id) : [...w.guesses, { player: id, character: '' }]).slice(-n) });
+		return [...said(n ? `Your ability is used by day, once each day. Choose ${n === 1 ? 'a player' : n === 2 ? 'two players' : 'three players'}: you are told an answer, and not what was asked.` : 'Your ability is used by day, once each day. You are told an answer, and not what was asked.', 'gold'),
+			...(n ? [choices(v.order.map((id) => btn(id === P.seat ? 'Me' : nameOf(id), flip(id), { of: dress(id), style: got.includes(id) ? 'on' : undefined })))] : []), choices([btn('Ask', send({ whom: got }), { style: 'primary', key: 'enter', disabled: got.length !== n })]), never];
+	}
 	if (w.role === 'fisherman') return [...said('Advice from the Storyteller, once a game.', 'gold'), choices([btn('Ask for it now', send({}), { style: 'primary', key: 'enter' })]), never];
 	if (w.role === 'klutz' || w.role === 'moonchild') return [...said(w.role === 'klutz' ? 'Choose a living player. If they are evil, your team loses.' : 'Choose a living player. If they are good, they die tonight.', 'gold'), people(live, (id) => set({ ...w, who: id })),
 		...(w.who === null ? [] : sure('Everyone hears it. You choose once.', `Choose ${nameOf(w.who)}`, { who: w.who })), never];
@@ -1331,7 +1344,7 @@ function wakePagesRows(t: Trail): Row[] {
 		role: t.role,
 		choose: (id) => turn((was) => tickRole(was, id)),
 		// (choosing nobody is closing the pages with nobody chosen)
-		pass: () => { if (!w.pick?.characters) return shut(true); turn((was) => ({ ...was, role: null })); settle(); },
+		pass: () => { if (!w.pick?.characters) return shut(true); turn((was) => ({ ...was, role: null, ...(w.pick?.wishes ? { picks: [] } : {}) })); settle(); },
 		confirm: settle,
 		finish: () => shut(),
 		ending: 'own-phone',

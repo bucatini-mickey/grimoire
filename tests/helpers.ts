@@ -115,6 +115,8 @@ export function autoNight(state: GameState, by: Record<string, Command> = {}, un
 		const given = by[step.id] ?? by[step.kind];
 		let cmd: Command;
 		if (given) cmd = given;
+		// (an Amnesiac with no ability yet)
+		else if (step.kind === 'amnesiac-hand' && !s.riddles?.some((x) => x.seat === step.seat)) cmd = { type: 'amnesiac-set', seat: step.seat!, name: 'Good fences', text: 'Each night, learn if any of your living neighbours is evil.', rule: { when: 'night', who: 'neighbours', what: 'evil', how: 'any' } };
 		else if (stepAction(step.kind) === 'acknowledge') cmd = { type: 'acknowledge', mayorRedirect: null };
 		else if (stepAction(step.kind) === 'choose') {
 			const spec = pickSpec(s, step.kind, step.seat);

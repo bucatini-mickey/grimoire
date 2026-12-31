@@ -14,7 +14,7 @@ import { has } from './world.ts';
 /** What everyone at the table could see when a clue was learnt: some clues are about neighbours, the dead, or the day's votes. */
 export interface Seen { order: SeatId[]; dead: SeatId[]; voters: SeatId[]; nominators: SeatId[]; executed: SeatId | null }
 
-export type ClueKind = 'pair' | 'none' | 'number' | 'fortune' | 'is' | 'trio' | 'one-demon' | 'same' | 'yesno' | 'dream' | 'woke' | 'roles' | 'good' | 'not-demon' | 'side' | 'way' | 'seen' | 'asked' | 'two' | 'winning';
+export type ClueKind = 'pair' | 'none' | 'number' | 'fortune' | 'is' | 'trio' | 'one-demon' | 'same' | 'yesno' | 'dream' | 'woke' | 'roles' | 'good' | 'not-demon' | 'side' | 'way' | 'seen' | 'asked' | 'two' | 'winning' | 'riddle';
 export interface Clue {
 	role: CharacterId;
 	night: number;
@@ -38,6 +38,8 @@ export const clueKey = (c: Clue) => [c.role, c.night, c.kind, c.players.join(), 
 /** The clue on a wake's pages, or null where there is none. Names are matched against the circle's, characters against the script's. */
 export function readWake(w: Wake, night: number, names: { id: SeatId; name: string }[], sheet: SheetEntry[], seen: Seen): Clue | null {
 	if (!w.info?.length) return null;
+	// (an answer to a question they do not know: see `riddle` in mind.ts)
+	if ((w.as ?? w.role) === 'amnesiac') return null;
 	const own = w.as ?? w.role;
 	const lines = w.info.flatMap((s) => s.lines), whole = lines.join(' ');
 	const seat = (t: string) => names.find((n) => n.name === t)?.id;
@@ -122,6 +124,12 @@ export function fits(c: Clue, by: SeatId, E: number, D: number, team: TeamOf): b
 		case 'pair': {
 			const t = team(c.characters[0]);
 			return t === 'minion' ? has(M, a) || has(M, b) : t === 'demon' ? has(D, a) || has(D, b) : !has(E, a) || !has(E, b);
+		}
+		// An Amnesiac who has worked it out: so many of these (or at least one, or none) are what was asked.
+		case 'riddle': {
+			let n = 0;
+			for (const s of c.players) { const so = is(c.is!, s, E, D, team); if (so === null) return null; if (so) n++; }
+			return c.value !== undefined ? n === c.value : n > 0 === !!c.yes;
 		}
 		case 'fortune': return (has(D, a) || has(D, b)) === !!c.yes;
 		case 'is': {

@@ -35,7 +35,9 @@ export function executionDay(s: GameState): number | null {
 }
 
 /** A character come to anew has whatever it can do once a game still to do. (The Fang Gu's jump is once a game for the whole game.) */
-const fresh = (s: GameState, id: number, c: string) => { if (c !== 'fang-gu') s.spent = s.spent.filter((x) => x !== `${id}:${c}`); };
+/** Somebody else now: what was made for them as an Amnesiac goes. */
+const unriddled = (s: GameState, id: number) => { if (s.riddles) { s.riddles = s.riddles.filter((x) => x.seat !== id); if (!s.riddles.length) delete s.riddles; } };
+const fresh = (s: GameState, id: number, c: string) => { unriddled(s, id); if (c !== 'fang-gu') s.spent = s.spent.filter((x) => x !== `${id}:${c}`); };
 
 export function reduce(prev: GameState, e: GameEvent): GameState {
 	const s = structuredClone(prev);
@@ -288,7 +290,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 				// A dead Minion's kept ability (the Vigormortis) was that Minion's: it ends, as when an ability changes them.
 				if (e.character !== seat.character) s.effects = s.effects.filter((x) => !(x.kind === 'keeps-ability' && x.target === e.seat));
 				// (a side they were never told of was the old character's secret: with a new one, they are told where they stand)
-				if (e.character !== seat.character) delete seat.quiet;
+				if (e.character !== seat.character) { delete seat.quiet; unriddled(s, e.seat); }
 				seat.character = e.character;
 				// (games saved before the side was recorded: the new character's usual one, as they were played)
 				if (e.alignment === undefined) seat.alignment = teamAlignment(charDef(getScript(s.scriptId), e.character).team);
@@ -298,6 +300,20 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			if (e.alive === false) s.effects = s.effects.filter((x) => !(x.endsWithSource && x.by === e.seat));
 			break;
 		}
+
+		case 'riddle-set':
+			s.riddles = [...(s.riddles ?? []).filter((x) => x.seat !== e.seat), { seat: e.seat, name: e.name, text: e.text, ...(e.rule ? { rule: { ...e.rule } } : {}) }];
+			// (another ability, and unused)
+			s.spent = s.spent.filter((x) => x !== `${e.seat}:amnesiac`);
+			break;
+		case 'riddle-guessed': {
+			(s.day!.riddled ??= []).push(e.by);
+			const own = s.riddles?.find((x) => x.seat === e.by);
+			if (own) (own.guesses ??= []).push({ day: s.day!.n, text: e.text, heat: e.heat });
+			break;
+		}
+		case 'riddle-answered': (s.day!.asked ??= []).push(e.by); break;
+		case 'wish-made': if (s.night && e.clue) (s.night.clues ??= []).push(e.clue); break;
 
 		case 'secret-set':
 			s.secrets = [...(s.secrets ?? []).filter((x) => x.seat !== e.seat), { seat: e.seat, text: e.text }];

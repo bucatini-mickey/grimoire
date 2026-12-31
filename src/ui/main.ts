@@ -688,6 +688,7 @@ function infoText(i: Info, role = ''): string {
 		case 'seen': return role === 'steward' ? `${name(i.player)} is good` : role === 'bounty-hunter' ? `${name(i.player)} is evil` : role === 'choirboy' ? `${name(i.player)} is the Demon` : role === 'high-priestess' ? `talk to ${name(i.player)}` : name(i.player);
 		case 'side': return `${name(i.player)} is ${i.good ? 'good' : 'evil'}`;
 		case 'way': return i.clockwise ? 'clockwise' : 'anticlockwise';
+		case 'riddle': return `${i.players.length ? `${i.players.map(name).join(', ')}: ` : ''}${i.text}`;
 		case 'winning': return i.side === 'neither' ? 'neither team is winning' : `${i.side} is winning`;
 		case 'trio': return `one of ${i.players.map(name).join(', ')} is evil`;
 		case 'secret': return `\u201c${i.text}\u201d`;
@@ -868,6 +869,7 @@ function pickLimit(): number {
 		const step = G.nextStep(state);
 		if (!step) return 0;
 		const k = step.kind;
+		if (G.byHand(k) === 'wizard') return G.wishOf(ui.charPick?.split(':')[0])?.needs ?? 0;
 		const asked = playerPicks(k, state, step.seat);
 		return asked || (ui.telling && ui.compose && step.seat !== null ? formOf(state, k, step.seat).players : 0);
 	}
@@ -2839,6 +2841,12 @@ function nightPanel(): Row[] {
 		if (kind === 'mezepheles') rows.push(...prose(`The Mezepheles does not wake. ${state.turning?.filter((x) => x.by === who.id).map((x) => name(x.seat)).join('') || 'Somebody'} said the word: if the Mezepheles is sober and healthy they turn evil now, and you tell them next.`, 'evil'));
 		if (kind === 'legion') rows.push(...prose('Legion does not wake. Somebody might die tonight: you choose who, or nobody.', 'evil'));
 		if (kind === 'atheist') rows.push(...prose('There is no Demon: the Atheist is in play, and you are the evil team. Kill somebody tonight, or nobody, as a Demon might.', 'evil'));
+		if (kind === 'amnesiac-hand') {
+			const own = G.riddleOf(state, who.id), open = () => { ui.visit = newVisit(who.id); render(); };
+			rows.push(...prose(own ? `Nobody wakes for this. ${who.name}\u2019s ability is yours to run: ${own.text}` : `${who.name} does not know their ability, and has none yet. Make one for them: then the night goes on.`, 'evil'),
+				...buttonRows(own ? [btn('Done', () => act({ type: 'acknowledge' }), { style: 'primary' }), btn('Their ability', open, { style: 'quiet' })] : [btn('Give them an ability', open, { style: 'primary' })]));
+			return rows;
+		}
 		if (kind === 'monsta-kill') rows.push(...prose(`Nobody wakes. ${who.name} minds Lil\u2019 Monsta. Somebody might die tonight: you choose who, or nobody.`, 'evil'));
 		if (kind === 'lil-monsta') rows.push(...prose(G.poppies(state) ? `With the Poppy Grower alive the Minions wake one by one, until one of them takes Lil\u2019 Monsta. ${who.name}: do they?` : 'Wake every Minion together. They choose, without a word, which of them minds Lil\u2019 Monsta tonight: that one is the Demon.', 'gold'));
 		if (kind === 'riot') rows.push(...prose('Riot kills nobody by night. They choose a good player: a Banshee, a Farmer, a Ravenkeeper or a Sage among them uses their ability.', 'dim'));
@@ -2931,6 +2939,8 @@ function withNote(w: V.Wake, step: G.NightStep): V.Wake {
 /** Send a night step to the player's own phone; in the village, the Storyteller goes to them. */
 function wakePhone(step: G.NightStep, phone: string, withAnswer: boolean) {
 	const w = withNote(V.wakeFor(state, step, withAnswer ? ui.draftInfo : null, telling() ? offered(state, step.kind) : []), step);
+	// (a bot who tells the story cannot hear a wish in the player's own words)
+	if (telling() && w.pick?.wishes) { w.pick.wishes = w.pick.wishes.filter((x) => x.id !== 'own'); w.pick.characters = w.pick.wishes.map((x) => x.id); }
 	// (each sending its own mark, so a phone can tell a new one from the same one sent again)
 	const send = Math.random().toString(36).slice(2, 10);
 	ui.told = '';
@@ -3051,6 +3061,7 @@ function chooseRows(kind: string, seat: SeatId | null, handOver: Button): Row[] 
 	const rows: Row[] = [];
 	const spec = G.pickSpec(state, kind, seat);
 	const picks = ui.picks;
+	if (G.byHand(kind) === 'wizard') return wishRows(G.wakesPlayer(kind) ? handOver : null);
 	const storytellers = kind === 'gossip' || kind === 'yaggababble' || kind === 'legion' || kind === 'atheist' || kind === 'monsta-kill' || kind.startsWith(G.HAND);
 	// A yes or a no.
 	if (spec.onlySelf && seat !== null) {
@@ -3083,6 +3094,18 @@ function chooseRows(kind: string, seat: SeatId | null, handOver: Button): Row[] 
 		...(spec.noneAllowed ? [btn('They choose no one', () => act({ type: 'choose', none: true }), { style: 'quiet' })] : [])
 	]));
 	return rows;
+}
+
+/** The Wizard's wish, on the Storyteller's screen: which, of whom, or in their own words. */
+function wishRows(handOver: Button | null): Row[] {
+	const [id, ...rest] = (ui.charPick ?? '').split(':'), on = G.wishOf(id), words = rest.join(':'), picks = on?.needs ? ui.picks.slice(-on.needs) : [];
+	const ready = !!on && picks.length === on.needs && (on.id !== 'own' || !!words.trim());
+	if (on && handOver) handOver.style = undefined;
+	return [...(handOver ? buttonRows([handOver]) : []), ...prose(!handOver ? 'The wish is yours. What is it, if anything?' : 'Or what do they wish for, if anything?', 'dim'),
+		...buttonRows([...G.WISHES, G.OWN_WISH].map((w) => btn(w.name, () => { ui.charPick = w.id; ui.picks = []; render(); }, { style: w.id === on?.id ? 'on' : undefined }))),
+		...(on ? prose(on.text, 'gold') : []), ...(on?.needs ? prose(picks.length ? `${picks.map(name).join(', ')}.` : 'Tap whom on the table.', 'gold') : []),
+		...(on?.id === 'own' ? [field('wish-own', 'What they wish for', words, (v) => { ui.charPick = `own:${v}`; render(); }, 160, 'in their words')] : []),
+		...buttonRows([btn('They wish for this', () => act({ type: 'choose', targets: [...picks], character: ui.charPick! }), { disabled: !ready, style: ready ? 'primary' : undefined }), btn('Not tonight', () => act({ type: 'choose', none: true }), { style: 'quiet' })])];
 }
 
 /** The step a character is being picked for, while its page is open. */
@@ -3444,6 +3467,17 @@ function decisionRows(): Row[] {
 				if (rest.length > 1) { ui.engineered = all; return render(); }
 				ui.engineered = {}; resubmit({ engineered: { ...all, ...(rest.length ? { [rest[0].id]: last[0] } : {}) } });
 			})))));
+			break;
+		}
+		case 'wishGranted':
+			rows.push(...prose('Granted, it happens. Refused, their one wish is gone, and nothing does.', 'dim'), ...buttonRows([btn('Grant it', () => resubmit({ wishGranted: true }), { style: 'primary' }), btn('Refuse it', () => resubmit({ wishGranted: false }))]));
+			break;
+		case 'wishPrice':
+			rows.push(...buttonRows((Object.keys(G.PRICES) as (keyof typeof G.PRICES)[]).map((k) => btn(G.PRICES[k], () => resubmit({ wishPrice: k })))), field('wish-price', 'Or a price of your own', '', (v) => { if (v.trim()) resubmit({ wishPrice: v.trim() }); }, 120, 'you see to it yourself'));
+			break;
+		case 'wishClue': {
+			const w = G.wishOf((p as { character?: string }).character?.split(':')[0]);
+			rows.push(...prose('Everyone hears it at dawn. It hints at the wish, and does not say whose.', 'dim'), ...buttonRows([...(w?.clue ? [btn(w.clue, () => resubmit({ wishClue: w.clue }), { style: 'primary' })] : []), btn('No clue', () => resubmit({ wishClue: '' }), { style: 'quiet' })]), field('wish-clue', 'Or in your own words', '', (v) => { if (v.trim()) resubmit({ wishClue: v.trim() }); }, 160, 'what everyone hears'));
 			break;
 		}
 		case 'typhonMinion':
@@ -3868,7 +3902,7 @@ function storytellerTools(): Row[] {
 	const calls = visitors(state).filter((v) => day || v.role === 'amnesiac');
 	if (calls.length) rows.push(blank(), rubric(day ? 'Visitors' : 'The Amnesiac'), ...calls.map((v) => {
 		const d = saved.desk?.[v.seat] ?? {};
-		return entryRow('?', `${name(v.seat)}, the ${charName(v.role)}`, visitLine(state, v.seat, v.role, d), () => { ui.visit = newVisit(v.seat); render(); }, visitDue(state, v.role, d) ? 'on' : undefined);
+		return entryRow('?', `${name(v.seat)}, the ${charName(v.role)}`, visitLine(state, v.seat, v.role, d), () => { ui.visit = newVisit(v.seat); render(); }, visitDue(state, v.role, v.seat) ? 'on' : undefined);
 	}));
 	const ahead = G.toPlan(state), planned = ahead.filter((x) => planFor(x.kind, x.seat)).length;
 	if (ahead.length) rows.push(blank(), entryRow('>', 'Plan ahead', planned ? `${planned} of ${ahead.length} planned.` : `${ahead.length} to be told something ${day ? 'tonight' : 'yet'}.`, () => { ui.plan = { seat: null }; render(); }));
@@ -3898,7 +3932,7 @@ function visitPage(): Row[] {
 	const v = ui.visit!, who = state.seats[v.seat], role = who.believes, desk = (saved.desk ??= {})[v.seat] ??= {}, peer = peerOfSeat(v.seat);
 	const close = () => { ui.visit = null; render(); };
 	return [...keptHead(`${who.name}, the ${charName(role)}`, 'Back', close), ...visitRows(v, role, {
-		state, desk, render, keep: save, sick: sickOf(state, v.seat),
+		state, desk, render, keep: save, give: (a) => act({ type: 'amnesiac-set', seat: v.seat, ...a }), guess: (text, heat) => act({ type: 'amnesiac-guess', by: v.seat, text, heat }), ask: (players, text) => act({ type: 'amnesiac-ask', by: v.seat, players, text }), sick: sickOf(state, v.seat),
 		show: (note) => { ui.showing = { stage: 'card', seat: v.seat, words: '', id: null, send: false, note }; render(); },
 		phone: peer ? (text) => { sendTo(peer, { t: 'announce', items: [{ title: 'The Storyteller tells you', lines: text.split('\n') }] }); ui.message = `Sent to ${who.name}\u2019s phone.`; ui.visit = null; render(); } : null
 	}), footButtons(backWay(close))];
@@ -4380,6 +4414,10 @@ function describe(e: GameEvent): string | null {
 		case 'roshambo': return `${name(e.seat)}, the Psychopath, plays rock-paper-scissors: ${e.lost ? 'loses' : 'wins'}`;
 		case 'boom': return `${name(e.seat)} was the Boomdandy: ${e.survivors.map(name).join(', ')} are left`;
 		case 'pointed': return e.seat === null ? 'Nobody is most pointed at' : `Most point at ${name(e.seat)}`;
+		case 'riddle-set': return `${name(e.seat)}, the Amnesiac, has an ability: ${e.text}`;
+		case 'riddle-guessed': return `${name(e.by)}, the Amnesiac, guesses \u201c${e.text}\u201d: ${e.heat}`;
+		case 'riddle-answered': return `${name(e.by)}, the Amnesiac, asks${e.players.length ? ` about ${e.players.map(name).join(', ')}` : ''}: ${e.text}${e.truthful ? '' : ' [false]'}`;
+		case 'wish-made': return `${name(e.by)}, the Wizard, wishes: ${e.text ?? G.wishOf(e.wish)?.text ?? ''}${e.targets.length ? ` (${e.targets.map(name).join(', ')})` : ''} ${e.granted ? `Granted${e.price && e.price !== 'none' ? `, at a price: ${G.PRICES[e.price as 'life'] ?? e.price}` : ''}` : 'Nothing comes of it'}`;
 		case 'secret-set': return `${name(e.seat)} has a secret to keep: \u201c${e.text}\u201d`;
 		case 'secret-said': return e.by === e.whose ? `${name(e.by)} says their phrase` : `${name(e.by)} says ${name(e.whose)}\u2019s word`;
 		case 'hadikhia-chose': return `The Al-Hadikhia ${name(e.by)} chose ${e.seats.map(name).join(', ')}`;
@@ -4717,6 +4755,15 @@ function nextActions(): StActions | null {
 			const spec = G.pickSpec(state, step.kind, step.seat);
 			const chosen = held?.picks.length ? `${role} chose ${held.picks.map(name).join(' and ')}.` : '';
 			const again: Extra[] = held && phone ? [{ label: `Wake ${who!.name} again`, act: () => wakePhone(step, phone, false) }] : [];
+			// A wish: made on their phone, or chosen here.
+			if (G.byHand(step.kind) === 'wizard') {
+				const [id, ...rest] = (ui.charPick ?? '').split(':'), w = G.wishOf(id), to = w?.needs ? ui.picks.slice(-w.needs) : [], ready = !!w && to.length === w.needs && (w.id !== 'own' || !!rest.join(':').trim());
+				return { text: w ? `${role} wishes: ${w.id === 'own' && rest.length ? rest.join(':') : w.text}${to.length ? ` ${to.map(name).join(', ')}.` : ''}` : `${role}: what do they wish for, if anything?${by}`, buttons: [
+					...(ready ? [{ label: 'They wish for this', primary: true, act: () => void act({ type: 'choose', targets: [...to], character: ui.charPick! }) }] : []),
+					...(!w ? [...G.WISHES, G.OWN_WISH].map((x): Extra => ({ label: x.name, act: () => { ui.charPick = x.id; if (x.id === 'own') return grim.act(); render(); } })) : !ready && w.needs ? pickFrom(w.needs) : !ready ? [{ label: 'Write it down', primary: true, act: grim.act }] : []),
+					...(w ? [{ label: 'Another wish', act: () => { ui.charPick = null; ui.picks = []; render(); } }] : []),
+					{ label: 'Not tonight', act: () => void act({ type: 'choose', none: true }) }, ...again, skip, grim] };
+			}
 			if (held && spec.character) {
 				const c = ui.charPick, to = held.picks;
 				if (c) return { text: `${chosen} And the ${charName(c)}.`, buttons: [{ label: `Confirm: ${[...to.map(name), charName(c)].join(', ')}`, primary: true, act: () => void act({ type: 'choose', targets: [...to], character: c }) },
@@ -4734,6 +4781,11 @@ function nextActions(): StActions | null {
 					...(spec.noneAllowed ? [{ label: 'No one', act: () => void act({ type: 'choose', none: true }) }] : []),
 					...again, skip, grim] };
 			}
+		}
+		if (who && step.kind === 'amnesiac-hand') {
+			const own = G.riddleOf(state, who.id), open = () => { ui.visit = newVisit(who.id); grim.act(); };
+			return own ? { text: `${who.name}\u2019s ability is yours to run: ${own.text}`, buttons: [{ label: 'Done', primary: true, act: () => void act({ type: 'acknowledge' }) }, { label: 'Their ability', act: open }, skip, grim] }
+				: { text: `${who.name}, the Amnesiac, has no ability yet: make one for them.`, buttons: [{ label: 'Give them an ability', primary: true, act: open }, skip, grim] };
 		}
 		if (who && action === 'acknowledge') {
 			// What an evil player learns, to say to them.
@@ -5031,7 +5083,7 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 			hold(step, msg.picks);
 			if (G.stepAction(step.kind) === 'choose') {
 				ui.remote = null;
-				if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...msg.picks]; ui.charPick = msg.character ?? bots?.spoken(step.seat!) ?? ui.charPick; return render(); }
+				if (G.pickSpec(state, step.kind, step.seat).character || (step.kind === 'wizard' && msg.character)) { ui.picks = [...msg.picks]; ui.charPick = msg.character ?? bots?.spoken(step.seat!) ?? ui.charPick; return render(); }
 				act(msg.picks.length ? { type: 'choose', targets: [...msg.picks] } : { type: 'choose', none: true });
 				return;
 			}

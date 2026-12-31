@@ -21,6 +21,7 @@ import { STORYTELLER } from './types.ts';
 import { reduce } from './state.ts';
 import { MIN_PLAYERS, baseComposition, charDef, charactersOfTeam, getScript, teamAlignment } from './script.ts';
 import { otherNightOrder } from './scripts/night-order.ts';
+import { outcomes, ruleChooses } from './rule.ts';
 
 export function seat(state: GameState, id: SeatId): Seat {
 	const s = state.seats[id];
@@ -133,6 +134,13 @@ export const votesSecret = (state: GameState): boolean => {
 	return at.length > 0 && !(brewed > 0 && brewed < at.length);
 };
 /** The Mezepheles's word or the Yaggababble's phrase, once they have it. */
+/** The ability made for this Amnesiac. */
+export const riddleOf = (state: GameState, id: SeatId) => state.riddles?.find((x) => x.seat === id) ?? null;
+/** Does it wake them tonight? (Once a game, or on a first night only: until it has.) */
+export const riddleWakes = (state: GameState, id: SeatId): boolean => {
+	const rule = riddleOf(state, id)?.rule;
+	return !!rule && rule.when !== 'day' && (rule.when === 'night' || !state.spent.includes(`${id}:amnesiac`));
+};
 export const secretOf = (state: GameState, id: SeatId): string | null => state.secrets?.find((x) => x.seat === id)?.text ?? null;
 /** What the Wraith sees with open eyes: every other evil player who has woken tonight, and whom they chose. */
 export function wraithSees(state: GameState, id: SeatId): { seat: SeatId; chose: { targets: SeatId[]; character?: CharacterId }[] }[] {
@@ -283,7 +291,7 @@ export function vortoxWorks(state: GameState): boolean {
 }
 
 /** Ability kinds a player wakes for that are not their own ability (the Chambermaid does not count these). */
-export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'tea', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'atheist', 'riot-rise', 'lil-monsta', 'riot']);
+export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'tea', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'amnesiac-hand', 'atheist', 'riot-rise', 'lil-monsta', 'riot']);
 
 /** Did this player wake tonight to use their own ability (drunk or not)? */
 export function wokeTonight(state: GameState, id: SeatId): boolean {
@@ -445,7 +453,7 @@ export function goonCatchEvents(state: GameState, by: SeatId, target: SeatId): G
 }
 
 /** Roles that choose players inside their information step, and read from the answer whom they chose. */
-const TELL_PICKERS = ['village-idiot', 'fortune-teller', 'chambermaid', 'seamstress', 'dreamer', 'ravenkeeper'];
+const TELL_PICKERS = ['amnesiac', 'village-idiot', 'fortune-teller', 'chambermaid', 'seamstress', 'dreamer', 'ravenkeeper'];
 
 /** The players an information role chooses with its ability, read from the answer: the Fortune Teller, Chambermaid, Seamstress, Dreamer and Ravenkeeper. */
 export function tellChoices(role: string, info: Info): SeatId[] {
@@ -456,6 +464,7 @@ export function tellChoices(role: string, info: Info): SeatId[] {
 		case 'dreamer': return info.kind === 'dream' ? [info.player] : [];
 		case 'ravenkeeper': return info.kind === 'reveal' ? [info.player] : [];
 		case 'village-idiot': return info.kind === 'side' ? [info.player] : [];
+		case 'amnesiac': return info.kind === 'riddle' ? [...info.players] : [];
 	}
 	return [];
 }
@@ -824,6 +833,14 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			if (info.player === to) return bad('Do not show the player themselves.');
 			// Whom they should talk to is the Storyteller's to judge; that a kind is not last night's, the Storyteller remembers (advise.ts).
 			return verdict(true, '');
+		}
+		case 'amnesiac': {
+			const rule = riddleOf(state, to)?.rule;
+			if (!rule || info.kind !== 'riddle') return bad('The Amnesiac is told what their ability says.');
+			if (info.players.length !== ruleChooses(rule) || new Set(info.players).size !== info.players.length || !info.players.every(validSeat)) return bad('Not the players this ability takes.');
+			const all = outcomes(state, rule, to, info.players), it = all.find((o) => o.text === info.text);
+			if (!it) return bad('Their ability does not say such a thing.');
+			return verdict(it.truthful, `Their ability says: ${all.filter((o) => o.truthful).map((o) => o.text).join(' or ')}.`);
 		}
 		case 'general':
 			// (which it is, is the Storyteller's to think)

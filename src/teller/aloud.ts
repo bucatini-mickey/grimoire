@@ -7,7 +7,7 @@
  * public ones, true or not, and everyone hears the same either way. Pure: who asks and who is told is the page's.
  */
 import * as G from '../core/index.ts';
-import type { CharacterId, Command, GameState, Lean, SeatId } from '../core/index.ts';
+import type { Heat, Rule, CharacterId, Command, GameState, Lean, SeatId } from '../core/index.ts';
 import { fisherAdvice, savantPairs } from '../ui/helpers.ts';
 import type { Said } from '../ui/helpers.ts';
 import { leaning, rule } from './teller.ts';
@@ -17,14 +17,15 @@ import type { Scheme } from './teller.ts';
 export const KINDS = ['evil', 'good', 'demon', 'minion', 'outsider', 'townsfolk'] as const;
 export const KIND_WORDS: Record<string, string> = { evil: 'evil', good: 'good', demon: 'the Demon', minion: 'a Minion', outsider: 'an Outsider', townsfolk: 'a Townsfolk' };
 /** One that may be used now. `mine`: it is their own, as they know themselves; else they would be pretending. */
-export interface Power { role: CharacterId; mine: boolean; /** Not to call a cult, but to join this player's. */ joins?: SeatId; /** A Cannibal's to try, in private: it may be what they ate. */ tries?: boolean }
-export interface PowerUse { role: CharacterId; who?: SeatId; is?: string; guesses?: { player: SeatId; character: CharacterId }[]; /** The Alsaahir's whole guess. */ minions?: SeatId[]; demons?: SeatId[] }
+export interface Power { role: CharacterId; mine: boolean; /** Not to call a cult, but to join this player's. */ joins?: SeatId; /** A Cannibal's to try, in private: it may be what they ate. */ tries?: boolean; /** How many players it takes. */ takes?: number }
+export interface PowerUse { role: CharacterId; who?: SeatId; is?: string; guesses?: { player: SeatId; character: CharacterId }[]; /** The Alsaahir's whole guess. */ minions?: SeatId[]; demons?: SeatId[]; /** The Amnesiac's guess at their own ability; and whom they use one on, that is used by day. */ guess?: Rule; whom?: SeatId[] }
 /** What the page keeps between one use and the next. */
 export interface Memo { used?: string[]; /** How far into what was said it has listened for a word or a phrase. */ heardTo?: number; /** Whom each player points at, after the Boomdandy. */ points?: Record<number, SeatId>; /** Who each player takes themselves to be, and since which day. */ since?: Record<number, [CharacterId, number]> }
 /** What a player is told, in words and (for a made-up player) in parts. */
-export interface Told { role: CharacterId; lines: string[]; who?: SeatId; is?: string; yes?: boolean; says?: Said[]; mad?: CharacterId }
+export interface Told { role: CharacterId; lines: string[]; who?: SeatId; is?: string; yes?: boolean; says?: Said[]; mad?: CharacterId; /** How near an Amnesiac's guess was; and what an ability used by day said, of whom. */ heat?: Heat; guess?: Rule; answer?: { players: SeatId[]; text: string } }
 export interface Outcome { /** Said in front of everybody, in these words and no others. */ says?: string; cmds: Command[]; /** For everyone. */ aloud?: { title: string; lines: string[] }; /** For whoever used it. */ told?: Told }
 
+/** (not for the script's sheet: how an ability used by day is asked for) */
 const PUBLIC = ['mayor', 'klutz', 'moonchild', 'juggler', 'gossip', 'psychopath', 'alsaahir', 'vizier', 'boomdandy', 'magician', 'alchemist', 'yaggababble'], PRIVATE = ['savant', 'artist', 'fisherman', 'puzzlemaster'], EATS = ['savant', 'artist', 'fisherman'];
 export const POWERS = [...PUBLIC, ...PRIVATE];
 
@@ -55,6 +56,9 @@ export function powersOf(s: GameState, by: SeatId, m: Memo): Power[] {
 	add('cult-leader', x.alive && !day.cults?.some((c) => c.by === by));
 	if (on('cult-leader')) for (const c of day.cults ?? []) if (c.by !== by && !c.joined.includes(by)) out.push({ role: 'cult-leader', mine: true, joins: c.by });
 	if (x.believes === 'mayor' && G.hasAbility(s, by, 'mayor')) add('mayor', x.alive && G.rioting(s) && day.nominations.some((n) => n.riot));
+	const own = x.alive && G.uses(s, by, 'amnesiac') ? G.riddleOf(s, by) : null;
+	if (own?.rule && !day.riddled?.includes(by)) out.push({ role: 'amnesiac', mine: true });
+	if (own?.rule?.when === 'day' && !day.asked?.includes(by)) out.push({ role: 'amnesiac-ask', mine: true, takes: G.ruleChooses(own.rule) });
 	add('gossip', x.alive && !used('gossip@' + day.n));
 	// (what is asked in private, nobody else sees: only for one who has it)
 	if (x.alive) for (const k of PRIVATE) if (G.uses(s, by, k) || (x.believes === 'pixie' && x.eaten?.character === k)) add(k, !used(k === 'savant' ? k + '@' + day.n : k) && !(k === 'puzzlemaster' && s.spent.includes(`${by}:puzzlemaster`)));
@@ -139,6 +143,20 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 			const is = holds(s, u.who, u.is), so = is === 'yes' || (is === 'may' && lean !== 'good');
 			return { cmds: G.hasAbility(s, by, 'gossip') ? [{ type: 'gossip', by, true: so }] : [], aloud: { title: 'Gossip', lines: [`${me} says: \u201c${nm(u.who)} is ${word(s, u.is)}.\u201d`] } };
 		}
+		case 'amnesiac': {
+			const own = G.riddleOf(s, by)?.rule, g = u.guess;
+			if (!own || !g || !(g.when in G.RULE_WHEN) || !(g.who in G.RULE_WHO) || !(g.what in G.RULE_WHAT) || !(g.how in G.RULE_HOW)) return null;
+			const guess: Rule = { when: g.when, who: g.who, what: g.what, how: g.how }, is = G.heatOf(own, guess), must = mustSay(s, by, 'amnesiac'), at = G.HEATS.indexOf(is);
+			// (a lie is a step away, or two: never the end of their guessing)
+			const lies = G.HEATS.filter((h, i) => h !== is && h !== 'Bingo' && Math.abs(i - at) <= 2), heat = must === 'truth' || (must === 'any' && r() < HONEST[scheme]) ? is : lies[Math.floor(r() * lies.length)];
+			return { cmds: [{ type: 'amnesiac-guess', by, text: G.sayRule(guess), rule: guess, heat }], told: { role: 'amnesiac', guess, heat, lines: ['You guess:', G.sayRule(guess), `${heat}.`] } };
+		}
+		case 'amnesiac-ask': {
+			const own = G.riddleOf(s, by)?.rule, n = own ? G.ruleChooses(own) : 0, whom = [...new Set((u.whom ?? []).filter(real))].slice(0, n);
+			if (!own || whom.length < n) return null;
+			const must = mustSay(s, by, 'amnesiac'), all = G.outcomes(s, own, by, whom), want = must === 'truth' || (must === 'any' && r() < HONEST[scheme]), from = all.filter((o) => o.truthful === want), o = (from.length ? from : all)[Math.floor(r() * (from.length || all.length))];
+			return { cmds: [{ type: 'amnesiac-ask', by, players: whom, text: o.text }], told: { role: 'amnesiac', answer: { players: whom, text: o.text }, lines: [...(n ? [`You ask about ${whom.map(nm).join(', ')}.`] : ['You ask.']), o.text] } };
+		}
 		case 'artist': {
 			if (!real(u.who) || !saying(u.is)) return null;
 			use(tried(s, by, 'artist'));
@@ -164,9 +182,11 @@ export function useIt(s: GameState, by: SeatId, u: PowerUse, m: Memo, scheme: Sc
 
 /** What a made-up player says of an ability, as it is used. */
 export function botUse(s: { role: CharacterId; who?: SeatId; text?: string }): PowerUse | null {
-	if (!POWERS.includes(s.role)) return null;
+	if (!POWERS.includes(s.role) && !['amnesiac', 'amnesiac-ask'].includes(s.role)) return null;
 	const who = s.who === undefined ? {} : { who: s.who };
 	if (s.role === 'alsaahir') { const [a, b] = (s.text ?? ';').split(';').map((x) => x.split(',').filter(Boolean).map(Number)); return { role: s.role, minions: a, demons: b }; }
+	if (s.role === 'amnesiac') { const [when, who_, what, how] = (s.text ?? '').split('/'); return { role: s.role, guess: { when, who: who_, what, how } as Rule }; }
+	if (s.role === 'amnesiac-ask') return { role: s.role, whom: (s.text ?? '').split(',').filter(Boolean).map(Number) };
 	if (s.role === 'juggler') return { role: s.role, guesses: (s.text ?? '').split(',').filter(Boolean).map((x) => { const [a, b] = x.split(':'); return { player: Number(a), character: b }; }) };
 	return { role: s.role, ...who, ...(s.role === 'gossip' ? { is: 'evil' } : s.role === 'artist' ? { is: 'demon' } : {}) };
 }

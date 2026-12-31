@@ -4,7 +4,7 @@
  * be said, by whom it helps, or the Storyteller's own; and what was said is written down.
  */
 import * as G from '../core/index.ts';
-import type { GameState, Lean, Rule, SeatId } from '../core/index.ts';
+import type { GameState, Heat, Lean, Rule, SeatId } from '../core/index.ts';
 import { as, blank, btn, buttonBlock, buttonRows, entryRow, field, row, rubric, tickGrid, txt, wrap, INNER, type Button, type Row, type Tone } from './ascii.ts';
 import { paragraph } from './page.ts';
 import { fisherAdvice, savantPairs } from './helpers.ts';
@@ -18,8 +18,7 @@ export interface Desk {
 	/** The Amnesiac's guesses, and how close they were said to be. */
 	guesses?: { when: string; text: string; heat: Heat }[];
 }
-export type Heat = 'Cold' | 'Warm' | 'Hot' | 'Bingo';
-const HEATS: readonly Heat[] = ['Cold', 'Warm', 'Hot', 'Bingo'];
+const HEATS = G.HEATS;
 export const VISITORS = ['savant', 'artist', 'fisherman', 'amnesiac'];
 
 /** What is open on the page, until it is shut. */
@@ -43,6 +42,10 @@ export interface VisitTools {
 	render: () => void;
 	/** The desk has changed: keep it. */
 	keep: () => void;
+	/** The Amnesiac: their ability is made; a guess is judged; one they use by day is answered. */
+	give: (ability: NonNullable<Desk['ability']>) => boolean;
+	guess: (text: string, heat: Heat) => boolean;
+	ask: (players: SeatId[], text: string) => boolean;
 	/** Why they are drunk or poisoned, in a few words. */
 	sick: string;
 	/** Hold a page up to them on this phone, or send it to theirs. */
@@ -64,14 +67,15 @@ export function mustSay(s: GameState, id: SeatId, role: string): G.Advice['must'
 /** One line for the list of visitors: where they stand today. */
 export function visitLine(s: GameState, id: SeatId, role: string, d: Desk): string {
 	const now = whenNow(s), today = d.said?.filter((x) => x.when === now).length;
-	if (role === 'amnesiac') return !d.ability ? 'No ability yet: give them one.' : today ? 'Told today.' : d.ability.rule?.when === 'night' && s.phase.kind === 'night' ? `Learns tonight: ${d.ability.name}` : d.ability.name;
+	const own = role === 'amnesiac' ? G.riddleOf(s, id) : null;
+	if (role === 'amnesiac') return !own ? 'No ability yet: give them one.' : s.day?.riddled?.includes(id) ? `${own.name}. Has guessed today.` : own.name;
 	if (role === 'savant') return today ? 'Has had today\u2019s two statements.' : 'Two statements, if they visit today.';
 	if (d.said?.length) return `Used it on ${d.said[0].when.toLowerCase()}.`;
 	return role === 'artist' ? 'One yes-or-no question, once.' : 'One piece of advice, once.';
 }
 
 /** Whether the list should press this visitor on the Storyteller: an Amnesiac with no ability, or with something to learn now. */
-export const visitDue = (s: GameState, role: string, d: Desk): boolean => role === 'amnesiac' && (!d.ability || !!d.ability.rule && !d.said?.some((x) => x.when === whenNow(s)) && s.phase.kind === 'night' && (d.ability.rule.when === 'night' || d.ability.rule.when === 'first' && s.phase.n === 1));
+export const visitDue = (s: GameState, role: string, id: SeatId): boolean => role === 'amnesiac' && !G.riddleOf(s, id);
 
 export function visitRows(v: Visit, role: string, t: VisitTools): Row[] {
 	const { state: s, desk: d } = t, id = v.seat, must = mustSay(s, id, role), name = (x: SeatId) => s.seats[x].name, me = name(id);
@@ -116,9 +120,9 @@ export function visitRows(v: Visit, role: string, t: VisitTools): Row[] {
 	}
 
 	// ---- the Amnesiac ----
-	const give = (ability: NonNullable<Desk['ability']>) => () => { d.ability = ability; Object.assign(v, { making: null, who: [], draft: '' }); t.keep(); t.render(); };
-	if (!d.ability || v.making) {
-		const back = d.ability || v.making ? [btn('Back', set({ making: null }), { style: 'quiet' })] : [];
+	const mine = G.riddleOf(s, id), give = (ability: NonNullable<Desk['ability']>) => () => { if (t.give(ability)) Object.assign(v, { making: null, who: [], draft: '' }); t.render(); };
+	if (!mine || v.making) {
+		const back = mine || v.making ? [btn('Back', set({ making: null }), { style: 'quiet' })] : [];
 		if (!v.making) return [...prose('They do not know their ability, and may guess at it each day. Give them one that can be worked out.', 'dim'), blank(),
 			entryRow('*', 'Pick a ready one', 'Eleven the app works out for you, and more you run by hand.', set({ making: 'ready' })), blank(),
 			entryRow('+', 'Build one', 'From parts: when, about whom, and what they learn.', set({ making: 'build' })), blank(),
@@ -137,11 +141,15 @@ export function visitRows(v: Visit, role: string, t: VisitTools): Row[] {
 			...(round || char ? [] : part('About', G.RULE_WHO, r.who, (who) => ({ ...r, who }))),
 			...(char ? [] : part(round ? 'Of whom' : 'Whether they are', G.RULE_WHAT, r.what, (what) => ({ ...r, what })))];
 	}
-	const a = d.ability;
+	const a = mine;
 	rows.push(...prose(a.text, 'gold'));
-	if (a.rule) {
+	const answered = s.day?.asked?.includes(id);
+	if (a.rule && a.rule.when !== 'day') rows.push(...prose(G.riddleWakes(s, id) ? 'They are woken for it at their place in the night, and you are shown the answers.' : 'It has been used.', 'dim'));
+	else if (a.rule && s.phase.kind !== 'day') rows.push(...prose('They use it by day, when they come to you.', 'dim'));
+	else if (a.rule) {
 		rows.push(...rule_());
 		if (now) rows.push(...told(now.text));
+		else if (answered) rows.push(...prose('They have used it today.', 'dim'));
 		else {
 			const n = G.ruleChooses(a.rule), at = v.who.slice(0, n);
 			if (n) rows.push(rubric(n === 1 ? 'Whom do they choose?' : `Which ${n} do they choose?`), ...names(v, t, n));
@@ -149,14 +157,17 @@ export function visitRows(v: Visit, role: string, t: VisitTools): Row[] {
 			if (all.length) {
 				rows.push(rubric(must === 'truth' && may.length === 1 ? 'What they learn' : 'What might they learn?'));
 				const lead = n && a.rule.how !== 'character' ? `${at.map(name).join(', ')}: ` : '';
-				for (const o of may.slice(0, 10)) rows.push(blank(), card(lead + o.text, o.truthful && all.filter((x) => x.truthful).length > 1 ? 'A Spy or a Recluse may count either way.' : '', said(lead + o.text), o.truthful));
+				for (const o of may.slice(0, 10)) rows.push(blank(), card(lead + o.text, o.truthful && all.filter((x) => x.truthful).length > 1 ? 'A Spy or a Recluse may count either way.' : '', () => { if (t.ask(at, o.text)) said(lead + o.text)(); }, o.truthful));
 				if (!may.length) rows.push(...prose('There is nothing false to say here.', 'dim'));
 			}
 		}
 	} else rows.push(...prose('You run this one.', 'dim'));
-	// Their guesses.
-	rows.push(rubric('Their guess'), field('visit-guess', 'What they guess it is', v.guess, (x) => { v.guess = x; t.render(); }, 120, 'their words'), ...buttonRows(HEATS.map((heat) => btn(heat, () => { (d.guesses ??= []).push({ when: whenNow(s), text: v.guess.trim() || 'a guess', heat }); v.guess = ''; t.keep(); t.render(); }))));
-	for (const g of [...d.guesses ?? []].reverse()) rows.push(...prose(`${g.when}: ${g.text}. ${g.heat}.`, 'dim'));
+	// Their guess, once a day.
+	rows.push(rubric('Their guess'));
+	if (s.phase.kind !== 'day') rows.push(...prose('They may guess once each day.', 'dim'));
+	else if (s.day!.riddled?.includes(id)) rows.push(...prose('They have guessed today.', 'dim'));
+	else rows.push(...(must === 'truth' ? [] : prose(must === 'lie' ? 'The Vortox: say anything but how near it is.' : 'They are drunk or poisoned: say what you like.', 'dim')), field('visit-guess', 'What they guess it is', v.guess, (x) => { v.guess = x; t.render(); }, 120, 'their words'), ...buttonRows(HEATS.map((heat) => btn(heat, () => { if (t.guess(v.guess.trim() || 'a guess', heat)) v.guess = ''; t.render(); }))));
+	for (const g of [...a.guesses ?? []].reverse()) rows.push(...prose(`Day ${g.day}: ${g.text}. ${g.heat}.`, 'dim'));
 	return [...rows, ...before(), blank(), ...buttonRows([btn('Change their ability', set({ making: 'ready' }), { style: 'quiet' }), btn('Build another', set({ making: 'build' }), { style: 'quiet' })])];
 
 	/** The Storyteller's own words. */

@@ -90,7 +90,7 @@ export function outcomes(state: GameState, r: Rule, to: SeatId, chosen: SeatId[]
 	};
 	const truths = new Set<string>();
 	for (let m = 0; m < 1 << perhaps.length; m++) for (const a of answer([...sure, ...perhaps.filter((_, i) => m >> i & 1)])) truths.add(a);
-	const every = how === 'any' ? ['Yes', 'No'] : how === 'count' ? Array.from({ length: Math.min(who.length, 8) + 1 }, (_, i) => String(i)) : how === 'which' ? [...who.map(name), NONE] : how === 'far' ? Array.from({ length: Math.floor(n / 2) }, (_, i) => String(i + 1)) : WAYS;
+	const every = how === 'any' ? ['Yes', 'No'] : how === 'count' ? Array.from({ length: Math.max(1, Math.min(who.length, 8)) + 1 }, (_, i) => String(i)) : how === 'which' ? [...(who.length ? who : state.order).map(name), NONE] : how === 'far' ? Array.from({ length: Math.floor(n / 2) }, (_, i) => String(i + 1)) : WAYS;
 	return [...truths, ...every.filter((x) => !truths.has(x))].map((text) => ({ text, truthful: truths.has(text) }));
 }
 
@@ -116,3 +116,20 @@ export const READY_RULES: { name: string; rule?: Rule; text?: string }[] = [
 	{ name: 'Second wind', text: 'The first time you would die, you do not.' },
 	{ name: 'Gatekeeper', text: 'Each night, choose a player: they may not nominate tomorrow.' }
 ];
+
+/** How near a guess at one's own ability comes, by the parts of it. */
+export type Heat = 'Cold' | 'Warm' | 'Hot' | 'Bingo';
+export const HEATS: readonly Heat[] = ['Cold', 'Warm', 'Hot', 'Bingo'];
+const SIDES: readonly RuleWhat[] = ['evil', 'demon', 'minion'];
+/** (what makes no difference to the ability is no part of a guess at it: whose character it is, how one player is answered for) */
+const bare = (r: Rule): Rule => (r.how === 'character' ? { ...r, who: 'one', what: 'evil' } : r.how === 'far' || r.how === 'way' ? { ...r, who: 'living' } : r.who === 'one' ? { ...r, how: 'any' } : r);
+export function heatOf(rule: Rule, guessed: Rule): Heat {
+	const is = bare(rule), guess = bare(guessed);
+	if (is.how !== guess.how && (is.how === 'character' || guess.how === 'character')) return is.when === guess.when && is.who === guess.who ? 'Warm' : 'Cold';
+	const what = is.what === guess.what ? 3 : SIDES.includes(is.what) && SIDES.includes(guess.what) ? 1.5 : 0, n = what + (is.how === guess.how ? 2 : 0) + (is.who === guess.who ? 1 : 0) + (is.when === guess.when ? 1 : 0);
+	return n === 7 ? 'Bingo' : n >= 5 ? 'Hot' : n >= 3 ? 'Warm' : 'Cold';
+}
+
+/** Every ability that can be put together from the parts, and says something. */
+export const ALL_RULES: readonly Rule[] = (Object.keys(RULE_WHEN) as RuleWhen[]).flatMap((when) => (Object.keys(RULE_WHO) as RuleWho[]).flatMap((who) => (Object.keys(RULE_WHAT) as RuleWhat[]).flatMap((what) => (Object.keys(RULE_HOW) as RuleHow[]).map((how): Rule => ({ when, who, what, how })))))
+	.filter((r) => (Object.keys(r) as (keyof Rule)[]).every((k) => r[k] === bare(r)[k]));

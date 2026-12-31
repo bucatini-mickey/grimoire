@@ -15,6 +15,8 @@
  * What is remembered is plain data (`Memory`), so that a game can be put down and picked up.
  */
 import type { CharacterId, SeatId } from '../core/index.ts';
+import { ALL_RULES, heatOf, ruleChooses } from '../core/rule.ts';
+import type { Heat, Rule } from '../core/rule.ts';
 import { NO } from '../net/protocol.ts';
 import type { PublicView, SheetEntry, Wake } from '../net/views.ts';
 import type { Told } from '../teller/aloud.ts';
@@ -79,6 +81,8 @@ export interface Memory {
 	level: Level;
 	me: SeatId;
 	facts: Fact[];
+	/** An Amnesiac: the answers my ability has given me, how near my guesses at it were, and what it is once I know. */
+	riddle?: { answers: { players: SeatId[]; text: string; day: boolean; night: number; seen: Seen }[]; guesses: { rule: Rule; heat: Heat }[]; is?: Rule };
 	/** My own clues, and what I have told to whom. */
 	clues: Clue[];
 	told: Record<number, { role?: CharacterId; three?: boolean; clues: string[]; day: number; talks: number; /** The day I last would not say who I am. */ no?: number }>;
@@ -282,14 +286,47 @@ export class Mind {
 			for (const l of w.grimoire.lines) { const s = id(l.name), c = this.sheet.find((x) => x.name === l.character)?.id; if (s !== undefined && c && s !== this.me && !l.evil) this.fact({ k: 'claim', by: s, role: c, day: 0 }); }
 			if (!this.m.bluffs.length) this.m.bluffs = this.charsOf('townsfolk').filter((c) => !w.grimoire!.lines.some((l) => l.character === this.sheet.find((x) => x.id === c)?.name));
 		}
+		if ((w.as ?? w.role) === 'amnesiac' && w.info?.length) { const at = (t: string) => w.info!.find((s) => s.title === t)?.lines ?? [], said = at('The answer')[0]; if (said) this.answered(at('You chose').map(id).filter((x): x is number => x !== undefined), said, false); }
 		const c = readWake(w, this.view?.n || 1, names, this.sheet, this.seen());
 		if (c && !this.m.clues.some((x) => clueKey(x) === clueKey(c))) { this.m.clues.push(c); this.cache.clear(); }
+	}
+
+	/** An answer to a question I do not know. */
+	private answered(players: SeatId[], text: string, day: boolean) {
+		const q = (this.m.riddle ??= { answers: [], guesses: [] }), night = Math.max(1, this.view?.n || 1);
+		if (q.answers.some((a) => a.night === night && a.day === day)) return;
+		q.answers.push({ players, text, day, night, seen: this.seen() });
+		if (q.is) this.solve(q.is, q.answers.slice(-1));
+	}
+	/** Would my ability, if it were this, have given me those answers, and those guesses been as near? */
+	private could(r: Rule): boolean {
+		const q = this.m.riddle!, n = ruleChooses(r), one = n === 1 && r.how !== 'character';
+		const shape = (t: string) => (/^(Yes|No)$/.test(t) ? r.how === 'any' || one : /^\d+$/.test(t) ? !one && (r.how === 'count' || r.how === 'far') : /^(Clockwise|Anticlockwise|The same both ways)$/.test(t) ? r.how === 'way' : / is the /.test(t) ? r.how === 'character' : t === 'There is none' ? r.how === 'far' || r.how === 'way' : r.how === 'which' && !one);
+		return q.answers.every((a) => a.players.length === n && (r.when === 'day') === a.day && shape(a.text)) && q.guesses.every((g) => heatOf(r, g.rule) === g.heat) && (q.answers.length < 2 || r.when === 'night' || r.when === 'day');
+	}
+	/** What I would guess it is today. */
+	private guess(): Rule {
+		const q = (this.m.riddle ??= { answers: [], guesses: [] }), fits_ = ALL_RULES.filter((r) => this.could(r) && !q.guesses.some((g) => g.rule === r)), usual = fits_.filter((r) => r.what !== 'sick' && (q.answers.length ? r.when === (q.answers[0].day ? 'day' : 'night') : true));
+		return this.one(usual.length ? usual : fits_.length ? fits_ : [...ALL_RULES]);
+	}
+	/** I know what was asked: so I know what those answers mean. */
+	private solve(r: Rule, answers = this.m.riddle!.answers) {
+		if (!['evil', 'good', 'demon', 'minion'].includes(r.what) || !['any', 'count', 'which'].includes(r.how)) return;
+		for (const a of answers) {
+			const about = ruleChooses(r) ? a.players : r.who === 'neighbours' ? neighbours(this.me, a.seen) : r.who === 'living' ? a.seen.order.filter((s) => !a.seen.dead.includes(s)) : r.who === 'dead' ? a.seen.dead : r.who === 'voters' ? a.seen.voters : a.seen.nominators;
+			const who = this.view?.seats.find((x) => x.name === a.text)?.id, base = { role: 'amnesiac', night: a.night, characters: [], seen: a.seen, is: r.what };
+			if (!about.length) continue;
+			this.m.clues.push(who !== undefined ? { ...base, kind: 'asked', players: [who], yes: true } : about.length === 1 ? { ...base, kind: 'asked', players: [about[0]], yes: a.text === 'Yes' || a.text === '1' } : { ...base, kind: 'riddle', players: [...about], ...(/^\d+$/.test(a.text) ? { value: Number(a.text) } : { yes: a.text === 'Yes' }) });
+		}
+		this.cache.clear();
 	}
 
 	/** Something for me alone, by day: an answer I came for, or a madness. */
 	onTold(t: Told) {
 		if (t.role === 'harpy' && t.who !== undefined) { this.m.harped = { who: t.who, day: this.m.day }; return; }
 		if (t.mad) { this.m.mad = { as: t.mad, day: this.m.day }; return; }
+		if (t.guess && t.heat) { const q = (this.m.riddle ??= { answers: [], guesses: [] }), rule = ALL_RULES.find((x) => heatOf(x, t.guess!) === 'Bingo')!; q.guesses.push({ rule, heat: t.heat }); if (t.heat === 'Bingo' && !q.is) { q.is = rule; this.solve(rule); } return; }
+		if (t.answer) return this.answered(t.answer.players, t.answer.text, true);
 		const base = { role: t.role, night: Math.max(1, this.m.day), players: t.who === undefined ? [] : [t.who], characters: [], seen: this.seen() };
 		const c: Clue | null = t.says ? { ...base, kind: 'two', says: t.says } : t.who !== undefined && t.is ? { ...base, kind: 'asked', is: t.is, yes: !!t.yes } : null;
 		if (c) { this.m.clues.push(c); this.cache.clear(); }
@@ -764,6 +801,9 @@ export class Mind {
 			const who = this.others(true).sort((x, y) => (b.evil[x] < 0.5 ? b.evil[y] < 0.5 ? b.evil[y] - b.evil[x] : -1 : 1))[0];
 			return this.say({ k: 'use', role: 'puzzlemaster', who }, null);
 		}
+		// The Amnesiac guesses once a day; and if no night has woken them for it, sees whether it is one to ask for.
+		if (c === 'amnesiac' && this.has('amnesiac') && !this.m.riddle?.answers.some((a) => !a.day) && once('ask' + this.m.day)) return this.say({ k: 'use', role: 'amnesiac-ask', text: this.others().sort((x, y) => b.evil[y] - b.evil[x]).slice(0, 3).join() }, null);
+		if (c === 'amnesiac' && this.has('amnesiac') && !this.m.riddle?.is && once('guess' + this.m.day)) { const g = this.guess(); return this.say({ k: 'use', role: 'amnesiac', text: [g.when, g.who, g.what, g.how].join('/') }, null); }
 		if ((c === 'savant' || c === 'artist' || c === 'fisherman') && (!this.evil || this.has(c)) && once(c + (c === 'savant' ? this.m.day : ''))) return this.say({ k: 'use', role: c, who: this.accusing() ?? undefined }, null);
 		// The Cannibal tries what the last one executed said they were, if that is something to ask for.
 		const ate = c === 'cannibal' && !this.evil ? this.m.facts.filter((f) => f.k === 'gone' && f.how === 'executed').at(-1) : undefined, was = ate?.k === 'gone' ? this.claims().get(ate.seat) : undefined;
@@ -974,6 +1014,13 @@ export class Mind {
 		}
 		// (whoever the table doubts least minds it)
 		if (role === 'lil-monsta') return { picks: best((s) => -this.want(s) + live(s) + 0.3 * this.r()) };
+		// One wish: not the first night, and for whatever evil lacks.
+		if (p.wishes) {
+			if (this.m.night < 2 || this.chance(this.m.night === 2 ? 0.4 : 0.15)) return { picks: [] };
+			const have = (x: string) => p.wishes!.some((q) => q.id === x), hot = this.m.demon !== null && this.believe(true).demon[this.m.demon] > 0.35;
+			const wish = hot && have('rope') ? 'rope' : this.one(p.wishes.filter((x) => x.id !== 'own' && x.id !== 'rope').map((x) => x.id)), mark = (s: SeatId) => (s === this.me || mates.has(s) ? -10 : 0) + live(s) + (DREADED[claims.get(s) ?? ''] ?? 0.25);
+			return { picks: p.wishes.find((x) => x.id === wish)!.needs ? best(mark, 1) : [], character: wish };
+		}
 		let picks: SeatId[];
 		// (it is worth more once there is somebody to trust with it)
 		if (role === 'huntsman') {

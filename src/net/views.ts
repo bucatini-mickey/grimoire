@@ -38,6 +38,8 @@ export interface Pick {
 	allowed: SeatId[];
 	/** A character is chosen too, or in place of a player, from these (with nobody to tell it to). */
 	characters?: CharacterId[];
+	/** What a Wizard may wish for, by the names `characters` lists, and how many players each is about. */
+	wishes?: { id: string; name: string; text: string; needs: number }[];
 	/** They may keep it for another night. */
 	optional?: boolean;
 	/** A yes or a no instead of a player: their own seat is the yes, NO the no. */
@@ -146,6 +148,7 @@ export function playerPicks(stepKind: string, state?: GameState, seat?: SeatId |
 	if (G.stepAction(kind) === 'choose') return state ? G.pickSpec(state, kind, seat ?? null).count : 1;
 	if (kind === 'fortune-teller' || kind === 'chambermaid' || kind === 'seamstress') return 2;
 	if (kind === 'ravenkeeper' || kind === 'dreamer' || kind === 'village-idiot') return 1;
+	if (kind === 'amnesiac') { const rule = state && seat != null ? G.riddleOf(state, seat)?.rule : undefined; return rule ? G.ruleChooses(rule) : 0; }
 	return 0;
 }
 
@@ -413,6 +416,7 @@ export function infoSections(state: GameState, kind: string, info: Info): Sectio
 		case 'none': return [{ title: 'You learn', lines: ['No Outsiders'], style: 'big' }, { title: '', lines: ['are in play'], style: 'note' }];
 		case 'number': return [{ title: 'You learn', lines: [kind === 'chef' ? 'Pairs of evil players sitting together' : 'Of your living neighbours, evil'], style: 'note' }, { title: '', lines: [String(info.value)], style: 'big' }];
 		case 'fortune': return [{ title: 'You learn', lines: [`Is ${nm(info.players[0])} or ${nm(info.players[1])} the Demon?`], style: 'note' }, { title: '', lines: [info.yes ? 'Yes' : 'No'], style: 'big' }];
+		case 'riddle': return [...(info.players.length ? [{ title: 'You chose', lines: info.players.map((x) => nameOf(state, x)), style: 'big' as const }] : []), { title: 'The answer', lines: [info.text], style: 'big' }, { title: '', lines: ['What was asked, you do not know. Each day you may guess at your ability.'], style: 'note' }];
 		case 'winning': return [{ title: 'The Storyteller thinks', lines: [info.side === 'neither' ? 'Neither team' : info.side === 'good' ? 'Good' : 'Evil'], style: 'big' }, { title: '', lines: ['is winning'], style: 'note' }];
 		case 'character': return [{ title: 'You learn', lines: [kind === 'pixie' ? 'Somebody is' : kind === 'king' ? 'Alive tonight' : 'Executed today'], style: 'note' }, { title: '', lines: [cn(info.character)], style: 'big', roles: [info.character] }];
 		case 'reveal': return [{ title: 'You learn', lines: [nm(info.player)], style: 'big' }, { title: '', lines: ['is the'], style: 'note' }, { title: '', lines: [cn(info.character)], style: 'big', roles: [info.character] }];
@@ -558,6 +562,14 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		}
 		if (G.stepAction(kind) === 'tell') wake.followUp = true;
 		if (kind === 'seamstress' || (G.stepAction(kind) === 'choose' && G.pickSpec(state, kind, step.seat).noneAllowed && !wake.pick.choice)) wake.pick.optional = true;
+	}
+	if (kind === 'amnesiac' && wake.pick && step.seat !== null) {
+		wake.pick.prompt = `Choose ${wake.pick.count === 1 ? 'a player' : wake.pick.count === 2 ? 'two players' : 'three players'}. You are not told why`;
+		if (G.riddleOf(state, step.seat)?.rule?.when === 'once') { wake.pick.optional = true; wake.pick.prompt = `Once a game: ${wake.pick.prompt.replace(/^C/, 'c')}. Or keep it for another night`; }
+	}
+	if (kind === 'wizard' && !answer) {
+		const wishes = [...G.WISHES, G.OWN_WISH].map(({ id, name, text, needs }) => ({ id, name, text, needs }));
+		wake.pick = { count: 0, optional: true, prompt: 'Once a game, you may make a wish. It may not be granted. If it is, it may have a price, and leave a clue.', allowed: state.order.filter((x) => x !== step.seat), characters: wishes.map((x) => x.id), wishes };
 	}
 	const names = !answer && characters.length && step.seat !== null ? G.pickSpec(state, kind, step.seat).character : undefined;
 	const asks = kind === G.LUNATIC && step.seat !== null ? state.seats[step.seat].believes : kind;

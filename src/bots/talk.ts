@@ -34,6 +34,7 @@ export function clueText(c: Clue, n: Names): string {
 			const w = ({ evil: 'evil', good: 'good', demon: 'the Demon', minion: 'a Minion', outsider: 'an Outsider', townsfolk: 'a Townsfolk' } as Record<string, string>)[c.is!] ?? `the ${n.char(c.is!)}`;
 			return c.role === 'puzzlemaster' ? `I made my guess, and was shown ${p(0)} as the Demon. It is true if I guessed right.` : c.role === 'fisherman' ? `My advice comes to this: ${p(0)} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${w}.` : `I asked if ${p(0)} ${p(0) === 'you' ? 'are' : p(0) === 'me' ? 'am' : 'is'} ${w}, and was told ${c.yes ? 'yes' : 'no'}.`;
 		}
+		case 'riddle': { const w = ({ evil: 'evil', good: 'good', demon: 'the Demon', minion: 'a Minion' } as Record<string, string>)[c.is!] ?? c.is!, many = c.players.length > 4, them = many ? `the ${c.players.length} it spoke of` : c.players.map((_, i) => p(i)).join(', '); return c.value !== undefined ? `I have worked my ability out. On ${when} it said that, of ${them}, the number who are ${w} is ${c.value}.` : `I have worked my ability out. On ${when} it said that ${c.yes ? 'at least one' : 'none'} of ${them} is ${w}.`; }
 		case 'two': return `One of these is true: ${c.says!.map((s) => s.text.replace(/\{(\d+)\}/g, (_, x) => n.seat(Number(x)))).join(' Or: ')}`;
 		case 'winning': return `On ${when} the Storyteller thought ${c.value! > 0 ? 'good was winning' : c.value! < 0 ? 'evil was winning' : 'neither team was winning'}.`;
 		case 'roles': return c.role === 'king' ? `On ${when} I learnt that ${ch(0)} is alive.` : `I was shown ${c.characters.map((_, i) => ch(i)).join(' and ')}.`;
@@ -155,6 +156,9 @@ function use(s: Extract<Say, { k: 'use' }>, n: Names): string {
 		case 'boomdandy': return `I point at ${w}.`;
 		case 'savant': return 'Storyteller, may I have my two statements?';
 		case 'artist': return w ? `Storyteller, my one question: is ${w} the Demon?` : 'Storyteller, I will keep my question.';
+		case 'amnesiac': return 'Storyteller, I have a guess at my ability.';
+		case 'amnesiac-ask': return 'Storyteller, may I use my ability?';
+		case 'wizard': return s.text ? `I wish for this: ${s.text}${w ? ` I choose ${w}.` : ''}` : 'No wish tonight.';
 		case 'fisherman': return 'Storyteller, may I have my advice?';
 		default: return c ? `I choose ${w ? `${w}, and ` : ''}the ${c}.` : w ? `I choose ${w}.` : 'I choose no one.';
 	}

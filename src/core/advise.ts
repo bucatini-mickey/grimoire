@@ -138,6 +138,8 @@ function weigh(state: GameState, role: string, to: SeatId, info: Info, truthful:
 			const herring = state.redHerring !== null && info.players.includes(state.redHerring) && demon === undefined;
 			return { score: suspect(info.players), does: herring ? `${name(state.redHerring!)} is the red herring.` : demon !== undefined ? `${name(demon)} is the Demon.` : `It frames ${list(info.players)}.` };
 		}
+		// (what it says to one who does not know what was asked is anybody's guess)
+		case 'riddle': return { score: 0, does: 'They do not know what it means, yet.' };
 		case 'winning': {
 			const left = state.seats.filter((x) => x.alive && !x.traveller), m = (left.length - 3) / 2 - 0.85 * left.filter((x) => evil(x.id)).length, real = m < -1 ? 'evil' : m > 0 ? 'good' : 'neither';
 			return info.side === real ? { score: 0.6, does: 'By the numbers alone, that is how it stands.' } : info.side === 'neither' ? { score: 0, does: 'It gives little away.' } : info.side === 'good' ? { score: -0.8, does: 'Good will take their time.' } : { score: 0.2, does: 'Good will feel they must act.' };

@@ -100,7 +100,7 @@ test('NIGHT-ORDER: on every script, at every table size, wakes follow the sheet 
 					for (const w of woke) {
 						// (the Kazali's Minions, one wake for each)
 						if (/^cast-[2-9]/.test(w.kind) || (w.kind === 'demon-info' && w.seat !== null && s.seats[w.seat].character === 'kazali')) continue;
-						if (w.seat === null || w.kind.startsWith('hand-') || ['monsta-kill', 'riot-rise', 'legion', 'atheist', 'told', 'wraith', 'life', 'tea', 'new-demon', 'exorcised', 'traveller-info', 'xaan', 'princess'].includes(w.kind)) continue;
+						if (w.seat === null || w.kind.startsWith('hand-') || ['monsta-kill', 'amnesiac-hand', 'riot-rise', 'legion', 'atheist', 'told', 'wraith', 'life', 'tea', 'new-demon', 'exorcised', 'traveller-info', 'xaan', 'princess'].includes(w.kind)) continue;
 						// (minding Lil\u2019 Monsta is besides their own)
 						if (w.kind === 'lil-monsta') { watchers.set(`${w.seat}`, watchers.get(`${w.seat}`) ?? 0); continue; }
 						watchers.set(`${w.seat}`, (watchers.get(`${w.seat}`) ?? 0) + 1);

@@ -19,9 +19,10 @@
 import { readFileSync } from 'node:fs';
 import {
 	emptyState, perform, reduce, replay, nextStep, nightSteps, stepAction, getScript, customScriptId, CATALOG, isModelled, randomDeal, rng, pickSpec,
-	living, infoCandidates, teamAlignment, charDef, canRegisterAsTeam, baseComposition, NEW_DEMON, plagueOptions, plagueSeats
+	living, infoCandidates, teamAlignment, charDef, canRegisterAsTeam, baseComposition, NEW_DEMON, plagueOptions, plagueSeats,
+	ALL_RULES, HEATS, WISHES, heatOf, outcomes, ruleChooses, sayRule
 } from '../../src/core/index.ts';
-import type { Command, GameEvent, GameState, Info, SeatId, Script } from '../../src/core/index.ts';
+import type { Command, GameEvent, GameState, Info, Rule, SeatId, Script } from '../../src/core/index.ts';
 import { publicView, cardFor, wakeFor } from '../../src/net/views.ts';
 import { announce } from '../../src/net/announce.ts';
 
@@ -97,10 +98,12 @@ function proposeNight(s: GameState, r: Rand): Command {
 	// is answered (else the answer itself must be asked for one).
 	if (s.redHerring !== null && s.seats.some((x) => x.character === 'fortune-teller') && chance(0.005, r)) return { type: 'set-red-herring', seat: null };
 	if (step.kind === 'fortune-teller' && s.redHerring === null && chance(0.3, r)) return { type: 'set-red-herring', seat: pick(seats(s), r) };
+	if (step.kind === 'amnesiac-hand' && !s.riddles?.some((x) => x.seat === step.seat) && chance(0.95, r)) return riddle(step.seat!, r);
 	if (action === 'acknowledge') return chance(0.97, r) ? { type: 'acknowledge' } : { type: 'choose', target: 0 };
 	if (action === 'choose') return proposeChoice(s, step.kind, step.seat!, r);
+	const own = step.kind === 'amnesiac' ? s.riddles?.find((x) => x.seat === step.seat)?.rule : undefined;
 	// Information: the robot picks from the Storyteller's suggestions (true ones, and false ones when drunk or poisoned).
-	const chosen = step.kind === 'fortune-teller'
+	const chosen = own ? [...seats(s)].sort(() => r() - 0.5).slice(0, ruleChooses(own)) : step.kind === 'fortune-teller'
 		? twoDifferent(seats(s), r)
 		: step.kind === 'ravenkeeper' || step.kind === 'village-idiot' ? [pick(seats(s), r)]
 		: step.kind === 'chambermaid' ? twoDifferent(alive(s).filter((x) => x !== step.seat).concat(alive(s).length > 2 ? [] : seats(s)), r)
@@ -117,9 +120,15 @@ function proposeNight(s: GameState, r: Rand): Command {
 	return { type: 'tell', info: pick(cands, r).info };
 }
 
+/** An ability for an Amnesiac: any that can be put together, or one in words alone. */
+const riddle = (seat: SeatId, r: Rand): Command => (chance(0.12, r) ? { type: 'amnesiac-set', seat, name: '', text: 'If you die at night, you learn one Minion.' } : ((rule) => ({ type: 'amnesiac-set', seat, name: 'Made up', text: sayRule(rule), rule }) as Command)(pick([...ALL_RULES], r)));
 /** A choice of the shape the ability asks for, mostly sensible, sometimes not. */
 function proposeChoice(s: GameState, kind: string, by: SeatId, r: Rand): Command {
 	const spec = pickSpec(s, kind, by);
+	if (kind.replace(/^hand-/, '') === 'wizard' && chance(0.7, r)) {
+		const w = pick([...WISHES], r), odd = chance(0.05, r);
+		return chance(0.15, r) ? { type: 'choose', character: odd ? 'own:' : 'own:Let nobody nominate tomorrow.' } : { type: 'choose', character: w.id, targets: Array.from({ length: w.needs + (odd ? 1 : 0) }, () => pick(seats(s), r)) };
+	}
 	if (spec.noneAllowed && chance(kind === 'al-hadikhia' ? 0.1 : 0.4, r)) return { type: 'choose', none: true };
 	if (spec.onlySelf) return { type: 'choose', targets: [chance(0.97, r) ? by : pick(seats(s), r)] };
 	if (spec.upTo) return { type: 'choose', targets: seats(s).filter(() => chance(0.4, r)).slice(0, spec.count + (chance(0.05, r) ? 1 : 0)) };
@@ -215,6 +224,12 @@ function proposeDay(s: GameState, r: Rand): Command {
 	const again = chance(0.05, r);
 	const mc = s.seats.find((x) => !x.alive && x.believes === 'moonchild' && (again || !s.spent.includes(`${x.id}:moonchild`)) && !s.effects.some((e) => e.kind === 'moonchild' && e.by === x.id));
 	if (mc && chance(0.5, r)) return { type: 'moonchild', by: mc.id, target: chance(0.9, r) ? pick(alive(s), r) : pick(seats(s), r) };
+	for (const x of s.seats) if (x.believes === 'amnesiac' && x.alive) {
+		const own = s.riddles?.find((q) => q.seat === x.id);
+		if (chance(own ? 0.01 : 0.2, r)) return riddle(x.id, r);
+		if (own && chance(0.05, r)) { const rule = chance(0.2, r) && own.rule ? own.rule : pick([...ALL_RULES], r); return { type: 'amnesiac-guess', by: x.id, text: sayRule(rule), rule, heat: chance(0.6, r) && own.rule ? heatOf(own.rule, rule) : pick([...HEATS], r) }; }
+		if (own?.rule?.when === 'day' && chance(0.2, r)) { const whom = [...seats(s)].sort(() => r() - 0.5).slice(0, ruleChooses(own.rule)), all = outcomes(s, own.rule, x.id, whom); if (all.length) return { type: 'amnesiac-ask', by: x.id, players: whom, text: pick(all.slice(0, 5), r).text }; }
+	}
 	const gossip = s.seats.find((x) => x.alive && x.believes === 'gossip');
 	if (gossip && chance(0.15, r) && !(s.day?.gossip.some((g) => g.by === gossip.id))) return { type: 'gossip', by: gossip.id, true: chance(0.5, r) };
 	if (chance(0.02, r) && s.seats.some((x) => x.character === 'tinker' && x.alive)) return { type: 'tinker', seat: s.seats.find((x) => x.character === 'tinker')!.id };
@@ -362,6 +377,12 @@ function answer(cmd: Command, decision: string, s: GameState, r: Rand): Command 
 			return { ...cmd, nomineeIsDemon: chance(0.4, r) } as Command;
 		case 'ogreEvil':
 			return { ...cmd, ogreEvil: chance(0.5, r) } as Command;
+		case 'wishGranted':
+			return { ...cmd, wishGranted: chance(0.85, r) } as Command;
+		case 'wishPrice':
+			return { ...cmd, wishPrice: pick(['none', 'life', 'sleep', 'they may not vote tomorrow'], r) } as Command;
+		case 'wishClue':
+			return { ...cmd, wishClue: chance(0.7, r) ? 'Somebody has made a wish.' : '' } as Command;
 		case 'widowTold': case 'fauxPaw':
 			return { ...cmd, [decision]: pick(seats(s), r) } as Command;
 		case 'ojoDies': {
@@ -608,13 +629,34 @@ function guessed(s: GameState, target: SeatId, character: string | undefined): '
 }
 
 /** Woke tonight to use their own ability (drunk or not): not the evil team's first-night info, a reveal, or being told something. */
-const NOT_OWN = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'sweetheart', 'traveller-info', 'told', 'xaan', 'princess', 'life', 'mezepheles', 'yaggababble', 'tea', 'legion', 'monsta-kill', 'atheist', 'riot-rise', 'lil-monsta', 'riot']);
+const NOT_OWN = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'sweetheart', 'traveller-info', 'told', 'xaan', 'princess', 'life', 'mezepheles', 'yaggababble', 'tea', 'legion', 'monsta-kill', 'atheist', 'riot-rise', 'lil-monsta', 'riot', 'amnesiac-hand']);
 /** Steps whose named player is not woken (the Storyteller acts, or the Demon wakes for the Barber). */
-const SLEEPS = new Set(['gossip', 'moonchild', 'sweetheart', 'barber', 'xaan', 'princess', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'atheist', 'riot-rise']);
+const SLEEPS = new Set(['gossip', 'moonchild', 'sweetheart', 'barber', 'xaan', 'princess', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'atheist', 'riot-rise', 'amnesiac-hand']);
 const wokeForAbility = (s: GameState, id: SeatId) => (s.night?.done ?? []).some((d) => {
 	const [kind, at] = d.split(':');
 	return Number(at) === id && !NOT_OWN.has(kind) && !kind.startsWith('hand-');
 });
+
+/**
+ * What an Amnesiac's ability may truly say, worked out here anew: everybody who is surely what it asks after, with any
+ * of those who only may be, counted, named or measured to.
+ */
+function riddleSays(s: GameState, to: SeatId, r: Rule, chosen: SeatId[], text: string): boolean | null {
+	const n = s.order.length, at = s.order.indexOf(to), nm = (x: SeatId) => s.seats[x].name, takes = r.how === 'far' || r.how === 'way' ? 0 : r.how === 'character' ? 1 : r.who === 'one' ? 1 : r.who === 'two' ? 2 : r.who === 'three' ? 3 : 0;
+	if (chosen.length !== takes || new Set(chosen).size !== takes) return null;
+	const chars = getScript(s.scriptId).characters, called = (c: string) => charDef(getScript(s.scriptId), c).name;
+	if (r.how === 'character') { const c = [...new Set([...chars.map((x) => x.id), ...mayRegister(s, chosen[0]).chars])].find((x) => text === `${nm(chosen[0])} is the ${called(x)}`); return c ? mayRegister(s, chosen[0]).chars.has(c) : null; }
+	const round = Array.from({ length: n - 1 }, (_, k) => s.order[(at + k + 1) % n]), live = round.filter((x) => isAlive(s, x)), noms = s.day ? s.day.nominations.map((x) => x.nominator) : s.night?.dayNominators ?? [], votes = s.day ? s.day.nominations.flatMap((x) => x.voters) : s.night?.dayVoters ?? [];
+	const about = r.how === 'far' || r.how === 'way' ? round : takes ? chosen : r.who === 'neighbours' ? [...new Set([live[0], live.at(-1)!])].filter((x) => x !== undefined) : r.who === 'living' ? live : r.who === 'dead' ? s.order.filter((x) => !isAlive(s, x)) : [...new Set(r.who === 'nominators' ? noms : votes)];
+	const may = (x: SeatId) => (r.what === 'sick' ? dp(s, x) : r.what === 'evil' || r.what === 'good' ? mayRegister(s, x).aligns.has(r.what) : mayBeTeam(s, x, r.what)), must = (x: SeatId) => (r.what === 'sick' ? dp(s, x) : r.what === 'evil' || r.what === 'good' ? mayRegister(s, x).aligns.size === 1 && may(x) : mustBeTeam(s, x, r.what));
+	const sure = about.filter(must), maybe = about.filter((x) => may(x) && !must(x)), how = takes === 1 ? 'any' : r.how;
+	for (let m = 0; m < 1 << Math.min(12, maybe.length); m++) {
+		const are = [...sure, ...maybe.filter((_, i) => m >> i & 1)], cw = are.map((x) => round.indexOf(x) + 1);
+		const say = how === 'any' ? [are.length ? 'Yes' : 'No'] : how === 'count' ? [String(are.length)] : how === 'which' ? (are.length ? are.map(nm) : ['None of them']) : !are.length ? ['There is none'] : how === 'far' ? [String(Math.min(...cw.map((k) => Math.min(k, n - k))))] : [Math.min(...cw) < n - Math.max(...cw) ? 'Clockwise' : Math.min(...cw) > n - Math.max(...cw) ? 'Anticlockwise' : 'The same both ways'];
+		if (say.includes(text)) return true;
+	}
+	return false;
+}
 
 /** Is this information true for this role? (null: it is not information that role gets.) */
 function trueInfo(s: GameState, to: SeatId, role: string, info: Info): boolean | null {
@@ -717,6 +759,7 @@ function trueInfo(s: GameState, to: SeatId, role: string, info: Info): boolean |
 		const must = p.filter((x) => !mayRegister(s, x).aligns.has('good')).length;
 		return must <= 1 && may >= 1;
 	}
+	if (role === 'amnesiac' && info.kind === 'riddle') { const own = s.riddles?.find((x) => x.seat === to)?.rule; return own ? riddleSays(s, to, own, info.players, info.text) : null; }
 	if (role === 'general' && info.kind === 'winning') return true;
 	if ((role === 'word' || role === 'mezepheles' || role === 'yaggababble') && info.kind === 'secret') return !!info.text.trim();
 	if (role === 'choirboy' && info.kind === 'seen') {
@@ -787,6 +830,7 @@ function sheetPlace(kind: string, firstNight: boolean, madeTonight: boolean): nu
 	const sheet = firstNight ? FIRST_SHEET : OTHER_SHEET;
 	// (the Storyteller's own night deaths, where the sheet has the Demon's)
 	if (kind === 'atheist' || kind === 'monsta-kill') return OTHER_SHEET.indexOf(kind === 'atheist' ? 'legion' : 'lil-monsta') + (kind === 'atheist' ? 0 : 0.5);
+	if (kind === 'amnesiac-hand') return sheet.indexOf('amnesiac');
 	if (kind === 'riot-rise') return OTHER_SHEET.indexOf('riot') + 0.5;
 	if (kind === 'reveal') return firstNight ? 10_000 : -1;
 	if (kind === 'wraith') return 20_000; // (the last of all: told what they saw)
@@ -877,6 +921,9 @@ export class Checker {
 	/** Players whose alignment an ability changed (the Goon): no longer tied to their character's colour. */
 	private turned = new Set<SeatId>();
 	/** Deaths so far in this command, by seat and cause. */
+	/** The wish granted by this very command; and the Amnesiacs who have used an ability they have once. */
+	private wished: { by: SeatId; wish: string; targets: SeatId[]; price?: string } | null = null;
+	private wonUsed = new Set<SeatId>();
 	private deathsNow: { seat: SeatId; cause: string }[] = [];
 	/** Working Grandmothers whose grandchild the Demon killed in this command. */
 	private grandmothersDue: SeatId[] = [];
@@ -1281,9 +1328,16 @@ export class Checker {
 
 	/** What a command leaves behind, once it has played out. */
 	private afterCommand(prev: GameState, cmd: Command, events: GameEvent[], result: GameState) {
+		this.wished = null;
+		for (const x of result.riddles ?? []) if (prev.seats[x.seat] && prev.seats[x.seat].character !== result.seats[x.seat].character && !events.some((y) => y.type === 'riddle-set' && y.seat === x.seat)) this.fail('amnesiac', `${result.seats[x.seat].name} is somebody else now, and keeps an Amnesiac's ability`);
 		const goonCaught = (by: SeatId) => result.effects.some((x) => x.kind === 'drunk' && x.role === 'goon' && x.target === by)
 			&& !prev.effects.some((x) => x.kind === 'drunk' && x.role === 'goon' && x.target === by);
 		for (const e of events) {
+			if (e.type === 'wish-made' && e.granted && result.phase.kind !== 'over') {
+				const t = e.targets[0], safe = (x: SeatId) => events.some((y) => (y.type === 'kill-prevented' && y.target === x) || (y.type === 'kill-redirected' && y.from === x) || (y.type === 'died' && y.seat === x)), drunk = (x: SeatId) => result.effects.some((y) => y.kind === 'drunk' && y.role === 'wizard' && y.target === x);
+				if ((e.wish === 'cup' && !drunk(t)) || (e.wish === 'fever' && prev.seats.some((x) => x.alignment === 'good' && !drunk(x.id))) || (e.wish === 'doom' && !safe(t)) || (e.price === 'life' && result.seats[e.by].alive && prev.seats[e.by].alive && !safe(e.by))
+					|| (e.price === 'sleep' && !result.effects.some((y) => y.kind === 'no-demon-kill' && y.role === 'wizard'))) this.fail('wizard', `the wish (${e.wish}, for ${e.price}) was granted and did not come about`);
+			}
 			if (e.type !== 'chose') continue;
 			if (e.role === 'poisoner' && result.seats[e.by].character === 'poisoner' && !goonCaught(e.by)) {
 				const poisoned = result.effects.some((x) => x.kind === 'poisoned' && x.target === e.targets[0] && x.by === e.by);
@@ -1514,7 +1568,7 @@ export class Checker {
 				}
 				if (working(b, e.seat, 'zombuul') && !v.undead && e.cause !== 'exile' && e.cause !== 'left') this.fail('zombuul', `${name(e.seat)} died for real at the Zombuul's first death`);
 				// Nothing kills on the first night but the Tinker's own fate (and the Moonchild's curse that may follow).
-				if (night && b.night?.n === 1 && e.cause !== 'tinker' && e.cause !== 'moonchild') this.fail('no-kill-night-one', `${name(e.seat)} died by ${e.cause} on the first night`);
+				if (night && b.night?.n === 1 && e.cause !== 'tinker' && e.cause !== 'moonchild' && e.cause !== 'wizard') this.fail('no-kill-night-one', `${name(e.seat)} died by ${e.cause} on the first night`);
 				if (e.cause === 'demon') {
 					if (!night) this.fail('demon-kills-at-night', `${name(e.seat)} killed by the Demon by day`);
 					if (b.night?.n === 1) this.fail('no-kill-night-one', `${name(e.seat)} killed on the first night`);
@@ -1557,6 +1611,10 @@ export class Checker {
 				if (e.cause === 'golem') {
 					if (!(cmd.type === 'nominate' && cmd.nominee === e.seat && working(this.start!, cmd.nominator, 'golem') && !this.golems.has(cmd.nominator)) || mustBeTeam(this.start!, e.seat, 'demon')) this.fail('golem', `${name(e.seat)} died to a Golem who could not do it`);
 					this.hit('the Golem kills');
+				}
+				if (e.cause === 'wizard') {
+					const w = this.wished;
+					if (!w || !((w.wish === 'doom' && (w.targets[0] === e.seat || this.events.some((x) => x.type === 'kill-redirected' && x.to === e.seat))) || (w.price === 'life' && w.by === e.seat))) this.fail('wizard', `${name(e.seat)} died of a wish nobody made`);
 				}
 				if (e.cause === 'godfather' && !this.dayOutsiderDied) this.fail('godfather', `the Godfather killed ${name(e.seat)} with no Outsider dead today`);
 				if (e.cause === 'grandmother' && !((holds(v, 'grandmother') || giftPlain(b, e.seat) === 'grandmother') && this.deathsNow.some((x) => x.cause === 'demon' && b.effects.some((g) => g.kind === 'grandchild' && g.by === e.seat && g.target === x.seat)))) {
@@ -1631,6 +1689,10 @@ export class Checker {
 				if (e.match.kind === 'twin') for (const t of b.effects) if (t.kind === 'twin' && t.by === e.match.by) { this.owedTwin.delete(t.target); if (t.by !== null) this.owedTwin.delete(t.by); }
 				break;
 			case 'effect-added':
+				if (e.effect.role === 'wizard') {
+					const w = this.wished, x = e.effect, t = b.seats[x.target];
+					if (!w || x.by !== w.by || !(x.kind === 'no-demon-kill' ? w.price === 'sleep' : x.kind === 'drunk' ? (w.wish === 'cup' ? x.target === w.targets[0] && x.until === 'game' : w.wish === 'fever' && t.alignment === 'good' && x.until === 'dusk') : x.kind === 'survives-execution' && w.wish === 'rope' && (teamIn(b, t.character) === 'demon' || b.monsta?.seat === x.target))) this.fail('wizard', `${name(x.target)} has ${x.kind} from no wish`);
+				}
 				if (e.effect.kind === 'twin' && e.effect.by !== null) {
 					if (e.effect.target === e.effect.by || b.seats[e.effect.target].alignment !== (b.seats[e.effect.by].character === 'alchemist' && b.seats[e.effect.by].alignment === 'good' ? 'evil' : 'good')) this.fail('evil-twin-paired', `${name(e.effect.target)} was made the good twin`);
 					this.owedTwin.set(e.effect.by, e.effect.target);
@@ -1714,7 +1776,8 @@ export class Checker {
 				this.turned.add(e.seat);
 				break;
 			case 'survived-execution': {
-				const ok = (e.reason === 'the Devil’s Advocate' && b.effects.some((x) => x.kind === 'survives-execution' && x.target === e.seat))
+				const ok = (e.reason === 'the Devil’s Advocate' && b.effects.some((x) => x.kind === 'survives-execution' && x.target === e.seat && x.role !== 'wizard'))
+					|| (e.reason === 'a wish' && b.effects.some((x) => x.kind === 'survives-execution' && x.target === e.seat && x.role === 'wizard'))
 					|| (e.reason === 'the Tea Lady' && (teaLadyGuards(b, e.seat) || (cmd.teaLady === true && teaLadyGuards(b, e.seat, 'perhaps'))))
 					|| (e.reason === 'the Innkeeper' && b.phase.kind === 'night' && innkeeperKeeps(b, e.seat))
 					|| (e.reason === 'the Sailor' && working(b, e.seat, 'sailor'))
@@ -1803,6 +1866,11 @@ export class Checker {
 				if (e.role === 'fortune-teller' && b.seats[e.to].character === 'fortune-teller') {
 					if (b.redHerring === null && b.seats.some((x) => x.alignment === 'good')) this.fail('red-herring-asked', `${name(e.to)} was answered with no red herring`);
 					if (this.events.some((x) => x.type === 'red-herring-set')) this.hit('the red herring is asked before the first answer');
+				}
+				if (e.role === 'amnesiac') {
+					const own = b.riddles?.find((x) => x.seat === e.to)?.rule;
+					if (!own || own.when === 'day' || (own.when !== 'night' && this.wonUsed.has(e.to))) this.fail('amnesiac', `${name(e.to)} was told by an ability that is not for tonight`);
+					if (own && own.when !== 'night') this.wonUsed.add(e.to);
 				}
 				if (e.role === 'seamstress') {
 					// (made a real Seamstress again after thinking they were one: a new ability)
@@ -2042,6 +2110,44 @@ export class Checker {
 				this.hit(`a ${holds(h, 'yaggababble') ? 'phrase' : 'word'} given`);
 				break;
 			}
+			case 'riddle-set': {
+				const h = b.seats[e.seat];
+				if (!(h.believes === 'amnesiac' || holds(h, 'amnesiac') || besides(b, e.seat, 'amnesiac') || cannibalHolds(h, 'amnesiac'))) this.fail('amnesiac', `${name(e.seat)}, no Amnesiac, was given an ability`);
+				this.wonUsed.delete(e.seat);
+				this.hit(e.rule ? 'an Amnesiac is given an ability' : 'an Amnesiac is given one to run by hand');
+				break;
+			}
+			case 'riddle-guessed': {
+				const own = b.riddles?.find((x) => x.seat === e.by), g = (cmd as { rule?: Rule }).rule;
+				if (!b.seats[e.by].alive || !own || b.phase.kind !== 'day' || b.day!.riddled?.includes(e.by)) this.fail('amnesiac', `${name(e.by)} guessed when they could not`);
+				if (own?.rule && g) {
+					const same = (x: Rule) => (x.how === 'character' ? `${x.when} character` : x.how === 'far' || x.how === 'way' ? `${x.when} ${x.what} ${x.how}` : x.who === 'one' ? `${x.when} one ${x.what}` : `${x.when} ${x.who} ${x.what} ${x.how}`), honest = !mustLieTo(b, e.by, 'amnesiac') && !dpAs(b, e.by, 'amnesiac') && holds(b.seats[e.by], 'amnesiac');
+					if (honest && (same(own.rule) === same(g)) !== (e.heat === 'Bingo')) this.fail('amnesiac', `${name(e.by)}'s guess ${same(g)} at ${same(own.rule)} was called ${e.heat}`);
+					const plain = [own.rule, g].every((x) => ['any', 'count', 'which'].includes(x.how) && x.who !== 'one');
+					// (what counts: 3 for what it asks after, 1.5 if that is only another way of asking after evil; 2 for how it answers; 1 each for whom and when)
+					const foe = ['evil', 'demon', 'minion'], p = (own.rule.what === g.what ? 6 : foe.includes(own.rule.what) && foe.includes(g.what) ? 3 : 0) + (own.rule.how === g.how ? 4 : 0) + (own.rule.who === g.who ? 2 : 0) + (own.rule.when === g.when ? 2 : 0), is = p === 14 ? 'Bingo' : p >= 10 ? 'Hot' : p >= 6 ? 'Warm' : 'Cold';
+					if (!plain) { /* (what does not matter to it is left out: judged above) */ } else if (mustLieTo(b, e.by, 'amnesiac') ? e.heat === is : !dpAs(b, e.by, 'amnesiac') && holds(b.seats[e.by], 'amnesiac') && e.heat !== is) this.fail('amnesiac', `${name(e.by)}'s guess is ${is}, and they were told ${e.heat}`);
+					this.hit(`an Amnesiac's guess: ${e.heat}`);
+				}
+				break;
+			}
+			case 'riddle-answered': {
+				const own = b.riddles?.find((x) => x.seat === e.by)?.rule, so = own ? riddleSays(b, e.by, own, e.players, e.text) : null;
+				if (own?.when !== 'day' || !b.seats[e.by].alive || b.day?.asked?.includes(e.by) || so === null || so !== e.truthful) this.fail('amnesiac', `${name(e.by)} was answered by day wrongly: ${e.text}`);
+				if (mustLieTo(b, e.by, 'amnesiac') ? so === true : so === false && !dpAs(b, e.by, 'amnesiac') && holds(b.seats[e.by], 'amnesiac') && !b.atheist) this.fail('amnesiac', `${name(e.by)}, sober and healthy, was told something false by day`);
+				this.hit('an Amnesiac uses an ability by day');
+				break;
+			}
+			case 'wish-made': {
+				const said = cmd as Extract<Command, { type: 'choose' }>, may = this.events.some((x) => x.type === 'chose' && x.role === 'wizard' && x.effective), caught = this.events.some((x) => x.type === 'effect-added' && x.effect.role === 'goon' && x.effect.target === e.by), price = said.wishPrice;
+				if (this.due?.kind.replace(/^hand-/, '') !== 'wizard' || this.due.seat !== e.by) this.fail('wizard', `${name(e.by)} wished out of turn`);
+				if (this.start!.spent.includes(`${e.by}:wizard`)) this.fail('wizard', `${name(e.by)} wished twice`);
+				if (e.granted !== (may && said.wishGranted === true && !caught)) this.fail('wizard', `a wish was ${e.granted ? 'granted' : 'refused'} against the rules`);
+				if (e.granted && (e.price !== price || (e.clue ?? '') !== (said.wishClue ?? '').trim())) this.fail('wizard', 'not the price or the clue the Storyteller named');
+				if (e.granted) this.wished = { by: e.by, wish: e.wish, targets: e.targets, price };
+				this.hit(e.granted ? `a wish granted: ${e.wish}, for ${price && ['none', 'life', 'sleep'].includes(price) ? price : 'their own price'}` : 'a wish with nothing to come of it');
+				break;
+			}
 			case 'secret-said':
 				if (e.by === e.whose) {
 					if (!holds(b.seats[e.by], 'yaggababble') || !b.seats[e.by].alive) this.fail('yaggababble', `${name(e.by)} said a phrase that does nothing`);
@@ -2154,7 +2260,7 @@ export class Checker {
 				// A kept Minion wakes each night its ability wakes it (not the Godfather's, which depends on the day; nor the Witch with three alive).
 				for (const k of this.keptAtDusk) {
 					if (!OTHER_SHEET.includes(k.character) || k.character === 'godfather' || k.character === 'xaan' || k.character === 'mezepheles' || k.character === 'summoner' || k.character === 'scarlet-woman' || (k.character === 'witch' && livingIds(b).length <= 3)) continue;
-					if (b.seats[k.seat].character !== k.character || (k.character === 'assassin' && b.spent.includes(`${k.seat}:assassin`)) || !b.effects.some((x) => x.kind === 'keeps-ability' && x.target === k.seat)) continue;
+					if (b.seats[k.seat].character !== k.character || (['assassin', 'wizard'].includes(k.character) && b.spent.includes(`${k.seat}:${k.character}`)) || !b.effects.some((x) => x.kind === 'keeps-ability' && x.target === k.seat)) continue;
 					if (!nt.done.includes(`${k.character}:${k.seat}`)) this.fail('vigormortis', `${name(k.seat)}, a dead ${k.character} the Vigormortis kept, never woke`);
 				}
 				// Whoever believes they are the Juggler, juggled, and has not yet been asked how many were right, wakes tonight (a Drunk too: staying asleep gives them away).
@@ -2163,7 +2269,7 @@ export class Checker {
 				}
 				for (const sage of this.sagesTonight) if (b.seats[sage].character === 'sage' && !nt.done.includes(`sage:${sage}`)) this.fail('sage', `${name(sage)}, a Sage killed by the Demon, never woke`);
 				this.sagesTonight = [];
-				if (e.n === 1) for (const s of b.seats) if (!wakes.has(s.id) && !nt.done.includes(`lil-monsta:${s.id}`) && !nt.done.some((d) => d.startsWith(`told:${s.id}`))) this.fail('first-night-everyone', `${name(s.id)} never woke on the first night`);
+				if (e.n === 1) for (const s of b.seats) if (s.alive && !wakes.has(s.id) && !nt.done.includes(`lil-monsta:${s.id}`) && !nt.done.some((d) => d.startsWith(`told:${s.id}`))) this.fail('first-night-everyone', `${name(s.id)} never woke on the first night`);
 				break;
 			}
 			case 'game-over': {

@@ -17,6 +17,9 @@
  * GameState.order, which the Storyteller can change mid-game; everything that
  * cares about neighbours reads the order, never the number.
  */
+import type { Heat, Rule } from './rule.ts';
+import type { WishId, WishPrice } from './wish.ts';
+
 export type SeatId = number;
 export type CharacterId = string;
 /** A character's team. Travellers are apart: they join late, are exiled not executed, and their alignment is the Storyteller's choice. */
@@ -134,6 +137,9 @@ export interface DayState {
 	riot?: { guarded: SeatId[]; /** No Riot is left alive: nominations are as usual again. */ over?: true };
 	/** Cults asked for today, and who has joined each. */
 	cults?: { by: SeatId; joined: SeatId[] }[];
+	/** The Amnesiacs who have guessed today, and those who have used an ability they have by day. */
+	riddled?: SeatId[];
+	asked?: SeatId[];
 }
 
 export interface NightState {
@@ -177,6 +183,8 @@ export interface NightState {
 	seen?: { by: SeatId; role: CharacterId; targets: SeatId[]; character?: CharacterId }[];
 	/** The Fearmonger chose somebody new tonight. */
 	fearChanged?: boolean;
+	/** The clues that wishes granted tonight leave, for everyone at dawn. */
+	clues?: string[];
 	/** How far through the night order tonight has got (the place of the latest step resolved). */
 	reached?: number;
 	/** Everyone who became a Demon tonight, and the place in the night it happened: each is told just after, and does not act tonight. */
@@ -189,7 +197,7 @@ export interface NightState {
 
 export type DeathCause = 'demon' | 'execution' | 'slayer' | 'starpass'
 	| 'assassin' | 'godfather' | 'gambler' | 'gossip' | 'moonchild' | 'grandmother' | 'tinker' | 'storyteller'
-	| 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer' | 'golem' | 'lycanthrope' | 'acrobat' | 'lleech' | 'harpy' | 'psychopath' | 'boomdandy' | 'riot';
+	| 'wizard' | 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer' | 'golem' | 'lycanthrope' | 'acrobat' | 'lleech' | 'harpy' | 'psychopath' | 'boomdandy' | 'riot';
 
 /**
  * A lasting effect of an ability: poisoned, drunk, safe, a Butler's master...
@@ -327,6 +335,8 @@ export interface GameState {
 	mastermind: { day: number; hadikhia?: SeatId } | null;
 	/** The Mezepheles's word and the Yaggababble's phrase, as they were told them. */
 	secrets?: { seat: SeatId; text: string }[];
+	/** The ability the Storyteller made for each Amnesiac, and how near they have guessed. */
+	riddles?: { seat: SeatId; name: string; text: string; rule?: Rule; guesses?: { day: number; text: string; heat: Heat }[] }[];
 	/** The first good player to say each Mezepheles's word: evil from that night. */
 	turning?: { by: SeatId; seat: SeatId }[];
 	/** Scarlet Women who became the Demon. */
@@ -399,7 +409,9 @@ export type Info =
 	/** The Mezepheles's word, the Yaggababble's phrase. */
 	| { kind: 'secret'; text: string }
 	/** General: who is winning, as the Storyteller judges it. */
-	| { kind: 'winning'; side: Alignment | 'neither' };
+	| { kind: 'winning'; side: Alignment | 'neither' }
+	/** The Amnesiac: whom they chose, if anybody, and what their ability, which they are not told, says of it. */
+	| { kind: 'riddle'; players: SeatId[]; text: string };
 
 // ---- the event log ----------------------------------------------------------
 
@@ -470,6 +482,10 @@ export type GameEvent =
 	/** A Cannibal with the Philosopher's ability has the one they chose with it, until the next meal. */
 	/** The word or phrase one of them is to have. */
 	| { type: 'secret-set'; seat: SeatId; text: string }
+	| { type: 'riddle-set'; seat: SeatId; name: string; text: string; rule?: Rule }
+	| { type: 'riddle-guessed'; by: SeatId; text: string; heat: Heat }
+	| { type: 'riddle-answered'; by: SeatId; players: SeatId[]; text: string; truthful: boolean }
+	| { type: 'wish-made'; by: SeatId; wish: WishId; text?: string; targets: SeatId[]; granted: boolean; price?: WishPrice; clue?: string }
 	/** Somebody said it: the Mezepheles's word (the first good player to), or the Yaggababble their own phrase, in public. */
 	| { type: 'secret-said'; by: SeatId; whose: SeatId }
 	/** The Al-Hadikhia chose three: everyone learns who. And what each of them chose. */

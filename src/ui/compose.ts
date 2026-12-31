@@ -63,7 +63,10 @@ export function formOf(state: GameState, kind: string, to: SeatId): Form {
 		players: 2, askPlayers: 'Tap two players', chars: [{ ask: `One of them is the...`, from: ids((t) => t === team) }],
 		...(kind === 'librarian' ? { values: { ask: 'Or:', from: [{ label: 'There are no Outsiders', value: 'none' as const }] } } : {})
 	};
-	void to;
+	if (kind === 'amnesiac') {
+		const rule = G.riddleOf(state, to)?.rule, n = rule ? G.ruleChooses(rule) : 0;
+		return { players: n, askPlayers: n === 1 ? 'Tap the player they choose' : `Tap the ${n} they choose` };
+	}
 	return { players: 0 };
 }
 

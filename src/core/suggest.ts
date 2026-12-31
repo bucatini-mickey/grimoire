@@ -8,7 +8,8 @@
 import type { GameState, Info, SeatId } from './types.ts';
 import { charDef, getScript } from './script.ts';
 import { SECRET_PHRASES, SECRET_WORDS } from './words.ts';
-import { bounties, chefNumbers, empathNumbers, fortuneAnswers, judgeInfo, librarianNoneIsTrue, PAIR_ROLE_TEAM, wokeTonight } from './rules.ts';
+import { outcomes, ruleChooses } from './rule.ts';
+import { riddleOf, bounties, chefNumbers, empathNumbers, fortuneAnswers, judgeInfo, librarianNoneIsTrue, PAIR_ROLE_TEAM, wokeTonight } from './rules.ts';
 
 /** Three seats as the Noble is shown them: in seat order, so the order says nothing. */
 export const trio = (a: SeatId, b: SeatId, c: SeatId): Info => ({ kind: 'trio', players: [a, b, c].sort((x, y) => x - y) as [SeatId, SeatId, SeatId] });
@@ -136,6 +137,10 @@ export function possibleAnswers(state: GameState, role: string, to: SeatId, chos
 			return others.map((player) => ({ kind: 'seen', player }));
 		case 'village-idiot':
 			return chosen.length === 1 ? [true, false].map((good): Info => ({ kind: 'side', player: chosen[0], good })) : [];
+		case 'amnesiac': {
+			const rule = riddleOf(state, to)?.rule;
+			return rule ? outcomes(state, rule, to, chosen).map((o): Info => ({ kind: 'riddle', players: chosen.slice(0, ruleChooses(rule)), text: o.text })) : [];
+		}
 		case 'general':
 			return (['good', 'neither', 'evil'] as const).map((side): Info => ({ kind: 'winning', side }));
 		case 'king':

@@ -11,7 +11,7 @@
  */
 import type { Effect, GameState, SeatId } from './types.ts';
 import { charDef, evilLearnEachOther, getScript } from './script.ts';
-import { hasWorkingAbility, isDroisoned, minders, magicians, poppies, teamOf, RIOT_STIRS, UNBREWED, giftWake, isUnaware, thinksDemon, SUMMON_NIGHT, kazaliMinions, summonsByHand, borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
+import { riddleOf, riddleWakes, hasWorkingAbility, isDroisoned, minders, magicians, poppies, teamOf, RIOT_STIRS, UNBREWED, giftWake, isUnaware, thinksDemon, SUMMON_NIGHT, kazaliMinions, summonsByHand, borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
 import { firstNightOrder, otherNightOrder } from './scripts/night-order.ts';
 
 export type StepKind = string; // a character id, or one of the specials below
@@ -49,7 +49,7 @@ const EVIL_TEAM_STEPS = [MINION_INFO, 'lunatic-info', DEMON_INFO];
 /** A wake only to tell a player their news (a changed character, a new twin), when no other wake of theirs is still to come tonight. */
 export const TOLD = 'told';
 /** Steps the player named in them is not woken for: the Storyteller acts, or (the Barber) the Demon wakes. */
-const NOT_WOKEN = new Set(['gossip', 'moonchild', 'sweetheart', 'barber', 'xaan', 'princess', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'atheist', 'riot-rise']);
+const NOT_WOKEN = new Set(['gossip', 'moonchild', 'sweetheart', 'barber', 'xaan', 'princess', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'atheist', 'riot-rise', 'amnesiac-hand']);
 /** The Mezepheles is told their word, the Yaggababble their phrase. */
 export const WORD = 'word';
 /** One the Al-Hadikhia chose: do they live, or die? */
@@ -64,7 +64,7 @@ export const TEA = 'tea';
 export const SUMMONER_INFO = 'summoner-info';
 /** The ability a step is of, whoever uses it. */
 /** The character a step belongs to, where the step has a name of its own. */
-export const characterOf = (kind: StepKind): StepKind => (kind === 'monsta-kill' ? 'lil-monsta' : kind === 'riot-rise' ? 'riot' : kind);
+export const characterOf = (kind: StepKind): StepKind => (kind === 'monsta-kill' ? 'lil-monsta' : kind === 'riot-rise' ? 'riot' : kind === 'amnesiac-hand' ? 'amnesiac' : kind);
 export const byHand = (kind: StepKind): StepKind => (kind.startsWith(HAND) ? kind.slice(HAND.length) : kind.startsWith(CAST + '-') ? CAST : kind);
 const HAS_SECRET = new Set(['mezepheles', 'yaggababble']);
 /** Is the player of this step woken, and so told whatever news they have? */
@@ -87,6 +87,7 @@ export type StepAction = 'acknowledge' | 'choose' | 'tell';
 
 export function stepAction(kind: StepKind): StepAction {
 	switch (byHand(kind)) {
+		case 'wizard':
 		case 'organ-grinder':
 		case 'al-hadikhia':
 		case 'yaggababble':
@@ -163,6 +164,7 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'balloonist':
 		case 'village-idiot':
 		case 'general':
+		case 'amnesiac':
 		case 'king':
 		case 'clockmaker':
 		case 'dreamer':
@@ -233,7 +235,8 @@ export function nightSteps(state: GameState): NightStep[] {
 				continue;
 			}
 			const team = charDef(script, s.believes).team;
-			const wakes = charDef(script, s.believes).firstNight !== null;
+			// (an Amnesiac whose ability does not wake them tonight still sees who they are)
+			const wakes = charDef(script, s.believes).firstNight !== null && !(s.believes === 'amnesiac' && !riddleWakes(state, s.id));
 			if (wakes) continue;
 			if (evilInfo && team === 'minion') add(MINION_INFO, s.id, MINION_INFO_ORDER, true);
 			else if ((evilInfo || puppet) && team === 'demon') add(DEMON_INFO, s.id, DEMON_INFO_ORDER, true);
@@ -316,6 +319,13 @@ export function nightSteps(state: GameState): NightStep[] {
 				add(WORD, s.id, order, s.alive && secretOf(state, s.id) === null);
 				if (n === 1) continue;
 			}
+			// The Amnesiac: woken for an ability that wakes them; for any other the Storyteller sees to it, and has first to give them one.
+			if (def.id === 'amnesiac') {
+				const own = riddleOf(state, s.id);
+				add('amnesiac-hand', s.id, order - 0.01, applies && !own?.rule);
+				add('amnesiac', s.id, order, applies && riddleWakes(state, s.id));
+				continue;
+			}
 			switch (def.id) {
 				// (their nights are the table's, not each of theirs: below)
 				case 'legion': case 'riot': case 'atheist': continue;
@@ -339,6 +349,7 @@ export function nightSteps(state: GameState): NightStep[] {
 				case 'ojo':
 				// A dead Demon does not wake to kill, even with an ability regained (the Bone Collector).
 				case 'vortox': applies = s.alive && !idle(s.id) && !has('exorcised', s.id); break;
+				case 'wizard':
 				case 'courtier':
 				case 'engineer':
 				case 'professor':

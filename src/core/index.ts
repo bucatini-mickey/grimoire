@@ -16,6 +16,7 @@ export { interactions } from './graph.ts';
 export type { Edge, EdgeKind } from './graph.ts';
 export { suggestInfo, trio } from './suggest.ts';
 export * from './rule.ts';
+export * from './wish.ts';
 export * from './plan.ts';
 export { advise, infoCandidates, LEANS, standing } from './advise.ts';
 export { outlineOf } from './outline.ts';

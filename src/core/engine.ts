@@ -20,13 +20,17 @@ import { STORYTELLER } from './types.ts';
 import { reduce, executionDay } from './state.ts';
 import { BRINGS, allowedCompositions, pretendDemon, charactersOfTeam, charDef, getScript, teamAlignment, evilLearnEachOther, MIN_PLAYERS, MAX_PLAYERS } from './script.ts';
 import {
-	isDemon, legionWorks, rioting, rioter, mayTryStoryteller, minders, NEVER_MADE, SUMMON_NIGHT, beside, hattable, summonComes, summonable, banshee, votesSecret, secretOf, feared, harpied, vizierLives, mayNominate, poppies, hasWorkingAbility, hostKeeps, hostOf, isDrunk, isDroisoned, isPoisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
+	uses, riddleOf, isDemon, legionWorks, rioting, rioter, mayTryStoryteller, minders, NEVER_MADE, SUMMON_NIGHT, beside, hattable, summonComes, summonable, banshee, votesSecret, secretOf, feared, harpied, vizierLives, mayNominate, poppies, hasWorkingAbility, hostKeeps, hostOf, isDrunk, isDroisoned, isPoisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
 	canRegisterAsTeam, mustRegisterAsTeam, safeFromDemon, innkeeperProtects, butlerMaster, abilityWorks, teaLady, inForce, reallyAlive,
 	livingNeighbours, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, GUESSED_BY_ALCHEMIST, UNBREWED, brewable, giftable, giftWake, offFor, isUnaware, misleads, hasNews, twinOptions, isMisled, beliefOptions, vortoxForces, voudonVoting, votesNeeded
 } from './rules.ts';
 import { several } from './words.ts';
 import { inLine } from './deal.ts';
 import { FABLED } from './scripts/fabled.ts';
+import { heatOf } from './rule.ts';
+import type { Heat, Rule } from './rule.ts';
+import { wishOf } from './wish.ts';
+import type { WishPrice } from './wish.ts';
 import { characterOf, REVEAL, MINION_INFO, DEMON_INFO, NEW_DEMON, GODFATHER_INFO, EXORCISED, LUNATIC_INFO, LUNATIC, TRAVELLER_INFO, SWEETHEART_WASTED, TOLD, WORD, LIFE, HAND, CAST, TEA, SUMMONER_INFO, byHand, wakesPlayer, nextStep, stepAction } from './night.ts';
 
 /**
@@ -90,10 +94,14 @@ export interface Rulings {
 	brew?: CharacterId;
 	/** The good character whose ability the Boffin's Demon has. */
 	gift?: CharacterId;
+	/** The Wizard's wish: is it granted, what does it cost, and what does everyone hear of it at dawn (nothing: '')? */
+	wishGranted?: boolean;
+	wishPrice?: WishPrice;
+	wishClue?: string;
 	/** The Townsfolk the Damsel becomes when the Huntsman finds her. */
 	newTownsfolk?: CharacterId;
 }
-const RULINGS = ['teaLady', 'moonchildGood', 'klutzEvil', 'gamblerRight', 'nomineeIsDemon', 'ogreEvil', 'newFarmer', 'widowTold', 'ojoDies', 'fauxPaw', 'newTownsfolk', 'lycanGood', 'evilTownsfolk', 'legionFails', 'puzzled', 'puzzleShown', 'pixieMad', 'politicianBlame', 'psychoLoses', 'boomSurvivors', 'guessRight', 'goodVoted', 'plague', 'engineered', 'summonWho', 'typhonMinion', 'puppet', 'brew', 'gift'] as const;
+const RULINGS = ['teaLady', 'moonchildGood', 'klutzEvil', 'gamblerRight', 'nomineeIsDemon', 'ogreEvil', 'newFarmer', 'widowTold', 'ojoDies', 'fauxPaw', 'newTownsfolk', 'lycanGood', 'evilTownsfolk', 'legionFails', 'puzzled', 'puzzleShown', 'pixieMad', 'politicianBlame', 'psychoLoses', 'boomSurvivors', 'guessRight', 'goodVoted', 'plague', 'engineered', 'summonWho', 'typhonMinion', 'puppet', 'brew', 'gift', 'wishGranted', 'wishPrice', 'wishClue'] as const;
 
 export type Command = CommandKind & Rulings;
 
@@ -177,6 +185,10 @@ type CommandKind =
 	| { type: 'claim-goblin'; by: SeatId }
 	/** Somebody publicly guesses who the Damsel is. Only the first guess by a Minion counts. */
 	| { type: 'guess-puzzle'; by: SeatId; target: SeatId }
+	/** The Amnesiac's ability, as the Storyteller makes it; their guess at it, once a day; and one that is used by day. */
+	| { type: 'amnesiac-set'; seat: SeatId; name: string; text: string; rule?: Rule }
+	| { type: 'amnesiac-guess'; by: SeatId; text: string; rule?: Rule; heat: Heat }
+	| { type: 'amnesiac-ask'; by: SeatId; players: SeatId[]; text: string }
 	| { type: 'cult'; by: SeatId }
 	| { type: 'join-cult'; by: SeatId; seat: SeatId }
 	/** The Storyteller deals with whoever the Harpy made mad: neither, one or both of the two die. */
@@ -515,6 +527,9 @@ function handle(tx: Tx, cmd: Command) {
 		case 'force-execution': return forceExecution(tx, cmd.by);
 		case 'said-secret': return saidSecret(tx, cmd.by, cmd.whose);
 		case 'guess-wraith': return guessWraith(tx, cmd.by, cmd.target);
+		case 'amnesiac-set': return riddleSet(tx, cmd);
+		case 'amnesiac-guess': return riddleGuess(tx, cmd);
+		case 'amnesiac-ask': return riddleAsk(tx, cmd);
 		case 'guess-puzzle': return guessPuzzle(tx, cmd.by, cmd.target);
 		case 'cult': return callCult(tx, cmd.by);
 		case 'join-cult': return joinCult(tx, cmd.by, cmd.seat);
@@ -641,6 +656,7 @@ export function describeStep(state: GameState, kind: string, seatId: SeatId | nu
 	if (kind === DEMON_INFO) return `${nm}, to learn their Minions and bluffs`;
 	if (kind === NEW_DEMON) return `the new Demon${who}`;
 	if (kind === WORD) return `${nm}, to be given their ${seatId !== null && state.seats[seatId].character === 'yaggababble' ? 'phrase' : 'word'}`;
+	if (kind === 'amnesiac-hand') return `you, for ${nm}, the Amnesiac`;
 	if (kind === LIFE) return `${nm}, whom the Al-Hadikhia chose, to live or die`;
 	if (kind === HAND + 'lil-monsta') return 'you, to choose who minds Lil\u2019 Monsta (the Magician is alive)';
 	if (kind.startsWith(HAND)) return `you, with the ability of the ${charDef(getScript(state.scriptId), byHand(kind)).name} (${byHand(kind) === 'summoner' ? `${nm} has lost it` : 'the Plague Doctor is dead'})`;
@@ -886,6 +902,7 @@ function nightCommand(tx: Tx, cmd: Extract<Command, { type: 'acknowledge' | 'cho
 	if (cmd.type !== action) refuse(`Next to wake is ${describeStep(s, kind, who)}, who needs "${action}", not "${cmd.type}".`);
 
 	if (cmd.type === 'acknowledge') {
+		if (kind === 'amnesiac-hand' && !riddleOf(s, who!)) refuse(`${s.seats[who!].name} is the Amnesiac, and has no ability yet: give them one.`);
 		if (kind === REVEAL) emit(tx, { type: 'role-shown', to: who! });
 		else if (kind === MINION_INFO) emit(tx, { type: 'evil-info-shown', to: who!, as: 'minion' });
 		else if (kind === DEMON_INFO || kind === LUNATIC_INFO) emit(tx, { type: 'evil-info-shown', to: who!, as: 'demon' });
@@ -1038,6 +1055,7 @@ function basePickSpec(state: GameState, kind: string, by: SeatId | null): PickSp
 		case 'lil-monsta': { const from = minders(state), alone = poppies(state) !== false && !!poppies(state); return alone ? { count: 1, onlySelf: true, noneAllowed: from.at(-1) !== by } : { count: 1, alive: true, only: from }; }
 		case 'yaggababble': return { count: Math.min(state.seats.filter((x) => x.alive).length, state.night?.phrases?.find((x) => x.by === by)?.times ?? 0), upTo: true, noneAllowed: true };
 		case 'fearmonger': return { count: 1 };
+		case 'wizard': return { count: 0, noneAllowed: true };
 		case 'lycanthrope': return { count: 1, alive: true };
 		case 'huntsman': return { count: 1, alive: true, noneAllowed: true };
 		case 'ojo': return { count: 0, character: 'instead' };
@@ -1110,6 +1128,7 @@ function goonCatches(tx: Tx, by: SeatId, target: SeatId): boolean {
 
 function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 'choose' }>) {
 	const s = tx.state;
+	if (kind === 'wizard') return wish(tx, by, cmd);
 	const spec = pickSpec(s, kind, by);
 	const targets = cmd.none ? [] : cmd.targets ?? (cmd.target !== undefined ? [cmd.target] : []);
 	const role = kind === CAST ? 'kazali' : kind === TEA ? 'hatter' : kind;
@@ -2078,10 +2097,83 @@ function tell(tx: Tx, kind: string, to: SeatId, cmd: Extract<Command, { type: 't
 	}
 	if (kind === 'seamstress') emit(tx, { type: 'ability-spent', seat: to, ability: 'seamstress' });
 	if (kind === 'juggler') emit(tx, { type: 'ability-spent', seat: to, ability: 'juggler' });
+	if (kind === 'amnesiac' && riddleOf(s, to)?.rule?.when !== 'night') emit(tx, { type: 'ability-spent', seat: to, ability: 'amnesiac' });
 	// The Grandmother's grandchild is whoever she was shown.
 	if (kind === 'grandmother' && cmd.info.kind === 'reveal') {
 		emit(tx, { type: 'effect-added', effect: { kind: 'grandchild', target: cmd.info.player, by: to, role: 'grandmother', until: 'game' } });
 	}
+}
+
+/** The Wizard's one wish: by the list (its name as the character chosen), or their own words after `own:`. */
+function wish(tx: Tx, by: SeatId, cmd: Extract<Command, { type: 'choose' }>) {
+	const s = tx.state, targets = cmd.none ? [] : cmd.targets ?? (cmd.target !== undefined ? [cmd.target] : []);
+	if (cmd.none) return emit(tx, { type: 'chose', by, role: 'wizard', targets: [], effective: works(tx, by, 'wizard') });
+	const [id, ...words] = (cmd.character ?? '').split(':'), w = wishOf(id), text = words.join(':').trim();
+	if (!w) refuse('What does the Wizard wish for? (Or nothing tonight.)');
+	if (w!.id === 'own' && !text) refuse('Write down what the Wizard wishes for.');
+	if (targets.length !== w!.needs) refuse(w!.needs ? 'The wish is about one player: choose them.' : 'This wish is about nobody in particular.');
+	for (const t of targets) validTarget(s, t);
+	if (w!.id === 'doom' && !s.seats[targets[0]].alive) refuse('They are dead already.');
+	const effective = works(tx, by, 'wizard');
+	// (drunk or poisoned: it is spent, and nothing comes of it)
+	if (effective && cmd.wishGranted === undefined) refuse(`The Wizard wishes: ${text || w!.text} Is it granted?`, 'wishGranted');
+	const granted = effective && !!cmd.wishGranted;
+	if (granted && cmd.wishPrice === undefined) refuse('What does it cost?', 'wishPrice');
+	if (granted && cmd.wishClue === undefined) refuse('What clue does it leave, that everyone hears at dawn?', 'wishClue');
+	emit(tx, { type: 'chose', by, role: 'wizard', targets, effective });
+	emit(tx, { type: 'ability-spent', seat: by, ability: 'wizard' });
+	const caught = targets.length > 0 && goonCatches(tx, by, targets[0]), so = granted && !caught, clue = so ? cmd.wishClue!.trim() : '';
+	emit(tx, { type: 'wish-made', by, wish: w!.id, ...(text ? { text } : {}), targets, granted: so, ...(so ? { price: cmd.wishPrice } : {}), ...(clue ? { clue } : {}) });
+	if (!so) return;
+	// (once granted it is so, whatever becomes of the Wizard)
+	const drunk = (t: SeatId, until: 'dusk' | 'game') => emit(tx, { type: 'effect-added', effect: { kind: 'drunk', target: t, by, role: 'wizard', until } });
+	if (cmd.wishPrice === 'sleep') emit(tx, { type: 'effect-added', effect: { kind: 'no-demon-kill', target: by, by, role: 'wizard', until: 'dawn' } });
+	if (w!.id === 'cup') drunk(targets[0], 'game');
+	else if (w!.id === 'fever') { for (const x of s.seats) if (x.alignment === 'good') drunk(x.id, 'dusk'); }
+	else if (w!.id === 'rope') { for (const x of livingDemons(s)) emit(tx, { type: 'effect-added', effect: { kind: 'survives-execution', target: x.id, by, role: 'wizard', until: 'dusk' } }); }
+	else if (w!.id === 'doom') attemptDeath(tx, targets[0], { cause: 'wizard' });
+	if (cmd.wishPrice === 'life' && tx.state.seats[by].alive && (tx.state.phase.kind as string) !== 'over') attemptDeath(tx, by, { cause: 'wizard' });
+}
+
+/** The Storyteller makes an Amnesiac's ability (again, if they like: then it is unused). */
+function riddleSet(tx: Tx, cmd: Extract<Command, { type: 'amnesiac-set' }>) {
+	const s = tx.state;
+	validTarget(s, cmd.seat);
+	if (s.phase.kind === 'over') refuse('The game is over.');
+	if (!uses(s, cmd.seat, 'amnesiac') && !hasAbility(s, cmd.seat, 'amnesiac')) refuse(`${s.seats[cmd.seat].name} is not the Amnesiac.`);
+	if (!cmd.text.trim()) refuse('Say what the ability does.');
+	emit(tx, { type: 'riddle-set', seat: cmd.seat, name: cmd.name.trim() || 'Their own', text: cmd.text.trim(), ...(cmd.rule ? { rule: cmd.rule } : {}) });
+}
+/** Once a day they guess at it, and learn how near they are: the truth, unless they are drunk or poisoned (or the Vortox lies to them). */
+function riddleGuess(tx: Tx, cmd: Extract<Command, { type: 'amnesiac-guess' }>) {
+	const s = tx.state;
+	requireDay(s);
+	validTarget(s, cmd.by);
+	const own = riddleOf(s, cmd.by);
+	if (!s.seats[cmd.by].alive || !own || !(uses(s, cmd.by, 'amnesiac') || hasAbility(s, cmd.by, 'amnesiac'))) refuse('Only a living Amnesiac, with an ability to guess at.');
+	if (s.day!.riddled?.includes(cmd.by)) refuse(`${s.seats[cmd.by].name} has guessed today.`);
+	if (!cmd.text.trim()) refuse('Write down what they guess.');
+	if (cmd.rule && own!.rule) {
+		const is = heatOf(own!.rule, cmd.rule);
+		if (vortoxForces(s, cmd.by, 'amnesiac')) { if (cmd.heat === is) refuse('The Vortox is in play: they must be told something false.'); }
+		else if (!offFor(s, cmd.by, 'amnesiac') && hasAbility(s, cmd.by, 'amnesiac') && cmd.heat !== is) refuse(`They are sober and healthy, and that guess is ${is}.`);
+	}
+	emit(tx, { type: 'riddle-guessed', by: cmd.by, text: cmd.text.trim(), heat: cmd.heat });
+}
+/** An ability used by day, once each day (they come and ask). */
+function riddleAsk(tx: Tx, cmd: Extract<Command, { type: 'amnesiac-ask' }>) {
+	const s = tx.state;
+	requireDay(s);
+	validTarget(s, cmd.by);
+	const own = riddleOf(s, cmd.by);
+	if (!s.seats[cmd.by].alive || own?.rule?.when !== 'day') refuse('Only a living Amnesiac whose ability is used by day.');
+	if (s.day!.asked?.includes(cmd.by)) refuse('They have used it today.');
+	const v = judgeInfo(s, cmd.by, 'amnesiac', { kind: 'riddle', players: cmd.players, text: cmd.text });
+	if (!v.wellFormed) refuse(v.reason);
+	const forced = vortoxForces(s, cmd.by, 'amnesiac'), free = offFor(s, cmd.by, 'amnesiac') || !hasAbility(s, cmd.by, 'amnesiac');
+	if (forced && v.truthful) refuse('The Vortox is in play: they must be told something false.');
+	if (!forced && !free && !v.truthful && !s.atheist) refuse(`That would be false, and they are neither drunk nor poisoned. ${v.reason}`);
+	emit(tx, { type: 'riddle-answered', by: cmd.by, players: cmd.players, text: cmd.text, truthful: v.truthful });
 }
 
 /** The Moonchild's curse, at their place in the night: a good player chosen dies. */
@@ -2629,7 +2721,7 @@ function carryOut(tx: Tx, id: SeatId) {
 	// (the official jinx: a Vizier or a Psychopath minding Lil' Monsta dies when executed)
 	const minding = st.monsta?.seat === id;
 	if (!minding && vizierLives(st, id)) return survive('the Vizier');
-	if (st.effects.some((e) => e.kind === 'survives-execution' && e.target === id && inForce(st, e))) return survive('the Devil’s Advocate');
+	if (st.effects.some((e) => e.kind === 'survives-execution' && e.target === id && inForce(st, e))) return survive(st.effects.some((e) => e.kind === 'survives-execution' && e.target === id && e.role === 'wizard' && inForce(st, e)) ? 'a wish' : 'the Devil’s Advocate');
 	// A madness execution at night: the Innkeeper's guests cannot die tonight.
 	if (st.phase.kind === 'night' && innkeeperProtects(st, id)) return survive('the Innkeeper');
 	if (teaLadyProtects(tx, id)) return survive('the Tea Lady');

@@ -25,7 +25,7 @@ export const SCHEME_KEYS = Object.keys(SCHEMES) as Scheme[];
  * Those it cannot run yet: what they do is a person's to hear or to make up. It deals round them. (What is said by day, it
  * hears by taps: aloud.ts.)
  */
-const NEEDS_EARS = new Set(['amnesiac', 'wizard']);
+const NEEDS_EARS = new Set<string>();
 /** The script as it deals it. */
 export function dealable(sc: Script): Script { return { ...sc, characters: sc.characters.filter((c) => !NEEDS_EARS.has(c.id) && G.isModelled(c.id)) }; }
 /** Whom one who names a character by night may name, on their own phone: those it could run for them. */
@@ -188,6 +188,9 @@ const few = (all: CharacterId[]): CharacterId[] => { const good = all.filter((c)
 function options(s: GameState, key: string): unknown[] {
 	const seats = s.seats.map((x) => x.id), chars = G.getScript(s.scriptId).characters.map((c) => c.id);
 	switch (key) {
+		// (refused only now and then: a wish is there to be granted. What it costs, and whether it leaves a clue, is where the balance is kept)
+		case 'wishGranted': return [true];
+		case 'wishPrice': return ['none', 'life', 'sleep'];
 		case 'mayorRedirect': case 'regurgitate': return [null, ...seats];
 		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'widowTold': case 'fauxPaw': case 'evilTownsfolk': case 'puzzled': case 'puzzleShown': return seats;
 // (the Demon and two more: a dozen of the ways, spread about the table, or it would think for minutes)
@@ -239,6 +242,7 @@ export function rule(s: GameState, cmd: Command, scheme: Scheme, r: () => number
 		for (let i = come.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [come[i], come[k]] = [come[k], come[i]]; }
 		return rule(s, { ...cmd, engineered: Object.fromEntries(go.map((q, i) => [q.id, come[i]])) }, scheme, r, deep + 1, x.decision);
 	}
+	if (x.decision === 'wishClue') return rule(s, { ...cmd, wishClue: r() < { gentle: 1, fair: 0.9, sly: 0.7, devious: 0.5 }[scheme] ? G.wishOf((cmd as { character?: string }).character?.split(':')[0])?.clue ?? '' : '' } as Command, scheme, r, deep + 1, x.decision);
 	if (x.decision === 'psychoLoses') return rule(s, { ...cmd, psychoLoses: r() < 0.5 }, scheme, r, deep + 1, x.decision);
 	const ways: { cmd: Command; worth: number }[] = [];
 	for (const v of options(s, x.decision)) {
@@ -274,6 +278,8 @@ export function turn(s: GameState, heard: SeatId[] | null | undefined, before: I
 	const step = G.nextStep(s), out = (cmd: Command | null): Turn => ({ do: 'act', cmd: cmd ?? { type: 'skip', reason: 'The bot had nothing to do here' } });
 	if (!step) return { do: 'act', cmd: { type: 'end-night' } };
 	const action = G.stepAction(step.kind), seat = step.seat;
+	// (an Amnesiac with no ability yet: one that it can work the answers out for)
+	if (step.kind === 'amnesiac-hand' && !G.riddleOf(s, seat!)) { const a = G.READY_RULES.filter((x) => x.rule), one = a[Math.floor(r() * a.length)]; return out({ type: 'amnesiac-set', seat: seat!, name: one.name, text: G.sayRule(one.rule!), rule: one.rule }); }
 	if (seat === null || (!G.wakesPlayer(step.kind) && action === 'acknowledge')) return out(rule(s, { type: 'acknowledge' }, scheme, r));
 	const wakes = G.wakesPlayer(step.kind);
 	// The Storyteller's own: a dead Plague Doctor's Minion ability, and how many the Yaggababble's phrase kills.
@@ -309,6 +315,12 @@ function byOwnHand(s: GameState, kind: string, seat: SeatId, scheme: Scheme, r: 
 	if (own === 'lil-monsta') return spec.only?.length ? { type: 'choose', targets: [one([...spec.only])] } : null;
 	// (the third night's Demon, for a Summoner who has lost the ability: always, and on the third night)
 	if (own === 'summoner' && spec.noneAllowed) return none;
+	// (a Minion's wish that has come to the Storyteller: once a game, when evil could do with it)
+	if (own === 'wizard') {
+		if (lean === 'good' || s.night!.n < 2) return none;
+		const w = one([...G.WISHES]), live = s.seats.filter((x) => x.alive && x.alignment === 'good');
+		return (w.needs && !live.length ? null : rule(s, { type: 'choose', character: w.id, targets: w.needs ? [one(live).id] : [] }, scheme, r)) ?? none;
+	}
 	if (spec.onlySelf) return r() < (lean === 'good' ? 0.6 : 0.3) ? { type: 'choose', targets: [seat] } : none;
 	// (their phrase, said once and more: the Demon's kill for the night, and seldom all of it)
 	const most = spec.upTo ? Math.min(spec.count, lean === 'evil' ? 3 : lean === 'neutral' || own === 'legion' ? 1 : r() < 0.6 ? 1 : 0) : spec.count;
