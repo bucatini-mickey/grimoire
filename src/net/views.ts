@@ -99,6 +99,8 @@ export interface PublicView {
 	order: SeatId[];
 	seats: PublicSeat[];
 	block: { seat: SeatId; votes: number } | null;
+	/** The day's first execution, once the Butcher has nominated again. */
+	earlier?: SeatId;
 	executed: SeatId | null;
 	nominations: { nominator: SeatId; nominee: SeatId; votes: number | null; /** Taken in secret: `votes` says only that it is over. */ secret?: boolean; /** In a riot: no vote was taken. */ riot?: boolean }[];
 	/** Everyone votes with their eyes closed today, and nobody is told the count. */
@@ -107,6 +109,11 @@ export interface PublicView {
 	reason: string;
 	/** A Voudon sits at the table (a Traveller, so the room knows): the dead may raise a hand without a vote token. */
 	freeDeadVotes?: boolean;
+	/** With a living Bishop only the Storyteller nominates. The Butcher, who may nominate once more; the Beggar's vote tokens; the Gnome and their friend. */
+	stNominates?: true;
+	oncemore?: SeatId;
+	begs?: { seat: SeatId; tokens: number };
+	friend?: { of: SeatId; who: SeatId };
 	/** How many of the seats are Travellers', who are not counted among the players a script deals to. */
 	travellers?: number;
 	/** The Sentinel is among the Fabled, which the table is told: the Outsiders may be one out. */
@@ -261,6 +268,16 @@ export function deadAtDusk(state: GameState, id: SeatId): boolean {
 
 // ---- the public circle -------------------------------------------------------------------
 
+/** What everybody can see of the Travellers' doings. */
+function travellerViews(state: GameState): Partial<PublicView> {
+	const at = (c: string) => state.seats.find((s) => s.traveller && s.character === c && !deadAtDusk(state, s.id)), butcher = at('butcher'), beggar = at('beggar'), day = state.day, friend = state.effects.find((e) => e.kind === 'amigo' && e.by !== null);
+	return {
+		...(at('bishop') ? { stNominates: true as const } : {}),
+		...(butcher && state.phase.kind === 'day' && day && day.executed !== null && day.earlier === undefined ? { oncemore: butcher.id } : {}),
+		...(beggar ? { begs: { seat: beggar.id, tokens: beggar.tokens ?? 0 } } : {}),
+		...(friend ? { friend: { of: friend.by!, who: friend.target } } : {})
+	};
+}
 export function publicView(state: GameState): PublicView {
 	const p = state.phase, hush = G.votesSecret(state), secret = hush || !!state.day?.nominations.some((n) => n.secret);
 	// (a dead player's vote given in secret is not seen to be gone until the day is over)
@@ -273,6 +290,7 @@ export function publicView(state: GameState): PublicView {
 		seats: state.seats.map((s) => ({ id: s.id, name: s.name, alive: !deadAtDusk(state, s.id), ghostVote: s.ghostVote || given.includes(s.id), ...(state.banshees?.includes(s.id) && deadAtDusk(state, s.id) ? { wails: true } : {}) })),
 		block: state.day && state.day.block !== null && !secret ? { seat: state.day.block, votes: state.day.highest } : null,
 		executed: state.day?.executed ?? null,
+		...(state.day?.earlier !== undefined ? { earlier: state.day.earlier } : {}),
 		nominations: (state.day?.nominations ?? []).map((n) => ({ nominator: n.nominator, nominee: n.nominee, votes: n.secret ? 0 : n.votes, ...(n.secret ? { secret: true } : {}), ...(n.riot ? { riot: true } : {}) })),
 		...(p.kind === 'day' && state.day?.riot && !state.day.riot.over && state.day.nominations.some((n) => n.riot) ? { riot: { next: ((x) => (x === undefined || x === G.STORYTELLER ? null : x))(state.day.nominations.at(-1)?.nominee) } } : {}),
 		...(hush ? { hush: true } : {}),
@@ -280,6 +298,7 @@ export function publicView(state: GameState): PublicView {
 		reason: p.kind === 'over' ? p.reason : '',
 		// (from what the room can see only: never whether the Voudon is drunk or poisoned)
 		...(state.seats.some((s) => s.traveller && s.character === 'voudon' && !deadAtDusk(state, s.id)) ? { freeDeadVotes: true } : {}),
+		...travellerViews(state),
 		...(state.seats.some((s) => s.traveller) ? { travellers: state.seats.filter((s) => s.traveller).length } : {}),
 		...(state.fabled?.some((f) => f.id === 'sentinel') ? { sentinel: true } : {}),
 		...(p.kind !== 'setup' && state.seats.some((s) => s.character === 'leviathan' && !deadAtDusk(state, s.id)) ? { leviathan: true } : {}),

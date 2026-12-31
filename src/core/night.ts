@@ -49,7 +49,7 @@ const EVIL_TEAM_STEPS = [MINION_INFO, 'lunatic-info', DEMON_INFO];
 /** A wake only to tell a player their news (a changed character, a new twin), when no other wake of theirs is still to come tonight. */
 export const TOLD = 'told';
 /** Steps the player named in them is not woken for: the Storyteller acts, or (the Barber) the Demon wakes. */
-const NOT_WOKEN = new Set(['gossip', 'moonchild', 'sweetheart', 'barber', 'xaan', 'princess', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'atheist', 'riot-rise', 'amnesiac-hand']);
+const NOT_WOKEN = new Set(['gossip', 'moonchild', 'sweetheart', 'barber', 'xaan', 'princess', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'atheist', 'riot-rise', 'amnesiac-hand', 'cacklejack']);
 /** The Mezepheles is told their word, the Yaggababble their phrase. */
 export const WORD = 'word';
 /** One the Al-Hadikhia chose: do they live, or die? */
@@ -138,6 +138,7 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'barista':
 		case 'harlot':
 		case 'bone-collector':
+		case 'cacklejack':
 		case 'apprentice':
 		case 'nightwatchman':
 		case 'ogre':
@@ -362,7 +363,7 @@ export function nightSteps(state: GameState): NightStep[] {
 				case 'lleech': applies = s.alive && (!idle(s.id) || hostOf(state, s.id) === null) && !has('exorcised', s.id); break;
 				// The Demon killed the King tonight.
 				// The first they are shown; and another once the last of them is dead, while there is one they do not know.
-				case 'bounty-hunter': { const known = bounties(state, s.id), last = known.at(-1); applies = applies && (last === undefined || !state.seats[last].alive) && state.seats.some((x) => x.alignment === 'evil' && x.id !== s.id && !known.includes(x.id)); break; }
+				case 'bounty-hunter': { const known = bounties(state, s.id), last = known.at(-1); applies = applies && (last === undefined || !state.seats[last].alive) && state.seats.some((x) => (x.alignment === 'evil' || state.atheist || last === undefined) && x.id !== s.id && !known.includes(x.id)); break; }
 				case 'choirboy': applies = applies && (night.demonKills ?? []).some((k) => state.seats[k].character === 'king'); break;
 				// As many dead as living, or more.
 				// (the official jinx: with Riot in play, one dead is enough)
@@ -380,6 +381,8 @@ export function nightSteps(state: GameState): NightStep[] {
 				// (A player brought back after her place has passed does not make her wake late: she was a Witch with three alive.)
 				case 'witch': applies = applies && state.seats.filter((x) => x.alive).length > 3 && (order >= (night.reached ?? -Infinity) || night.done.includes(`witch:${s.id}`)); break;
 				case 'bone-collector': applies = applies && !spent(s.id, def.id); break;
+				// The Storyteller changes somebody, once the Cacklejack has said by day who it is not.
+				case 'cacklejack': applies = applies && (state.effects.some((e) => e.kind === 'not-me' && e.by === s.id) || night.done.includes(`cacklejack:${s.id}`)); break;
 				case 'summoner': {
 					// (the official jinx: no bluffs for an Alchemist)
 					if (n === 1) { if (s.character !== 'alchemist') add(SUMMONER_INFO, s.id, order, s.alive); continue; }

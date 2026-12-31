@@ -286,7 +286,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) void 
 type Tab = 'grimoire' | 'talk' | 'log' | 'ties' | 'settings' | 'options' | 'phones';
 /** In a village game the grimoire is a drawer over the town; these are its tabs. */
 type DrawerTab = Tab | 'actions';
-type DayMode = 'none' | 'nominate' | 'slay' | 'damsel' | 'psychopath';
+type DayMode = 'none' | 'nominate' | 'slay' | 'damsel' | 'psychopath' | 'bishop';
 
 const ui = {
 	tab: 'grimoire' as Tab,
@@ -413,6 +413,8 @@ const ui = {
 	/** The Juggler's guesses being made: who, then which character. */
 	juggle: null as null | { by: SeatId; player: SeatId | null; guesses: { player: SeatId; character: CharacterId }[] },
 	/** A Traveller joining: their name, then character, alignment and seat. */
+	/** The first of two the Matron moves. */
+	matron: null as SeatId | null,
 	travel: null as null | { name: string; character: CharacterId | null; alignment: 'good' | 'evil' | null },
 	/** Who called on the Doomsayer. */
 	doom: null as SeatId | null,
@@ -875,6 +877,7 @@ function pickLimit(): number {
 	}
 	if (state.phase.kind === 'day') {
 		if (flow().vote) return 0;
+		if (ui.dayMode === 'bishop') return 1;
 		if (ui.dayMode !== 'none') return 2;
 	}
 	return 0;
@@ -911,7 +914,8 @@ function tapSeat(id: SeatId) {
 	if (state.phase.kind === 'setup') return tapDraftSeat(id);
 	// The day's two picks: who acts, then on whom (themselves, if the one who acts is tapped again);
 	// tapping the second again takes it back. Nothing happens until it is confirmed (dayPicker).
-	if (state.phase.kind === 'day' && ui.dayMode !== 'none') {
+	if (state.phase.kind === 'day' && ui.dayMode === 'bishop' && !canPick(id)) { ui.message = state.seats[id].traveller ? 'Travellers are exiled, not nominated.' : `${name(id)} has been nominated today.`; return render(); }
+	if (state.phase.kind === 'day' && ui.dayMode !== 'none' && ui.dayMode !== 'bishop') {
 		// (greyed: told why, and not taken)
 		if (!canPick(id) && !ui.picks.includes(id)) { ui.message = ui.picks.length ? `${name(id)} has been nominated today.` : state.seats[id].alive ? `${name(id)} has nominated today.` : `${name(id)} is dead: they cannot ${ui.dayMode === 'nominate' ? 'nominate' : 'take the shot'}.`; return render(); }
 		const [a, b] = ui.picks;
@@ -2838,6 +2842,7 @@ function nightPanel(): Row[] {
 		if (kind === 'xaan') rows.push(...prose('The Xaan does not wake. Tonight is their night: every Townsfolk is poisoned from now until dusk.', 'evil'));
 		if (kind === 'princess') rows.push(...prose('The Princess does not wake. Whom they nominated was executed today: the Demon kills no one tonight.', 'dim'));
 		if (kind === 'sweetheart') rows.push(...prose('The Sweetheart does not wake: you choose who is drunk from now on.', 'evil'));
+		if (kind === 'cacklejack') rows.push(...prose(`The Cacklejack does not wake. They chose ${name(state.effects.find((q) => q.kind === 'not-me' && q.by === who.id)?.target ?? who.id)}: change the character of anybody else.`, 'evil'));
 		if (kind === 'mezepheles') rows.push(...prose(`The Mezepheles does not wake. ${state.turning?.filter((x) => x.by === who.id).map((x) => name(x.seat)).join('') || 'Somebody'} said the word: if the Mezepheles is sober and healthy they turn evil now, and you tell them next.`, 'evil'));
 		if (kind === 'legion') rows.push(...prose('Legion does not wake. Somebody might die tonight: you choose who, or nobody.', 'evil'));
 		if (kind === 'atheist') rows.push(...prose('There is no Demon: the Atheist is in play, and you are the evil team. Kill somebody tonight, or nobody, as a Demon might.', 'evil'));
@@ -3547,6 +3552,12 @@ function decisionRows(): Row[] {
 		case 'deviantFunny':
 			rows.push(...buttonRows([btn('Funny: survives', () => resubmit({ deviantFunny: true }), { style: 'primary' }), btn('Not funny: exiled', () => resubmit({ deviantFunny: false }), { style: 'danger' })]));
 			break;
+		case 'scapegoat':
+			rows.push(...buttonRows([btn('The Scapegoat is executed', () => resubmit({ scapegoat: true }), { style: 'primary' }), btn('No, go on', () => resubmit({ scapegoat: false }))]));
+			break;
+		case 'tokenShows':
+			rows.push(...buttonRows([btn('Good', () => resubmit({ tokenShows: 'good' })), btn('Evil', () => resubmit({ tokenShows: 'evil' }))]));
+			break;
 		case 'executionSurvives':
 			rows.push(...buttonRows([btn('They survive', () => resubmit({ executionSurvives: true }), { style: 'primary' }), btn('They die', () => resubmit({ executionSurvives: false }), { style: 'danger' })]));
 			break;
@@ -3779,10 +3790,12 @@ function dayPanel(): Row[] {
 			rows.push(...dayPicker());
 		} else {
 			rows.push(...buttonRows([
-				btn(turn === null ? 'Nominate' : `${name(turn)} nominates`, () => { ui.dayMode = 'nominate'; clearPicks(); if (turn !== null) ui.picks = [turn]; render(); }, { disabled: day.executed !== null, style: 'primary' }),
+				...(day.executed !== null ? state.seats.filter((x) => G.butcherMay(state, x.id)).map((x) => btn(`${x.name}, the Butcher, nominates again`, () => { ui.dayMode = 'nominate'; clearPicks(); ui.picks = [x.id]; render(); }, { style: 'primary' })) : []),
+				...(G.bishopRules(state) && day.executed === null ? [btn('You nominate', () => { ui.dayMode = 'bishop'; clearPicks(); render(); }, { style: 'primary' })] : []),
+				...(G.bishopRules(state) ? [] : [btn(turn === null ? 'Nominate' : `${name(turn)} nominates`, () => { ui.dayMode = 'nominate'; clearPicks(); if (turn !== null) ui.picks = [turn]; render(); }, { disabled: day.executed !== null || day.earlier !== undefined, style: 'primary' })]),
 				...(riot ? state.seats.filter((x) => x.alive && G.uses(state, x.id, 'mayor')).map((x) => btn(`${x.name}, the Mayor, stops the riot`, () => act({ type: 'stop-riot', by: x.id }))) : []),
 				...slayerButton(), ...damselButton(),
-				btn('End the day', () => act({ type: 'end-day' }), { style: 'danger' })
+				btn(day.executed !== null ? 'On to the night' : 'End the day', () => act({ type: 'end-day' }), { style: 'danger' })
 			]));
 		}
 	}
@@ -4015,12 +4028,63 @@ function travellerRows(day: boolean): Row[] {
 		if (x.character === 'judge' && !state.spent.includes(`${x.id}:judge`) && state.day!.nominations.length) {
 			extra.push(btn('Judge: pardon', () => act({ type: 'judge', by: x.id, verdict: 'pardon' })), btn('Judge: condemn', () => act({ type: 'judge', by: x.id, verdict: 'condemn' }), { style: 'danger' }));
 		}
-		rows.push(...buttonRows(extra));
+		rows.push(...buttonRows(extra), ...travellerDay(x));
 		const first = state.day!.nominations.find((n) => n.votes !== null);
 		if (x.character === 'gunslinger' && first && !state.spent.includes(`${x.id}:gunslinger@${state.day!.n}`)) {
 			rows.push(...prose('The Gunslinger may shoot one who voted in the first vote:', 'dim'));
 			// (a dead voter cannot die again: the shot would be spent on nothing)
 			rows.push(...buttonRows((first.voters ?? []).filter((id) => state.seats[id].alive).map((id) => btn(state.seats[id].name, () => act({ type: 'gunslinger', by: x.id, target: id }), { width: 10, style: 'danger' })), INNER, 0));
+		}
+	}
+	return rows;
+}
+
+/** What this Traveller may do by day, besides the Judge and the Gunslinger. */
+function travellerDay(x: G.Seat): Row[] {
+	const rows: Row[] = [], day = state.day!, two = (ids: SeatId[], tap: (id: SeatId) => void, on: SeatId[] = []) => buttonRows(ids.map((id) => btn(state.seats[id].name, () => tap(id), { width: 10, style: on.includes(id) ? 'on' : undefined })), INNER, 0);
+	switch (x.character) {
+		case 'beggar': {
+			const dead = state.seats.filter((y) => !y.alive && y.ghostVote);
+			rows.push(...prose(`${x.tokens ? `They have ${x.tokens} vote token${x.tokens > 1 ? 's' : ''}.` : 'They have no vote token, so no vote.'} ${x.learned?.length ? `They know: ${x.learned.map((q) => `${name(q.from)} is ${q.shows}`).join(', ')}.` : ''}`, 'dim'));
+			if (dead.length) rows.push(...prose('Who of the dead gives them their vote? (They learn that player\u2019s side.)', 'dim'), ...two(dead.map((y) => y.id), (id) => void act({ type: 'give-token', from: id, to: x.id })));
+			break;
+		}
+		case 'matron': {
+			const left = G.matronMay(state, x.id), m = ui.matron;
+			if (left <= 0) { rows.push(...prose('They have moved three pairs today.', 'dim')); break; }
+			rows.push(...prose(m === null ? `They may have two players change seats, ${left} more time${left > 1 ? 's' : ''} today. The first:` : `${name(m)} changes seats with:`, 'dim'));
+			rows.push(...two(state.order.filter((id) => id !== m), (id) => { if (m === null) { ui.matron = id; render(); } else { ui.matron = null; void act({ type: 'matron', by: x.id, a: m, b: id }); } }));
+			if (m !== null) rows.push(...buttonRows([btn('Back', () => { ui.matron = null; render(); }, { style: 'quiet' })]));
+			break;
+		}
+		case 'bishop': {
+			const want = G.bishopWants(state);
+			rows.push(...prose(want.length ? `Only you nominate, with the button above. Still to do today: at least one ${x.alignment === 'good' ? 'evil' : 'good'} player.` : 'Only you nominate, with the button above.', 'dim'));
+			break;
+		}
+		case 'butcher':
+			rows.push(...prose(G.butcherMay(state, x.id) ? 'There has been an execution: they may nominate once more now.' : day.earlier !== undefined ? 'They have nominated again today.' : 'After the day\u2019s first execution they may nominate once more.', G.butcherMay(state, x.id) ? 'gold' : 'dim'));
+			break;
+		case 'gangster': {
+			const may = G.gangsterMay(state, x.id);
+			if (!may.length) { rows.push(...prose('They have used it today, or have no two living neighbours.', 'dim')); break; }
+			rows.push(...prose('They may kill one living neighbour, if the other says yes aloud:', 'dim'), ...buttonRows(may.map((q) => btn(`Kill ${name(q.target)} (${name(q.agrees)} agrees)`, () => act({ type: 'gangster', by: x.id, target: q.target }), { style: 'danger' }))));
+			break;
+		}
+		case 'gnome': {
+			const friend = G.amigoOf(state, x.id), last = day.nominations.at(-1);
+			if (friend === null) rows.push(...prose(`Everyone learns one ${x.alignment} player, their friend. Who is it?`, 'gold'), ...two(state.order.filter((id) => id !== x.id && G.registrations(state, id).alignments.includes(x.alignment)), (id) => void act({ type: 'gnome-amigo', by: x.id, target: id })));
+			else {
+				rows.push(...prose(`Their friend, as everyone knows: ${name(friend)}.`, 'dim'));
+				if (last && last.nominee === friend && last.nominator >= 0 && state.seats[last.nominator].alive && !state.spent.includes(`${x.id}:gnome@${day.n}.${day.nominations.length}`)) rows.push(...buttonRows([btn(`Kill ${name(last.nominator)}, who nominated ${name(friend)}`, () => act({ type: 'gnome', by: x.id }), { style: 'danger' })]));
+			}
+			break;
+		}
+		case 'cacklejack': {
+			const e = state.effects.find((q) => q.kind === 'not-me' && q.by === x.id);
+			if (e) rows.push(...prose(`They chose ${name(e.target)}. Tonight you change somebody else.`, 'dim'));
+			else rows.push(...prose('Whom do they choose? Tonight you change the character of somebody else.', 'dim'), ...two(state.order.filter((id) => !state.seats[id].traveller), (id) => void act({ type: 'cacklejack', by: x.id, target: id })));
+			break;
 		}
 	}
 	return rows;
@@ -4063,6 +4127,7 @@ function juggleRows(day: boolean): Row[] {
  */
 function canPick(id: SeatId): boolean {
 	const noms = state.day!.nominations, nominating = ui.dayMode === 'nominate';
+	if (ui.dayMode === 'bishop') return !state.seats[id].traveller && !noms.some((n) => n.nominee === id);
 	if (ui.dayMode === 'damsel') return ui.picks.length > 0 || !state.spent.includes(`${id}:damsel-guess`);
 	if (ui.dayMode === 'psychopath' && ui.picks.length === 0) return state.seats[id].alive && !state.day!.struck?.includes(id);
 	if (ui.picks.length === 0) return nominating ? G.mayNominate(state, id) : state.seats[id].alive;
@@ -4089,6 +4154,12 @@ function nameGrid(names: Button[]): Row[] {
 
 function dayPicker(): Row[] {
 	const day = state.day!;
+	// The Bishop's day: the Storyteller names whom.
+	if (ui.dayMode === 'bishop') {
+		const who = ui.picks.at(-1);
+		return [rubric('Nomination'), ...prose(who === undefined ? 'Whom do you nominate?' : `You nominate ${name(who)}.`, 'gold'), ...nameGrid(state.order.map((id) => btn(state.seats[id].name, () => tapSeat(id), { width: 10, disabled: !canPick(id) && id !== who, style: pickLook(id) }))),
+			...buttonRows([...(who !== undefined ? [btn('Confirm', () => void act({ type: 'nominate', nominator: G.STORYTELLER, nominee: who }), { style: 'primary' })] : []), btn('Cancel', () => { ui.dayMode = 'none'; clearPicks(); render(); }, { style: 'quiet' })])];
+	}
 	const nominating = ui.dayMode === 'nominate', damsel = ui.dayMode === 'damsel', strikes = ui.dayMode === 'psychopath', does = nominating ? 'nominates' : damsel ? 'says the Damsel is' : strikes ? 'strikes at' : 'shoots at';
 	const [first, second] = ui.picks;
 	const order = state.order;
@@ -4401,7 +4472,9 @@ function describe(e: GameEvent): string | null {
 		case 'character-changed': return `${name(e.seat)} becomes the ${charName(e.character)}${e.believes !== e.character ? ` (thinks: the ${charName(e.believes)})` : ''}`;
 		case 'step-skipped': { const [kind, who] = e.step.split(':'), at = who === undefined ? undefined : state.seats[Number(who)]; return `Skipped ${at ? at.name : 'a step'}${G.CATALOG.some((c) => c.id === kind) ? ` (${charName(kind)})` : ''}`; }
 		case 'nominations-opened': return 'Nominations open';
-		case 'nominated': return `${name(e.nominator)} nominates ${name(e.nominee)}${e.riot ? ', in the riot' : ''}`;
+		case 'nominated': return `${name(e.nominator)} nominates ${name(e.nominee)}${e.riot ? ', in the riot' : e.again ? ' (the Butcher, once more)' : ''}`;
+		case 'token-given': return `${name(e.from)} gives ${name(e.to)} their vote. Tell ${name(e.to)} quietly: ${name(e.from)} is ${e.shows}`;
+		case 'scapegoat': return `${name(e.seat)}, the Scapegoat, takes the place of ${name(e.instead)}`;
 		case 'monsta-minded': return `${name(e.seat)} minds Lil\u2019 Monsta${e.keeps ? ' from now on' : ''}: they are the Demon`;
 		case 'riot-chose': return `Riot chose ${name(e.seat)}`;
 		case 'storyteller-executed': return `The Storyteller is executed: there was ${e.atheist ? 'an' : 'no'} Atheist`;
@@ -4551,7 +4624,8 @@ function nominationProblem(by: SeatId, nominee: SeatId): string | null {
 	if (state.phase.kind !== 'day' || !d) return 'Nominations happen in the day.';
 	if (d.stage !== 'nominations') return 'Nominations are not open yet.';
 	if (openNomination()) return 'Wait: a nomination is under way.';
-	if (d.executed !== null) return 'Someone has already been executed today.';
+	if ((d.executed !== null && !G.butcherMay(state, by)) || d.earlier !== undefined) return 'Someone has already been executed today.';
+	if (G.bishopRules(state)) return 'With the Bishop in play, only the Storyteller nominates.';
 	if (!state.seats[by]?.alive && !G.banshee(state, by) && !G.rioting(state)) return 'The dead cannot nominate.';
 	if (!G.mayNominate(state, by)) return 'You have already nominated today.';
 	if (nominee === G.STORYTELLER && !G.mayTryStoryteller(state)) return 'The Storyteller is nominated only where there may be an Atheist.';
@@ -4824,7 +4898,8 @@ function nextActions(): StActions | null {
 	const ask = validAsks()[0];
 	if (ask) return { text: `${name(ask.by)} nominates ${name(ask.nominee)}.`, buttons: [{ label: 'Accept', primary: true, act: () => acceptNomination(ask) }, { label: 'Not now', act: () => declineNomination(ask) }] };
 	const block = day.executed !== null ? `${name(day.executed)} was executed.` : day.block !== null ? `On the block: ${name(day.block)} (${day.highest}).` : 'Nobody is on the block.';
-	return { text: `${block} Nominations are open.`, buttons: [{ label: 'End the day', act: () => void act({ type: 'end-day' }) }, grim] };
+	const again = state.seats.find((x) => G.butcherMay(state, x.id)), bishop = G.bishopRules(state) && day.executed === null;
+	return { text: `${block} ${again ? `${again.name}, the Butcher, may nominate once more.` : bishop ? 'With the Bishop, only you nominate: open the grimoire for it.' : 'Nominations are open.'}`, buttons: [{ label: day.executed !== null ? 'On to the night' : 'End the day', act: () => void act({ type: 'end-day' }) }, grim] };
 }
 let linkStatus: LinkStatus = 'closed';
 let linkDetail = '';
@@ -5626,6 +5701,9 @@ function tellerDay(t: Telling, now: number) {
 		// (the riot does not stop for the clock: somebody is named for whoever does not)
 		const on = riotDue(state, Math.random);
 		if (on) { act(botRule(state, on, t.scheme, Math.random) ?? on); nominateAgain(); tellerAt = now + 2500; return; }
+		// (a Bishop: somebody of the other side has to be nominated, and only the Storyteller nominates)
+		const owed = G.bishopWants(state);
+		if (owed.length) { act({ type: 'nominate', nominator: G.STORYTELLER, nominee: owed[Math.floor(Math.random() * owed.length)] }); tellerAt = now + 2500; return; }
 		night();
 	}
 }

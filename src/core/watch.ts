@@ -149,7 +149,7 @@ export const WATCH: Record<string, string[]> = {
 	riot: ['From day three, each nominee dies and must nominate another.', 'Good wins only when every Riot is dead.', 'Virgin, Golem and Witch make nomination chains risky.'],
 	cacklejack: ['The changed player gets a fresh new ability, once-per-game ones included.', 'Dreamer and Undertaker news can go stale.'],
 	gangster: ['One living neighbour must agree aloud for the other to die.', 'If both want the other dead, you pick.'],
-	gnome: ['Everyone learns your friend’s name, who shares your side.', 'You may kill anyone who nominates you, and the vote still happens.'],
+	gnome: ['Everyone learns your friend’s name, who shares your side.', 'You may kill anyone who nominates your friend, and the vote still happens.'],
 	// ---- Travellers ----
 	scapegoat: ['You may be executed instead of a player on your side.', 'Mastermind and Saint endings can turn on that swap.'],
 	gunslinger: ['Only after the day’s first vote, and only a player who voted.', 'Your shot is not an execution, and not an exile vote.'],

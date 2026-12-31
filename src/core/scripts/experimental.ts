@@ -87,7 +87,7 @@ export const EXPERIMENTAL: CharacterDef[] = [
 	// ---- Travellers ----
 	v('cacklejack', 'Cacklejack', 'Each day: chooses a player; a different player changes character tonight.'),
 	v('gangster', 'Gangster', 'Once a day: may kill a living neighbour, if their other living neighbour agrees.'),
-	v('gnome', 'Gnome', 'Everyone starts knowing a player of the Gnome’s alignment; the Gnome may kill anyone who nominates them.')
+	v('gnome', 'Gnome', 'Everyone knows one player of the Gnome’s alignment, their friend; the Gnome may kill anyone who nominates that friend.')
 ];
 
 /** The Loric: rule changes the Storyteller announces for a script (like the Fabled). */

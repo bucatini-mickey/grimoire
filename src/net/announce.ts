@@ -43,6 +43,22 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 				for (const w of wails) out.push({ title: 'The Banshee', lines: [`${nm(w)} was the Banshee, and the Demon killed them.`, 'From now on they may nominate twice a day, and their vote counts twice.'], big: [named(w)] });
 				break;
 			}
+			case 'effect-added':
+				if (e.effect.kind === 'amigo') out.push({ title: 'The Gnome\u2019s friend', lines: [`${nm(e.effect.target)} is on the same side as ${nm(e.effect.by!)}, the Gnome.`, `Whoever nominates ${nm(e.effect.target)} may be killed for it by the Gnome.`], big: [named(e.effect.target)] });
+				break;
+			case 'traveller-joined':
+				if (e.character === 'matron') out.push({ title: 'The Matron', lines: [`${nm(e.seat)} is the Matron, and may have players change seats.`, 'While they live, nobody leaves their seat to talk in private.'] });
+				if (e.character === 'bishop') out.push({ title: 'The Bishop', lines: [`${nm(e.seat)} is the Bishop.`, 'While they live, only the Storyteller nominates.'] });
+				break;
+			case 'seats-swapped':
+				if (e.by !== undefined) out.push({ title: 'The Matron', lines: [`${nm(e.a)} and ${nm(e.b)} change seats.`] });
+				break;
+			case 'token-given':
+				out.push({ title: 'The Beggar', lines: [`${nm(e.from)} gives ${nm(e.to)} their vote.`] });
+				break;
+			case 'scapegoat':
+				if (prev.phase.kind === 'day') out.push({ title: 'The Scapegoat', lines: [`${nm(e.seat)}, the Scapegoat, is executed instead of ${nm(e.instead)}.`] });
+				break;
 			case 'nominated': {
 				// A riot: no vote, and they die where they stand (or are still there: why is never said).
 				if (!e.riot) break;
@@ -86,7 +102,7 @@ export function announce(prev: GameState, events: GameEvent[], next: GameState, 
 			case 'seems-dead': {
 				// The other deaths the room sees happen by day. A Witch's curse is never named: the room sees only a death.
 				if (prev.phase.kind !== 'day') break;
-				const title = e.cause === 'exile' ? 'Exile' : e.cause === 'gunslinger' ? 'The Gunslinger' : e.cause === 'doomsayer' ? 'The Doomsayer' : e.cause === 'witch' || e.cause === 'golem' || e.cause === 'harpy' ? 'A death' : null;
+				const title = e.cause === 'exile' ? 'Exile' : e.cause === 'gunslinger' ? 'The Gunslinger' : e.cause === 'gangster' ? 'The Gangster' : e.cause === 'gnome' ? 'The Gnome' : e.cause === 'doomsayer' ? 'The Doomsayer' : e.cause === 'witch' || e.cause === 'golem' || e.cause === 'harpy' ? 'A death' : null;
 				if (!title) break;
 				out.push({ title, lines: [...(e.cause === 'exile' ? [`${nm(e.seat)} is exiled.`] : []), `${nm(e.seat)} dies.`], big: [named(e.seat)] });
 				break;

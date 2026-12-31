@@ -68,8 +68,12 @@ export interface Seat {
 	alive: boolean;
 	/** Dead players get one vote for the rest of the game. */
 	ghostVote: boolean;
+	/** The Beggar's vote tokens, from the dead. */
+	tokens?: number;
 	/** The Zombuul after its first death: counts as dead in every way, but lives on. */
 	undead?: boolean;
+	/** The Beggar: who gave them a token, and the side each was shown to be on. */
+	learned?: { from: SeatId; shows: Alignment }[];
 	/** Joined as a Traveller: exiled, never executed, and not counted for "two players left" (even after gaining another ability). */
 	traveller?: boolean;
 	/** The Cannibal: the last player executed who died, whose ability they now have (not told which). Evil: poisoned instead. */
@@ -94,6 +98,7 @@ export type Phase =
 export const STORYTELLER: SeatId = -1;
 
 export interface Nomination {
+	/** (`STORYTELLER`, where there is a Bishop) */
 	nominator: SeatId;
 	/** (`STORYTELLER`, too) */
 	nominee: SeatId;
@@ -117,6 +122,8 @@ export interface DayState {
 	highest: number;
 	/** Set once anyone has been executed today: there are no more nominations. */
 	executed: SeatId | null;
+	/** The day's first execution, once the Butcher has nominated again: `executed` is then the second. */
+	earlier?: SeatId;
 	/** Who died today, in order (the Zombuul, the Godfather and the Undertaker look). */
 	deaths: SeatId[];
 	/** The Gossip's statements today, and whether each was true. */
@@ -197,6 +204,7 @@ export interface NightState {
 
 export type DeathCause = 'demon' | 'execution' | 'slayer' | 'starpass'
 	| 'assassin' | 'godfather' | 'gambler' | 'gossip' | 'moonchild' | 'grandmother' | 'tinker' | 'storyteller'
+	| 'gangster' | 'gnome'
 	| 'wizard' | 'witch' | 'fang-gu' | 'exile' | 'left' | 'gunslinger' | 'harlot' | 'doomsayer' | 'golem' | 'lycanthrope' | 'acrobat' | 'lleech' | 'harpy' | 'psychopath' | 'boomdandy' | 'riot';
 
 /**
@@ -206,6 +214,8 @@ export type DeathCause = 'demon' | 'execution' | 'slayer' | 'starpass'
  * source (see rules.ts, `inForce`).
  */
 export type EffectKind =
+	/** The Gnome's friend, whom everyone knows; the player the Cacklejack chose today, who is not the one changed tonight. */
+	| 'amigo' | 'not-me'
 	| 'poisoned' | 'drunk'
 	/** The Monk's charge: the Demon cannot kill them tonight. */
 	| 'safe-from-demon'
@@ -329,7 +339,7 @@ export interface GameState {
 	night: NightState | null;
 	day: DayState | null;
 	/** The last player to die by execution, for the Undertaker. */
-	lastExecution: { day: number; seat: SeatId } | null;
+	lastExecution: { day: number; seat: SeatId; /** Another who died by execution that day (the Butcher). */ also?: SeatId } | null;
 	/** The Mastermind's extra day, once the Demon has died by execution. */
 	/** `hadikhia`: the official jinx: the dead Al-Hadikhia chooses three good players that night, and it is settled so. */
 	mastermind: { day: number; hadikhia?: SeatId } | null;
@@ -445,7 +455,7 @@ export type GameEvent =
 	| { type: 'step-done'; step: string; order?: number }
 	| { type: 'step-skipped'; step: string; reason: string; order?: number }
 	| { type: 'day-began'; n: number }
-	| { type: 'nominated'; nominator: SeatId; nominee: SeatId; /** Under Riot: no vote. */ riot?: true }
+	| { type: 'nominated'; nominator: SeatId; nominee: SeatId; /** Under Riot: no vote. */ riot?: true; /** The Butcher's, after the day's first execution. */ again?: true }
 	/** Who minds Lil' Monsta, and so is the Demon; `keeps`: the Scarlet Woman, for good. */
 	| { type: 'monsta-gone' }
 	| { type: 'monsta-minded'; seat: SeatId; keeps?: boolean }
@@ -460,6 +470,8 @@ export type GameEvent =
 			nominee: SeatId;
 			voters: SeatId[];
 			ghostsSpent: SeatId[];
+			/** The Beggar, who votes with a token somebody gave them. */
+			tokensSpent?: SeatId[];
 			votes: number;
 			needed: number;
 			outcome: 'on-the-block' | 'tied' | 'not-enough';
@@ -473,7 +485,7 @@ export type GameEvent =
 	/** A public guess at the Damsel. `right`: the first guess by a Minion, and it finds a working Damsel. */
 	| { type: 'damsel-guessed'; by: SeatId; target: SeatId; right: boolean }
 	| { type: 'nominations-opened' }
-	| { type: 'seats-swapped'; a: SeatId; b: SeatId }
+	| { type: 'seats-swapped'; a: SeatId; b: SeatId; /** The Matron moved them. */ by?: SeatId }
 	/** The Storyteller moving tokens by hand, outside the rules. */
 	| { type: 'adjusted'; seat: SeatId; alive?: boolean; character?: CharacterId; believes?: CharacterId; ghostVote?: boolean; alignment?: Alignment }
 	| { type: 'poison-set'; target: SeatId | null }
@@ -536,6 +548,10 @@ export type GameEvent =
 	| { type: 'traveller-joined'; seat: SeatId; name: string; character: CharacterId; alignment: Alignment; after: SeatId }
 	/** The group decides on an exile: who supported it, how many were needed, and whether it passed. */
 	| { type: 'exile-decided'; seat: SeatId; supporters: SeatId[]; needed: number; passed: boolean }
+	/** A dead player hands the Beggar their vote token: the Beggar learns their side. */
+	| { type: 'token-given'; from: SeatId; to: SeatId; shows: Alignment }
+	/** Somebody was to be executed, and the Scapegoat is instead. */
+	| { type: 'scapegoat'; seat: SeatId; instead: SeatId }
 	/** The Ferryman: on the final day every dead player gets their vote back. */
 	| { type: 'votes-restored' }
 	/** The Judge's ruling on the current nomination. */

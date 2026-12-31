@@ -51,7 +51,7 @@ export function interactions(events: GameEvent[]): Edge[] {
 			}
 			case 'nominated':
 				lastNominee = e.nominee;
-				add(e.nominator, e.nominee, 'nominated');
+				if (e.nominator >= 0) add(e.nominator, e.nominee, 'nominated');
 				break;
 			case 'vote-tallied':
 				for (const v of e.voters) add(v, e.nominee, 'voted');

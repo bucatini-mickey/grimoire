@@ -75,11 +75,11 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			s.night = {
 				n: e.n, done: [], deaths: [], aliveAtDusk: s.seats.filter((x) => x.alive).map((x) => x.id), demonMadeTonight: null, revived: [],
 				dayDeaths: [...(s.day?.deaths ?? [])],
-				dayExecuted: s.day?.executed ?? null,
+				dayExecuted: s.day?.executed ?? s.day?.earlier ?? null,
 				dayOutsiderDied: (s.day?.deaths ?? []).some((d) => charDef(getScript(s.scriptId), s.seats[d].character).team === 'outsider'),
 				dayVoters: [...new Set((s.day?.nominations ?? []).flatMap((x) => x.voters ?? []))],
-				...(s.day && s.day.executed !== null && s.day.block === s.day.executed ? { dayExecutedBy: s.day.nominations.find((x) => x.nominee === s.day!.executed)?.nominator } : {}),
-				dayNominators: (s.day?.nominations ?? []).map((x) => x.nominator),
+				...(s.day && s.day.executed !== null && s.day.block === s.day.executed ? { dayExecutedBy: s.day.nominations.find((x) => x.nominee === s.day!.executed && x.nominator >= 0)?.nominator } : {}),
+				dayNominators: (s.day?.nominations ?? []).map((x) => x.nominator).filter((x) => x >= 0),
 				demonKills: [],
 				changed: [],
 				...(s.day?.phrases?.length ? { phrases: s.day.phrases.map((x) => ({ ...x })) } : {}),
@@ -128,7 +128,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			// By day, or at night (madness): the execution of that day, or of the day just ended.
 			const exDay = executionDay(s);
 			if (e.cause === 'execution' && exDay !== null) {
-				s.lastExecution = { day: exDay, seat: e.seat };
+				s.lastExecution = { day: exDay, seat: e.seat, ...(s.lastExecution?.day === exDay && s.lastExecution.seat !== e.seat ? { also: s.lastExecution.seat } : {}) };
 				// Every living Cannibal eats them: their ability, or (evil) poison until a good player is executed.
 				const eaten = { character: seat.character, evil: seat.alignment === 'evil', day: exDay, ...(s.phase.kind === 'night' && s.night ? { night: s.night.n } : {}) };
 				for (const c of s.seats) if (c.character === 'cannibal' && c.alive && c.id !== e.seat) {
@@ -227,7 +227,15 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			s.effects = s.effects.filter((x) => x.until !== 'dawn');
 			break;
 
+		case 'token-given':
+			s.seats[e.from].ghostVote = false;
+			s.seats[e.to].tokens = (s.seats[e.to].tokens ?? 0) + 1;
+			s.seats[e.to].learned = [...(s.seats[e.to].learned ?? []), { from: e.from, shows: e.shows }];
+			break;
+
 		case 'nominated':
+			// (the Butcher's: the block is empty again, for a second execution)
+			if (e.again && s.day) { s.day.earlier = s.day.executed!; s.day.executed = null; s.day.block = null; s.day.highest = 0; }
 			s.day?.nominations.push({ nominator: e.nominator, nominee: e.nominee, votes: e.riot ? 0 : null, voters: [], ...(e.riot ? { riot: true as const } : {}) });
 			break;
 
@@ -248,6 +256,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			nom.voters = [...e.voters];
 			if (e.secret) nom.secret = true;
 			for (const g of e.ghostsSpent) s.seats[g].ghostVote = false;
+			for (const g of e.tokensSpent ?? []) s.seats[g].tokens = Math.max(0, (s.seats[g].tokens ?? 0) - 1);
 			if (e.outcome === 'on-the-block') {
 				day.block = e.nominee;
 				day.highest = e.votes;

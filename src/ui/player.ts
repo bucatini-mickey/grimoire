@@ -323,12 +323,12 @@ function villageButtons(): Extra[] {
 }
 
 /** I may nominate now. */
-const mayNominate = () => { const v = P.view; return !!v && v.phase === 'day' && !P.vote && (v.riot && v.riot.next !== null ? v.riot.next === P.seat : !!v.seats.find((s) => s.id === P.seat && (s.alive || s.wails))) && v.executed === null && (v.riot || v.nominations.filter((n) => n.nominator === P.seat).length < (v.seats.find((s) => s.id === P.seat)!.wails ? 2 : 1)); };
+const mayNominate = () => { const v = P.view; return !!v && v.phase === 'day' && !P.vote && (v.oncemore === P.seat || !v.stNominates && v.earlier === undefined && (v.riot && v.riot.next !== null ? v.riot.next === P.seat : !!v.seats.find((s) => s.id === P.seat && (s.alive || s.wails))) && v.executed === null && (v.riot || v.nominations.filter((n) => n.nominator === P.seat).length < (v.seats.find((s) => s.id === P.seat)!.wails ? 2 : 1))); };
 
 /** My vote on the nomination being counted: still mine to change, taken as the hand went by, or none to give. */
 function ballot(): 'open' | 'taken' | 'none' {
 	const v = P.view, vote = P.vote, mine = v?.seats.find((s) => s.id === P.seat);
-	if (!v || !vote?.voting || !mine || vote.spent || !(mine.alive || mine.ghostVote || mine.wails || v.freeDeadVotes)) return 'none';
+	if (!v || !vote?.voting || !mine || vote.spent || (v.begs?.seat === P.seat && !v.begs.tokens && !v.freeDeadVotes) || !(mine.alive || mine.ghostVote || mine.wails || v.freeDeadVotes)) return 'none';
 	return vote.at === null || vote.order.indexOf(mine.id) < vote.order.indexOf(vote.at) ? 'taken' : 'open';
 }
 /** The dead have one vote: it is not given away by a slip of the hand. */

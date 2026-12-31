@@ -48,7 +48,7 @@ function about(state: GameState, r: Rule, to: SeatId, chosen: SeatId[]): SeatId[
 		case 'neighbours': return livingNeighbours(state, to);
 		case 'living': return clockwiseFrom(state, to).filter((id) => state.seats[id].alive);
 		case 'dead': return state.order.filter((id) => !state.seats[id].alive);
-		case 'nominators': return [...new Set(day ? day.nominations.map((n) => n.nominator) : night?.dayNominators ?? [])];
+		case 'nominators': return [...new Set(day ? day.nominations.map((n) => n.nominator).filter((x) => x >= 0) : night?.dayNominators ?? [])];
 		case 'voters': return [...new Set(day ? day.nominations.flatMap((n) => n.voters) : night?.dayVoters ?? [])];
 	}
 }

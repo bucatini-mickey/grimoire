@@ -218,7 +218,8 @@ function options(s: GameState, key: string): unknown[] {
 		case 'exorcised': return ['acts', 'idle'];
 		case 'barista': return ['sober', 'twice'];
 		case 'harlot': return ['refused', 'shown', 'both-die'];
-		case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'lycanGood': case 'pixieMad': case 'politicianBlame': case 'legionFails': case 'guessRight': case 'goodVoted': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
+		case 'tokenShows': return ['good', 'evil'];
+		case 'scapegoat': case 'executionSurvives': case 'teaLady': case 'moonchildGood': case 'klutzEvil': case 'gamblerRight': case 'nomineeIsDemon': case 'ogreEvil': case 'lycanGood': case 'pixieMad': case 'politicianBlame': case 'legionFails': case 'guessRight': case 'goodVoted': case 'nominatorIsTownsfolk': case 'targetIsDemon': return [true, false];
 		default: return [true, false, null, ...seats];
 	}
 }

@@ -153,7 +153,7 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		if (def.team === 'outsider') { townsfolk.splice(at, 1); outsiders.push(brought); } else townsfolk[at] = brought;
 	}
 	// The Alchemist's Minion, which changes the setup as if it were in play; one whose changes do not fit is passed over.
-	let brew: CharacterId | undefined;
+	let brew: CharacterId | undefined, odd = false;
 	if (townsfolk.includes('alchemist')) {
 		const has = (c: CharacterId) => [...demon, ...minions, ...outsiders, ...townsfolk].includes(c), out = (team: Team, not: CharacterId[]) => ids(team).filter((c) => !has(c) && !not.includes(c));
 		for (const c of shuffle(brewable(script.id, [...demon, ...minions, ...outsiders, ...townsfolk]), rand)) {
@@ -174,14 +174,18 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	}
 	// (nothing it could have fits this table: somebody else, then)
 	if (townsfolk.includes('alchemist') && !brew && brewable(script.id, [...demon, ...minions]).length) {
-		const other = shuffle(ids('townsfolk').filter((c) => !townsfolk.includes(c) && !(c in BRINGS)), rand)[0];
+		const other = shuffle(ids('townsfolk').filter((c) => !townsfolk.includes(c) && (!(c in BRINGS) || !script.characters.some((x) => x.id === BRINGS[c]))), rand)[0];
 		if (other) townsfolk[townsfolk.indexOf('alchemist')] = other;
+		// (every Townsfolk there is sits down already: an Outsider)
+		else { const out = ids('outsider').find((c) => !outsiders.includes(c)); if (out) { townsfolk.splice(townsfolk.indexOf('alchemist'), 1); outsiders.push(out); odd = true; } }
 	}
 	const round = Array.from({ length: players }, (_, i) => i);
 	const characters = seatEvil(script, shuffle([...demon, ...minions, ...outsiders, ...townsfolk], rand), round);
 
 	const inPlay = new Set(characters);
-	const spareTownsfolk = ids('townsfolk').filter((c) => !inPlay.has(c));
+	// (nobody thinks they are the Alchemist where there is no Minion ability to tell them of)
+	const feigned = brewable(script.id, characters).filter((c) => !['evil-twin', 'boffin', 'summoner', 'spy', 'widow', 'wraith', 'marionette', 'mastermind', 'vizier'].includes(c));
+	const spareTownsfolk = ids('townsfolk').filter((c) => !inPlay.has(c) && (c !== 'alchemist' || brew || feigned.length));
 	// (somebody has to be thought of: the Atheist, when there is nobody else left)
 	if (!inPlay.has('atheist') && script.characters.some((c) => c.id === 'atheist')) spareTownsfolk.push('atheist');
 	const drunkBelieves = inPlay.has('drunk') ? spareTownsfolk[0] : undefined;
@@ -191,9 +195,9 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	const onSheet = (c: CharacterId) => script.characters.some((x) => x.id === c);
 	const hermitBelieves = !inPlay.has('hermit') ? undefined : onSheet('drunk') ? spareTownsfolk.find((c) => c !== drunkBelieves && c !== marionetteBelieves) ?? townsfolk[0] : onSheet('lunatic') ? demon[0] ?? pretendDemon(script) : undefined;
 	// (one who thinks they are the Alchemist is told a Minion as well)
-	if (!brew && [drunkBelieves, marionetteBelieves, hermitBelieves].includes('alchemist')) brew = shuffle(brewable(script.id, characters).filter((c) => !['evil-twin', 'boffin', 'summoner', 'spy', 'widow', 'wraith', 'marionette', 'mastermind', 'vizier'].includes(c)), rand)[0];
+	if (!brew && [drunkBelieves, marionetteBelieves, hermitBelieves].includes('alchemist')) brew = shuffle(feigned, rand)[0];
 	// (a gift the Demon can do something with, if there is one)
-	const gifts = inPlay.has('boffin') || brew === 'boffin' ? shuffle(giftable(script.id, characters), rand) : [], dull = ['huntsman', 'choirboy', 'king', 'damsel', 'snitch', 'village-idiot', 'bounty-hunter', 'balloonist', 'mutant', 'poppy-grower', 'magician'];
+	const gifts = inPlay.has('boffin') || brew === 'boffin' ? shuffle(giftable(script.id, characters).filter((c) => !monsta || c !== marionetteBelieves), rand) : [], dull = ['huntsman', 'choirboy', 'king', 'damsel', 'snitch', 'village-idiot', 'bounty-hunter', 'balloonist', 'mutant', 'poppy-grower', 'magician'];
 	const gift = gifts.find((c) => !dull.includes(c)) ?? gifts[0];
 
 	const goodSeats: SeatId[] = characters
@@ -208,7 +212,7 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		rand
 	);
 	// A script with too few good characters left over also offers what the Drunk or Marionette believes.
-	const believed = [drunkBelieves, marionetteBelieves, script.characters.some((c) => c.id === hermitBelieves && c.team === 'townsfolk') ? hermitBelieves : undefined].filter((c): c is CharacterId => !!c);
+	const believed = [drunkBelieves, marionetteBelieves, script.characters.some((c) => c.id === hermitBelieves && c.team === 'townsfolk') ? hermitBelieves : undefined].filter((c): c is CharacterId => !!c && !inPlay.has(c));
 	const bluffs = monsta || godless ? [] : evilLearnEachOther(players) || inPlay.has('snitch') || (inPlay.has('hermit') && onSheet('snitch')) || inPlay.has('summoner') ? [...bluffPool, ...believed].slice(0, 3) : [];
 
 	// The Evil Twin's good twin: a good player.
@@ -222,5 +226,5 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	const fauxPaw = characters.includes('lycanthrope') ? shuffle(goodSeats.filter((i) => characters[i] !== 'lycanthrope' && i !== turned), rand)[0] : undefined;
 	// (the one evil Townsfolk cannot be the good twin)
 	if (evilTwin !== undefined && evilTwin === turned) evilTwin = goodSeats.find((i) => i !== turned);
-	return { type: 'assign', characters, ...(monsta ? { monsta: true, ...(short ? { allowNonstandard: true } : {}) } : {}), ...(fauxPaw !== undefined ? { fauxPaw } : {}), ...(turned !== undefined ? { evilTownsfolk: turned } : {}), ...(puzzled !== undefined ? { puzzled } : {}), drunkBelieves, redHerring, bluffs, ...(evilTwin !== undefined ? { evilTwin } : {}), ...(marionetteBelieves ? { marionetteBelieves } : {}), ...(hermitBelieves ? { hermitBelieves } : {}), ...(brew ? { brew } : {}), ...(gift ? { gift } : {}) };
+	return { type: 'assign', characters, ...(monsta ? { monsta: true, ...(short ? { allowNonstandard: true } : {}) } : {}), ...(odd ? { allowNonstandard: true } : {}), ...(fauxPaw !== undefined ? { fauxPaw } : {}), ...(turned !== undefined ? { evilTownsfolk: turned } : {}), ...(puzzled !== undefined ? { puzzled } : {}), drunkBelieves, redHerring, bluffs, ...(evilTwin !== undefined ? { evilTwin } : {}), ...(marionetteBelieves ? { marionetteBelieves } : {}), ...(hermitBelieves ? { hermitBelieves } : {}), ...(brew ? { brew } : {}), ...(gift ? { gift } : {}) };
 }

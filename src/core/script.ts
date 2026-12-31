@@ -84,7 +84,7 @@ const MODELLED_TOO: readonly CharacterId[] = ['noble', 'steward', 'knight', 'shu
 	'magician', 'poppy-grower', 'bounty-hunter', 'pixie', 'puzzlemaster', 'cult-leader', 'politician', 'zealot', 'banshee',
 	'harpy', 'fearmonger', 'psychopath', 'boomdandy', 'alsaahir', 'vizier',
 	'mezepheles', 'yaggababble', 'plague-doctor', 'wraith', 'organ-grinder', 'al-hadikhia',
-	'hatter', 'engineer', 'summoner', 'kazali', 'lord-of-typhon', 'alchemist', 'boffin', 'hermit', 'lil-monsta', 'legion', 'riot', 'atheist', 'amnesiac', 'wizard'];
+	'hatter', 'engineer', 'summoner', 'kazali', 'lord-of-typhon', 'alchemist', 'boffin', 'hermit', 'lil-monsta', 'legion', 'riot', 'atheist', 'amnesiac', 'wizard', 'gangster', 'gnome', 'cacklejack'];
 /** A character modelled by the engine (the three scripts, their Travellers and a few more), or only known (resolved by hand). */
 export const isModelled = (id: CharacterId) => MODELLED_TOO.includes(id) || [troubleBrewing, badMoonRising, sectsAndViolets].some((sc) => sc.characters.some((c) => c.id === id)) || Object.values(TRAVELLERS).flat().some((c) => c.id === id);
 

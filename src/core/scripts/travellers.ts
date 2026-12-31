@@ -14,7 +14,7 @@ export const TRAVELLERS: Record<string, CharacterDef[]> = {
 		{ id: 'gunslinger', name: 'Gunslinger', team: 'traveller', firstNight: null, otherNight: null,
 			ability: 'Each day, after the first vote has been counted: may choose a player who voted; they die.' },
 		{ id: 'beggar', name: 'Beggar', team: 'traveller', firstNight: null, otherNight: null,
-			ability: 'May vote only with a vote token handed over by another player; a dead player who gives one learns your alignment.' },
+			ability: 'Always sober and healthy. May vote only with a vote token given by a dead player, and learns the alignment of each who gives one.' },
 		{ id: 'bureaucrat', name: 'Bureaucrat', team: 'traveller', firstNight: 1, otherNight: 1,
 			ability: 'Each night: chooses another player; tomorrow their vote counts three times.' },
 		{ id: 'thief', name: 'Thief', team: 'traveller', firstNight: 1, otherNight: 1,
@@ -28,7 +28,7 @@ export const TRAVELLERS: Record<string, CharacterDef[]> = {
 		{ id: 'judge', name: 'Judge', team: 'traveller', firstNight: null, otherNight: null,
 			ability: 'Once per game, after another player nominates: may make that nomination’s execution pass or fail, whatever the votes.' },
 		{ id: 'bishop', name: 'Bishop', team: 'traveller', firstNight: null, otherNight: null,
-			ability: 'Only the Storyteller nominates, at least once a day, each nomination a player of the opposite team.' },
+			ability: 'Only the Storyteller nominates. At least one player of the opposite team must be nominated each day.' },
 		{ id: 'voudon', name: 'Voudon', team: 'traveller', firstNight: null, otherNight: null,
 			ability: 'Only the Voudon and the dead vote; dead votes are free, and a majority is not needed.' }
 	],

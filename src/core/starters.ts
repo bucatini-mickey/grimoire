@@ -149,7 +149,7 @@ export const STARTERS: Record<string, string[]> = {
 	riot: ['Wait for the third day and stay friendly.', 'Think about whom you would nominate.'],
 	cacklejack: ['Choose someone happy to stay as they are.', 'Say who you picked if you like.'],
 	gangster: ['Chat with both neighbours.', 'Act only when one of them agrees.'],
-	gnome: ['Look after your friend.', 'Be ready if someone nominates you.'],
+	gnome: ['Look after your friend.', 'Be ready if someone nominates them.'],
 	// ---- Travellers ----
 	scapegoat: ['Play for your side and be visible.', 'You might step in for a friend.'],
 	gunslinger: ['Watch the first vote of the day.', 'Shoot only if you want to.'],

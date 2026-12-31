@@ -106,9 +106,36 @@ export const borrows = (s: { character: CharacterId }) => s.character === 'canni
 
 /** A Banshee the Demon killed: dead, they may nominate twice a day, and their hand counts twice. */
 export const banshee = (state: GameState, id: SeatId) => !state.seats[id].alive && !!state.banshees?.includes(id);
+/** A Bishop at work: only the Storyteller nominates. */
+export const bishopRules = (state: GameState): boolean => state.seats.some((x) => abilityWorks(state, x.id, 'bishop'));
+/** Whom the Storyteller must still nominate today for the Bishop: one of these, of the other side (none: it is done, or cannot be). */
+export function bishopWants(state: GameState): SeatId[] {
+	const day = state.day, b = state.seats.find((x) => abilityWorks(state, x.id, 'bishop'));
+	if (!day || !b || day.executed !== null || day.earlier !== undefined) return [];
+	const other = (id: SeatId) => id >= 0 && !state.seats[id].traveller && registrations(state, id).alignments.some((a) => a !== b.alignment);
+	return day.nominations.some((n) => other(n.nominee)) ? [] : state.seats.filter((x) => other(x.id)).map((x) => x.id);
+}
+/** May this player, the Butcher, nominate again: the day has had its first execution, and only the first. */
+export const butcherMay = (state: GameState, id: SeatId): boolean => !!state.day && state.day.executed !== null && state.day.earlier === undefined && abilityWorks(state, id, 'butcher') && !bishopRules(state) && !state.day.riot;
+/** The Scapegoat who might be executed in this player's place. */
+export const goatFor = (state: GameState, id: SeatId): SeatId | null => state.seats.find((x) => x.id !== id && abilityWorks(state, x.id, 'scapegoat') && registrations(state, id).alignments.includes(x.alignment))?.id ?? null;
+/** The Gnome's friend. */
+export const amigoOf = (state: GameState, gnome: SeatId): SeatId | null => state.effects.find((e) => e.kind === 'amigo' && e.by === gnome)?.target ?? null;
+/** The Gangster's living neighbours, if they have two and have not used it today: each, and who has to agree. */
+export function gangsterMay(state: GameState, id: SeatId): { target: SeatId; agrees: SeatId }[] {
+	const at = livingNeighbours(state, id);
+	return !state.day || !state.seats[id].alive || at.length !== 2 || state.spent.includes(`${id}:gangster@${state.day.n}`) ? [] : [{ target: at[0], agrees: at[1] }, { target: at[1], agrees: at[0] }];
+}
+/** The pairs the Matron may still move today. */
+export const MATRON_MOVES = 3;
+export const matronMay = (state: GameState, id: SeatId): number => (state.day && state.seats[id].alive && state.seats[id].character === 'matron' ? MATRON_MOVES - state.spent.filter((x) => x === `${id}:matron@${state.day!.n}`).length : 0);
+
 /** Whether this player may still nominate today, as far as life and number go. */
 export function mayNominate(state: GameState, id: SeatId): boolean {
 	const made = (state.day?.nominations ?? []).filter((n) => n.nominator === id).length;
+	// The Butcher, after the first execution; and nobody else. With a Bishop, only the Storyteller nominates.
+	if (state.day && (state.day.executed !== null || state.day.earlier !== undefined)) return butcherMay(state, id);
+	if (bishopRules(state)) return false;
 	// (the riot: whoever was nominated last nominates, dead as they are)
 	if (rioting(state)) { const next = rioter(state); return next === null || next === STORYTELLER ? state.seats[id].alive || !!state.day!.nominations.some((n) => n.nominee === id) : next === id; }
 	return banshee(state, id) ? made < 2 : state.seats[id].alive && made < 1;
@@ -247,7 +274,8 @@ export function isPoisoned(state: GameState, id: SeatId): boolean {
 
 /** Made sober and healthy by the Barista. */
 export function isSober(state: GameState, id: SeatId): boolean {
-	return state.effects.some((e) => e.kind === 'sober' && e.target === id && inForce(state, e));
+	// (the Beggar is always so)
+	return (state.seats[id].character === 'beggar' && state.seats[id].alive) || state.effects.some((e) => e.kind === 'sober' && e.target === id && inForce(state, e));
 }
 
 /** Living players who count for the evil win and the Mayor: not Travellers. */
@@ -291,7 +319,7 @@ export function vortoxWorks(state: GameState): boolean {
 }
 
 /** Ability kinds a player wakes for that are not their own ability (the Chambermaid does not count these). */
-export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'tea', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'amnesiac-hand', 'atheist', 'riot-rise', 'lil-monsta', 'riot']);
+export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'tea', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'amnesiac-hand', 'cacklejack', 'atheist', 'riot-rise', 'lil-monsta', 'riot']);
 
 /** Did this player wake tonight to use their own ability (drunk or not)? */
 export function wokeTonight(state: GameState, id: SeatId): boolean {
@@ -407,6 +435,8 @@ export function reminders(state: GameState, id: SeatId): string[] {
 		if (e.kind === 'cursed') out.push('cursed');
 		if (e.kind === 'mad') out.push(`mad: ${e.note}`);
 		if (e.kind === 'twin') out.push('good twin');
+		if (e.kind === 'amigo') out.push('amigo');
+		if (e.kind === 'not-me') out.push('not changed');
 		if (e.kind === 'keeps-ability') out.push('keeps ability');
 		if (e.kind === 'vote-x3') out.push('votes x3');
 		if (e.kind === 'vote-minus') out.push('votes -1');
@@ -728,7 +758,8 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 			if (info.kind !== 'character') return bad('The Undertaker learns a character.');
 			const ex = state.lastExecution;
 			if (!ex) return bad('Nobody has died by execution.');
-			const ok = canRegisterAs(state, ex.seat, info.character);
+			// (two executions in a day, by the Butcher: either)
+			const ok = canRegisterAs(state, ex.seat, info.character) || (ex.also !== undefined && canRegisterAs(state, ex.also, info.character));
 			return verdict(ok, `${name(ex.seat)} cannot register as that character.`);
 		}
 		case 'ravenkeeper': {
@@ -932,6 +963,8 @@ export function canVote(state: GameState, id: SeatId): boolean {
 	const s = seat(state, id);
 	// The Voudon: only the Voudon and the dead vote, and the dead need no vote token.
 	if (voudonVoting(state)) return !s.alive || s.character === 'voudon';
+	// (the living Beggar has only the tokens the dead give them)
+	if (s.character === 'beggar') return !!s.tokens || (!s.alive && s.ghostVote);
 	return s.alive || s.ghostVote || banshee(state, id);
 }
 

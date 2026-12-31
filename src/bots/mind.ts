@@ -238,7 +238,7 @@ export class Mind {
 			this.m.lastVotes.push({ nominee: v.nominee, voters: [...v.counted] });
 			this.m.voters = [...new Set([...this.m.voters, ...v.counted])];
 			// Someone who wants me dead is not forgotten.
-			if (v.nominee === this.me) for (const s of [v.nominator, ...v.counted]) this.like(s, -0.3 * this.folk.grudge);
+			if (v.nominee === this.me) for (const s of [v.nominator, ...v.counted].filter((x) => x >= 0)) this.like(s, -0.3 * this.folk.grudge);
 		}
 		this.vote = v;
 	}
@@ -885,6 +885,7 @@ export class Mind {
 		}
 		if (v && v.phase === 'day' && this.alive(this.me) && this.m.nominated !== this.m.day && v.executed === null && !v.block && !v.nominations.some((n) => n.nominator === this.me || n.nominee === NO) && this.trial() > 0 && this.chance(this.trial() * 0.5 * (0.3 + wait))) return NO;
 		if (!v || v.phase !== 'day' || !(this.alive(this.me) || v.seats.find((s) => s.id === this.me)?.wails) || this.m.nominated === this.m.day || v.executed !== null) return null;
+		if (v.stNominates || v.earlier !== undefined) return null;
 		// (nobody puts up one who cannot die by day)
 		const free = this.others().filter((s) => !v.nominations.some((n) => n.nominee === s) && !v.crowned?.includes(s));
 		if (!free.length || v.nominations.some((n) => n.nominator === this.me)) return null;

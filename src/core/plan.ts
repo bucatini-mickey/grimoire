@@ -24,7 +24,7 @@ export function tonight(s: GameState): GameState {
 		...s, phase: { kind: 'night', n }, day: null,
 		night: {
 			n, done: [], deaths: [], aliveAtDusk: s.seats.filter((x) => x.alive).map((x) => x.id), demonMadeTonight: null, dayDeaths: day?.deaths ?? [], gossip: [], revived: [],
-			dayExecuted: day?.executed ?? null, dayVoters: [...new Set(day?.nominations.flatMap((x) => x.voters) ?? [])], dayNominators: [...new Set(day?.nominations.map((x) => x.nominator) ?? [])]
+			dayExecuted: day?.executed ?? day?.earlier ?? null, dayVoters: [...new Set(day?.nominations.flatMap((x) => x.voters) ?? [])], dayNominators: [...new Set(day?.nominations.map((x) => x.nominator).filter((x) => x >= 0) ?? [])]
 		}
 	};
 }
