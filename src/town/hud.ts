@@ -63,9 +63,9 @@ const STYLES = `
 #town-ui .key.ready{box-shadow:inset 0 0 0 3px var(--gold)}
 #town-ui .four .key{width:64px}#town-ui .four{gap:6px}
 @media (max-width:379px){#town-ui .four{flex-wrap:wrap}#town-ui .four .key{flex:1}#town-ui .four .words{order:-1;flex-basis:100%}}
-@media (max-width:479px){#town-ui .five{flex-wrap:wrap}#town-ui .five .key{flex:1;width:auto}#town-ui .five .words{order:-1;flex:1 0 100%;flex-direction:row;justify-content:flex-start;align-items:baseline;gap:10px}#town-ui .five .words span{flex:0 1 auto;min-width:0}}
+@media (max-width:479px){#town-ui .five{flex-wrap:wrap}#town-ui .five .key{flex:1;width:auto}#town-ui .five .words{order:-1;flex:1 0 100%;flex-direction:row;justify-content:flex-start;align-items:baseline;gap:10px}#town-ui .five .words span{flex:0 1 auto;min-width:0}#town-ui .five .words{position:relative;height:24px;flex:0 0 100%}#town-ui .five .words b.alert{position:absolute;left:0;right:0;bottom:0;padding:4px 0 2px;background:var(--dock)}#town-ui .five .words.round{height:0;margin-bottom:-6px}#town-ui .five .words.round>:not(.alert){display:none}#town-ui .five .words.round b.alert{bottom:4px}}
 #town-ui .words{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;font-size:14px;line-height:1.3;color:var(--dim)}
-#town-ui .words b{font:700 20px/1.1 var(--title);color:var(--bright)}
+#town-ui .words b{font:700 20px/1.1 var(--title);color:var(--bright)}#town-ui .words b:not(.alert){white-space:nowrap}#town-ui .words i{font-style:normal;display:inline-block;width:.56em;text-align:center}#town-ui .words i.colon{width:.3em}
 #town-ui .words b.alert{font:700 15px/1.25 var(--sans);color:var(--gold);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 #town-ui .words span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #town-ui.above .foot{display:none}#town-ui .foot{position:relative}#town-ui .foot>.acts.over{position:absolute;left:0;right:0;bottom:calc(100% + 6px);padding:10px;pointer-events:none}
@@ -217,6 +217,8 @@ function candleArt(left: number): string {
 	const top = 40 - Math.max(2, left) * 1.5, R = (x: number, y: number, w: number, h: number, c: string) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
 	return `<svg viewBox="0 0 24 48" width="48" height="96" shape-rendering="crispEdges" aria-hidden="true"><g class="flame">${R(11, top - 9, 2, 2, '#fff3cf')}${R(10, top - 7, 4, 4, '#ffd873')}${R(11, top - 5, 2, 3, '#f0905a')}</g>${R(11.5, top - 2, 1, 2, '#2a1d12')}${R(9, top, 6, 41 - top, '#e8dcc0')}${R(13, top, 2, 41 - top, '#c4b48c')}${R(8, top + 1, 1, Math.min(5, 40 - top), '#e8dcc0')}${R(4, 41, 16, 2, '#a8883f')}${R(6, 43, 12, 2, '#6b4a10')}</svg>`;
 }
+/** A clock's figures each in a place of their own, so that a wide one never pushes the bar about. */
+const steady = (t: string) => [...t.matchAll(/\d|:|[^\d:]+/g)].map(([x]) => (/\d/.test(x) ? el('i', '', x) : x === ':' ? el('i', 'colon', x) : x));
 /** One part, made again only when what it shows changed. */
 function part(name: string, sign: string, make: () => HTMLElement | null) {
 	const was = parts.get(name);
@@ -276,14 +278,14 @@ export function showHud(s: HudState): Insets {
 	// The voice is never red (that is for the thing to do now): gold while you are heard, a gold edge while it waits for you.
 	const vb: Button = { ...v, style: live ? 'on' : v.label === 'Unmute' ? undefined : undefined };
 	const inline = wide && s.actions.length > 0;
-	part('foot', JSON.stringify([s.key?.label, s.book?.label, vb.key, s.go?.on, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
+	part('foot', JSON.stringify([s.key?.label, s.book?.label, vb.key, s.go?.on, s.menuOn, s.camOn, s.cameras, vb.label, vb.style, vb.disabled, !!s.council, s.when, s.words, s.notice, signOf(s.actions), s.story?.text, signOf(s.story?.buttons ?? []), inline]), () => {
 		const keys = el('div', 'keys');
 		keys.append(button('menu', { label: 'Menu', key: 'm', act: s.menu, style: s.menuOn ? 'on' : undefined }, { cls: 'key', icon: 'menu' }));
 		if (s.cameras) keys.append(button('camera', { label: 'Face', key: 'c', act: s.camera, style: s.camOn ? 'on' : undefined }, { cls: 'key', icon: 'camera' }));
 		if (s.key) { keys.append(button('key', s.key, { cls: 'key', icon: s.key.label === 'Notes' ? 'notes' : 'table' })); keys.classList.add('four'); }
 		if (s.book) { keys.append(button('book', s.book, { cls: 'key', icon: 'book' })); keys.classList.add('five'); }
 		if (s.go) { keys.append(button('go', { label: 'Go to', act: s.go.act, style: s.go.on ? 'on' : undefined }, { cls: 'key', icon: 'go' })); keys.classList.add('five'); }
-		const words = el('div', 'words', el('b', s.notice ? 'alert' : '', s.notice || s.when), ...(s.notice ? [] : s.words).map((w) => el('span', '', w)));
+		const words = el('div', s.council ? 'words round' : 'words', s.notice ? el('b', 'alert', s.notice) : el('b', '', ...steady(s.when)), ...(s.notice ? [] : s.words).map((w) => el('span', '', w)));
 		words.setAttribute('role', 'status');
 		keys.append(words);
 		const go = s.actions.filter((b) => b.style === 'primary').length === 1 && !s.story?.buttons.some((b) => b.style === 'primary');

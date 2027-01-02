@@ -323,6 +323,24 @@ function hush(m: Moment, ctx: AudioContext) {
 	for (const x of s.srcs) try { x.stop(ctx.currentTime + 0.3); } catch { /* over already */ }
 	sounding.delete(m);
 }
+/**
+ * Once the phone's sound is running. While it is held (the microphone being asked for, a call, the page just
+ * opened) its clock stands still, and whatever was started would all burst out together when it woke: so a
+ * sound waits a moment for it, only the latest of its kind, and is let go if the moment has passed.
+ */
+const waitingFor = new Map<Moment, number>();
+function whenRunning(ctx: AudioContext, m: Moment, play: () => void) {
+	if (ctx.state === 'running') return play();
+	const asked = Date.now(), late = m === 'page' || m === 'steps' ? 150 : 1000;
+	waitingFor.set(m, asked);
+	void ctx.resume().then(() => {
+		if (waitingFor.get(m) !== asked || Date.now() - asked > late || ctx.state !== 'running') return;
+		waitingFor.delete(m);
+		play();
+	}, () => { /* no sound here */ });
+}
+/** The page is about to be busy or to go: nothing is left sounding to stutter. */
+export function hushButtons() { const s = sounding.get('page'); if (s) try { hush('page', audio()); } catch { /* no sound here */ } }
 let lastAt = 0;
 function start(m: Moment, id: string, gain: number, times = 1, rate = 1, wait = 0) {
 	if (m === 'page' && Date.now() - lastAt < 80) return;
@@ -333,12 +351,14 @@ function start(m: Moment, id: string, gain: number, times = 1, rate = 1, wait = 
 		if (ctx.state === 'suspended' && !globalThis.navigator?.userActivation?.hasBeenActive) return;
 		const b = bufferOf(ctx, m, id);
 		if (!b) return;
+		whenRunning(ctx, m, () => {
 		hush(m, ctx);
 		const g = ctx.createGain(), srcs: AudioBufferSourceNode[] = [];
 		g.gain.value = gain;
 		g.connect(ctx.destination);
 		for (let i = 0; i < times; i++) { const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = rate; s.connect(g); s.start(ctx.currentTime + 0.02 + wait + i * (MOMENTS[m].sounds[id].gap ?? 1)); srcs.push(s); }
 		sounding.set(m, { gain: g, srcs });
+		});
 	} catch { /* no sound here */ }
 }
 /** Ring this phone's bell: once, or a call of up to three. */
@@ -357,7 +377,8 @@ function fall(id: string, on: Ground, gain: number, wait: number) {
 		const ctx = audio();
 		if (ctx.state === 'suspended' && !globalThis.navigator?.userActivation?.hasBeenActive) return;
 		const n = lastTread = (lastTread + 1 + Math.floor(Math.random() * (TREADS - 1))) % TREADS, b = bufferOf(ctx, 'steps', id, { on, n });
-		if (!b) return;
+		// (a footfall missed is not made up for)
+		if (!b || (ctx.state !== 'running' && !wait)) return;
 		const g = ctx.createGain(), s = ctx.createBufferSource();
 		g.gain.value = gain * (0.8 + 0.2 * Math.random());
 		s.buffer = b; s.playbackRate.value = 0.94 + 0.12 * Math.random();

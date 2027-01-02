@@ -20,6 +20,7 @@ import { handKey } from './votehand.ts';
 import { FAVOURITES } from '../core/scripts/favourites.ts';
 import { room } from './view.ts';
 import { groundOf } from './backdrop.ts';
+import { takes } from './wakeflow.ts';
 import type { Candidate, CharacterId, Command, GameEvent, GameState, Info, SeatId, Script, Lean } from '../core/index.ts';
 import { leafBreak, bigRing, screenRows, twoLeaves, personInk, seatInk, arrowBox, bookInks, chipsRow, coverRow, entryRow, footButtons, portraitOf, scriptLogo, illuminatedRow, tickGrid, miniature, portraitRows, hasPortrait, nameLines, namePlate, namePlates, navRow, pixelsRow, seatingRow, youMark, tabStrip, choiceRows, choiceGap, headingGap, headingRow, mainRubric } from './ascii.ts';
 import { CREDITS, HINTS_SOBER, HOW_TO_PLAY, INTERACTIONS, TIPS, findCharacters } from '../core/codex.ts';
@@ -3476,6 +3477,9 @@ function decisionRows(): Row[] {
 		case 'politicianBlame':
 			rows.push(...buttonRows([btn('Yes: they change sides', () => resubmit({ politicianBlame: true })), btn('No', () => resubmit({ politicianBlame: false }))]));
 			break;
+		case 'watchedAs':
+			rows.push(...buttonRows(state.seats.filter((x) => x.id !== G.nextStep(state)?.seat).map((x) => btn(x.name, () => resubmit({ watchedAs: x.id })))));
+			break;
 		case 'widowTold': case 'fauxPaw':
 			rows.push(...buttonRows(state.seats.filter((x) => x.alignment === 'good' && x.id !== G.nextStep(state)?.seat).map((x) => btn(x.name, () => resubmit({ [ui.decision!]: x.id })))));
 			break;
@@ -3629,6 +3633,10 @@ interface Show {
 	trail?: Page[];
 	/** They confirmed their choice: Back shows it as made. */
 	made?: boolean;
+	/** The wish they have tapped, where the page offers them. */
+	role?: string | null;
+	/** They chose nobody, and keep it for another night. */
+	none?: boolean;
 }
 
 function showRows(): Row[] {
@@ -3639,7 +3647,7 @@ function showRows(): Row[] {
 	// First, whose turn it is; last, the phone back to the Storyteller.
 	if (sh.turn === 0) return handOverRows(step.seat === null ? groupLabel(step.kind).split(':')[0] : name(step.seat), () => { sh.turn = 1; noteShown(w, sh.page); render(); });
 	// Back only walks the pages they have seen: nothing is chosen, held or worked out again.
-	const back = sh.trail?.length ? () => { sh.page = sh.trail!.pop()!; render(); } : null;
+	const back = sh.trail?.length ? () => { sh.page = sh.trail!.pop()!; sh.none = false; render(); } : null;
 	if (sh.page === 'done') return handBackRows(finishShow, back);
 	const turnTo = (page: Page) => {
 		(sh.trail ??= []).push(sh.page);
@@ -3652,9 +3660,13 @@ function showRows(): Row[] {
 		go: turnTo,
 		toggle: (id) => {
 			if (sh.picks.includes(id)) sh.picks = sh.picks.filter((p) => p !== id);
-			else { sh.picks.push(id); if (sh.picks.length > (w.pick?.count ?? 1)) sh.picks.shift(); }
+			else { sh.picks.push(id); if (sh.picks.length > takes(w, sh.role)) sh.picks.shift(); }
 			render();
 		},
+		role: sh.role,
+		choose: (id) => { sh.role = sh.role === id ? null : id; sh.picks = []; render(); },
+		// (nobody tonight: nothing more to see, and the phone goes back)
+		pass: () => { sh.picks = []; sh.role = null; sh.none = true; turnTo('done'); },
 		confirm: () => {
 			if (w.pick?.must !== undefined && !sh.picks.includes(w.pick.must)) return;
 			const chose = picked(sh.picks);
@@ -3680,6 +3692,9 @@ function noteShown(w: V.Wake, page: Page) {
 	save();
 }
 
+/** One who may choose nobody does: what that is as a move. (One to be told something is told nothing, and keeps the ability.) */
+const chooseNobody = (action: G.StepAction): Command => (action === 'tell' ? { type: 'skip', reason: 'They keep it for another night' } : { type: 'choose', none: true });
+
 /** The phone is back with the Storyteller: record what happened. */
 function finishShow() {
 	const sh = ui.show!;
@@ -3688,11 +3703,12 @@ function finishShow() {
 	if (!step) return render();
 	if (step.seat !== null) rec.add('in', { from: { name: name(step.seat), seat: step.seat, device: null }, via: 'storyteller-phone', msg: { t: 'done', wakeId: wakeIdOf(step) } });
 	const action = G.stepAction(step.kind), was = sh.picks.length > 0;
+	if (sh.none) return void act(chooseNobody(action));
 	sh.picks = picked(sh.picks);
 	if (action !== 'acknowledge' && !ui.draftInfo) hold(step, sh.picks);
 	if (action === 'choose') {
 		// A character to go with it (the Gambler): the Storyteller asks and taps it.
-		if (G.pickSpec(state, step.kind, step.seat).character) { ui.picks = [...sh.picks]; ui.which = step.id; return render(); }
+		if (G.pickSpec(state, step.kind, step.seat).character || step.kind === 'wizard') { ui.picks = [...sh.picks]; ui.charPick = sh.role ?? ui.charPick; ui.which = step.id; return render(); }
 		return void act(was && !sh.picks.length ? { type: 'choose', none: true } : { type: 'choose', targets: [...sh.picks] });
 	}
 	if (action === 'acknowledge') return void act({ type: 'acknowledge' });
@@ -4799,7 +4815,7 @@ function nextActions(): StActions | null {
 		}
 		const action = G.stepAction(step.kind);
 		const need = playerPicks(step.kind, state, step.seat);
-		const skip: Extra = { label: 'Skip', act: () => void act({ type: 'skip', reason: 'Storyteller skipped' }) };
+		const skip: Extra = { label: step.kind === 'seamstress' ? 'Not tonight' : 'Skip', act: () => void act({ type: 'skip', reason: 'Storyteller skipped' }) };
 		// Their phone wakes them; without one (or while it is away) the Storyteller runs the step
 		// from here and tells them by voice.
 		// (once they have chosen or read their pages, the step is the Storyteller's to finish: not "Wake" again as if nothing had happened)
@@ -5258,8 +5274,10 @@ function fromPhone(peer: string, msg: PlayerMsg) {
 				if (closed) break;
 				return;
 			}
-			const action = G.stepAction(step.kind);
+			const action = G.stepAction(step.kind), may = ui.remote.wake.pick;
 			ui.remote = null;
+			// (the pages were closed from the choice itself: nobody, tonight)
+			if (may?.optional && !may.characters && action !== 'acknowledge') return void act(chooseNobody(action));
 			// (a choice told to the Storyteller aloud: the Philosopher's, say)
 			if (action === 'choose') hold(step, []);
 			if (action === 'acknowledge') return void act({ type: 'acknowledge' });
@@ -5595,8 +5613,8 @@ function tellerAsk(): string | null {
 }
 
 const DEALING = 'Dealing the characters...';
-/** Alone with the bots there is nobody to wait for: the clock turns until the first night, and no lobby is seen. */
-const dealing = () => !!saved.net?.solo && !!telling() && !telling()!.paused && state.seats.length > 0 && state.phase.kind === 'setup' && ui.page === 'app';
+/** Alone with the bots there is nobody to wait for: the clock turns until the first night, and no lobby is seen. (Never over the player's own screen, which shares what this page saved: a veil there would take the taps of whoever is woken first.) */
+const dealing = () => !location.hash.startsWith('#seat=') && !!saved.net?.solo && !!telling() && !telling()!.paused && state.seats.length > 0 && state.phase.kind === 'setup' && ui.page === 'app';
 function unveil() {
 	const since = Date.now(), look = () => { if (dealing() && Date.now() - since < 10000) return void setTimeout(look, 60); setTimeout(loaded, 350); };
 	if (dealing()) { waiting(DEALING); look(); } else loaded();

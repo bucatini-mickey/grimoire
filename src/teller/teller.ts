@@ -192,7 +192,7 @@ function options(s: GameState, key: string): unknown[] {
 		case 'wishGranted': return [true];
 		case 'wishPrice': return ['none', 'life', 'sleep'];
 		case 'mayorRedirect': case 'regurgitate': return [null, ...seats];
-		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'widowTold': case 'fauxPaw': case 'evilTownsfolk': case 'puzzled': case 'drunkIdiot': case 'puzzleShown': return seats;
+		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'watchedAs': case 'widowTold': case 'fauxPaw': case 'evilTownsfolk': case 'puzzled': case 'drunkIdiot': case 'puzzleShown': return seats;
 // (the Demon and two more: a dozen of the ways, spread about the table, or it would think for minutes)
 		case 'boomSurvivors': {
 			const live = s.order.filter((x) => s.seats[x].alive), demon = live.find((x) => G.teamOf(s, s.seats[x].character) === 'demon') ?? live[0], rest = live.filter((x) => x !== demon), all: SeatId[][] = [];
@@ -247,6 +247,8 @@ export function rule(s: GameState, cmd: Command, scheme: Scheme, r: () => number
 	if (x.decision === 'psychoLoses') return rule(s, { ...cmd, psychoLoses: r() < 0.5 }, scheme, r, deep + 1, x.decision);
 	const ways: { cmd: Command; worth: number }[] = [];
 	for (const v of options(s, x.decision)) {
+		// (twice is worth nothing to somebody whose second time would be the same as the first)
+		if (v === 'twice' && x.decision === 'barista' && cmd.type === 'choose') { const who = s.seats[cmd.target ?? cmd.targets?.[0] ?? 0].character; if (!G.TWICE_A_NIGHT.has(who) && !G.TWICE_A_GAME.has(who)) continue; }
 		const done = rule(s, { ...cmd, [x.decision]: v } as Command, scheme, r, deep + 1, x.decision);
 		if (!done) continue;
 		const y = G.perform(s, done);

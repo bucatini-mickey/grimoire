@@ -92,6 +92,8 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 				gossip: (s.day?.gossip ?? []).filter((g) => g.true).map((g) => ({ by: g.by }))
 			};
 			s.day = null;
+			// (the Barista's second use not taken by dusk is gone)
+			for (const x of s.effects) if (x.kind === 'twice' && x.note && !s.spent.includes(`${x.target}:${x.note}`)) s.spent.push(`${x.target}:${x.note}`);
 			// Dusk: whatever lasts "until dusk" wears off (the Poisoner's poison), and what lasts until this dusk.
 			s.effects = s.effects.filter((x) => x.until !== 'dusk' && !(typeof x.until === 'object' && x.until.dusk <= e.n));
 			break;
@@ -261,10 +263,18 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			s.spent.push(`${e.seat}:${e.ability}`);
 			break;
 
+		case 'ability-again':
+			s.spent = s.spent.filter((x) => x !== `${e.seat}:${e.ability}`);
+			for (const x of s.effects) if (x.kind === 'twice' && x.target === e.seat) x.note = e.ability;
+			break;
+
+		case 'acts-again': if (s.night) (s.night.again ??= []).push({ step: e.step, order: e.order }); break;
+
 		case 'abilities-restored':
 			// (Not the Fang Gu's jump: that is once a game for the whole game, whoever the Fang Gu is; see SNV-MODEL-FANG-GU.
 			// Nor a Sweetheart who died drunk or poisoned: that was judged at their death, once and for all. Nor the Minions' guess, which is the Damsel's ability and not theirs.)
 			s.spent = s.spent.filter((x) => !x.startsWith(`${e.seat}:`) || x.endsWith(':fang-gu') || x.endsWith(':sweetheart-wasted') || x.endsWith(':damsel-guess'));
+			for (const x of s.effects) if (x.kind === 'twice' && x.target === e.seat) delete x.note;
 			break;
 
 		case 'vote-tallied': {

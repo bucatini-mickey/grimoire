@@ -513,6 +513,8 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 		if (x === 'widow') sections.push({ title: 'A Widow is in play', lines: ['They saw who everybody is, and have poisoned somebody. You are not told who they are, nor whom they poisoned.'], style: 'note' });
 		if (x === 'lil-monsta' && state.monsta?.seat != null) sections.push(state.monsta.seat === step.seat ? { title: 'You mind Lil\u2019 Monsta', lines: ['You are the Demon while you do. If you die, the Demon is dead.'], style: 'big' } : { title: 'Minding Lil\u2019 Monsta', lines: [nameOf(state, state.monsta.seat)], style: 'big' });
 		if (x === 'courtier') sections.push({ title: 'The Courtier chose the Vizier', lines: ['You have no ability for three nights and three days. You still cannot die by day.'], style: 'note' });
+		if (x === 'barista-sober') sections.push({ title: 'The Barista: number 1', lines: ['Until dusk you are sober and healthy, and what you are told is true.'], style: 'note' });
+		if (x === 'barista-twice') sections.push({ title: 'The Barista: number 2', lines: ['Until dusk your ability works twice. If you wake for it tonight, you wake for it again.'], style: 'note' });
 		if (x === 'preacher') sections.push({ title: 'The Preacher chose you', lines: ['You have no ability while the Preacher has theirs.'], style: 'note' });
 	}
 	const told = step.seat !== null && G.wakesPlayer(kind) ? state.news?.find((q) => q.seat === step.seat) : undefined;
@@ -559,6 +561,7 @@ export function wakeFor(state: GameState, step: G.NightStep, answer: Info | null
 	} else if (kind === G.NEW_DEMON && state.night?.made?.some((m) => m.seat === step.seat && m.acts)) sections.push({ title: 'The Summoner chose you', lines: ['You are the Demon now. The other evil players are not told who you are, nor you who they are.'], style: 'note' }, { title: 'Your ability', lines: [def.ability], style: 'text' }, team);
 	else if (kind === G.NEW_DEMON && odd) sections.push(team);
 	sections.push(...evilKnowledge(state, kind, step.seat));
+	if (step.id.endsWith(':again')) sections.unshift({ title: 'Once more', lines: ['The Barista has you act twice.'], style: 'note' });
 	const wake: Wake = { id: `${state.night?.n ?? 0}:${step.id}`, seat: step.seat, role, sections };
 	if (extra) wake.as = kind;
 	if ((role === 'cannibal' || role === 'pixie') && kind !== role && G.CATALOG.some((c) => c.id === kind)) wake.as = kind;

@@ -22,7 +22,8 @@ import { BRINGS, allowedCompositions, pretendDemon, charactersOfTeam, charDef, g
 import {
 	thinksDemon, bishopRules, bishopWants, butcherMay, goatFor, amigoOf, gangsterMay, matronMay, MATRON_MOVES, canVote, uses, riddleOf, isDemon, legionWorks, rioting, rioter, mayTryStoryteller, minders, NEVER_MADE, SUMMON_NIGHT, beside, hattable, summonComes, summonable, mustTurn, banshee, votesSecret, secretOf, feared, harpied, vizierLives, mayNominate, poppies, hasWorkingAbility, hostKeeps, hostOf, isDrunk, isDroisoned, isPoisoned, judgeInfo, living, livingDemons, registrations, seat, teamOf,
 	canRegisterAsTeam, mustRegisterAsTeam, safeFromDemon, innkeeperProtects, butlerMaster, abilityWorks, teaLady, inForce, GOES_WITH_SOURCE, reallyAlive,
-	livingNeighbours, nearestTownsfolk, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, GUESSED_BY_ALCHEMIST, UNBREWED, TAKEN_WHOLE, brewable, giftable, giftWake, offFor, isUnaware, misleads, hasNews, twinOptions, isMisled, beliefOptions, vortoxForces, voudonVoting, votesNeeded
+	livingNeighbours, nearestTownsfolk, livingResidents, vortoxWorks, goonCatchEvents, tellChoices, hasAbility, GUESSED_BY_ALCHEMIST, UNBREWED, TAKEN_WHOLE, brewable, giftable, giftWake, offFor, isUnaware, misleads, hasNews, twinOptions, isMisled, beliefOptions, vortoxForces, voudonVoting, votesNeeded,
+	actsTwice, TWICE_A_NIGHT, TWICE_A_GAME
 } from './rules.ts';
 import { several } from './words.ts';
 import { inLine } from './deal.ts';
@@ -52,6 +53,8 @@ export interface Rulings {
 	ogreEvil?: boolean;
 	/** The living good player who becomes the Farmer. */
 	newFarmer?: SeatId;
+	/** Under the Vortox: whom the player the Nightwatchman chose hears is the Nightwatchman, who is not. */
+	watchedAs?: SeatId;
 	/** The Lycanthrope's choice registers as good. */
 	lycanGood?: boolean;
 	/** The good player who learns that a Widow is in play. */
@@ -107,7 +110,7 @@ export interface Rulings {
 	/** The Townsfolk the Damsel becomes when the Huntsman finds her. */
 	newTownsfolk?: CharacterId;
 }
-const RULINGS = ['teaLady', 'moonchildGood', 'klutzEvil', 'gamblerRight', 'nomineeIsDemon', 'ogreEvil', 'newFarmer', 'widowTold', 'ojoDies', 'fauxPaw', 'newTownsfolk', 'lycanGood', 'evilTownsfolk', 'legionFails', 'puzzled', 'drunkIdiot', 'puzzleShown', 'pixieMad', 'politicianBlame', 'psychoLoses', 'boomSurvivors', 'guessRight', 'goodVoted', 'plague', 'engineered', 'summonWho', 'typhonMinion', 'puppet', 'brew', 'gift', 'wishGranted', 'wishPrice', 'wishClue', 'scapegoat', 'tokenShows'] as const;
+const RULINGS = ['teaLady', 'moonchildGood', 'klutzEvil', 'gamblerRight', 'nomineeIsDemon', 'ogreEvil', 'newFarmer', 'watchedAs', 'widowTold', 'ojoDies', 'fauxPaw', 'newTownsfolk', 'lycanGood', 'evilTownsfolk', 'legionFails', 'puzzled', 'drunkIdiot', 'puzzleShown', 'pixieMad', 'politicianBlame', 'psychoLoses', 'boomSurvivors', 'guessRight', 'goodVoted', 'plague', 'engineered', 'summonWho', 'typhonMinion', 'puppet', 'brew', 'gift', 'wishGranted', 'wishPrice', 'wishClue', 'scapegoat', 'tokenShows'] as const;
 
 export type Command = CommandKind & Rulings;
 
@@ -295,6 +298,8 @@ interface Tx {
 	actor: SeatId | null;
 	/** The Storyteller acts in it, for a dead Plague Doctor. */
 	hand?: boolean;
+	/** It is the second of two wakes the Barista gave them. */
+	again?: boolean;
 }
 
 function emit(tx: Tx, e: GameEvent) {
@@ -307,6 +312,8 @@ function emit(tx: Tx, e: GameEvent) {
 	// drunk, now or later: judged here, before the death ends any effect.
 	const dies = e.type === 'died' ? e.seat : e.type === 'adjusted' && e.alive === false ? e.seat : null;
 	const wasted = dies !== null && tx.state.seats[dies].alive && hasAbility(tx.state, dies, 'sweetheart') && offFor(tx.state, dies, 'sweetheart');
+	// The Barista: used once, and there is another use of it to come before dusk.
+	if (e.type === 'ability-spent' && TWICE_A_GAME.has(e.ability) && actsTwice(tx.state, e.seat) && !tx.state.effects.some((x) => x.kind === 'twice' && x.target === (e as { seat: SeatId }).seat && x.note)) e = { ...e, type: 'ability-again' };
 	// The Heretic, dead or alive: whoever would win has lost. (The one door the end of a game goes through.)
 	if (e.type === 'game-over') {
 		const h = hereticOf(tx.state);
@@ -356,7 +363,7 @@ export function perform(state: GameState, cmd: Command): Result {
 	if ('executionSurvives' in cmd) answers.executionSurvives = cmd.executionSurvives;
 	for (const k of RULINGS) if (k in cmd) Object.assign(answers, { [k]: cmd[k] });
 	const step = state.phase.kind === 'night' ? nextStep(state) : null;
-	const tx: Tx = { state, events: [], answers, redirected: false, place: step?.order ?? 0, actor: step?.seat ?? null, ...(step?.kind.startsWith(HAND) ? { hand: true } : {}) };
+	const tx: Tx = { state, events: [], answers, redirected: false, place: step?.order ?? 0, actor: step?.seat ?? null, ...(step?.kind.startsWith(HAND) ? { hand: true } : {}), ...(step?.id.endsWith(':again') ? { again: true } : {}) };
 	try {
 		if (state.phase.kind === 'over' && cmd.type !== 'note') refuse('The game is over.');
 		handle(tx, cmd);
@@ -975,6 +982,7 @@ function nightCommand(tx: Tx, cmd: Extract<Command, { type: 'acknowledge' | 'cho
 	if (tx.state.phase.kind !== 'over') {
 		told();
 		emit(tx, { type: 'step-done', step: id, order: step!.order });
+		if (who !== null && TWICE_A_NIGHT.has(kind) && !tx.again && tx.state.night && actsTwice(tx.state, who)) emit(tx, { type: 'acts-again', step: id, order: step!.order + 0.0001 });
 	}
 }
 
@@ -1156,7 +1164,7 @@ export function nameable(s: GameState, stepKind: string, by: SeatId | null): Cha
 const lastChoices = (s: GameState, by: SeatId, role: string) => s.effects.filter((e) => e.kind === 'chose-last' && e.by === by && e.role === role).map((e) => e.target);
 
 function remember(tx: Tx, by: SeatId, role: string, targets: SeatId[]) {
-	emit(tx, { type: 'effects-ended', match: { kind: 'chose-last', by, role } });
+	if (!tx.again) emit(tx, { type: 'effects-ended', match: { kind: 'chose-last', by, role } });
 	for (const t of targets) emit(tx, { type: 'effect-added', effect: { kind: 'chose-last', target: t, by, role, until: 'game' } });
 }
 
@@ -1337,7 +1345,16 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			if (cmd.none) return;
 			emit(tx, { type: 'ability-spent', seat: by, ability: 'nightwatchman' });
 			goonCatches(tx, by, targets[0]);
-			if (works(tx, by, kind)) emit(tx, { type: 'news', seat: targets[0], sees: [{ seat: by, as: 'nightwatchman' }], at: tx.place });
+			if (works(tx, by, kind)) {
+				let as = by;
+				// (what they hear is false as well: somebody else is the Nightwatchman, or so they are told)
+				if (vortoxForces(tx.state, by, kind)) {
+					const w = tx.answers.watchedAs;
+					if (w === undefined || w === by || w === targets[0] || !s.seats[w]) refuse(`The Vortox is in play: ${s.seats[targets[0]].name} is told that somebody else is the Nightwatchman. Who?`, 'watchedAs');
+					as = w!;
+				}
+				emit(tx, { type: 'news', seat: targets[0], sees: [{ seat: as, as: 'nightwatchman' }], at: tx.place });
+			}
 			return;
 		}
 		case 'ogre': {
@@ -1530,7 +1547,14 @@ function choose(tx: Tx, kind: string, by: SeatId, cmd: Extract<Command, { type: 
 			if (cmd.barista === undefined) refuse('The Barista: is the player sober and healthy, or does their ability act twice?', 'barista');
 			if (!works(tx, by, kind)) return;
 			if (cmd.barista === 'sober') emit(tx, { type: 'effect-added', effect: { kind: 'sober', target: t, by, role: 'barista', until: 'dusk', whileSourceWorks: true } });
-			else emit(tx, { type: 'note', text: `The Barista: ${s.seats[t].name}'s ability acts twice until dusk.` });
+			else {
+				emit(tx, { type: 'effect-added', effect: { kind: 'twice', target: t, by, role: 'barista', until: 'dusk', whileSourceWorks: true } });
+				// (a once-a-game ability already used may be used once more; a wake already over tonight comes again)
+				const used = [...TWICE_A_GAME].find((x) => !['klutz', 'moonchild', 'fool'].includes(x) && s.seats[t].alive && hasAbility(s, t, x) && s.spent.includes(`${t}:${x}`));
+				if (used) emit(tx, { type: 'ability-again', seat: t, ability: used });
+				for (const d of s.night!.done) if (TWICE_A_NIGHT.has(d.split(':')[0]) && Number(d.split(':')[1]) === t && !d.endsWith(':again') && !s.night!.again?.some((x) => x.step === d)) emit(tx, { type: 'acts-again', step: d, order: tx.place + 0.0001 });
+			}
+			emit(tx, { type: 'news', seat: t, words: [cmd.barista === 'sober' ? 'barista-sober' : 'barista-twice'], at: tx.place });
 			return;
 		}
 		case 'harlot': {
@@ -2169,6 +2193,12 @@ function tell(tx: Tx, kind: string, to: SeatId, cmd: Extract<Command, { type: 't
 	}
 	emit(tx, { type: 'info-given', to, role: kind, info: cmd.info, truthful: v.truthful, override: !fits && !free });
 	if (kind === 'bounty-hunter' && cmd.info.kind === 'seen') emit(tx, { type: 'effect-added', effect: { kind: 'bounty', target: cmd.info.player, by: to, role: 'bounty-hunter', until: 'game' } });
+	// (whose kind the next one must not be; whoever may seem to be another kind says nothing of it)
+	if (kind === 'balloonist' && cmd.info.kind === 'seen') {
+		const x = cmd.info.player, kinds = new Set(registrations(s, x).characters.map((q) => teamOf(s, q)));
+		emit(tx, { type: 'effects-ended', match: { kind: 'chose-last', by: to, role: 'balloonist' } });
+		emit(tx, { type: 'effect-added', effect: { kind: 'chose-last', target: x, by: to, role: 'balloonist', until: 'game', note: kinds.size > 1 ? 'any' : teamOf(s, s.seats[x].character) } });
+	}
 	if (kind === 'pixie' && cmd.info.kind === 'character') {
 		const c = cmd.info.character, holder = s.seats.find((x) => x.id !== to && x.character === c);
 		if (holder) emit(tx, { type: 'effect-added', effect: { kind: 'pixie', target: holder.id, by: to, role: 'pixie', until: 'game', note: c } });
@@ -2261,11 +2291,12 @@ function riddleAsk(tx: Tx, cmd: Extract<Command, { type: 'amnesiac-ask' }>) {
 /** The Moonchild's curse, at their place in the night: a good player chosen dies. */
 function moonchildCurse(tx: Tx, by: SeatId) {
 	const s = tx.state;
-	const curse = s.effects.find((e) => e.kind === 'moonchild' && e.by === by);
-	if (!curse) return;
+	// (two, if the Barista had them choose twice)
+	const curses = s.effects.filter((e) => e.kind === 'moonchild' && e.by === by);
+	if (!curses.length) return;
 	emit(tx, { type: 'effects-ended', match: { kind: 'moonchild', by } });
 	// What counts is the Moonchild's state tonight, and the target's alignment when chosen.
-	if (hasAbility(s, by, 'moonchild') && !offFor(s, by, 'moonchild') && curse.note === 'good') attemptDeath(tx, curse.target, { cause: 'moonchild' });
+	if (hasAbility(s, by, 'moonchild') && !offFor(s, by, 'moonchild') ) for (const c of curses) if (c.note === 'good' && tx.state.seats[c.target].alive && tx.state.phase.kind !== 'over') attemptDeath(tx, c.target, { cause: 'moonchild' });
 }
 
 // ---- day ------------------------------------------------------------------------
@@ -3121,7 +3152,7 @@ function moonchild(tx: Tx, cmd: Extract<Command, { type: 'moonchild' }>) {
 	validTarget(s, cmd.target);
 	if (s.seats[cmd.by].alive) refuse('The Moonchild chooses when they learn they have died.');
 	if (!s.seats[cmd.target].alive) refuse('The Moonchild chooses a living player.');
-	if (s.effects.some((e) => e.kind === 'moonchild' && e.by === cmd.by) || s.spent.includes(`${cmd.by}:moonchild`)) refuse('The Moonchild has already chosen.');
+	if ((s.effects.some((e) => e.kind === 'moonchild' && e.by === cmd.by) && !s.effects.some((e) => e.kind === 'twice' && e.target === cmd.by && e.note === 'moonchild')) || s.spent.includes(`${cmd.by}:moonchild`)) refuse('The Moonchild has already chosen.');
 	emit(tx, { type: 'note', text: `${s.seats[cmd.by].name} (as the Moonchild) chooses ${s.seats[cmd.target].name}.` });
 	// Only a real Moonchild curses; a bluffer's choice is played along with and does nothing.
 	if (!hasAbility(s, cmd.by, 'moonchild')) return;

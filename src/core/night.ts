@@ -205,6 +205,9 @@ export function nightSteps(state: GameState): NightStep[] {
 		if (steps.some((x) => x.id === id)) return;
 		const done = night.done.includes(id);
 		if (done || applies) steps.push({ id, kind, seat, order, done });
+		// (the Barista: the same wake again, straight after, if there is still anything to do in it)
+		const again = night.again?.find((x) => x.step === id), second = `${id}:again`;
+		if (again && (applies || night.done.includes(second))) steps.push({ id: second, kind, seat, order: again.order, done: night.done.includes(second) });
 	};
 
 	// Night one: every player is woken exactly once.

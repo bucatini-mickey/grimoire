@@ -36,7 +36,8 @@ interface Source {
 let shared: AudioContext | null = null;
 /** One audio context per page, started from a tap (phones insist). */
 export function audio(): AudioContext {
-	if (!shared) shared = new AudioContext();
+	// (a little in hand, so that a town being drawn does not make the sound stutter)
+	if (!shared) shared = new AudioContext({ latencyHint: 'balanced' });
 	if (shared.state === 'suspended') void shared.resume();
 	return shared;
 }

@@ -168,6 +168,8 @@ export interface NightState {
 	n: number;
 	/** Wake steps already resolved, by step id. */
 	done: string[];
+	/** Wakes that come a second time (the Barista), and their place in the night. */
+	again?: { step: string; order: number }[];
 	/** Who died tonight, in order. */
 	deaths: SeatId[];
 	/** Who was alive when night fell: what the room knows until dawn, whoever is killed or brought back in the night. */
@@ -266,6 +268,8 @@ export type EffectKind =
 	| 'vote-minus'
 	/** The Barista's choice: sober and healthy, with true information, until dusk. */
 	| 'sober'
+	/** The Barista's other choice: what they do, they do twice until dusk. `note`: a once-a-game ability used (or used before) on the strength of it. */
+	| 'twice'
 	/** A Minion the Preacher chose: no ability while the Preacher has theirs. */
 	| 'preached'
 	/** The Lleech's host: it cannot die while they live, and dies with them. */
@@ -479,6 +483,10 @@ export type GameEvent =
 	| { type: 'riot-chose'; by: SeatId; seat: SeatId }
 	| { type: 'storyteller-executed'; atheist: boolean }
 	| { type: 'ability-spent'; seat: SeatId; ability: CharacterId }
+	/** The Barista: a once-a-game ability used, or had back, with another use still to come before dusk. */
+	| { type: 'ability-again'; seat: SeatId; ability: CharacterId }
+	/** The Barista: this wake comes a second time. */
+	| { type: 'acts-again'; step: string; order: number }
 	/** A dead player regains their ability (the Bone Collector): every once-per-game ability they used is unused again. */
 	| { type: 'abilities-restored'; seat: SeatId }
 	| {

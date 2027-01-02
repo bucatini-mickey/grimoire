@@ -57,6 +57,14 @@ export function inForce(state: GameState, e: Effect, path: Path = []): boolean {
 /** The effects (and the No Dashii) whose standing is being asked. */
 type Path = readonly unknown[];
 
+/** Does what they do twice until dusk (the Barista). */
+export const actsTwice = (state: GameState, id: SeatId): boolean => state.effects.some((e) => e.kind === 'twice' && e.target === id && inForce(state, e));
+/** The wakes that come twice for whoever acts twice: those where a second one is another choice, or another answer. */
+export const TWICE_A_NIGHT: ReadonlySet<string> = new Set(['poisoner', 'monk', 'devils-advocate', 'witch', 'sailor', 'innkeeper', 'gambler', 'exorcist', 'courtier', 'professor', 'assassin', 'godfather', 'lycanthrope', 'acrobat', 'preacher', 'cerenovus', 'pit-hag', 'snake-charmer', 'huntsman', 'nightwatchman',
+	'imp', 'no-dashii', 'vigormortis', 'vortox', 'fang-gu', 'zombuul', 'shabaloth', 'po', 'pukka', 'ojo', 'fortune-teller', 'dreamer', 'seamstress', 'chambermaid', 'ravenkeeper', 'village-idiot', 'balloonist', 'high-priestess', 'king']);
+/** The once-a-game abilities somebody who acts twice may use again. */
+export const TWICE_A_GAME: ReadonlySet<string> = new Set(['courtier', 'professor', 'assassin', 'huntsman', 'nightwatchman', 'seamstress', 'slayer', 'judge', 'klutz', 'moonchild', 'fool']);
+
 /**
  * The lasting effects that go with their source's ability: they end for good when the source dies or becomes somebody
  * else, and stop for as long as the source is drunk or poisoned (official rules, Abilities and States). Everything an
@@ -339,6 +347,9 @@ export function abilityWorks(state: GameState, id: SeatId, character: CharacterI
 	return (reallyAlive(state, id) || keepsAbility(state, id)) && hasAbility(state, id, character) && !offFor(state, id, character);
 }
 
+/** The kind of character a Balloonist was shown last, if it was plainly of one. */
+const shownLast = (state: GameState, id: SeatId): string | undefined => { const n = state.effects.find((e) => e.kind === 'chose-last' && e.role === 'balloonist' && e.by === id)?.note; return n === 'any' ? undefined : n; };
+
 /**
  * Must this answer be false? Under a working Vortox Townsfolk abilities give false information: to every real
  * Townsfolk, "even if they are drunk or poisoned" (official wiki, Vortox). One who only thinks they are a Townsfolk
@@ -346,7 +357,9 @@ export function abilityWorks(state: GameState, id: SeatId, character: CharacterI
  */
 export function vortoxForces(state: GameState, to: SeatId, role: string): boolean {
 	// (what the Storyteller alone judges is neither true nor false)
-	if (['mathematician', 'high-priestess', 'balloonist', 'general', 'cult-leader'].includes(role) || !vortoxWorks(state)) return false;
+	if (['mathematician', 'high-priestess', 'general', 'cult-leader'].includes(role) || !vortoxWorks(state)) return false;
+	// (nothing is false of the first player a Balloonist is shown)
+	if (role === 'balloonist' && !shownLast(state, to)) return false;
 	if (getScript(state.scriptId).characters.find((c) => c.id === role)?.team !== 'townsfolk') return false;
 	return !offFor(state, to, role) || teamOf(state, seat(state, to).character) === 'townsfolk';
 }
@@ -480,6 +493,7 @@ export function reminders(state: GameState, id: SeatId): string[] {
 		if (e.kind === 'vote-x3') out.push('votes x3');
 		if (e.kind === 'vote-minus') out.push('votes -1');
 		if (e.kind === 'sober') out.push('sober');
+		if (e.kind === 'twice' && inForce(state, e)) out.push('acts twice');
 		if (e.kind === 'preached' && inForce(state, e)) out.push('no ability');
 		if (e.kind === 'host') out.push('host');
 		if (e.kind === 'registers-evil' && inForce(state, e)) out.push('seems evil');
@@ -901,8 +915,8 @@ export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info:
 		case 'balloonist': {
 			if (info.kind !== 'seen' || !validSeat(info.player)) return bad('They are shown one player.');
 			if (info.player === to) return bad('Do not show the player themselves.');
-			// Whom they should talk to is the Storyteller's to judge; that a kind is not last night's, the Storyteller remembers (advise.ts).
-			return verdict(true, '');
+			const last = shownLast(state, to), kinds = new Set(registrations(state, info.player).characters.map((x) => teamOf(state, x)));
+			return verdict(!last || [...kinds].some((k) => k !== last), 'They are shown a character of another kind than the last time.');
 		}
 		case 'amnesiac': {
 			const rule = riddleOf(state, to)?.rule;

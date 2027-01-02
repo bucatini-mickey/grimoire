@@ -1443,7 +1443,7 @@ function dock(u: Grid, y: number, voice: Button, actions: Button[], said: string
 
 /** Where you stand, as the dock says it: who can hear you, in a few words. */
 function hearing(t: Town, p: Person): string {
-	return S.phase === 'night' ? (p.st ? 'room hears you' : 'at home')
+	return S.phase === 'circle' ? '' : S.phase === 'night' ? (p.st ? 'room hears you' : 'at home')
 		: inMeeting(t, p, S.phase) ? 'ring hears you'
 		: atSpeakingPlace(t, p) ? 'town hears you'
 		: p.z ? 'level ' + p.z + ' only'
@@ -1641,7 +1641,7 @@ function cleanVillage(g: Grid, t: Town, p: Person, now: number): boolean {
 		menuOn: S.sheet === 'menu' || S.stOpen || S.nested, camOn: S.sheet === 'cams', cameras: CAMS, key: tools.key, book: tools.book, go: p.st && S.host && !circle ? { on: S.sheet === 'goto', act: () => act('goto') } : null, menu: () => act('menu'), camera: () => act('cams'),
 		voice: tools.voice, actions: tools.context, notice,
 		when: PHASE_NAME[S.phase] + (time && !circle ? ' ' + time : ''),
-		words: [p.st && S.phase === 'dusk' && t.council ? seatedNow(t) : hearing(t, p), near ? 'near: ' + near : S.voice || S.solo || S.words?.() ? '' : 'voice off'].filter(Boolean),
+		words: [circle ? '' : p.st && S.phase === 'dusk' && t.council ? seatedNow(t) : hearing(t, p), near && !circle ? 'near: ' + near : S.voice || S.solo || S.words?.() ? '' : 'voice off'].filter(Boolean),
 		story: stbar ? { text: stbar.text, buttons: stbar.buttons.filter((b) => b.label !== 'Grimoire').map((b) => btn(b.label, b.act, { style: b.primary ? 'primary' : undefined })) } : null,
 		note: banner && banner.until > now && !staging() ? { title: banner.title, line: banner.line, shut: () => { banner = null; S.dirty = true; } } : null,
 		hint: hintNow(p, now), candle: S.phase === 'night' && !p.st ? { left: 1 - Math.min(1, (now - nightAt) / CANDLE_MS), touch: () => toast(now - nightAt > CANDLE_MS * 0.8 ? 'It is burning low.' : idleWords('Candle')!) } : null,
