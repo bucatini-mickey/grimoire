@@ -677,7 +677,7 @@ function ring(noting = false): Row[] {
 	const caption: string[] = [];
 	if (v.phase === 'night') caption.push('Night ' + v.n, alive + ' alive', 'Eyes closed');
 	else if (v.phase === 'day') {
-		caption.push('Day ' + v.n + (v.leviathan ? ' of 5' : ''), alive + ' alive', Math.ceil(alive / 2) + ' to execute',
+		caption.push('Day ' + v.n + (v.leviathan ? ' of 5' : ''), alive + ' alive', (v.freeDeadVotes ? 1 : Math.ceil(alive / 2)) + ' to execute',
 			v.executed !== null ? nameOf(v.executed) + ' executed' : v.block ? 'Block: ' + nameOf(v.block.seat) + ' (' + v.block.votes + ')' : '');
 		if (P.clock) caption.push('@clock');
 	} else if (v.phase === 'over') caption.push(v.winner === 'good' ? 'Good wins' : 'Evil wins');
@@ -689,7 +689,7 @@ function ring(noting = false): Row[] {
 	const h = Math.ceil(2 * ry) + 4;
 	const tw = Math.max(5, Math.min(9, Math.floor(2 * rx * Math.sin(Math.PI / Math.max(n, 2)) - 0.5)));
 	const circle: Row['plain'] = {
-		k: 'circle', hand: vote ? { at: vote.at, key: handKey(vote), ms: vote.legMs ?? null, up: vote.counted, need: Math.ceil(alive / 2) } : !noting && v.phase === 'day' && (P.vote || (P.clock && P.clock.label !== 'day')) ? { idle: true, at: null, key: 'idle', ms: null, up: [], need: 0 } : null, me: P.seat === null ? -1 : v.order.indexOf(P.seat), middle: caption.filter((l) => l && l !== '@clock'), timer: caption.includes('@clock') ? 'clock' : undefined,
+		k: 'circle', hand: vote ? { at: vote.at, key: handKey(vote), ms: vote.legMs ?? null, up: vote.counted, need: v.freeDeadVotes ? 1 : Math.ceil(alive / 2) } : !noting && v.phase === 'day' && (P.vote || (P.clock && P.clock.label !== 'day')) ? { idle: true, at: null, key: 'idle', ms: null, up: [], need: 0 } : null, me: P.seat === null ? -1 : v.order.indexOf(P.seat), middle: caption.filter((l) => l && l !== '@clock'), timer: caption.includes('@clock') ? 'clock' : undefined,
 		seats: v.order.map((id) => {
 			const s = v.seats.find((x) => x.id === id), m = mine0[id];
 			return {

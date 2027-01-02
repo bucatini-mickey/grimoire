@@ -5948,7 +5948,7 @@ function syncVillage() {
 	village.caption(circleCaption(view));
 	const vv = voteView();
 	const at = (id: SeatId) => state.order.indexOf(id);
-	village.vote(vv && { nominee: at(vv.nominee), at: vv.voting && vv.at !== null ? at(vv.at) : null, voting: vv.voting, raised: view.hush ? [] : vv.raised.map(at), counted: view.hush ? [] : vv.counted.map(at), legMs: vv.voting ? vv.legMs : null });
+	village.vote(vv && { nominee: at(vv.nominee), ...(view.freeDeadVotes ? { need: 1 } : {}), at: vv.voting && vv.at !== null ? at(vv.at) : null, voting: vv.voting, raised: view.hush ? [] : vv.raised.map(at), counted: view.hush ? [] : vv.counted.map(at), legMs: vv.voting ? vv.legMs : null });
 	village.actions(villageActions());
 }
 
@@ -5957,7 +5957,7 @@ function circleCaption(v: V.PublicView): string[] {
 	if (v.phase === 'over') return [v.winner === 'good' ? 'Good wins' : 'Evil wins'];
 	if (v.phase !== 'day') return [];
 	const alive = v.seats.filter((s) => s.alive).length;
-	const lines = [`Day ${v.n} · ${alive} alive · ${Math.ceil(alive / 2)} to execute`];
+	const lines = [`Day ${v.n} · ${alive} alive · ${v.freeDeadVotes ? 1 : Math.ceil(alive / 2)} to execute`];
 	for (const n of v.nominations) lines.push(`${name(n.nominator)} nominates ${name(n.nominee)}${n.votes === null ? ': voting' : n.secret ? ': in secret' : `: ${n.votes}`}`);
 	if (v.executed !== null) lines.push(`${name(v.executed)} executed`);
 	else if (v.block) lines.push(`On the block: ${name(v.block.seat)} (${v.block.votes})`);
@@ -6082,7 +6082,7 @@ function circleRows(): Row[] {
 		const day = state.day!;
 		const clock = openNomination() && flow().speech ? 'speech' : day.stage === 'discussion' ? 'day' : 'nom';
 		// Short lines: the middle of the circle is narrow on a phone.
-		caption.push(`Day ${p.n}`, `${alive} alive`, `${Math.ceil(alive / 2)} to execute`,
+		caption.push(`Day ${p.n}`, `${alive} alive`, `${G.votesNeeded(state)} to execute`,
 			(day.executed !== null ? `${name(day.executed)} executed` : day.block !== null ? `Block: ${name(day.block)} (${day.highest})` : ''),
 			'@timer:' + clock);
 	} else if (p.kind === 'over') {
