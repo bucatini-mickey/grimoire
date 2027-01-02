@@ -84,7 +84,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 				dayExecuted: s.day?.executed ?? s.day?.earlier ?? null,
 				dayOutsiderDied: (s.day?.deaths ?? []).some((d) => charDef(getScript(s.scriptId), s.seats[d].character).team === 'outsider'),
 				dayVoters: [...new Set((s.day?.nominations ?? []).flatMap((x) => x.voters ?? []))],
-				...(s.day && s.day.executed !== null && s.day.block === s.day.executed ? { dayExecutedBy: s.day.nominations.find((x) => x.nominee === s.day!.executed && x.nominator >= 0)?.nominator } : {}),
+				...(s.day && s.day.executed !== null && s.day.block === s.day.executed ? { dayExecutedBy: [...s.day.nominations].reverse().find((x) => x.nominee === s.day!.executed && x.nominator >= 0)?.nominator } : {}),
 				dayNominators: (s.day?.nominations ?? []).map((x) => x.nominator).filter((x) => x >= 0),
 				demonKills: [],
 				changed: [],
@@ -189,6 +189,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 
 		case 'character-changed': {
 			const seat = s.seats[e.seat];
+			if (seat.character === 'spy' || seat.character === 'widow') s.peeped = true;
 			seat.character = e.character;
 			seat.believes = e.believes;
 			delete seat.quiet;
@@ -242,7 +243,9 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 			s.night = null;
 			s.day = { n: e.n, stage: 'discussion', nominations: [], block: null, highest: 0, executed: null, deaths: [], gossip: [] };
 			// (the third day, and Riot: the nominees die, one after another)
-			if (e.n >= 3 && s.seats.some((x) => x.alive && x.character === 'riot')) s.day.riot = { guarded: s.effects.filter((x) => ['safe-from-demon', 'safe-tonight', 'exorcised'].includes(x.kind)).map((x) => x.target) };
+			if (e.n >= 3 && s.seats.some((x) => x.alive && x.character === 'riot')) s.day.riot = { guarded: s.effects.filter((x) => ['safe-from-demon', 'safe-tonight', 'exorcist-chose'].includes(x.kind)).map((x) => x.target) };
+			// (whom the Monk, the Innkeeper or the Exorcist chose: the Leviathan had better not have them executed)
+			if (s.seats.some((x) => x.character === 'leviathan')) s.day.guarded = s.effects.filter((x) => ['safe-from-demon', 'safe-tonight', 'exorcist-chose'].includes(x.kind)).map((x) => x.target);
 			// Dawn: whatever lasts "tonight" wears off (the Monk's protection).
 			s.effects = s.effects.filter((x) => x.until !== 'dawn');
 			break;
@@ -334,7 +337,7 @@ export function reduce(prev: GameState, e: GameEvent): GameState {
 				// A dead Minion's kept ability (the Vigormortis) was that Minion's: it ends, as when an ability changes them.
 				if (e.character !== seat.character) s.effects = s.effects.filter((x) => !(x.kind === 'keeps-ability' && x.target === e.seat));
 				// (a side they were never told of was the old character's secret: with a new one, they are told where they stand)
-				if (e.character !== seat.character) { delete seat.quiet; unriddled(s, e.seat); }
+				if (e.character !== seat.character) { if (seat.character === 'spy' || seat.character === 'widow') s.peeped = true; delete seat.quiet; delete seat.gained; unriddled(s, e.seat); }
 				seat.character = e.character;
 				// (games saved before the side was recorded: the new character's usual one, as they were played)
 				if (e.alignment === undefined) seat.alignment = teamAlignment(charDef(getScript(s.scriptId), e.character).team);

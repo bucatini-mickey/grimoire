@@ -423,7 +423,7 @@ test('SNV-MODEL-PHILOSOPHER: takes a good character, wakes for it tonight, and w
 	refused(s, { type: 'choose', character: 'witch' }, /good character/);
 });
 test('SNV-MODEL-BARBER: two players swap characters and keep their sides', () => {
-	const s = until(execute(dawn(begin(['imp', 'witch', 'barber', 'empath', 'artist', 'savant', 'slayer', 'chef']), { witch: pick(4) }), 2, 5), 'barber');
+	const s = until(execute(dawn(begin(['imp', 'witch', 'barber', 'empath', 'artist', 'savant', 'slayer', 'chef']), { witch: pick(4) }), 2, 5), 'shears');
 	const t = ok(s, pick(1, 3));
 	assert.deepEqual([t.seats[1].character, t.seats[3].character, t.seats[1].alignment, t.seats[3].alignment], ['empath', 'witch', 'evil', 'good']);
 	assert.ok(G.perform(s, none).ok, 'or nobody');
@@ -533,7 +533,7 @@ test('SNV-BARBER: one who dies and is made the Barber afterwards gives no swap',
 	const { begin: deal } = kit(['imp', 'pit-hag', 'barber', 'empath']);
 	let s = execute(ok(autoNight(deal(['imp', 'pit-hag', 'empath', 'artist', 'savant', 'slayer', 'fool'])), { type: 'end-night' }), 3);
 	s = ok(until(s, 'pit-hag'), { type: 'choose', targets: [3], character: 'barber' } as never);
-	assert.ok(!steps(s).some((x) => x.startsWith('barber')), String(steps(s)));
+	assert.ok(!steps(s).some((x) => x.startsWith('barber') || x.startsWith('shears')), String(steps(s)));
 });
 test('EXP-PRINCESS: made mid-game, her first day is the day after', () => {
 	let s = at2(['imp', 'pit-hag', 'princess', 'empath'], ['imp', 'pit-hag', 'empath', 'artist', 'savant', 'slayer', 'fool'], 'princess', 2);

@@ -150,6 +150,8 @@ export interface DayState {
 	/** The Harpies dealt with today. */
 	harpies?: SeatId[];
 	/** Under Riot, on the third day: every nominee dies and nominates at once. Whom the Monk, the Innkeeper or the Exorcist chose the night before (the official jinxes). */
+	/** With a Leviathan in play: whom the Monk, the Innkeeper or the Exorcist chose last night. */
+	guarded?: SeatId[];
 	riot?: { guarded: SeatId[]; /** No Riot is left alive: nominations are as usual again. */ over?: true };
 	/** Cults asked for today, and who has joined each. */
 	cults?: { by: SeatId; joined: SeatId[] }[];
@@ -247,7 +249,9 @@ export type EffectKind =
 	/** A Demon the Exorcist chose: does not wake to act tonight. */
 	| 'exorcised'
 	/** A choice remembered for "not the same as last night" (Exorcist, Devil's Advocate) or "last night's" (Shabaloth). */
-	| 'chose-last'
+	| 'exorcist-chose'
+	/** Made by the Pit-Hag of somebody evil (the official jinxes): the character in the note cannot turn them good. */
+	| 'stays-evil' | 'chose-last'
 	/** The Po chose no one: three attacks next time. */
 	| 'po-charged'
 	/** The Moonchild's choice, waiting for tonight; `good` is the target's alignment when chosen. */
@@ -396,6 +400,8 @@ export interface GameState {
 	puppetLater?: boolean;
 	/** The Xaan's night: how many Outsiders were dealt. */
 	xaan?: number;
+	/** A Spy or a Widow has been in play, and is no more: the Damsel stays poisoned (the official jinx). */
+	peeped?: boolean;
 	/** With a Leviathan on the script: the good players executed so far, each once. */
 	goodExecuted?: SeatId[];
 }

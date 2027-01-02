@@ -279,7 +279,9 @@ export class Mind {
 		for (const [t, role] of [['The Nightwatchman is', 'nightwatchman'], ['The King is', 'king']]) for (const s of seats(t)) { this.fact({ k: 'claim', by: s, role, day: 0 }); if (!this.evil) this.m.clues.push({ role: 'nightwatchman', night: this.view?.n || 1, kind: 'is', players: [s], characters: [role], seen: this.seen() }); }
 		if (w.twin) { const t = w.twin.flatMap((s) => s.lines).map(id).find((x) => x !== undefined); if (t !== undefined) this.fact({ k: 'known', seat: t, evil: !this.evil }); }
 		if (w.grimoire && this.evil) {
+			const hidden = w.grimoire.lines.some((l) => l.character === 'No token'), knew = hidden ? [...this.m.mates, ...(this.m.demon === undefined || this.m.demon === null ? [] : [this.m.demon])] : [];
 			this.m.mates = w.grimoire.lines.filter((l) => l.evil).map((l) => id(l.name)).filter((x): x is number => x !== undefined && x !== this.me);
+			for (const k of knew) if (k !== this.me && !this.m.mates.includes(k)) this.m.mates.push(k);
 			const d = w.grimoire.lines.find((l) => this.sheet.find((c) => c.name === l.character)?.team === 'demon');
 			if (d) this.m.demon = id(d.name) ?? this.m.demon;
 			// (the Spy knows what everyone is)
@@ -997,6 +999,15 @@ export class Mind {
 		};
 		const mates = new Set([this.me, ...this.m.mates]), live = (s: SeatId) => (this.alive(s) ? 0 : -8);
 		// Who somebody is to be: the Kazali's Minions, the Summoner's Demon, the Engineer's choice, and what the Hatter's death offers.
+		// The dead Barber's swap: hand the Demon on to a Minion when the town is closing in; else muddle two of the good; or leave it.
+		if (w.as === 'barber') {
+			const about = can.filter((s) => this.alive(s) && s !== this.me), pals = about.filter((s) => this.m.mates.includes(s)), good = about.filter((s) => !pals.includes(s));
+			const town = this.believe(true);
+			if (can.includes(this.me) && pals.length && town.demon[this.me] > 0.4 && this.chance(0.7)) return { picks: [this.me, pals.reduce((x, y) => (town.evil[y] < town.evil[x] ? y : x))] };
+			if (good.length < 2 || this.chance(0.45)) return { picks: [] };
+			const one = this.one(good);
+			return { picks: [one, this.one(good.filter((s) => s !== one))] };
+		}
 		if (p.characters?.length && (w.as === 'hatter' || ['kazali', 'summoner', 'engineer'].includes(role))) {
 			const from = p.characters, demons = from.filter((c) => this.team(c) === 'demon');
 			if (w.as === 'hatter') return !p.optional || this.chance(0.65) ? { picks: [], character: this.one(from) } : { picks: [] };

@@ -18,13 +18,13 @@ const put = (s: GameState, who: number, by = 1): Command[] => [...(s.day!.stage 
 const winner = (s: GameState) => (s.phase.kind === 'over' ? s.phase.winner : null);
 
 test('LEVIATHAN: nobody dies by night; the second good player executed loses it, and so does the end of day five', () => {
-	let s = dawn(begin(['chef', 'empath', 'mayor', 'soldier', 'virgin', 'goblin', 'leviathan']));
+	let s = dawn(begin(['chef', 'empath', 'monk', 'soldier', 'virgin', 'goblin', 'leviathan']));
 	assert.equal(V.publicView(s).leviathan, true);
 	s = ok(s, [...put(s, 0), { type: 'end-day' }]);
 	assert.equal(winner(s), null);
 	s = dawn(s);
 	assert.equal(s.seats.filter((x) => !x.alive).length, 1, 'only the one executed');
-	assert.equal(winner(ok(s, [...put(s, 3), { type: 'end-day' }])), 'evil');
+	assert.equal(winner(ok(s, [...put(s, 1), { type: 'end-day' }])), 'evil');
 	assert.equal(winner(ok(s, [...put(s, 5), { type: 'end-day' }])), null, 'a Minion executed is no mistake');
 	for (let d = 2; d < 5; d++) s = dawn(ok(s, { type: 'end-day' }));
 	assert.equal(s.day!.n, 5);

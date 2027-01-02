@@ -11,7 +11,7 @@
  */
 import type { Effect, GameState, SeatId } from './types.ts';
 import { charDef, evilLearnEachOther, getScript } from './script.ts';
-import { riddleOf, riddleWakes, hasAbility, hasWorkingAbility, inForce, keepsAbility, isPreached, isDroisoned, minders, magicians, poppies, teamOf, RIOT_STIRS, UNBREWED, giftWake, isUnaware, thinksDemon, SUMMON_NIGHT, kazaliMinions, summonsByHand, borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
+import { offFor, riddleOf, riddleWakes, hasAbility, hasWorkingAbility, inForce, keepsAbility, isPreached, isDroisoned, minders, magicians, poppies, teamOf, RIOT_STIRS, mayStir, UNBREWED, giftWake, isUnaware, thinksDemon, SUMMON_NIGHT, kazaliMinions, summonsByHand, borrows, bounties, changeNews, hasNews, hostOf, secretOf } from './rules.ts';
 import { firstNightOrder, otherNightOrder } from './scripts/night-order.ts';
 
 export type StepKind = string; // a character id, or one of the specials below
@@ -60,6 +60,8 @@ export const HAND = 'hand-';
 export const CAST = 'cast';
 /** The Hatter is dead: a Minion or the Demon may become another. */
 export const TEA = 'tea';
+/** The Barber is dead: the Demon may have two players swap characters. */
+export const SHEARS = 'shears';
 /** The Summoner's first night: three bluffs. */
 export const SUMMONER_INFO = 'summoner-info';
 /** The ability a step is of, whoever uses it. */
@@ -85,6 +87,8 @@ export interface NightStep {
 /** What sort of command resolves a step. */
 export type StepAction = 'acknowledge' | 'choose' | 'tell';
 
+/** The living Demon, whoever that is tonight. */
+export const fiendOf = (state: GameState): SeatId | null => state.seats.find((x) => x.alive && (state.monsta?.seat === x.id || getScript(state.scriptId).characters.find((c) => c.id === x.character)?.team === 'demon'))?.id ?? null;
 export function stepAction(kind: StepKind): StepAction {
 	switch (byHand(kind)) {
 		case 'wizard':
@@ -96,8 +100,10 @@ export function stepAction(kind: StepKind): StepAction {
 		case 'atheist':
 		case 'lil-monsta':
 		case 'riot':
+		case 'leviathan':
 		case CAST:
 		case TEA:
+		case SHEARS:
 		case 'engineer':
 		case 'summoner':
 		case 'kazali':
@@ -375,7 +381,7 @@ export function nightSteps(state: GameState): NightStep[] {
 				case 'choirboy': applies = applies && (night.demonKills ?? []).some((k) => hasAbility(state, k, 'king')); break;
 				// As many dead as living, or more.
 				// (the official jinx: with Riot in play, one dead is enough)
-				case 'king': applies = applies && state.seats.some((x) => x.alive && x.character === 'riot') ? state.seats.some((x) => !x.alive) : applies && state.seats.filter((x) => x.alive).length * 2 <= state.seats.length; break;
+				case 'king': applies = applies && state.seats.some((x) => x.alive && (x.character === 'riot' || x.character === 'leviathan')) ? state.seats.some((x) => !x.alive) : applies && state.seats.filter((x) => x.alive).length * 2 <= state.seats.length; break;
 				// (nobody wakes for a living Hatter: the others do, once they are dead)
 				case 'hatter': continue;
 				case 'juggler': applies = applies && !spent(s.id, 'juggler') && state.effects.some((e) => e.kind === 'juggled' && e.by === s.id); break;
@@ -385,7 +391,10 @@ export function nightSteps(state: GameState): NightStep[] {
 				case 'sage': applies = (night.demonKills ?? []).includes(s.id) || (!!night.stirred?.includes(s.id) && hasWorkingAbility(state, s.id, 'sage')); break;
 				// The Storyteller acts for a dead Sweetheart; the Demon wakes for a dead Barber.
 				case 'sweetheart': applies = !s.alive && !s.bornDead && !spent(s.id, 'sweetheart') && !spent(s.id, SWEETHEART_WASTED); break;
-				case 'barber': applies = !s.alive && !s.bornDead && !spent(s.id, 'barber') && (night.dayDeaths.includes(s.id) || night.deaths.includes(s.id)); break;
+				case 'barber': applies = !s.alive && !s.bornDead && !spent(s.id, 'barber') && (night.dayDeaths.includes(s.id) || night.deaths.includes(s.id));
+					// (it is the Demon who wakes for it; the Storyteller's own if the Barber was drunk or poisoned, or there is no Demon to ask)
+					if (applies && hasAbility(state, s.id, 'barber') && !offFor(state, s.id, 'barber')) { const f = fiendOf(state); if (f !== null) { add(SHEARS, f, order, true); continue; } }
+					break;
 				// (A player brought back after her place has passed does not make her wake late: she was a Witch with three alive.)
 				case 'witch': applies = applies && state.seats.filter((x) => x.alive).length > 3 && (order >= (night.reached ?? -Infinity) || night.done.includes(`witch:${s.id}`)); break;
 				case 'bone-collector': applies = applies && !spent(s.id, def.id); break;
@@ -441,9 +450,11 @@ export function nightSteps(state: GameState): NightStep[] {
 	}
 	// Riot: by night nobody dies of it. The Minions become Riot as the third day comes.
 	// (chosen by the Exorcist, the Demon does not act)
+	// The Leviathan kills nobody: but one it chooses by night may use their ability (the official jinxes), somebody new each night.
+	if (n > 1 && script.characters.some((c) => RIOT_STIRS.includes(c.id))) for (const id of round) if (state.seats[id].character === 'leviathan') once('leviathan', id, otherNightOrder('leviathan')!, state.seats[id].alive && !has('exorcised', id) && mayStir(state).length > 0);
 	const riots = round.filter((id) => state.seats[id].character === 'riot'), riot = riots.find((id) => !has('exorcised', id)) ?? riots[0];
 	if (n > 1) {
-		const wakes = n < 4 && script.characters.some((c) => RIOT_STIRS.includes(c.id)) && state.seats.some((x) => x.alive && x.alignment === 'good' && !x.traveller && !state.riotChose?.includes(x.id));
+		const wakes = n < 4 && script.characters.some((c) => RIOT_STIRS.includes(c.id)) && mayStir(state).length > 0;
 		once('riot', riot, otherNightOrder('riot')!, wakes && riot !== undefined && !has('exorcised', riot));
 		if (n >= 3) once('riot-rise', riot, otherNightOrder('riot')! + 0.1, state.seats.some((x) => x.alive && teamOf(state, x.character) === 'minion'));
 	}
@@ -452,6 +463,7 @@ export function nightSteps(state: GameState): NightStep[] {
 	if (n === 1) for (const s of state.seats) if (s.character === 'kazali' && !(night.changed ?? []).some((c) => c.seat === s.id) && !(night.made ?? []).some((c) => c.seat === s.id)) for (let i = 1; i <= kazaliMinions(state); i++) add(`${CAST}-${i}`, s.id, firstNightOrder('kazali')! + i / 100, true);
 	// The Hatter's death: every Minion, and the Demon. (Not the Marionette, who thinks they are good.)
 	if (state.party || night.done.some((d) => d.startsWith(TEA + ':'))) for (const s of state.seats) add(TEA, s.id, otherNightOrder('hatter')! + 0.001 * state.order.indexOf(s.id), !!state.party && !(night.done.some((d) => d.startsWith(TEA + ':')) && [...(night.changed ?? []), ...(night.made ?? [])].some((c) => c.seat === s.id && c.at >= otherNightOrder('hatter')!)) && s.character !== 'marionette' && ['minion', 'demon'].includes(charDef(script, s.character).team));
+	for (const d of night.done) if (d.startsWith(SHEARS + ':')) add(SHEARS, Number(d.split(':')[1]), otherNightOrder('barber')!, false);
 	// Whom the Al-Hadikhia chose, one after another: to live, or to die.
 	if (night.hadikhia) night.hadikhia.seats.forEach((id, i) => add(LIFE, id, Math.max(otherNightOrder('al-hadikhia')!, night.done.includes(`${LIFE}:${id}`) ? 0 : night.reached ?? 0) + 0.001 * (i + 1), true));
 	// The Wraith wakes whenever another evil player does: told at the end what they saw.
@@ -546,7 +558,7 @@ export function nightSteps(state: GameState): NightStep[] {
 }
 
 /** Steps dealt with as soon as they arise (a death; a Traveller joining at night; news). */
-const DEATH_TRIGGERED = new Set(['sage', 'ravenkeeper', 'sweetheart', 'barber', TRAVELLER_INFO, 'apprentice', 'undertaker', TOLD, TEA]);
+const DEATH_TRIGGERED = new Set(['sage', 'ravenkeeper', 'sweetheart', 'barber', TRAVELLER_INFO, 'apprentice', 'undertaker', TOLD, TEA, SHEARS]);
 
 export function nextStep(state: GameState): NightStep | null {
 	return nightSteps(state).find((s) => !s.done) ?? null;

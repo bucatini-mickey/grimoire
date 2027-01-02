@@ -35,7 +35,7 @@ export function offered(s: GameState, kind: string): CharacterId[] {
 	if (few) return few.filter((c) => G.isModelled(c) && !NEEDS_EARS.has(c) && (kind !== 'pit-hag' || c !== 'marionette'));
 	if (kind === G.LUNATIC) return s.phase.kind === 'night' && G.nextStep(s)?.seat != null && s.seats[G.nextStep(s)!.seat!].believes === 'ojo' ? all.map((c) => c.id) : [];
 	if (kind === 'gambler' || kind === 'courtier' || kind === 'ojo') return all.map((c) => c.id);
-	if (kind === 'cerenovus') return all.filter(good).map((c) => c.id);
+	if (kind === 'cerenovus') return all.filter((c) => good(c) || c.id === 'goblin').map((c) => c.id);
 	// (whoever is already in play is offered too: that nothing comes of it is theirs to find out)
 	if (kind === 'pit-hag') return dealable(G.getScript(s.scriptId)).characters.filter((c) => c.team !== 'traveller' && c.id !== 'marionette').map((c) => c.id);
 	return kind === 'philosopher' ? dealable(G.getScript(s.scriptId)).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !['philosopher', 'drunk', 'lunatic', 'marionette'].includes(c.id)).map((c) => c.id) : [];
@@ -44,7 +44,7 @@ export function offered(s: GameState, kind: string): CharacterId[] {
 export const leftOut = (sc: Script) => sc.characters.filter((c) => c.team !== 'traveller' && (NEEDS_EARS.has(c.id) || !G.isModelled(c.id))).map((c) => c.name);
 
 /** What there is to say of a script before it deals it: whom it leaves out, and what it does not offer. */
-export const limits = (sc: Script): string => [leftOut(sc).length ? `It cannot run ${leftOut(sc).join(', ')} yet, so it never deals ${leftOut(sc).length === 1 ? 'that one' : 'those'}.` : '', sc.characters.some((c) => c.id === 'barber') ? 'It does not offer the Demon the Barber\u2019s swap.' : ''].filter(Boolean).join(' ');
+export const limits = (sc: Script): string => [leftOut(sc).length ? `It cannot run ${leftOut(sc).join(', ')} yet, so it never deals ${leftOut(sc).length === 1 ? 'that one' : 'those'}.` : ''].filter(Boolean).join(' ');
 
 /** Whom it borrows for a script with too few it can run, those that change a game least first. */
 const STAND_INS: Record<string, CharacterId[]> = {
@@ -192,7 +192,8 @@ function options(s: GameState, key: string): unknown[] {
 		case 'wishGranted': return [true];
 		case 'wishPrice': return ['none', 'life', 'sleep'];
 		case 'mayorRedirect': case 'regurgitate': return [null, ...seats];
-		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'watchedAs': case 'widowTold': case 'fauxPaw': case 'evilTownsfolk': case 'puzzled': case 'drunkIdiot': case 'puzzleShown': return seats;
+		case 'turnsEvil': return [null, ...seats];
+		case 'newDemon': case 'drunk': case 'poisonNeighbour': case 'evilTwin': case 'redHerring': case 'newFarmer': case 'watchedAs': case 'damselIs': case 'widowTold': case 'fauxPaw': case 'evilTownsfolk': case 'puzzled': case 'drunkIdiot': case 'puzzleShown': return seats;
 // (the Demon and two more: a dozen of the ways, spread about the table, or it would think for minutes)
 		case 'boomSurvivors': {
 			const live = s.order.filter((x) => s.seats[x].alive), demon = live.find((x) => G.teamOf(s, s.seats[x].character) === 'demon') ?? live[0], rest = live.filter((x) => x !== demon), all: SeatId[][] = [];

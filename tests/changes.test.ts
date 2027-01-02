@@ -113,7 +113,7 @@ test('B3: a Barber’s swap tells both, and asks what a new Drunk thinks', () =>
 	// 0 no-dashii, 1 witch, 2 drunk (thinks mayor), 3 clockmaker, 4 oracle, 5 barber, 6 soldier
 	let s = gameOn(SCRIPT, ['no-dashii', 'witch', 'drunk', 'clockmaker', 'oracle', 'barber', 'soldier'], { drunkBelieves: 'mayor' });
 	s = ok(autoNight(s), [{ type: 'end-night' }, { type: 'open-nominations' }, { type: 'nominate', nominator: 3, nominee: 5 }, { type: 'vote', voters: [0, 1, 3, 4] }, { type: 'end-day' }]);
-	s = autoNight(s, { 'no-dashii': { type: 'choose', target: 4 }, witch: { type: 'choose', target: 4 } }, 'barber');
+	s = autoNight(s, { 'no-dashii': { type: 'choose', target: 4 }, witch: { type: 'choose', target: 4 } }, 'shears');
 	const swap: Command = { type: 'choose', targets: [2, 6] };
 	assert.equal((perform(s, swap) as { decision?: string }).decision, 'believes:6:drunk');
 	const after = ok(s, { ...swap, beliefs: { 6: 'chef' } });

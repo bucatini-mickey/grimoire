@@ -92,7 +92,7 @@ const UNGIVEN: ReadonlySet<CharacterId> = new Set(['drunk', 'heretic', 'ogre', '
 /** A Philosopher who chooses one of these is made that character: there is nothing to have of it otherwise. */
 export const TAKEN_WHOLE: ReadonlySet<CharacterId> = new Set([...UNGIVEN, 'damsel']);
 /** The abilities the Boffin's Demon may have: a good character's, not in play. */
-export const giftable = (scriptId: string, inPlay: readonly CharacterId[]): CharacterId[] => getScript(scriptId).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && !inPlay.includes(c.id) && !UNGIVEN.has(c.id)).map((c) => c.id);
+export const giftable = (scriptId: string, inPlay: readonly CharacterId[]): CharacterId[] => getScript(scriptId).characters.filter((c) => (c.team === 'townsfolk' || c.team === 'outsider') && (!inPlay.includes(c.id) || (c.id === 'village-idiot' && inPlay.filter((x) => x === c.id).length < 3)) && !UNGIVEN.has(c.id)).map((c) => c.id);
 const boffins = (state: GameState) => state.seats.filter((x) => x.character === 'boffin' || x.gained?.character === 'boffin');
 /** The one living Demon who is given it. */
 const heir = (state: GameState): Seat | undefined => state.seats.find((x) => (x.alive || x.undead) && getScript(state.scriptId).characters.find((c) => c.id === x.character)?.team === 'demon');
@@ -262,8 +262,16 @@ export function hostKeeps(state: GameState, id: SeatId): boolean {
 	return h !== null && reallyAlive(state, h) && abilityWorks(state, id, 'lleech');
 }
 
+/** Whoever is not in play together with the Heretic (the official jinxes). */
+export const HERETIC_ALONE: ReadonlySet<CharacterId> = new Set(['baron', 'godfather', 'lleech', 'pit-hag', 'spy', 'widow']);
+/** (the official jinx: with a Spy or a Widow in play, or once one has been, the Damsel is poisoned) */
+const PEEPERS: ReadonlySet<CharacterId> = new Set(['spy', 'widow']);
+const damselSeen = (state: GameState, id: SeatId) => state.seats[id].character === 'damsel' && (!!state.peeped || state.seats.some((x) => PEEPERS.has(x.character)));
+/** (the official jinxes: somebody evil the Pit-Hag made this cannot be turned good by it) */
+export const staysEvil = (state: GameState, id: SeatId): boolean => state.seats[id].alignment === 'evil' && state.effects.some((e) => e.kind === 'stays-evil' && e.target === id && e.note === state.seats[id].character);
+
 function poisonedAt(state: GameState, id: SeatId, path: Path): boolean {
-	return cannibalPoisoned(state, id) || state.effects.some((e) => e.kind === 'poisoned' && e.target === id && inForce(state, e, path)) || noDashiiPoisons(state, id, path) || deadMinionPoisons(state, id, path) || xaanPoisons(state, id, path);
+	return cannibalPoisoned(state, id) || damselSeen(state, id) || state.effects.some((e) => e.kind === 'poisoned' && e.target === id && inForce(state, e, path)) || noDashiiPoisons(state, id, path) || deadMinionPoisons(state, id, path) || xaanPoisons(state, id, path);
 }
 
 const isTownsfolk = (state: GameState, id: SeatId) => getScript(state.scriptId).characters.find((c) => c.id === state.seats[id].character)?.team === 'townsfolk';
@@ -370,7 +378,7 @@ export function vortoxWorks(state: GameState): boolean {
 }
 
 /** Ability kinds a player wakes for that are not their own ability (the Chambermaid does not count these). */
-export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'tea', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'amnesiac-hand', 'cacklejack', 'atheist', 'riot-rise', 'lil-monsta', 'riot']);
+export const NOT_ABILITY_WAKES = new Set(['reveal', 'minion-info', 'demon-info', 'new-demon', 'exorcised', 'gossip', 'moonchild', 'lunatic-info', 'traveller-info', 'sweetheart', 'told', 'xaan', 'princess', 'life', 'tea', 'shears', 'mezepheles', 'yaggababble', 'legion', 'monsta-kill', 'amnesiac-hand', 'cacklejack', 'atheist', 'riot-rise', 'lil-monsta', 'riot']);
 
 /** Did this player wake tonight to use their own ability (drunk or not)? */
 export function wokeTonight(state: GameState, id: SeatId): boolean {
@@ -531,7 +539,7 @@ export function goonCatchEvents(state: GameState, by: SeatId, target: SeatId): G
 	const events: GameEvent[] = [{ type: 'effect-added', effect: { kind: 'drunk', target: by, by: target, role: 'goon', until: 'dusk' } }];
 	const al = state.seats[by].alignment;
 	// (the official jinx: the Boffin's Demon is not turned good by it)
-	if (state.seats[target].alignment !== al && giftWake(state, target) !== 'goon') events.push({ type: 'alignment-changed', seat: target, alignment: al, quiet: true });
+	if (state.seats[target].alignment !== al && giftWake(state, target) !== 'goon' && !(al === 'good' && staysEvil(state, target))) events.push({ type: 'alignment-changed', seat: target, alignment: al, quiet: true });
 	return events;
 }
 
@@ -586,6 +594,8 @@ export const rioter = (state: GameState): SeatId | null => (rioting(state) ? sta
 export const NIGHT_HANDS: ReadonlySet<CharacterId> = new Set(['legion', 'monsta-kill', 'atheist']);
 /** Those whose ability the Riot wakes by choosing them, since it does not kill by night (the official jinxes). */
 export const RIOT_STIRS: readonly CharacterId[] = ['banshee', 'farmer', 'ravenkeeper', 'sage'];
+/** Whom Riot or the Leviathan may choose tonight: the good and living, and nobody chosen before. */
+export const mayStir = (s: GameState): SeatId[] => s.seats.filter((x) => x.alive && !x.traveller && x.alignment === 'good' && !s.riotChose?.includes(x.id)).map((x) => x.id);
 /** May the Storyteller be put up for execution: is the Atheist on the script? */
 export const mayTryStoryteller = (state: GameState): boolean => getScript(state.scriptId).characters.some((c) => c.id === 'atheist');
 /** Nobody is made one of these in the middle of a game: they are the whole table's setup. */
@@ -760,6 +770,16 @@ export interface InfoVerdict {
  * `role` is the ability being used (for the Drunk, the one they believe in).
  */
 export function judgeInfo(state: GameState, to: SeatId, role: CharacterId, info: Info): InfoVerdict {
+	// (the Barista's choice gets true information, whatever might make it false: a Recluse or a Spy who registers as something else, the red herring, the Lycanthrope's good player)
+	if (state.effects.some((e) => e.kind === 'sober' && e.target === to && e.role === 'barista' && inForce(state, e))) state = plainly(state);
+	return judged(state, to, role, info);
+}
+/** The same table, everybody registering as who they are. */
+const plainly = (state: GameState): GameState => ({
+	...state, redHerring: null, gift: state.gift === 'recluse' ? undefined : state.gift,
+	effects: [...state.effects.filter((e) => e.kind !== 'registers-evil'), ...state.seats.filter((x) => x.character === 'spy' || hasAbility(state, x.id, 'recluse')).map((x) => ({ kind: 'drunk' as const, target: x.id, by: null, role: 'barista', until: 'dusk' as const }))]
+});
+function judged(state: GameState, to: SeatId, role: CharacterId, info: Info): InfoVerdict {
 	const bad = (reason: string): InfoVerdict => ({ wellFormed: false, truthful: false, reason });
 	if (role === 'word' || info.kind === 'secret') return role !== 'word' || info.kind !== 'secret' ? bad('They are to be given their word or phrase.') : !/[\p{L}\p{N}]/u.test(info.text) || info.text.length > 60 ? bad('Give them a word or a short phrase.') : { wellFormed: true, truthful: true, reason: 'true' };
 	const verdict = (truthful: boolean, why: string): InfoVerdict => ({

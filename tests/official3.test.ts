@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as V from '../src/net/views.ts';
 import * as G from '../src/core/index.ts';
 import type { Command, GameState, Info } from '../src/core/index.ts';
 import { ok } from './helpers.ts';
@@ -89,7 +90,7 @@ test('Chambermaid: a Demon woken only because the Exorcist chose it does not cou
 });
 
 test('Barber: the living Oracle and the dead Barber change places; and the Vortox changes with a living Witch', () => {
-	const s = until(hang(morning(g(['vortox', 'witch', 'oracle', 'barber', 'artist', 'chef', 'savant', 'sage'])), 3), 'barber');
+	const s = until(hang(morning(g(['vortox', 'witch', 'oracle', 'barber', 'artist', 'chef', 'savant', 'sage'])), 3), 'shears');
 	const a = ok(s, pick(2, 3));
 	assert.deepEqual([who(a)[2], who(a)[3], on(a, 2), on(a, 3)], ['barber', 'oracle', true, false]);
 	const b = ok(s, pick(0, 1));
@@ -267,3 +268,112 @@ test('Gangster: the nearest living neighbours, with the dead passed over; the De
 });
 void num; void rest;
 void (0 as unknown as Info);
+
+// ---- the Leviathan's official jinxes ----------------------------------------------------------------------
+
+const deep = (...xs: string[]) => g(['leviathan', 'witch', ...xs]);
+test('Leviathan: each night after the first it chooses a good player it has not chosen; only those the jinxes name are at work', () => {
+	let s = until(dusk(morning(deep('farmer', 'sage', 'ravenkeeper', 'slayer', 'chef', 'artist'))), 'leviathan');
+	assert.notEqual(why(s, c(pick(1)) as never), 'ok', 'a good player');
+	s = ok(s, { ...pick(2), newFarmer: 5 } as Command);
+	assert.ok(G.nextStep(s)?.kind !== 'leviathan');
+	assert.ok(on(s, 2), 'the Farmer lives');
+	s = until(dusk(morning(s)), 'leviathan');
+	assert.notEqual(why(s, c(pick(2)) as never), 'ok', 'not the same one again');
+	const told = ok(s, pick(3));
+	assert.ok(steps(told).some((x) => x.startsWith('sage:')), 'the Sage is shown two');
+	assert.ok(on(told, 3));
+	const raven = ok(s, pick(4));
+	assert.ok(steps(raven).some((x) => x.startsWith('ravenkeeper:')), 'the Ravenkeeper chooses');
+	assert.ok(on(raven, 4));
+	assert.equal(steps(dusk(morning(g(['leviathan', 'witch', 'slayer', 'chef', 'artist', 'savant', 'fool'])))).some((x) => x.startsWith('leviathan')), false, 'with none of them on the script it sleeps');
+});
+test('Leviathan: a Banshee it chooses dies, and has her ability', () => {
+	const s = morning(act(dusk(morning(deep('banshee', 'sage', 'slayer', 'chef', 'artist', 'savant'))), 'leviathan', pick(2)));
+	assert.equal(on(s, 2), false);
+	assert.ok(s.banshees?.includes(2));
+});
+test('Leviathan: it nominates and executes the Soldier, or one protected last night, and good wins; another nominator, and the game goes on', () => {
+	const s = morning(deep('soldier', 'monk', 'slayer', 'chef', 'artist', 'savant'));
+	over(hang(s, 2, 0), 'good');
+	playing(hang(s, 2, 4));
+	const kept = morning(act(dusk(s), 'monk', pick(5)));
+	over(hang(kept, 5, 0), 'good');
+	playing(hang(kept, 6, 0));
+	const held = morning(act(dusk(morning(deep('exorcist', 'slayer', 'chef', 'artist', 'savant', 'fool'))), 'exorcist', pick(4)));
+	over(hang(held, 4, 0), 'good');
+});
+test('Leviathan: the grandchild executed, and evil wins', () => {
+	const s = morning(act(deep('grandmother', 'slayer', 'chef', 'artist', 'savant', 'fool'), 'grandmother', { type: 'tell', info: { kind: 'reveal', player: 4, character: 'chef' } } as Command));
+	over(hang(s, 4, 3), 'evil');
+	playing(hang(s, 5, 3));
+});
+test('Leviathan: one dead is enough for the King', () => {
+	const s = morning(deep('king', 'slayer', 'chef', 'artist', 'savant', 'fool'));
+	assert.equal(steps(dusk(s)).some((x) => x.startsWith('king:')), false);
+	assert.ok(steps(hang(s, 1)).some((x) => x.startsWith('king:')));
+});
+test('Leviathan: nobody executed on the fifth day, with the Mayor alive, and good wins; without, evil', () => {
+	const fifth = (x: string) => morning(night(morning(deep(x, 'slayer', 'chef', 'artist', 'savant', 'fool')), 5));
+	over(dusk(fifth('mayor')), 'good');
+	over(dusk(fifth('sage')), 'evil');
+});
+test('Riot: whoever the Exorcist chose last night, Demon or not, loses it the game to nominate', () => {
+	const s = ok(morning(act(night(morning(g(['riot', 'witch', 'exorcist', 'slayer', 'chef', 'artist', 'savant', 'fool'])), 3), 'exorcist', pick(4))), { type: 'open-nominations' });
+	over(ok(s, { type: 'nominate', nominator: 0, nominee: 4 }), 'good');
+	playing(ok(s, { type: 'nominate', nominator: 0, nominee: 5 }));
+});
+test('Butcher: the same player again, and enough hands this time though fewer than the first had', () => {
+	let s = morning(g(['imp', 'witch', 'town-crier', 'mathematician', 'chef', 'artist', 'savant']));
+	s = join(s, 'butcher', 'good', 6);
+	s = vote(s, 7, 2, [1]);
+	s = vote(s, 4, 3, [0, 1, 2, 4, 5, 6]);
+	const at = ok(s, { type: 'end-day' });
+	const r = at.phase.kind === 'day' ? at : s;
+	assert.equal(r.phase.kind, 'day', 'the Butcher goes on');
+	const end = ok(vote(r, 7, 2, [0, 1, 4, 5]), { type: 'end-day' });
+	assert.ok(!on(end, 3) && !on(end, 2), 'both are dead');
+});
+test('Cacklejack: the Acrobat becomes the Clockmaker and learns a number; the Drunk becomes the Flowergirl and learns it', () => {
+	let s = morning(join(morning2(['imp', 'witch', 'acrobat', 'drunk', 'chef', 'artist', 'savant'], ['clockmaker', 'flowergirl'], { drunkBelieves: 'monk' }), 'cacklejack', 'good', 6));
+	s = ok(s, { type: 'cacklejack', by: 7, target: 4 } as Command);
+	const at = until(dusk(s), 'cacklejack'), one = ok(at, { ...pick(2), character: 'clockmaker' } as Command), two = ok(at, { ...pick(3), character: 'flowergirl' } as Command);
+	assert.ok(steps(one).includes('clockmaker:2'), steps(one).join());
+	assert.ok(truth(one, 2, 'clockmaker', num(1)));
+	assert.deepEqual([two.seats[3].character, two.seats[3].believes, G.isDroisoned(two, 3)], ['flowergirl', 'flowergirl', false]);
+	assert.notEqual(why(at, { ...pick(4), character: 'clockmaker' }), 'ok', 'not whom they chose');
+});
+function morning2(cast: string[], sheet: string[], more: object) { const s = morning(g(cast, more, sheet)); return dusk(s); }
+test('Kazali: a Soldier and a Damsel become Minions; and the Huntsman has no Damsel', () => {
+	let s = g(['kazali', 'soldier', 'damsel', 'huntsman', 'chef', 'artist', 'savant', 'slayer', 'fool', 'monk'], {}, ['assassin', 'wizard', 'witch']);
+	s = act(s, 'cast-1', { ...pick(1), character: 'assassin' });
+	s = act(s, 'cast-2', { ...pick(2), character: 'wizard' });
+	assert.deepEqual(s.seats.slice(0, 4).map((x) => x.character + ' ' + x.alignment), ['kazali evil', 'assassin evil', 'wizard evil', 'huntsman good']);
+	s = act(s, 'huntsman', pick(2));
+	assert.equal(s.seats[2].character, 'wizard');
+});
+test('Deviant: slightly funny on one day, and not on the next', () => {
+	let s = join(morning(g(['imp', 'witch', 'acrobat', 'monk', 'chef', 'artist', 'savant'])), 'deviant', 'evil', 6);
+	s = ok(s, { type: 'open-nominations' });
+	const out = { type: 'exile', traveller: 7, supporters: [0, 1, 2, 3, 4] };
+	s = ok(s, { ...out, deviantFunny: true } as Command);
+	assert.ok(on(s, 7));
+	s = ok(morning(dusk(s)), { type: 'open-nominations' });
+	assert.ok(!on(ok(s, { ...out, deviantFunny: false } as Command), 7));
+});
+test('Barista: sober and healthy is true information, whatever the Recluse, the Spy or the red herring would do', () => {
+	const s = until(join(night(g(['imp', 'spy', 'recluse', 'empath', 'chef', 'fortune-teller', 'savant'], { redHerring: 4 }), 2), 'barista', 'good', 6), 'empath');
+	const at = (who: number) => ({ ...s, effects: [...s.effects, { kind: 'sober', target: who, by: 7, role: 'barista', until: 'dusk' }] }) as GameState;
+	assert.ok(truth(s, 3, 'empath', num(1)) && !truth(at(3), 3, 'empath', num(1)) && truth(at(3), 3, 'empath', num(0)));
+	const yes = { kind: 'fortune', players: [4, 6], yes: true } as never, no = { kind: 'fortune', players: [4, 6], yes: false } as never;
+	assert.ok(truth(s, 5, 'fortune-teller', yes) && !truth(at(5), 5, 'fortune-teller', yes) && truth(at(5), 5, 'fortune-teller', no));
+});
+test('Barber: it is the Demon who is woken and asked, on their own phone; not if the Barber was poisoned as they died', () => {
+	const day = morning(g(['imp', 'witch', 'oracle', 'barber', 'artist', 'chef', 'savant', 'sage'])), s = until(hang(day, 3), 'shears'), w = V.wakeFor(s, G.nextStep(s)!, null);
+	assert.deepEqual([w.seat, w.role, w.as, w.pick?.count, w.pick?.optional], [0, 'imp', 'barber', 2, true]);
+	assert.ok(w.sections.some((x) => x.title === 'The Barber is dead'));
+	assert.equal(why(s, { type: 'choose', none: true }), 'ok');
+	assert.equal(ok(s, pick(0, 1)).seats[1].character, 'imp');
+	const ill = { ...day, effects: [...day.effects, { kind: 'poisoned', target: 3, by: null, role: 'poisoner', until: 'game' }] } as GameState;
+	assert.ok(!steps(hang(ill, 3)).some((x) => x.startsWith('shears')));
+});

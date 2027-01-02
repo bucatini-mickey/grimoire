@@ -3,7 +3,7 @@
 Each line: an id, the ruling in our own words, and its status.
 **tested** = a test in `tests/rulings.test.ts` (or named file) and checked by the simulator;
 **sim** = checked by the simulator's independent rules; **engine** = enforced, no dedicated
-test yet; **todo** = not yet modelled. Sources in `SOURCES.md` (mostly the official wiki's
+test yet; **Storyteller by hand** = the app says what the rule is and the Storyteller does it. Sources in `SOURCES.md` (mostly the official wiki's
 "How to Run" and examples for each character).
 
 ## General (the rules pages: States, Glossary)
@@ -11,12 +11,12 @@ test yet; **todo** = not yet modelled. Sources in `SOURCES.md` (mostly the offic
 - GEN-EXEC-DEAD: a dead player may be executed; it uses up the day's execution but kills no one. **engine**
 - GEN-DIE-ONCE: a dead player cannot die again; an attack on them is no death (and no news at dawn). **sim**
 - GEN-ONCE-WASTED: a once-per-game ability used while drunk or poisoned is gone. **sim** (Slayer, Virgin)
-- GEN-DROISON-RESUME: a lasting ability stops while drunk or poisoned and resumes when sober and healthy (Tea Lady, Witch's curse). **todo** (no such ability in TB)
+- GEN-DROISON-RESUME: a lasting ability stops while drunk or poisoned and resumes when sober and healthy (Tea Lady, Witch's curse). **tested** (bmr.test, snv.test) and **sim**
 - GEN-DROISON-TRIGGER: an ability triggered while drunk or poisoned is wasted for good (poisoned Sweetheart, drunk Innkeeper). **tested** (audit-told.test B6; bmr.test) and **sim**
-- GEN-DROISON-SEPARATE: drunk and poisoned are separate states; they never cancel out. **todo** (TB has only one source of each)
-- GEN-STATE-FOLLOWS-PLAYER: the player is drunk or poisoned, not the character; it stays through a change of character. **todo**
-- GEN-ALIGN-INDEPENDENT: alignment and character are independent; a change of one keeps the other. **todo** (TB: only Minion-to-Imp, which stays evil)
-- GEN-RESURRECT: a resurrected player gets their ability back, once-per-game ones included; first-night abilities act that night. **todo**
+- GEN-DROISON-SEPARATE: drunk and poisoned are separate states; they never cancel out, and each ends with its own source. **sim**
+- GEN-STATE-FOLLOWS-PLAYER: the player is drunk or poisoned, not the character; it stays through a change of character. **sim**
+- GEN-ALIGN-INDEPENDENT: alignment and character are independent; a change of one keeps the other. **tested** (changes.test) and **sim**
+- GEN-RESURRECT: a resurrected player gets their ability back, once-per-game ones included; first-night abilities act that night, at once; one whose place on the night sheet has passed waits for the next night. **tested** (bmr.test) and **sim**
 - GEN-ONCE-DEAD: a player who dies before using a once-per-game ability cannot use it. **engine**
 - GEN-PERSISTENT-ENDS: when a player dies, the lasting effects of their ability end (the Poisoner's poison). **sim**
 - GEN-TIE: an execution needs votes of at least half the living and more than any other nominee today; a tie clears the block. **sim**
@@ -31,7 +31,7 @@ test yet; **todo** = not yet modelled. Sources in `SOURCES.md` (mostly the offic
 - GEN-DEMON-DEAD: good wins when the Demon dies (unless something takes over). **sim**
 - GEN-INFO-RULES-TRUE: the rules are always told truly, even to the drunk or poisoned. (Storyteller practice)
 - GEN-LEARN-OWN-CHANGE: a player told of a change to their own character or alignment learns it truly, drunk or not (not information). A new Drunk, Lunatic or Marionette is shown what the Storyteller says they believe. **tested** for a change of character, with the alignment it set (changes.test) and **sim**; a change of alignment alone (the Goon) has no wake of its own.
-- GEN-MADNESS: madness is the Storyteller's judgement of whether a player tries to convince the group of something. **todo** (S&V)
+- GEN-MADNESS: madness is the Storyteller's judgement of whether a player tries to convince the group of something; the app judges only what is tapped or recorded as said, and asks. **engine**
 
 ## Trouble Brewing
 
@@ -160,33 +160,61 @@ Where the engine models a ruling more simply than the full rule, it says **appro
 - SNV-VORTOX: Townsfolk information must be false (drunk or poisoned too); a day with no execution: evil wins.
 - SNV-FANG-GU: the first Outsider it kills becomes an evil Fang Gu and the old one dies instead; [+1 Outsider].
 - SNV-MODEL-PHILOSOPHER **tested**: they stay the Philosopher and have the chosen ability besides; an ability used only at the start is used at once. Whoever is that character, now or later, is drunk while the Philosopher keeps it. Chosen while drunk or poisoned: nothing is gained, and they are not told. A few characters that are nothing without being them (the Drunk, Lunatic, Hermit, Ogre, Politician, Heretic, Damsel, Atheist, Amnesiac, Wizard, Alchemist, Cannibal, Pixie) are still taken whole.
-- SNV-MODEL-BARBER **tested**: the swap may include the Demon themself, but no other Demon; alignments stay.
-- SNV-MODEL-PIT-HAG **approx.**: a player turned into a Demon becomes evil and is told; the old Demon stays (two Demons until one dies); "arbitrary deaths" is the Storyteller's kill button that night. A changed player acts as the new character tonight only if its place is still to come, and is told what they now are (GEN-LEARN-OWN-CHANGE).
+- SNV-MODEL-BARBER **tested**: the Demon is woken and asked, unless the Barber was drunk or poisoned as they died; the swap may include the Demon themself, but no other Demon; alignments stay.
+- SNV-MODEL-PIT-HAG **tested**: a player turned into a Demon keeps the side they were on and is told what they are; the old Demon stays (two Demons until one dies); "arbitrary deaths" is the Storyteller's kill button that night. A changed player acts as the new character tonight only if its place is still to come, and is told what they now are (GEN-LEARN-OWN-CHANGE).
 - SNV-FANG-GU-PROTECTED: the jump is a kill that must work: an Outsider the Monk, the Innkeeper, the Tea Lady or the Sailor protects does not die, so they do not become the Fang Gu, the Fang Gu does not die, and the jump stays available (official wiki; no Storyteller choice). Droisoned protectors protect no one.
 - SNV-MODEL-MATHEMATICIAN **approx.**: the number is the Storyteller's judgment; the engine accepts any count (also with the Vortox).
 - SNV-MODEL-SAVANT-ARTIST: by day, outside the engine (notes in the log).
 - SNV-MODEL-SWEETHEART **approx.**: the drunk player is chosen at the Sweetheart's place in the next night (or tonight), not at the moment of death; whether the ability works at all is judged at the moment of death.
 - SNV-TRAVELLERS: Barista (sober and healthy, or acts twice), Harlot, Butcher (a second execution), Bone Collector, Deviant (see Travellers).
 
+## The order everything resolves in
+
+One order, the same for every character. The engine has one door for each of these, and the simulator checks them with rules written apart from it.
+
+1. **What was changed first is so first.** Each command finishes before the next begins: a choice, then what it changes, then who has won.
+2. **Who chooses.** A choice is made at the character's place on the night sheet, and spends a once-a-game ability whether it works or not.
+3. **The Goon.** The first to choose the Goon tonight is drunk before their own choice does anything.
+4. **Does the ability work?** In this order: no ability (dead and not kept, or chosen by the Preacher); sober by the Barista or as the Beggar; drunk; poisoned. The first that applies settles it. Drunk and poisoned never cancel out.
+5. **An effect lasts only as long as its source.** Most effects stop while whoever made them is drunk or poisoned, come back when they are well, and end when they die or change. A few outlive their source (the Sweetheart's and the Puzzlemaster's drunk player, the drunk Village Idiot).
+6. **Round in a circle.** An effect never switches off its own source; where two hang on one another, the earlier stands.
+7. **A death.** Protected (Monk, Innkeeper, Soldier, Tea Lady, Sailor, the Fool last of all)? Then redirected (the Mayor; the Fang Gu's jump)? Then it happens; then what hangs on it (the Grandmother, the Minstrel, a new Demon); and last of all, has anybody won.
+8. **Who has won.** A new Demon first (the Scarlet Woman, the Imp's Minion), then a game that goes on all the same (the Mastermind, the Evil Twin), then good or evil, then the Heretic, then the Politician.
+9. **Acting twice** is acting, all of it, and then again: what the first did is so before the second.
+10. **Somebody new to a character tonight** acts tonight if its place is still to come, or at once if it acts only on the first night; if its place has passed, the next night.
+11. **News.** What a player must be told (a new character, a new side) is told at their next waking, or at the end of the night, and is always true.
+12. **The Storyteller** is asked only where the rules leave it to them, before anything is changed.
+
 ## Jinxes
 
-The official list (docs/rules/jinx-pairs.json) has 131 jinxed pairs. None has both characters
-on the same base script, so none applies to Trouble Brewing, Bad Moon Rising or Sects & Violets
-as the engine plays them. Seven pair characters from two different base scripts and would
-matter only on a custom script mixing them: Mastermind + Vigormortis, Mathematician + Chambermaid,
-Mathematician + Drunk, Mathematician + Lunatic, Pit-Hag + Goon, Recluse + Sage,
-Scarlet Woman + Fang Gu. Status: **not modelled**. Custom scripts can mix these characters, and the engine applies no jinx for them (the Recluse
-and Sage one comes out of registration: a Recluse may register as the Demon to the Sage).
+Applied whenever both characters are in play, on any script. **tested** (jinx.test, official.test to official3.test, group5 to group9.test) and played together in random games by the simulator.
+
+- Alchemist with the Spy, Widow, Wraith, Marionette, Mastermind, Organ Grinder, Summoner or Boffin; Magician with the Wraith.
+- Summoner with the Clockmaker, Courtier, Preacher, Engineer, Poppy Grower, Pukka, Zombuul, Marionette, Lord of Typhon, Legion; and a second living Demon (Pit-Hag, Hatter, Kazali): that night's deaths are the Storyteller's.
+- Vizier with the Investigator, Alsaahir, Courtier, Preacher, Fearmonger, Magician, Politician, Zealot, Lil' Monsta.
+- Plague Doctor with each Minion whose ability the Storyteller cannot have: a Minion gains it, or somebody becomes it.
+- Scarlet Woman with the Fang Gu, the Al-Hadikhia and Lil' Monsta. Mastermind with the Al-Hadikhia, the Lleech and the Vigormortis.
+- Riot and the Leviathan with the Banshee, Farmer, Ravenkeeper, Sage, King, Soldier, Monk, Innkeeper, Exorcist, Grandmother, Mayor, Pit-Hag.
+- Boffin: never the Drunk, Heretic, Ogre or Politician; the Goon's and the Cult Leader's abilities do not turn the Demon good; another Village Idiot while there are fewer than three.
+- Damsel: poisoned while a Spy or a Widow is in play, and once one has been. Made by the Pit-Hag: the Storyteller says who.
+- Magician: their token and the Demon's are out of the grimoire the Spy and the Widow see; the Demon is not told which neighbour is the Marionette; Legion is told who is good; Lil' Monsta's minder is the Storyteller's choice.
+- Poppy Grower: no grimoire for the Spy or the Widow; Lil' Monsta is offered to one Minion at a time.
+- Ogre: the Spy always counts as evil; told so if the Recluse does.
+- Cannibal: told of the Butler or the Zealot; shown what the Juggler guessed right; with the Princess, no Demon kill that night.
+- Pit-Hag: somebody evil made the Goon, Ogre, Cult Leader or Politician does not turn good by it; another Village Idiot.
+- Heretic with the Baron, Godfather, Lleech, Pit-Hag, Spy or Widow: not dealt together. Put there by hand, or made so during a game, both stay in play.
+- Cerenovus with the Goblin; Philosopher with the Bounty Hunter; Butler with the Organ Grinder; Princess with the Al-Hadikhia; Exorcist with the Yaggababble; Slayer with the Lleech; Sage with the Recluse (by registration).
+- **Storyteller by hand**: the Preacher's and the Minstrel's "might learn" that somebody is Legion; the Mathematician's counts (any number is taken).
 
 ## Travellers
 
-Status: **tested** (tests/travellers.test.ts, and in random games by the simulator) for joining, the evil Traveller learning the Demon, exile, the count for the evil win, the Bureaucrat, Thief, Gunslinger, Judge, Voudon, Barista (sober), Apprentice, Harlot, Bone Collector and Deviant. **Storyteller by hand** (the engine records notes and seat swaps): the Butcher's second nomination, the Scapegoat, the Bishop, the Matron, the Beggar's tokens, the Barista's "twice". **approx.**: the Apprentice is modelled as becoming the character (still a Traveller); a dead Demon given its ability back by the Bone Collector does not wake to kill; a pardon sets the day's highest vote to the best of the other nominations.
+Status: **tested** (tests/travellers.test.ts, and in random games by the simulator) for joining, the evil Traveller learning the Demon, exile, the count for the evil win, the Bureaucrat, Thief, Gunslinger, Judge, Voudon, Barista (sober), Apprentice, Harlot, Bone Collector and Deviant. Also tested: the Butcher, Scapegoat, Bishop, Matron, Beggar, Gangster, Gnome, Cacklejack, and the Barista's "acts twice" (travellers2.test, official2.test, official3.test). **Storyteller by hand**: the Matron's ban on private talk is announced, not enforced.
 
 - TRAV-JOIN: a Traveller may join (or leave) at any time; the player picks the character, the Storyteller the alignment; everyone knows which Traveller they are. An evil Traveller learns who the Demon is (no Minions, no bluffs).
 - TRAV-EXILE: Travellers are exiled, never executed. An exile is a group decision, any number per day, that anyone may support, the dead included (no vote token used); no ability affects it (the Gunslinger, Bureaucrat, Thief, Beggar do not apply); it is not an execution (the Butcher gets nothing).
 - TRAV-COUNT: Travellers do not count for the evil win: a Traveller and two other players alive, and evil has won. The Apprentice is still a Traveller after gaining an ability.
 - TRAV-GUNSLINGER: after the first vote of the day is tallied, may choose a player who voted in it; they die at once. Not for exiles.
-- TRAV-BUTCHER: after the day's first execution (even if the player survives), may nominate once more for a second execution; nothing if no one was executed.
+- TRAV-BUTCHER: after the day's first execution (even if the player survives), may nominate once more for a second execution; nothing if no one was executed. They may name somebody nominated already today. **tested** (official3.test)
 - TRAV-BUREAUCRAT / TRAV-THIEF: the chosen player's votes count three times / count minus one tomorrow, every vote; ends at once if the Traveller dies or is exiled; never for exiles.
 - TRAV-SCAPEGOAT: when a player of the Scapegoat's alignment is executed, the Storyteller may execute the Scapegoat instead (still the day's execution).
 - TRAV-JUDGE: once per game, on another player's nomination: pardon (not executed, votes do not count) or condemn (executed at once, whatever the votes).
@@ -211,7 +239,7 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - FAB-STORM-CATCHER: names a good character; if in play (and good) it dies only by execution. Evil learning who it is: the Storyteller's.
 - FAB-NOTES: Angel, Buddhist, Hell's Librarian, Revolutionary, Fibbin, Duchess, Fiddler, Spirit of Ivory, Djinn, Deus ex Fiasco: **Storyteller by hand**.
 
-## Experimental characters (**todo** unless marked: not on a script the engine plays; wording in src/core/scripts/experimental.ts)
+## Experimental characters (all modelled and played by the simulator; wording in src/core/scripts/experimental.ts)
 
 - EXP-STEWARD / EXP-KNIGHT / EXP-NOBLE / EXP-SHUGENJA: learn once; if made mid-game, they learn that night. The Knight's two may be any type (even Minions). The Noble's three are always two good and one evil. The Shugenja learns only a direction, never the distance; a tie is answered either way, and they are not told it was a tie.
 - EXP-PIXIE **tested** (tests/group4.test.ts, the simulator): learns an in-play Townsfolk (not who); gains it on that player's death only if they pretended to be it; not told when it happens; if that player changed character first, the Pixie still gains the Townsfolk they learned.
@@ -219,7 +247,7 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-HIGH-PRIESTESS / EXP-GENERAL: the Storyteller's judgment, made when they wake (alive or dead, good or evil; good, evil or neither).
 - EXP-BALLOONIST: each night a player of a different type from the last (not told the type; alive or dead); drunk, the type may repeat; may add an Outsider at setup.
 - EXP-PREACHER **tested** (tests/eleven.test.ts, the simulator): a chosen non-Minion is unaffected; may choose the dead; a preached Minion has no ability while the Preacher is sober and healthy (it comes back while they are drunk or poisoned).
-- EXP-VILLAGE-IDIOT: one to three in play whatever the player count, replacing Townsfolk; with more than one, exactly one is drunk (and may still be told the truth); made mid-game, only one.
+- EXP-VILLAGE-IDIOT: one to three in play whatever the player count, replacing Townsfolk; with more than one, exactly one is drunk (and may still be told the truth).
 - EXP-KING: the Demon learns the King (made mid-game: that night); once the dead equal or outnumber the living, the King learns one living character a night (either team, repeats allowed).
 - EXP-CULT-LEADER **tested** (tests/group4.test.ts, the simulator): takes a living neighbour's alignment each night; once a day may publicly form a cult; if every good player joins (no vote token used), the game ends and the Cult Leader's team wins.
 - EXP-ACROBAT **tested** (tests/eleven.test.ts, the simulator): may choose anyone, dead or alive, themself too; dies if the chosen player is drunk or poisoned at any point that night (the Drunk counts); a drunk Acrobat cannot die this way; not told why.
@@ -279,6 +307,6 @@ Status: **tested** in tests/fabled.test.ts and in random games for the five that
 - EXP-GANGSTER: once a day, with one living neighbour's spoken agreement, the other dies; if both want the other dead, the Gangster picks.
 - EXP-GNOME: everyone learns one player of the Gnome's alignment (the amigo); the Gnome may kill whoever nominates them (must speak up; any number of times); the vote still happens; the amigo turning does not turn the Gnome.
 
-## Loric (**todo**, wording in experimental.ts)
+## Loric (**Storyteller by hand**, wording in experimental.ts)
 
 Rule changes announced for a script, like the Fabled: Big Wig, Bootlegger, Gardener, God of Ug, Hindu, Knaves, Pope, Storm Catcher (modelled, see Fabled), Tor, Ventriloquist, Zenomancer. Their rulings are table rules for the Storyteller.

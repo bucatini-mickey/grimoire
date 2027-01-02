@@ -7,7 +7,7 @@
  */
 import type { CharacterId, Composition, Script, SeatId, Team } from './types.ts';
 import type { Command } from './engine.ts';
-import { UNBREWED, brewable, giftable } from './rules.ts';
+import { HERETIC_ALONE, UNBREWED, brewable, giftable } from './rules.ts';
 import { pretendDemon, BRINGS, allowedCompositions, baseComposition, charactersOfTeam, evilLearnEachOther, teamAlignment, charDef, withinRoom } from './script.ts';
 
 /** mulberry32: small, fast, good enough for shuffling tokens. */
@@ -139,7 +139,8 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 	// The Drunk needs a Townsfolk left out of play to believe they are: where a small script has
 	// none to spare, the Drunk goes last, as above.
 	const townsfolkSpare = charactersOfTeam(script, 'townsfolk').length > comp.townsfolk;
-	const outsiderPool = ids('outsider');
+	const all = ids('outsider'), alone = [...demon, ...minions].some((c) => HERETIC_ALONE.has(c)) && all.length > comp.outsider;
+	const outsiderPool = alone ? all.filter((c) => c !== 'heretic') : all;
 	const outsiders = (townsfolkSpare ? outsiderPool : [...outsiderPool.filter((c) => c !== 'drunk'), ...outsiderPool.filter((c) => c === 'drunk')]).slice(0, comp.outsider);
 	const townsfolk = [...(godless ? ['atheist'] : []), ...ids('townsfolk')].slice(0, comp.townsfolk);
 	// Who brings somebody (the Huntsman the Damsel, the Choirboy the King): they take another's place.
@@ -179,6 +180,8 @@ export function randomDeal(script: Script, players: number, seed: number): Extra
 		// (every Townsfolk there is sits down already: an Outsider)
 		else { const out = ids('outsider').find((c) => !outsiders.includes(c)); if (out) { townsfolk.splice(townsfolk.indexOf('alchemist'), 1); outsiders.push(out); odd = true; } }
 	}
+	// (every Outsider there is sits down: the Heretic with somebody the jinxes would keep them from)
+	if (outsiders.includes('heretic') && [...demon, ...minions].some((c) => HERETIC_ALONE.has(c))) odd = true;
 	// (every Townsfolk sits down already, and there is nobody left for the Drunk to think they are: another Outsider)
 	if (outsiders.includes('drunk') && !script.characters.some((c) => c.team === 'townsfolk' && c.id !== 'alchemist' && !townsfolk.includes(c.id))) { const out = ids('outsider').find((c) => !outsiders.includes(c)); if (out) outsiders[outsiders.indexOf('drunk')] = out; }
 	// One, two or three Village Idiots, in place of other Townsfolk.

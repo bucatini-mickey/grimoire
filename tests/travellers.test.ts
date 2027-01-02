@@ -33,7 +33,7 @@ test('TRAV-JOIN: a Traveller joins next to a player; an evil one learns the Demo
 	assert.ok(!nightSteps(ok(dawn(autoNight(s)), [{ type: 'open-nominations' }, { type: 'end-day' }])).some((x) => x.kind === 'traveller-info'), 'once');
 });
 
-test('TRAV-EXILE: anyone may support, the dead too; half the living; not an execution; Travellers are never nominated', () => {
+test('TRAV-EXILE: anyone may support, the dead too; half of everybody; not an execution; Travellers are never nominated', () => {
 	let s = ok(join(day1(), 'scapegoat', 'good'), { type: 'open-nominations' });
 	refused(s, { type: 'nominate', nominator: 2, nominee: 7 }, /exiled, not executed/);
 	refused(s, { type: 'exile', traveller: 2, supporters: [0, 1, 3, 4] }, /Only Travellers/);

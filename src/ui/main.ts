@@ -2778,6 +2778,7 @@ const WAKE_NOTE: Record<string, string> = {
 	[G.LUNATIC]: ' (the Lunatic, choosing as the Demon)',
 	[G.NEW_DEMON]: ' (is now the Demon)',
 	[G.SUMMONER_INFO]: ' (learns three bluffs)',
+	[G.SHEARS]: ' (the Barber is dead: may have two players swap characters)',
 	[G.TEA]: ' (the Hatter is dead: may become another)',
 	'evil-twin': ' (learns their twin)',
 	[G.TOLD]: ' (to be told something new)'
@@ -2859,7 +2860,8 @@ function nightPanel(): Row[] {
 		if (kind === G.LUNATIC) rows.push(...prose('The Lunatic: play along, but their choice kills no one. The real Demon learns whom they chose.', 'evil'));
 		if (kind === 'gossip') rows.push(...prose('The Gossip does not wake. Their statement today was true: you choose who dies.', 'evil'));
 		if (kind === 'moonchild') rows.push(...prose('The Moonchild chose earlier: if that player is good, they die now.', 'dim'));
-		if (kind === 'barber') rows.push(...prose(`The Barber does not wake: the Demon (${demonNames()}) may choose two players, who swap characters.`, 'evil'));
+		if (kind === G.SHEARS) rows.push(...prose(`The Barber is dead: ${who.name}, the Demon, may choose two players, who swap characters.`, 'evil'));
+		if (kind === 'barber') rows.push(...prose(`The Barber does not wake. They were drunk or poisoned, or there is no Demon to ask: nobody swaps.`, 'evil'));
 		if (kind === 'xaan') rows.push(...prose('The Xaan does not wake. Tonight is their night: every Townsfolk is poisoned from now until dusk.', 'evil'));
 		if (kind === 'princess') rows.push(...prose('The Princess does not wake. Whom they nominated was executed today: the Demon kills no one tonight.', 'dim'));
 		if (kind === 'sweetheart') rows.push(...prose('The Sweetheart does not wake: you choose who is drunk from now on.', 'evil'));
@@ -2875,6 +2877,7 @@ function nightPanel(): Row[] {
 		}
 		if (kind === 'monsta-kill') rows.push(...prose(`Nobody wakes. ${who.name} minds Lil\u2019 Monsta. Somebody might die tonight: you choose who, or nobody.`, 'evil'));
 		if (kind === 'lil-monsta') rows.push(...prose(G.poppies(state) ? `With the Poppy Grower alive the Minions wake one by one, until one of them takes Lil\u2019 Monsta. ${who.name}: do they?` : 'Wake every Minion together. They choose, without a word, which of them minds Lil\u2019 Monsta tonight: that one is the Demon.', 'gold'));
+		if (kind === 'leviathan') rows.push(...prose('The Leviathan kills nobody by night. It chooses a good player it has not chosen before: a Banshee dies, and a Farmer, a Ravenkeeper or a Sage among them uses their ability and lives.', 'dim'));
 		if (kind === 'riot') rows.push(...prose('Riot kills nobody by night. They choose a good player: a Banshee, a Farmer, a Ravenkeeper or a Sage among them uses their ability.', 'dim'));
 		if (kind === 'riot-rise') rows.push(...prose('The third day comes, and every Minion becomes Riot. Each is told when you go on.', 'gold'));
 		if (kind === 'yaggababble') { const n = state.night?.phrases?.find((x) => x.by === who.id)?.times ?? 0; rows.push(...prose(`The Yaggababble does not wake. They said their phrase ${n === 1 ? 'once' : `${n} times`} today: you may kill ${n === 1 ? 'a player' : `up to ${n} players`}, or nobody.`, 'evil')); }
@@ -3439,7 +3442,14 @@ function decisionRows(): Row[] {
 			rows.push(...prose('Tap the Minion who becomes the Imp.', 'dim'));
 			rows.push(...buttonRows([btn(pick === undefined ? 'Choose...' : `${name(pick)} is the Imp`, () => resubmit({ newDemon: pick }), { disabled: pick === undefined, style: 'primary' })]));
 			break;
-		case 'drunkIdiot': break; // (chosen on the page where the seats are given out)
+		case 'drunkIdiot':
+			// (at the start, chosen on the page where the seats are given out)
+			if (state.phase.kind === 'night') rows.push(...buttonRows(state.seats.filter((x) => x.character === 'village-idiot' || (p as Extract<Command, { type: 'choose' }>).targets?.[0] === x.id).map((x) => btn(x.name, () => resubmit({ drunkIdiot: x.id })))));
+			break;
+		case 'damselIs': rows.push(...buttonRows(state.seats.map((x) => btn(x.name, () => resubmit({ damselIs: x.id }))))); break;
+		case 'turnsEvil':
+			rows.push(...buttonRows([btn('Nobody', () => resubmit({ turnsEvil: null })), ...state.seats.filter((x) => x.alignment === 'good' && x.id !== G.nextStep(state)?.seat && G.teamOf(state, x.character) === 'townsfolk').map((x) => btn(x.name, () => resubmit({ turnsEvil: x.id })))]));
+			break;
 		case 'evilTownsfolk': case 'puzzled': case 'puzzleShown':
 			rows.push(...buttonRows(state.seats.map((x) => btn(x.name, () => resubmit({ [ui.decision!]: x.id })))));
 			break;
@@ -4169,7 +4179,7 @@ function canPick(id: SeatId): boolean {
 	if (ui.dayMode === 'psychopath' && ui.picks.length === 0) return state.seats[id].alive && !state.day!.struck?.includes(id);
 	if (ui.picks.length === 0) return nominating ? G.mayNominate(state, id) : state.seats[id].alive;
 	if (nominating && G.rioting(state)) return state.seats[id].alive && !state.seats[id].traveller;
-	return !nominating || !noms.some((n) => n.nominee === id);
+	return !nominating || !noms.some((n) => n.nominee === id) || (ui.picks.length > 0 && G.butcherMay(state, ui.picks[0]));
 }
 /** Who acts lit gold, their target red; one who picks themselves, half of each. */
 function pickLook(id: SeatId): Button['style'] | undefined {
@@ -4513,7 +4523,7 @@ function describe(e: GameEvent): string | null {
 		case 'token-given': return `${name(e.from)} gives ${name(e.to)} their vote. Tell ${name(e.to)} quietly: ${name(e.from)} is ${e.shows}`;
 		case 'scapegoat': return `${name(e.seat)}, the Scapegoat, takes the place of ${name(e.instead)}`;
 		case 'monsta-minded': return `${name(e.seat)} minds Lil\u2019 Monsta${e.keeps ? ' from now on' : ''}: they are the Demon`;
-		case 'riot-chose': return `Riot chose ${name(e.seat)}`;
+		case 'riot-chose': return `${state.seats[e.by]?.character === 'leviathan' ? 'The Leviathan' : 'Riot'} chose ${name(e.seat)}`;
 		case 'storyteller-executed': return `The Storyteller is executed: there was ${e.atheist ? 'an' : 'no'} Atheist`;
 		case 'vote-tallied': return `  ${e.votes} of ${e.needed} for ${name(e.nominee)}: ${e.outcome.replace(/-/g, ' ')}`;
 		case 'executed': return `${name(e.seat)} is executed`;
@@ -4667,7 +4677,7 @@ function nominationProblem(by: SeatId, nominee: SeatId): string | null {
 	if (!G.mayNominate(state, by)) return 'You have already nominated today.';
 	if (nominee === G.STORYTELLER && !G.mayTryStoryteller(state)) return 'The Storyteller is nominated only where there may be an Atheist.';
 	if (G.rioting(state)) { const next = G.rioter(state); return !G.mayNominate(state, by) ? `It is for ${name(next!)} to nominate.` : nominee === G.STORYTELLER || (state.seats[nominee]?.alive && !state.seats[nominee].traveller) ? null : 'In the riot, you nominate somebody alive.'; }
-	if (d.nominations.some((n) => n.nominee === nominee)) return `${name(nominee)} has already been nominated today.`;
+	if (d.nominations.some((n) => n.nominee === nominee) && !G.butcherMay(state, by)) return `${name(nominee)} has already been nominated today.`;
 	return null;
 }
 
